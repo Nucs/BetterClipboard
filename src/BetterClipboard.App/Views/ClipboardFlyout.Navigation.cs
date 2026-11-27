@@ -404,8 +404,10 @@ public sealed partial class ClipboardFlyout
         PlaceTabStripForShow();
         arrowNavigating = false;
 
-        // A tab clicked in the last use no longer holds the Menu key (ClipboardFlyout.SearchFocus.cs).
+        // A tab clicked in the last use no longer holds the Menu key (ClipboardFlyout.SearchFocus.cs), nor counts as a press
+        // under way that may select it (ClipboardFlyout.TabChoice.cs).
         ForgetClickedTab();
+        ForgetSelectingPress();
         LeaveGroupsNavigation();
     }
 

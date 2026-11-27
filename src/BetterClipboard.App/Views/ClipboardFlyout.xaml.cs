@@ -239,6 +239,10 @@ public sealed partial class ClipboardFlyout : Window
         // ClipboardFlyout.SearchFocus.cs.
         InitializeSearchFocusGuard();
 
+        // The panel stays in the tab the user is in: a tab change WinUI makes by itself is undone, so the guard above
+        // refusing a focus move cannot come too late for the tab strip (ClipboardFlyout.TabChoice.cs).
+        InitializeTabChoice();
+
         // The selected card's formats are read ahead, so Enter pastes without waiting for the store: ClipboardFlyout.Paste.cs.
         InitializePaste();
         ViewModel.PropertyChanged += (_, e) =>
@@ -1290,15 +1294,32 @@ public sealed partial class ClipboardFlyout : Window
     /// <param name="args">Change data.</param>
     private void Filters_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (rearrangingTabs)
+        if (rearrangingTabs || restoringShownTab)
         {
             // The bar's items are being moved (ClipboardFlyout.TabArrangement.cs): a selection lost and found again on
-            // the way is no change of tab, and the move selects the shown tab again itself.
+            // the way is no change of tab, and the move selects the shown tab again itself. Likewise the strip going back
+            // to the tab shown after a selection nobody asked for (ClipboardFlyout.TabChoice.cs).
             return;
         }
 
-        if (sender.SelectedItem?.Tag is string tag && Enum.TryParse<ClipFilter>(tag, out var filter))
+        if (sender.SelectedItem is { Tag: string tag } selected && Enum.TryParse<ClipFilter>(tag, out var filter))
         {
+            // A change the panel, a click or UI Automation made stands; one WinUI made by itself while the panel shows —
+            // its selection following the keyboard focus between tabs, before the focus guard refuses the move — is
+            // undone, and the list never leaves the tab shown (ClipboardFlyout.TabChoice.cs; the owner's report of
+            // 2026-11-27: "Unpinning while at All causes you to jump to another tab").
+            var cause = ClassifyTabChange(selected);
+            if (!TabChange.IsKept(cause))
+            {
+                UndoTabChange(selected);
+                return;
+            }
+
+            if (cause == TabChangeCause.Automation)
+            {
+                NoteAutomationTabChange(selected);
+            }
+
             ViewModel.Filter = filter;
             if (!IsOpen)
             {
