@@ -525,7 +525,8 @@ public sealed record AppSettings
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Only a choice changes it: a click on a tab, the Left and Right keys, a screen reader's select. A tab that is not
+    /// Only a choice changes it: a click on a tab, the Left and Right keys, a screen reader's select — and, while
+    /// <see cref="AlwaysOpenInAll"/> is on, every close of the panel, which sends it back to All. A tab that is not
     /// there when the panel opens (ShareX was uninstalled, its setting is off, another app's tab is not ready yet) makes
     /// that summon start in All <i>without</i> changing this, so the panel is back in the remembered tab once it returns.
     /// Saved when the panel closes, not on every tab change: stepping through the tabs with the arrow keys must not write
@@ -546,6 +547,28 @@ public sealed record AppSettings
     /// </summary>
     [JsonIgnore]
     public Storage.ClipFilter LastTabFilter => ParseTab(LastTab);
+
+    /// <summary>
+    /// Whether every Win+V opens the panel in the All tab (Settings › Panel › <i>Always open in All</i>; off by default):
+    /// whatever closed the panel — a paste, <i>Copy only</i>, a command run, Esc, the shortcut again, a click on another
+    /// window — the tab it remembers (<see cref="LastTab"/>) goes back to All as it closes. Off, the panel opens in the tab
+    /// the user last chose.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The owner's request of 2026-11-27, "reset the tabs selection to All after pasting", and, asked which uses count,
+    /// "anything that closes the panel", Esc included (CLAUDE.md §2.70). A pinned panel (<see cref="KeepPanelOpen"/>) does
+    /// not close after a paste: it keeps the tab it shows while it stays open, so items can be pasted from one tab one after
+    /// another, and goes back to All when it closes (the owner's choice, "Next opening";
+    /// <see cref="Presentation.PanelNavigation.TabAfterClose"/>).
+    /// </para>
+    /// <para>
+    /// The reset is written to <see cref="LastTab"/>, not only applied when the panel opens: turning the setting off later
+    /// leaves the panel in All, where it was last left, instead of jumping back to a tab chosen long before. Footgun: a
+    /// version from before this member drops it when it saves the file, and the panel remembers its tab again.
+    /// </para>
+    /// </remarks>
+    public bool AlwaysOpenInAll { get; init; }
 
     /// <summary>
     /// The panel's tabs in the order the user arranged them (right-click a tab › <i>Move left</i> / <i>Move right</i>), as

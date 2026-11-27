@@ -192,6 +192,11 @@ public sealed partial class ClipboardFlyout
         presented = false;
         finishPending = true;
 
+        // Settings › Panel › Always open in All: the remembered tab goes back to All as the panel closes, whatever closed it
+        // (ClipboardFlyout.Navigation.cs). A field only, set before the rest of the put-away saves it and prepares the hidden
+        // panel in it. A pinned panel that stays open after a paste never comes here, so it keeps its tab until it closes.
+        RememberTabAfterClose();
+
         // A pinned panel stops following the foreground window: the next summon captures its target from the shortcut.
         UpdateForegroundTracking();
 

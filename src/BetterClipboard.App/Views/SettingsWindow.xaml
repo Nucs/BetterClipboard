@@ -343,8 +343,8 @@
 
                 <!--
                   Panel (the owner's regroup of 2026-11-21, CLAUDE.md §2.65): how the panel opens (where, and whether it
-                  takes the keyboard), what it lists first, and how it looks (lines per card, the header's buttons, the
-                  theme, the glass). From Shortcut, Pasting (Show pinned items first) and App (Theme, Background
+                  takes the keyboard), what it lists first and which tab it opens in, and how it looks (lines per card, the
+                  header's buttons, the theme, the glass). From Shortcut, Pasting (Show pinned items first) and App (Theme, Background
                   transparency). The theme also colors Settings and the other windows; it stands here with the panel's
                   other looks.
                 -->
@@ -389,6 +389,20 @@
                     Header="{loc:Tr Text='Show pinned items first'}"
                     Keywords="{loc:Tr Text='pins, order, sort, top'}">
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.PinnedOnTop, Mode=TwoWay}" />
+                </controls:SettingsCard>
+                <!--
+                  Whether every Win+V opens the panel in All (AppSettings.AlwaysOpenInAll, CLAUDE.md §2.70; off by default):
+                  the owner's request of 2026-11-27, "reset the tabs selection to All after pasting", and then "anything that
+                  closes the panel", Esc included. A pinned panel keeps its tab until it closes (ClipboardFlyout.Navigation.cs).
+                  Next to Show pinned items first: both are what the panel shows when it opens. E80F = a house, "start here"
+                  (Home, checked by rendering).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text='Every time the panel closes, it goes back to the All tab, so Win+V always opens it there. A pinned panel keeps its tab until you close it. Off: it opens in the tab you last chose.'}"
+                    Glyph="&#xE80F;"
+                    Header="{loc:Tr Text='Always open in All'}"
+                    Keywords="{loc:Tr Text='tab, tabs, start, reset, default tab, last tab, remember, home'}">
+                    <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.AlwaysOpenInAll, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <!--
                   How many lines of its text each card shows (AppSettings.LinesPerCard, CLAUDE.md §2.57): the owner's request of

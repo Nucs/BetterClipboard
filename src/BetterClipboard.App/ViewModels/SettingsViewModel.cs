@@ -265,6 +265,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool PinnedOnTop { get; set; }
 
+    /// <summary>
+    /// Settings › Panel › Always open in All (<see cref="AppSettings.AlwaysOpenInAll"/>, CLAUDE.md §2.70): every close of the
+    /// panel sends it back to the All tab. Turned on, it applies at once to a closed panel; an open one goes back at its close.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool AlwaysOpenInAll { get; set; }
+
     /// <summary>See <see cref="AppSettings.ImportWindowsHistoryOnStartup"/>.</summary>
     [ObservableProperty]
     public partial bool ImportWindowsHistoryOnStartup { get; set; }
@@ -520,6 +527,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             LeaveFocusInApp = settings.LeaveFocusInApp;
             MoveToTopOnPaste = settings.MoveToTopOnPaste;
             PinnedOnTop = settings.PinnedOnTop;
+            AlwaysOpenInAll = settings.AlwaysOpenInAll;
             ImportWindowsHistoryOnStartup = settings.ImportWindowsHistoryOnStartup;
             IsCapturePaused = settings.IsCapturePaused;
             IgnoredAppsText = string.Join(Environment.NewLine, settings.IgnoredApps);
@@ -1327,6 +1335,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>Persists the change.</summary>
     /// <param name="value">New value.</param>
     partial void OnPinnedOnTopChanged(bool value) => Update(s => s with { PinnedOnTop = value });
+
+    /// <summary>
+    /// Persists the change; the panel follows it when the controller sees the new settings (turned on, a closed panel goes
+    /// back to All at once, ClipboardFlyout.Navigation.cs).
+    /// </summary>
+    /// <param name="value">New value.</param>
+    partial void OnAlwaysOpenInAllChanged(bool value) => Update(s => s with { AlwaysOpenInAll = value });
 
     /// <summary>Persists the change.</summary>
     /// <param name="value">New value.</param>
