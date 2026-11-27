@@ -417,6 +417,26 @@
         </AutoSuggestBox>
 
         <!--
+            The search box's caret while the panel leaves the keyboard with the app (CLAUDE.md §2.74;
+            ClipboardFlyout.SearchCaret.cs). WinUI draws a text box's caret only while the box has the keyboard, which it
+            never has then, yet typing goes to the end of the search: the panel draws the caret there, in the text's own
+            color, in this layer over the box. A polygon, not a rectangle: with a right-to-left keyboard the caret carries
+            WinUI's small flag at its top (SearchCaret.Shape). The layer takes no input (a click goes to the box below) and is
+            no part of what screen readers read: the caret's place is the end of the box's value, which they read.
+        -->
+        <Canvas
+            x:Name="SearchCaretLayer"
+            Grid.Row="1"
+            Grid.Column="1"
+            AutomationProperties.AccessibilityView="Raw"
+            IsHitTestVisible="False">
+            <Polygon
+                x:Name="SearchCaretBar"
+                Fill="{ThemeResource TextControlForeground}"
+                Visibility="Collapsed" />
+        </Canvas>
+
+        <!--
             Filters: a carousel (code-behind: ClipboardFlyout.TabStrip.cs). The SelectorBar sits in a ScrollViewer that
             gives it all the width it wants, so the tabs scroll sideways when they do not fit; resizing the panel wider
             shows more of them. "<" and ">" (RepeatButtons over the strip's edges) show only while there is more to that

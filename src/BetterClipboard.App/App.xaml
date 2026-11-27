@@ -558,6 +558,13 @@
                 -->
                 <Setter Property="IsSpellCheckEnabled" Value="False" />
                 <Setter Property="IsTextPredictionEnabled" Value="False" />
+                <!--
+                    The selection stays drawn, in its usual color, while the box does not have the keyboard: after Ctrl+A in a
+                    panel that leaves the keyboard with the app (CLAUDE.md §2.74), the whole search shows selected as in a text
+                    box. WinUI hides an unfocused box's selection unless this is set (CTextBoxBase starts with m_hideSelection),
+                    as the text viewer found (CLAUDE.md §2.50). The focused color's own resource, so theme and high contrast follow.
+                -->
+                <Setter Property="SelectionHighlightColorWhenNotFocused" Value="{ThemeResource TextControlSelectionHighlightColor}" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="TextBox">

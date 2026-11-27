@@ -134,6 +134,12 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <summary>Whether the keys are taken now (any thread: written from the panel's thread, read in the callback).</summary>
     private bool taking;
 
+    /// <summary>
+    /// Whether the panel's search is empty, as the panel last said (any thread: written from the panel's thread, read in the
+    /// callback). Starts <see langword="false"/>, the safe answer: Ctrl+A is taken until the panel says otherwise.
+    /// </summary>
+    private bool searchIsEmpty;
+
     /// <summary>Left and right Shift, Ctrl, Alt and Windows keys as the hook saw them (hook thread).</summary>
     private bool leftShift, rightShift, leftCtrl, rightCtrl, leftAlt, rightAlt, leftWin, rightWin;
 
@@ -183,6 +189,23 @@ public sealed class FocuslessPanelInput : IDisposable
 
     /// <summary>Whether the keys are taken now (engaged, not stopped, the panel's thread answering).</summary>
     public bool IsTaking => Volatile.Read(ref taking);
+
+    /// <summary>
+    /// Whether the panel's search is empty, which decides Ctrl+A (<see cref="FocuslessKeyRules.Takes"/>): taken while the
+    /// search has text to select, passed on to the app while it has none (CLAUDE.md §2.74). The panel sets it whenever its
+    /// search text changes, on its own thread, before it acknowledges the key that changed it (<see cref="Acknowledge"/>).
+    /// </summary>
+    /// <remarks>
+    /// Only believed while the panel has taken every key it was handed: a key still on its way could be the letter that makes
+    /// the search non-empty (the user typed "a", then Ctrl+A at once), and Ctrl+A must then select it, not reach the app. So
+    /// with a key outstanding, Ctrl+A is taken — at worst it then does nothing, never something to the app the user did not
+    /// mean.
+    /// </remarks>
+    public bool SearchIsEmpty
+    {
+        get => Volatile.Read(ref searchIsEmpty);
+        set => Volatile.Write(ref searchIsEmpty, value);
+    }
 
     /// <summary>
     /// Installs the hooks and starts taking keys: the panel shows over <paramref name="targetWindow"/> without the keyboard.
@@ -580,7 +603,11 @@ public sealed class FocuslessPanelInput : IDisposable
         }
 
         var held = Held();
-        if (!FocuslessKeyRules.Takes(virtualKey, held))
+
+        // The search's emptiness counts only while no handed key is outstanding (SearchIsEmpty's remarks). The acknowledgment
+        // is read first: the panel writes the flag before it acknowledges, so a key seen acknowledged means its flag is seen.
+        bool caughtUp = Volatile.Read(ref acknowledged) >= sequence;
+        if (!FocuslessKeyRules.Takes(virtualKey, held, searchIsEmpty: caughtUp && Volatile.Read(ref searchIsEmpty)))
         {
             return false;
         }

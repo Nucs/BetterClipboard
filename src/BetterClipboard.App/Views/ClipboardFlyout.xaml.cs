@@ -269,6 +269,10 @@ public sealed partial class ClipboardFlyout : Window
 
         // The panel that opens without taking the keyboard from the app (Settings › Panel): ClipboardFlyout.Focusless.cs.
         InitializeFocusless();
+
+        // The search box's caret, drawn by the panel while it leaves the keyboard with the app, and its Ctrl+A selection:
+        // ClipboardFlyout.SearchCaret.cs.
+        InitializeSearchCaret();
         ItemsList.Loaded += (_, _) => HookScrollViewer();
 
         // The very first summon runs ShowAt and OnActivated before the XAML tree is loaded, when Focus() is a silent no-op,
@@ -1439,10 +1443,17 @@ public sealed partial class ClipboardFlyout : Window
         };
     }
 
-    /// <summary>Tracks our own popups so their activation does not dismiss the flyout.</summary>
+    /// <summary>
+    /// Tracks our own popups so their activation does not dismiss the flyout. While one shows, the keys of a panel without
+    /// the keyboard are dropped, so the search box's drawn caret hides (ClipboardFlyout.SearchCaret.cs).
+    /// </summary>
     /// <param name="sender">Popup.</param>
     /// <param name="e">Event data.</param>
-    private void Popup_Opened(object? sender, object e) => openPopups++;
+    private void Popup_Opened(object? sender, object e)
+    {
+        openPopups++;
+        QueueSearchCaretUpdate(restartBlink: false);
+    }
 
     /// <summary>
     /// Tracks our own popups closing. The mouse may now lie over any row (a menu covers several): it selects none until it
@@ -1454,6 +1465,10 @@ public sealed partial class ClipboardFlyout : Window
     private void Popup_Closed(object? sender, object e)
     {
         openPopups = Math.Max(0, openPopups - 1);
+
+        // Typing reaches the search again once the last such popup is gone: its drawn caret comes back
+        // (ClipboardFlyout.SearchCaret.cs).
+        QueueSearchCaretUpdate(restartBlink: false);
 
         // A popup going away is not a move of the mouse, but WinUI reports "pointer entered" to the row it uncovers.
         SuspendPointerSelection();

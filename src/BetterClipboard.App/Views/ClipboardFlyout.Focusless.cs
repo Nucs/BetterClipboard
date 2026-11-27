@@ -29,7 +29,9 @@ namespace BetterClipboard.App.Views;
 /// into it (the paste's activation of its target finds it in front already). The keys the panel acts on are taken on their
 /// way to the app by a low-level hook (<see cref="FocuslessPanelInput"/>, <see cref="FocuslessKeyRules"/>) and handled here
 /// (<see cref="HandleKeyWithoutFocus"/>) the way <see cref="Root_PreviewKeyDown"/> handles them with the keyboard. Typing
-/// adds to the end of the search (<see cref="SearchTyping"/>): there is no caret, so Left and Right always switch tabs.
+/// adds to the end of the search (<see cref="SearchTyping"/>), where the panel draws a caret of its own that does not move
+/// (ClipboardFlyout.SearchCaret.cs, since 2026-11-27): Left and Right always switch tabs. Ctrl+A selects the whole search,
+/// and with an empty search it goes on to the app (CLAUDE.md §2.74).
 /// </para>
 /// <para>
 /// <b>The closing rules are the panel's usual ones.</b> The hook reports what a deactivation would have told a panel with the
@@ -168,12 +170,19 @@ public sealed partial class ClipboardFlyout
         try
         {
             focuslessInput ??= new FocuslessPanelInput(OnFocuslessKey, OnFocuslessLeave);
+
+            // Whether Ctrl+A may go on to the app, before the first key comes: a hook created just now knows nothing yet
+            // (ClipboardFlyout.SearchCaret.cs keeps it current from here on).
+            focuslessInput.SearchIsEmpty = string.IsNullOrEmpty(ViewModel.SearchText);
             int generation = ++focuslessGeneration;
             bool engaged = await focuslessInput.EngageAsync(hwnd, target);
             if (!engaged && generation == focuslessGeneration && focusless && presented)
             {
                 TakeKeyboard("the key hook could not be installed");
             }
+
+            // The keys are taken now (or the panel took the keyboard): the search box's caret shows, or stays hidden.
+            QueueSearchCaretUpdate(restartBlink: true);
         }
         catch (Exception ex)
         {
@@ -200,6 +209,9 @@ public sealed partial class ClipboardFlyout
         focuslessGeneration++;
         input.StopTaking();
         _ = input.DisengageAsync();
+
+        // Typing goes to the app now: the search box's caret goes (ClipboardFlyout.SearchCaret.cs).
+        QueueSearchCaretUpdate(restartBlink: false);
     }
 
     /// <summary>The panel goes away (<see cref="PutAway"/>): the mode ends with it; the next summon decides anew.</summary>
@@ -213,6 +225,9 @@ public sealed partial class ClipboardFlyout
         focusless = false;
         besideSurface = false;
         surfaceBounds = default;
+
+        // A selection made with Ctrl+A belongs to this use; the next summon starts with an empty search anyway.
+        ForgetSearchSelection();
         LeaveKeysToApp();
     }
 
@@ -296,6 +311,10 @@ public sealed partial class ClipboardFlyout
         focusless = false;
         besideSurface = false;
         surfaceBounds = default;
+
+        // The box keeps the selection the keys gave it (all of the search after Ctrl+A, else the end), which WinUI now draws
+        // with its own caret: the panel's drawn caret and its state go (ClipboardFlyout.SearchCaret.cs).
+        ForgetSearchSelection();
         LeaveKeysToApp();
         WindowInterop.SetNoActivate(hwnd, false);
         AppLog.Info($"The panel took the keyboard: {reason}.");
@@ -402,10 +421,12 @@ public sealed partial class ClipboardFlyout
     /// <param name="key">The key the hook took.</param>
     /// <remarks>
     /// <para>
-    /// Differences from the panel with the keyboard: Left and Right always switch tabs (there is no caret to move); Backspace
-    /// erases the last character and Ctrl+Backspace the last word; Delete acts on the card only (with Shift, or with an empty
-    /// search); other shortcuts of a text box (Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+Z), Tab, Home, End and the function keys do
-    /// nothing — they are taken, so they never reach the control the user wants to paste into.
+    /// Differences from the panel with the keyboard: Left and Right always switch tabs (the caret the panel draws stays at the
+    /// end of the search); Backspace erases the last character and Ctrl+Backspace the last word; Delete acts on the card only
+    /// (with Shift, or with an empty search); Ctrl+A selects the whole search (an empty search lets it through to the app, which
+    /// the hook decides), and then a character replaces it while Backspace and Delete clear it (CLAUDE.md §2.74); other shortcuts
+    /// of a text box (Ctrl+C, Ctrl+V, Ctrl+Z), Tab, Home, End and the function keys do nothing — they are taken, so they never
+    /// reach the control the user wants to paste into.
     /// </para>
     /// <para>
     /// While a menu, a flyout or the update dialog opened with the mouse shows, it has no keyboard either: Esc closes it, and
@@ -494,12 +515,22 @@ public sealed partial class ClipboardFlyout
 
                 break;
             case VirtualKey.Back:
-                string erased = ctrl ? SearchTyping.EraseLastWord(ViewModel.SearchText) : SearchTyping.EraseLast(ViewModel.SearchText);
+                // After Ctrl+A, Backspace and Ctrl+Backspace delete the selected search, as in a text box (CLAUDE.md §2.74).
+                string erased = searchAllSelected ? string.Empty
+                    : ctrl ? SearchTyping.EraseLastWord(ViewModel.SearchText) : SearchTyping.EraseLast(ViewModel.SearchText);
                 if (!string.Equals(erased, ViewModel.SearchText, StringComparison.Ordinal))
                 {
                     ViewModel.SearchText = erased;
                 }
 
+                break;
+            case VirtualKey.Delete when !shift && searchAllSelected:
+                // After Ctrl+A, Delete clears the selected search, as in a text box; Shift+Delete still deletes the card.
+                ViewModel.SearchText = string.Empty;
+                break;
+            case VirtualKey.A when FocuslessKeyRules.IsSelectAll(key.VirtualKey, key.Modifiers):
+                // The hook took Ctrl+A because the search had text to select (FocuslessKeyRules.Takes).
+                SelectWholeSearch();
                 break;
             case VirtualKey.Delete when shift || string.IsNullOrEmpty(ViewModel.SearchText):
                 if (Selected is { } toDelete)
@@ -584,14 +615,32 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
-    /// Adds what a key typed to the end of the search (<see cref="SearchTyping.Append"/>); a key that typed nothing printable
-    /// (or a shortcut, which the hook gives no text) changes nothing.
+    /// Adds what a key typed to the end of the search (<see cref="SearchTyping.Append"/>), or after Ctrl+A puts it in place
+    /// of the whole search (<see cref="SearchTyping.ReplaceAll"/>); a key that typed nothing printable (or a shortcut, which
+    /// the hook gives no text) changes nothing, and leaves a selection selected.
     /// </summary>
     /// <param name="key">The key.</param>
     private void TypeIntoSearch(PanelKey key)
     {
         if (key.Text is not { Length: > 0 } typed)
         {
+            return;
+        }
+
+        if (searchAllSelected)
+        {
+            if (SearchTyping.ReplaceAll(typed) is not { } replacement)
+            {
+                return;
+            }
+
+            // Replaced: nothing is selected any more, also when the replacement equals the search (no change event then).
+            ForgetSearchSelection();
+            if (!string.Equals(replacement, ViewModel.SearchText, StringComparison.Ordinal))
+            {
+                ViewModel.SearchText = replacement;
+            }
+
             return;
         }
 
@@ -682,6 +731,9 @@ public sealed partial class ClipboardFlyout
             focusless = false;
             besideSurface = false;
             surfaceBounds = default;
+
+            // The usual way from here: the box's selection is WinUI's to keep, as when the panel takes the keyboard.
+            ForgetSearchSelection();
             LeaveKeysToApp();
             WindowInterop.SetNoActivate(hwnd, false);
             return false;

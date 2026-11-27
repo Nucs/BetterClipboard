@@ -30,6 +30,9 @@ public sealed class FocuslessPanelInputTests
     /// <summary>F24 (<c>VK_F24</c>): a key the panel takes, which no keyboard has and no app acts on when it passes.</summary>
     private const uint F24 = 0x87;
 
+    /// <summary>The A key (<c>0x41</c>): with Ctrl, the panel's "select the whole search", or the app's "select all".</summary>
+    private const uint KeyA = 0x41;
+
     /// <summary>
     /// The mask key, which the panel's hook always lets pass: typed after the keys under test, it shows that their fate is
     /// decided (low-level hooks see events in order), so a key that never reached the observer was taken.
@@ -101,6 +104,40 @@ public sealed class FocuslessPanelInputTests
     };
 
     /// <summary>
+    /// Keys, the modifiers held, whether the search is empty, and whether the panel takes the key-down (CLAUDE.md §2.74):
+    /// Ctrl+A is the panel's while there is search text to select, and the app's while there is none; every other key is
+    /// taken or let pass whatever the search holds.
+    /// </summary>
+    public static TheoryData<uint, HotkeyModifiers, bool, bool> TakesBySearch => new()
+    {
+        { 0x41, HotkeyModifiers.Control, false, true },
+        { 0x41, HotkeyModifiers.Control, true, false },
+
+        // Only Ctrl+A exactly: Ctrl+Shift+A, AltGr+A (Ctrl+Alt, which types a letter on some layouts), a plain A and Ctrl+B
+        // stay the panel's with an empty search too.
+        { 0x41, HotkeyModifiers.Control | HotkeyModifiers.Shift, true, true },
+        { 0x41, HotkeyModifiers.Control | HotkeyModifiers.Alt, true, true },
+        { 0x41, HotkeyModifiers.None, true, true },
+        { 0x42, HotkeyModifiers.Control, true, true },
+
+        // Win and the mask key pass whatever the search holds.
+        { 0x41, HotkeyModifiers.Control | HotkeyModifiers.Win, false, false },
+        { 0x41, HotkeyModifiers.Control | HotkeyModifiers.Win, true, false },
+        { KeyboardInput.MaskKey, HotkeyModifiers.None, true, false },
+    };
+
+    /// <summary>Keys and modifiers, and whether they are Ctrl+A exactly (the panel's "select the whole search").</summary>
+    public static TheoryData<uint, HotkeyModifiers, bool> SelectAlls => new()
+    {
+        { 0x41, HotkeyModifiers.Control, true },
+        { 0x41, HotkeyModifiers.Control | HotkeyModifiers.Shift, false },
+        { 0x41, HotkeyModifiers.Control | HotkeyModifiers.Alt, false },
+        { 0x41, HotkeyModifiers.Control | HotkeyModifiers.Win, false },
+        { 0x41, HotkeyModifiers.None, false },
+        { 0x42, HotkeyModifiers.Control, false },
+    };
+
+    /// <summary>
     /// Keys, the modifiers held, and whether the layout is asked what they type: plain, with Shift, or with AltGr (Ctrl+Alt,
     /// which types € or @ on many layouts) — never with Ctrl alone, Alt alone or Win, which are shortcuts.
     /// </summary>
@@ -159,6 +196,25 @@ public sealed class FocuslessPanelInputTests
     [MemberData(nameof(Takes))]
     public void Takes_NearlyEverything_ButWindowsKeys(uint virtualKey, HotkeyModifiers held, bool expected) =>
         Assert.Equal(expected, FocuslessKeyRules.Takes(virtualKey, held));
+
+    /// <summary>Ctrl+A goes to the app while the search is empty, and is the panel's while it holds text.</summary>
+    /// <param name="virtualKey">The key.</param>
+    /// <param name="held">The modifiers held.</param>
+    /// <param name="searchIsEmpty">Whether the search box is empty.</param>
+    /// <param name="expected">Whether the panel takes it.</param>
+    [Theory]
+    [MemberData(nameof(TakesBySearch))]
+    public void Takes_CtrlA_OnlyWithSearchText(uint virtualKey, HotkeyModifiers held, bool searchIsEmpty, bool expected) =>
+        Assert.Equal(expected, FocuslessKeyRules.Takes(virtualKey, held, searchIsEmpty));
+
+    /// <summary>The panel's "select the whole search" is Ctrl+A exactly.</summary>
+    /// <param name="virtualKey">The key.</param>
+    /// <param name="held">The modifiers held.</param>
+    /// <param name="expected">Whether it selects the whole search.</param>
+    [Theory]
+    [MemberData(nameof(SelectAlls))]
+    public void IsSelectAll_IsCtrlAExactly(uint virtualKey, HotkeyModifiers held, bool expected) =>
+        Assert.Equal(expected, FocuslessKeyRules.IsSelectAll(virtualKey, held));
 
     /// <summary>Which taken keys the keyboard layout is asked to type.</summary>
     /// <param name="virtualKey">The key.</param>
@@ -293,6 +349,70 @@ public sealed class FocuslessPanelInputTests
     }
 
     /// <summary>
+    /// Ctrl+A through the real hook (CLAUDE.md §2.74): taken and handed to the panel while the search holds text; let pass to
+    /// the app while it is empty; and taken again while a key the panel was handed is not acknowledged yet, since that key
+    /// may be the letter that makes the search non-empty. The observer swallows Ctrl and A after the panel's hook, so the
+    /// Ctrl+A that passes never reaches the window in front. Opt-in outside CI: it takes the session's keys for a moment.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task CtrlA_IsThePanelsOnlyWhileTheSearchHoldsText()
+    {
+        SkipUnlessHooksAllowed();
+        using var observer = await KeyObserver.StartAsync(NativeMethods.VK_LCONTROL, KeyA);
+        Assert.SkipUnless(observer is not null, "No low-level keyboard hook here (no interactive window station).");
+        var keys = new ConcurrentQueue<PanelKey>();
+        using var input = new FocuslessPanelInput(keys.Enqueue, (_, _) => { });
+        Assert.SkipUnless(await input.EngageAsync(0, 0), "No low-level keyboard hook here (no interactive window station).");
+        try
+        {
+            // Text in the search: the panel takes Ctrl+A, both halves, and is handed it as Ctrl+A that types nothing.
+            input.SearchIsEmpty = false;
+            TypeCtrlA();
+            Assert.True(observer.WaitFor(Sentinel, up: true, count: 1), "The first sentinel never reached the observer.");
+            Assert.Equal(0, observer.Count(KeyA, up: false));
+            Assert.Equal(0, observer.Count(KeyA, up: true));
+            var key = Assert.Single(keys);
+            Assert.Equal(KeyA, key.VirtualKey);
+            Assert.Equal(HotkeyModifiers.Control, key.Modifiers);
+            Assert.Null(key.Text);
+            input.Acknowledge(key.Sequence);
+
+            // An empty search, every key acknowledged: Ctrl+A goes on to the app (here, the observer), both halves.
+            input.SearchIsEmpty = true;
+            TypeCtrlA();
+            Assert.True(observer.WaitFor(Sentinel, up: true, count: 2), "The second sentinel never reached the observer.");
+            Assert.Equal(1, observer.Count(KeyA, up: false));
+            Assert.Equal(1, observer.Count(KeyA, up: true));
+            Assert.Single(keys);
+
+            // An empty search, but a key the panel was handed is still unanswered: Ctrl+A is the panel's again.
+            Type(F24, up: false);
+            Type(F24, up: true);
+            TypeCtrlA();
+            Assert.True(observer.WaitFor(Sentinel, up: true, count: 3), "The third sentinel never reached the observer.");
+            Assert.Equal(1, observer.Count(KeyA, up: false));
+            Assert.Equal(3, keys.Count);
+        }
+        finally
+        {
+            // Ctrl never stays down for the panel's hook, whatever failed above.
+            Type(NativeMethods.VK_LCONTROL, up: true);
+        }
+    }
+
+    /// <summary>Types Ctrl+A (left Ctrl down, A down and up, Ctrl up), then the sentinel key, which marks that their fate is decided.</summary>
+    private static void TypeCtrlA()
+    {
+        Type(NativeMethods.VK_LCONTROL, up: false);
+        Type(KeyA, up: false);
+        Type(KeyA, up: true);
+        Type(NativeMethods.VK_LCONTROL, up: true);
+        Type(Sentinel, up: false);
+        Type(Sentinel, up: true);
+    }
+
+    /// <summary>
     /// Skips a test that installs a real low-level keyboard hook unless it runs in CI or <see cref="HookTestsVariable"/> is 1:
     /// on a developer's PC the panel's hook would take the keys typed meanwhile.
     /// </summary>
@@ -309,7 +429,8 @@ public sealed class FocuslessPanelInputTests
 
     /// <summary>
     /// A low-level keyboard hook of the test's own, installed before the panel's: Windows calls the newest hook first, so this
-    /// one sees only the key events the panel's hook let pass on.
+    /// one sees only the key events the panel's hook let pass on. It passes them on too, except the keys it was told to
+    /// swallow: a shortcut a test lets through the panel (Ctrl+A) must not reach the window in front.
     /// </summary>
     private sealed class KeyObserver : IDisposable
     {
@@ -322,17 +443,26 @@ public sealed class FocuslessPanelInputTests
         /// <summary>Every event seen, oldest first.</summary>
         private readonly ConcurrentQueue<(uint Key, bool Up)> seen = new();
 
+        /// <summary>The keys recorded and then taken, so no app sees them (read on the hook thread; never changed after the start).</summary>
+        private readonly HashSet<uint> swallowed;
+
         /// <summary>The installed hook, or 0.</summary>
         private nint hook;
 
         /// <summary>Creates the thread; <see cref="StartAsync"/> installs the hook.</summary>
-        private KeyObserver() => procedure = Callback;
+        /// <param name="swallowed">The keys to take after recording them.</param>
+        private KeyObserver(HashSet<uint> swallowed)
+        {
+            this.swallowed = swallowed;
+            procedure = Callback;
+        }
 
         /// <summary>Starts an observer.</summary>
+        /// <param name="swallow">Keys to record and then take, so they never reach the window in front; none by default.</param>
         /// <returns>The observer, or <see langword="null"/> when no low-level hook can be installed here.</returns>
-        public static async Task<KeyObserver?> StartAsync()
+        public static async Task<KeyObserver?> StartAsync(params uint[] swallow)
         {
-            var observer = new KeyObserver();
+            var observer = new KeyObserver([.. swallow]);
             bool installed = await observer.thread.InvokeAsync(() =>
             {
                 observer.hook = NativeMethods.SetWindowsHookEx(
@@ -376,17 +506,21 @@ public sealed class FocuslessPanelInputTests
             thread.Dispose();
         }
 
-        /// <summary>Records a key event and passes it on: an observer, never a taker.</summary>
+        /// <summary>Records a key event and passes it on, unless it is one of the keys to swallow.</summary>
         /// <param name="nCode">Hook code.</param>
         /// <param name="wParam">Key message.</param>
         /// <param name="lParam">Pointer to the event's <see cref="NativeMethods.KBDLLHOOKSTRUCT"/>.</param>
-        /// <returns>The next hook's result.</returns>
+        /// <returns>1 for a swallowed key, otherwise the next hook's result.</returns>
         private nint Callback(int nCode, nint wParam, nint lParam)
         {
             if (nCode >= 0)
             {
                 var data = Marshal.PtrToStructure<NativeMethods.KBDLLHOOKSTRUCT>(lParam);
                 seen.Enqueue((data.vkCode, (data.flags & NativeMethods.LLKHF_UP) != 0));
+                if (swallowed.Contains(data.vkCode))
+                {
+                    return 1;
+                }
             }
 
             return NativeMethods.CallNextHookEx(0, nCode, wParam, lParam);

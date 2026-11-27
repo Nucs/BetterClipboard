@@ -418,6 +418,14 @@ public sealed partial class ClipboardFlyout
         enterSerial++;
         presented = true;
 
+        // Without the keyboard, the search box gets the caret the panel draws (ClipboardFlyout.SearchCaret.cs): queued at
+        // normal priority, behind the summon's own work (the shortcut runs at high priority), so it adds nothing before the
+        // uncloak below; at most it runs while a first show waits for its frames.
+        if (focusless)
+        {
+            QueueSearchCaretUpdate(restartBlink: true);
+        }
+
         // The summon's mode, read once: a panel that takes the keyboard on the way (a hook that failed) activates itself.
         bool takeKeyboard = !focusless;
         if (!takeKeyboard)
