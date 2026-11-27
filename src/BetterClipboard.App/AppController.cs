@@ -404,6 +404,9 @@ public sealed partial class AppController
         var store = preopened is null ? OpenMachineBoundStore() : NoteStoreOpened(preopened);
         history = new ClipHistoryService(store, new WinRtImageAnalyzer(), () => rules);
         history.Changed += (_, e) => ui.TryEnqueue(() => HistoryChanged?.Invoke(this, e));
+
+        // An unsaved edit of a card that left the history goes with it (AppController.Edit.cs).
+        history.Changed += (_, e) => ui.TryEnqueue(() => NoteHistoryChangeForDrafts(e));
         history.GroupsChanged += (_, _) => ui.TryEnqueue(() => GroupsChanged?.Invoke(this, EventArgs.Empty));
         history.ForgottenChanged += (_, _) => ui.TryEnqueue(() => ForgottenChanged?.Invoke(this, EventArgs.Empty));
 
@@ -430,6 +433,9 @@ public sealed partial class AppController
         });
         history.Start();
         _ = history.PruneAsync();
+
+        // The edits left unsaved before this start (the editor's drafts, AppController.Edit.cs): a read on the pool.
+        _ = LoadEditDraftsAsync();
 
         monitor = new ClipboardMonitor(CreateCaptureOptions, new SourceAppResolver());
         monitor.Captured += (_, capture) => history.TryEnqueueCapture(capture);

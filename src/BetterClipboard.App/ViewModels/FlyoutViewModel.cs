@@ -734,7 +734,9 @@ public sealed partial class FlyoutViewModel : ObservableObject
                     return false;
                 }
 
-                if (existing is not null && existing.IsPinned == updated.IsPinned)
+                // A kind that changed (an edit saved in place, CLAUDE.md §2.71; a Notepad++ tab that became a link) needs a new
+                // card: a card's glyph, label and font are bound once (ClipItemViewModel's remarks). The reload makes it.
+                if (existing is not null && existing.IsPinned == updated.IsPinned && existing.Kind == updated.Kind)
                 {
                     existing.Update(updated);
                     return false;
@@ -818,9 +820,11 @@ public sealed partial class FlyoutViewModel : ObservableObject
         var wanted = new List<ClipItemViewModel>(entries.Count);
         foreach (var entry in entries)
         {
-            if (reusable.Remove(entry.Id, out var card))
+            // Same entry, maybe newer data (used again, pinned, regrouped); Update also recomputes the relative time. Not when
+            // its kind changed (an edit saved in place turned a text into a link): its glyph, label and font are bound once,
+            // so it gets a new card.
+            if (reusable.Remove(entry.Id, out var card) && card.Kind == entry.Kind)
             {
-                // Same entry, maybe newer data (used again, pinned, regrouped); Update also recomputes the relative time.
                 card.Update(entry);
                 wanted.Add(card);
             }

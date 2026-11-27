@@ -273,6 +273,24 @@ public sealed partial class ClipboardFlyout
 
         /// <summary>The next page.</summary>
         public required Button NextPageButton { get; init; }
+
+        /// <summary>
+        /// The document's layout (header, toolbar, text, status in its four rows): the editor puts its own toolbar into the
+        /// toolbar's row (ClipboardFlyout.Edit.cs).
+        /// </summary>
+        public required Grid Layout { get; init; }
+
+        /// <summary>The viewer's toolbar, hidden while the editor shows.</summary>
+        public required FrameworkElement Toolbar { get; init; }
+
+        /// <summary>The viewer's Edit button (F2), shown only for a card the editor can open.</summary>
+        public required Button EditButton { get; init; }
+
+        /// <summary>
+        /// The editor, while this viewer shows the card's text for editing (Edit, F2; ClipboardFlyout.Edit.cs), else
+        /// <see langword="null"/>. One way only: the editor never goes back to viewing, it closes.
+        /// </summary>
+        public EditSession? Edit { get; set; }
     }
 
     /// <summary>
@@ -1373,8 +1391,9 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
-    /// Gives the keyboard to a viewer that is open when a popup closes under it: the text viewer's text (or the viewer
-    /// itself while the text loads), the image viewer, or the text peek's text (its own menu closed).
+    /// Gives the keyboard to a viewer that is open when a popup closes under it: the editor's text box (ClipboardFlyout.Edit.cs:
+    /// a menu opened from it, or the menu whose Edit opened it, closed), the text viewer's text (or the viewer itself while
+    /// the text loads), the image viewer, or the text peek's text (its own menu closed).
     /// </summary>
     /// <returns>Whether a viewer or the peek took the keyboard (else the caller gives it to the search box).</returns>
     /// <remarks>
@@ -1389,7 +1408,9 @@ public sealed partial class ClipboardFlyout
     {
         if (textViewer is { } state)
         {
-            var target = state.View is not null && textViewerPresenter is { } presenter ? presenter.Editor : state.Popup.Child;
+            var target = state.Edit is { Loaded: true } edit ? edit.Box
+                : state.View is not null && textViewerPresenter is { } presenter ? presenter.Editor
+                : state.Popup.Child;
             target?.Focus(FocusState.Programmatic);
             return true;
         }
@@ -1521,6 +1542,17 @@ public sealed partial class ClipboardFlyout
             Children = { previousPage, pageLabel, nextPage },
         };
 
+        // Edit (F2) at the toolbar's end, for a card the editor can open (ClipboardFlyout.Edit.cs): it turns this viewer into
+        // the editor in place, at the same size, over the same dimmed screen.
+        var editButton = new Button
+        {
+            Content = UiText.Translate("Edit"),
+            Padding = new Thickness(12, 4, 12, 5),
+            Style = OverlayStyle("AccentButtonStyle"),
+            Visibility = card.CanEdit ? Visibility.Visible : Visibility.Collapsed,
+        };
+        ToolTipService.SetToolTip(editButton, UiText.Translate("Edit this text (F2)"));
+
         var toolbar = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 8) };
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1528,16 +1560,19 @@ public sealed partial class ClipboardFlyout
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var sizePanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { sizeDown, sizeLabel, sizeUp } };
         Grid.SetColumn(wrapButton, 1);
         Grid.SetColumn(linesButton, 2);
         Grid.SetColumn(languageButton, 3);
         Grid.SetColumn(sizePanel, 5);
+        Grid.SetColumn(editButton, 6);
         toolbar.Children.Add(switchPanel);
         toolbar.Children.Add(wrapButton);
         toolbar.Children.Add(linesButton);
         toolbar.Children.Add(languageButton);
         toolbar.Children.Add(sizePanel);
+        toolbar.Children.Add(editButton);
         Grid.SetColumn(pagePanel, 4);
         toolbar.Children.Add(pagePanel);
 
@@ -1638,7 +1673,11 @@ public sealed partial class ClipboardFlyout
             PageLabel = pageLabel,
             PreviousPageButton = previousPage,
             NextPageButton = nextPage,
+            Layout = layout,
+            Toolbar = toolbar,
+            EditButton = editButton,
         };
+        editButton.Click += (_, _) => _ = EnterEditModeAsync(state);
         previousPage.Click += (_, _) => _ = GoToViewerPageAsync(state, state.Page - 1);
         nextPage.Click += (_, _) => _ = GoToViewerPageAsync(state, state.Page + 1);
         UpdateSizeLabel(state);
@@ -1874,7 +1913,15 @@ public sealed partial class ClipboardFlyout
 
         state.TextSize = size;
         UpdateSizeLabel(state);
-        _ = RerenderTextViewerAsync(state, keepPosition: true);
+        if (state.Edit is { } edit)
+        {
+            // The editor's text box takes the size at once: nothing is drawn again (ClipboardFlyout.Edit.cs).
+            ApplyEditorTextSize(state, edit);
+        }
+        else
+        {
+            _ = RerenderTextViewerAsync(state, keepPosition: true);
+        }
 
         // One settings write per burst of Ctrl+wheel notches, not one per notch (every write rewrites the file).
         if (state.SaveSize is null)
@@ -1936,8 +1983,9 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
-    /// The viewer's keys: Esc closes, Ctrl+= and Ctrl+- change the text size, Ctrl+0 resets it. The text keeps its own keys
-    /// (Ctrl+C, Ctrl+A, arrows, Page Up/Down).
+    /// The viewer's keys: Esc closes, F2 turns it into the editor (a card the editor can open), Ctrl+= and Ctrl+- change the
+    /// text size, Ctrl+0 resets it. The text keeps its own keys (Ctrl+C, Ctrl+A, arrows, Page Up/Down). While the viewer is
+    /// the editor, its keys are the editor's (ClipboardFlyout.Edit.cs).
     /// </summary>
     /// <param name="sender">The backdrop.</param>
     /// <param name="e">Key data.</param>
@@ -1948,11 +1996,23 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
+        // The editor has keys of its own (Ctrl+S, and its text's): ClipboardFlyout.Edit.cs.
+        if (state.Edit is { } edit)
+        {
+            EditorKeyDown(state, edit, e);
+            return;
+        }
+
         bool ctrl = IsKeyDown(VirtualKey.Control);
         switch (e.Key)
         {
             case VirtualKey.Escape:
                 CloseTextViewer();
+                e.Handled = true;
+                break;
+            case VirtualKey.F2 when state.Card.CanEdit:
+                // Edit, as the toolbar's button: the viewer becomes the editor in place.
+                _ = EnterEditModeAsync(state);
                 e.Handled = true;
                 break;
             case (VirtualKey)187 or VirtualKey.Add when ctrl: // '=' / '+' on the main keyboard (VK_OEM_PLUS), and the keypad's +
@@ -2037,6 +2097,10 @@ public sealed partial class ClipboardFlyout
         {
             return;
         }
+
+        // An editor closed with changes keeps them (the owner's "Keep the draft"): every way it closes comes here — Esc, the
+        // X, the dim backdrop, another window, a paste, the panel put away (ClipboardFlyout.Edit.cs).
+        KeepEditDraft(state);
 
         // Cleared first, so the load continuation and late events find no viewer. The text surface leaves the viewer now,
         // so a viewer opened right after can take it.

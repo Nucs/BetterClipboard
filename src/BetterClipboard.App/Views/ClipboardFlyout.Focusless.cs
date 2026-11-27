@@ -531,6 +531,14 @@ public sealed partial class ClipboardFlyout
                 }
 
                 break;
+            case VirtualKey.F2:
+                // The editor takes the keyboard itself: it is typed into (ClipboardFlyout.Edit.cs).
+                if (Selected is { } toEdit)
+                {
+                    EditCard(toEdit);
+                }
+
+                break;
             case VirtualKey.C when altOnly:
                 ViewModel.MatchCase = !ViewModel.MatchCase;
                 break;

@@ -197,6 +197,7 @@ public sealed partial class ClipboardFlyout : Window
         Activated += OnActivated;
         AppWindow.Closing += OnClosing;
         controller.HistoryChanged += OnHistoryChanged;
+        controller.EditDraftsChanged += OnEditDraftsChanged;
         controller.ShareXStatusChanged += OnShareXStatusChanged;
         controller.SnippingStatusChanged += OnSnippingStatusChanged;
         controller.NotepadPlusPlusStatusChanged += OnNotepadPlusPlusStatusChanged;
@@ -638,6 +639,7 @@ public sealed partial class ClipboardFlyout : Window
         DisposeSearchFocusGuard();
         sizeHook?.Dispose();
         controller.HistoryChanged -= OnHistoryChanged;
+        controller.EditDraftsChanged -= OnEditDraftsChanged;
         controller.ShareXStatusChanged -= OnShareXStatusChanged;
         controller.SnippingStatusChanged -= OnSnippingStatusChanged;
         controller.NotepadPlusPlusStatusChanged -= OnNotepadPlusPlusStatusChanged;
@@ -752,6 +754,10 @@ public sealed partial class ClipboardFlyout : Window
     /// <param name="change">What changed.</param>
     private async void OnHistoryChanged(object? sender, ClipChangedEventArgs change)
     {
+        // A change of the card being edited is the editor's to notice first: its text is never replaced from outside, a bar
+        // asks (ClipboardFlyout.Edit.cs).
+        NoteEditorHistoryChange(change);
+
         // Every change may leave the shown list stale, also one applied to a card in place (that card does not move up), so
         // the list counts as not current until a load that starts after it.
         ViewModel.MarkHistoryChanged();
@@ -780,8 +786,21 @@ public sealed partial class ClipboardFlyout : Window
             await Task.Delay(80);
             if (IsOpen)
             {
-                var selected = (ItemsList.SelectedItem as ClipItemViewModel)?.Id;
+                // A card an edit was just saved into is the one to select (the owner's "Save only": back to the list with
+                // the edited card selected; ClipboardFlyout.Edit.cs), else the card the user had selected.
+                var savedEdit = pendingEditSelection;
+                var selected = savedEdit ?? (ItemsList.SelectedItem as ClipItemViewModel)?.Id;
                 await ViewModel.ReloadAsync();
+                if (savedEdit is not null && pendingEditSelection == savedEdit)
+                {
+                    pendingEditSelection = null;
+                    if (ViewModel.Items.All(i => i.Id != savedEdit))
+                    {
+                        // This tab does not list it (an edited Win+R command is no run): All does.
+                        _ = ShowSavedCardInAllAsync(savedEdit.Value);
+                    }
+                }
+
                 if (selected is { } id && ViewModel.Items.FirstOrDefault(i => i.Id == id) is { } again)
                 {
                     ItemsList.SelectedItem = again;
@@ -952,6 +971,14 @@ public sealed partial class ClipboardFlyout : Window
                 if (Selected is { } toView)
                 {
                     ViewCard(toView);
+                }
+
+                break;
+            case VirtualKey.F2:
+                // Edit: the selected card in the editor (the card menu's Edit; ClipboardFlyout.Edit.cs).
+                if (Selected is { } toEdit)
+                {
+                    EditCard(toEdit);
                 }
 
                 break;
@@ -1249,6 +1276,9 @@ public sealed partial class ClipboardFlyout : Window
         if (!args.InRecycleQueue && args.Item is ClipItemViewModel item)
         {
             item.EnsureThumbnail();
+
+            // Cards are made in many places (every tab's loader); a row being shown is the one moment they all pass.
+            MarkDraft(item);
         }
     }
 
@@ -1453,6 +1483,7 @@ public sealed partial class ClipboardFlyout : Window
 
         menu.Items.Add(MenuItem(UiText.Translate("Copy only"), "\uE8C8", null, () => _ = PasteItemAsync(item, plainText: false, paste: false)));
         AddViewItem(menu, item);
+        AddEditItem(menu, item);
         menu.Items.Add(MenuItem(item.IsPinned ? UiText.Translate("Unpin") : UiText.Translate("Pin"), item.IsPinned ? "\uE77A" : "\uE718", "Ctrl+P",
             () => _ = TogglePinAsync(item)));
 
@@ -1974,6 +2005,9 @@ public sealed partial class ClipboardFlyout : Window
         menu.Items.Add(MenuItem(pick.IsFolder ? UiText.Translate("Paste the folder") : UiText.Translate("Paste the file"), "\uE77F", "Enter", () => _ = PasteItemAsync(item, plainText: false)));
         menu.Items.Add(MenuItem(UiText.Translate("Paste the path as text"), "\uE8D2", "Shift+Enter", () => _ = PasteItemAsync(item, plainText: true)));
         menu.Items.Add(MenuItem(UiText.Translate("Copy only"), "\uE8C8", null, () => _ = PasteItemAsync(item, plainText: false, paste: false)));
+
+        // Its path, edited, becomes a file card of its own: nothing in Everything changes (ClipboardFlyout.Edit.cs).
+        AddEditItem(menu, item);
         menu.Items.Add(MenuItem(UiText.Translate("Pin (keep in history)"), "\uE718", "Ctrl+P", () => _ = TogglePinAsync(item)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(MenuItem(UiText.Translate("Open"), "\uE8E5", null, () => { Dismiss(false); OpenPath(pick.FullPath); }));

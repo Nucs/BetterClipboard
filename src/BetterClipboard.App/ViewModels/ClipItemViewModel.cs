@@ -20,7 +20,9 @@ namespace BetterClipboard.App.ViewModels;
 /// </summary>
 /// <remarks>
 /// Must be created and used on the UI thread (it creates XAML brushes and bitmaps). Per-kind visibility
-/// properties are computed once — the kind of an entry never changes.
+/// properties are computed once — the kind of a card never changes: an entry whose kind changes (an edit saved in place,
+/// CLAUDE.md §2.71; a Notepad++ tab whose text became a link) gets a new card (<see cref="FlyoutViewModel"/>'s reloads and
+/// in-place updates compare the kinds).
 /// </remarks>
 public sealed partial class ClipItemViewModel : ObservableObject
 {
@@ -397,6 +399,11 @@ public sealed partial class ClipItemViewModel : ObservableObject
         if (Entry.EditedUtc is { } edited && edited > Entry.LastUsedUtc)
         {
             parts.Add(UiText.Format($"edited {RelativeTimeFormatter.Format(edited, DateTimeOffset.UtcNow)}"));
+        }
+        else if (Entry.Origin == ClipOrigin.Edited)
+        {
+            // A card the editor saved as a card of its own (CLAUDE.md §2.71): its time is the save's, and it says it is an edit.
+            parts.Add(UiText.Translate("edited"));
         }
 
         if (Kind == ClipKind.Image && Entry.ImageWidth is > 0 && Entry.ImageHeight is > 0)

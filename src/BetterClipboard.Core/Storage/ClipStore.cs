@@ -870,9 +870,10 @@ public sealed partial class ClipStore
         }
 
         // Everything picks, shell commands and archived prompts are stored only when the user pastes, copies or keeps one
-        // in the panel: as explicit as a copy. So is a file opened in Notepad++ (as explicit as copying its path).
+        // in the panel: as explicit as a copy. So is a file opened in Notepad++ (as explicit as copying its path), and an edit
+        // saved from the panel's editor (ClipStore.Edits.cs) — the user typed it.
         if (capture.Origin is ClipOrigin.Captured or ClipOrigin.RunDialog or ClipOrigin.Everything or ClipOrigin.PowerShell or ClipOrigin.Cmd
-            or ClipOrigin.ClaudeCode or ClipOrigin.Codex or ClipOrigin.NotepadPlusPlusFile)
+            or ClipOrigin.ClaudeCode or ClipOrigin.Codex or ClipOrigin.NotepadPlusPlusFile or ClipOrigin.Edited)
         {
             using var untomb = Command(connection, "DELETE FROM deleted_hashes WHERE content_hash = $hash;");
             untomb.Parameters.AddWithValue("$hash", hash);

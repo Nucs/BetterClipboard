@@ -534,6 +534,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <FontIcon
                                 FontSize="12"
@@ -546,9 +547,20 @@
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="{x:Bind Caption, Mode=OneWay}"
                                 TextTrimming="CharacterEllipsis" />
+                            <!--
+                                An edit of this card left unsaved (a page with a pencil, E932, checked by rendering): Edit or F2
+                                brings it back (ClipItemViewModel.HasDraft, ClipboardFlyout.Edit.cs, CLAUDE.md §2.71).
+                            -->
+                            <FontIcon
+                                Grid.Column="2"
+                                FontSize="12"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                Glyph="&#xE932;"
+                                ToolTipService.ToolTip="{loc:Tr Text='Unsaved edit: Edit (F2) brings it back'}"
+                                Visibility="{x:Bind DraftVisibility, Mode=OneWay}" />
                             <!--  The icons of the groups this card is in (symbol-font text)  -->
                             <TextBlock
-                                Grid.Column="2"
+                                Grid.Column="3"
                                 VerticalAlignment="Center"
                                 FontFamily="{ThemeResource SymbolThemeFontFamily}"
                                 FontSize="12"
@@ -557,7 +569,7 @@
                                 ToolTipService.ToolTip="{x:Bind GroupBadgesTooltip, Mode=OneWay}"
                                 Visibility="{x:Bind GroupBadgesVisibility, Mode=OneWay}" />
                             <FontIcon
-                                Grid.Column="3"
+                                Grid.Column="4"
                                 FontSize="12"
                                 Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                 Glyph="&#xE842;"

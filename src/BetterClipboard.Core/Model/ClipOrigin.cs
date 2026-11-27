@@ -140,4 +140,20 @@ public enum ClipOrigin
     /// openings.
     /// </remarks>
     NotepadPlusPlusFile = 13,
+
+    /// <summary>
+    /// Text or a file list the user edited in the panel's editor and saved as a card of its own (CLAUDE.md §2.71): *Save as
+    /// copy*, or *Save* on a card another app keeps (a Notepad++ tab, a prompt, a command, a Win+R command, an Everything
+    /// pick), which is never changed in place so that app's later changes keep landing on the original.
+    /// </summary>
+    /// <remarks>
+    /// Saved through <see cref="Services.ClipHistoryService.SaveEditAsync"/>, never through the capture path, because it is
+    /// the most explicit action there is: an existing duplicate is bumped (the copy is that card), a tombstone is lifted,
+    /// and neither "pause capturing" nor ignored apps apply; the size limit and "Forget forever" do (the save is refused
+    /// and the editor says why). The copy keeps the original's source app, so it is listed in the original's tab — a
+    /// Notepad++ tab's edited copy in the Notepad++ tab — but carries no Win+R run time: an edited command was never run,
+    /// and running arbitrary text is one mistaken click from harm. Older versions read the number as an unknown origin
+    /// and treat the card like a copy.
+    /// </remarks>
+    Edited = 14,
 }
