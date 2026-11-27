@@ -405,6 +405,33 @@
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.AlwaysOpenInAll, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <!--
+                  Titles users give cards (CLAUDE.md §2.73; the card menu's Title…, or Ctrl+T): the owner's "Titles are bold
+                  (checkable in config among other things such as the defaults offered)". The list and the second check box are
+                  what the title dialog starts with for a card's first title; a card that has one opens with its own. The start of
+                  the row is the default (the owner, 2026-11-27). E8AC = a text field with a caret, the menu item's own (Rename,
+                  checked by rendering).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text=&quot;A title you give a card (its menu's Title…, or Ctrl+T) shows in its first row or on a line of its own. The title dialog starts a new title at the place picked here.&quot;}"
+                    Glyph="&#xE8AC;"
+                    Header="{loc:Tr Text='Card titles'}"
+                    Keywords="{loc:Tr Text='title, name, label, heading, bold, rename, caption'}">
+                    <ComboBox
+                        MinWidth="200"
+                        AutomationProperties.Name="{loc:Tr Text='Where a new title goes'}"
+                        SelectedIndex="{x:Bind ViewModel.CardTitlePlaceIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="{loc:Tr Text='At the start of the first row'}" />
+                        <ComboBoxItem Content="{loc:Tr Text='At the end of the first row'}" />
+                        <ComboBoxItem Content="{loc:Tr Text='On a second line'}" />
+                    </ComboBox>
+                    <controls:SettingsCard.Footer>
+                        <StackPanel Spacing="2">
+                            <CheckBox Content="{loc:Tr Text='Bold titles'}" IsChecked="{x:Bind ViewModel.BoldCardTitles, Mode=TwoWay}" />
+                            <CheckBox Content="{loc:Tr Text='New titles show instead of the app the copy came from'}" IsChecked="{x:Bind ViewModel.CardTitleHidesSource, Mode=TwoWay}" />
+                        </StackPanel>
+                    </controls:SettingsCard.Footer>
+                </controls:SettingsCard>
+                <!--
                   How many lines of its text each card shows (AppSettings.LinesPerCard, CLAUDE.md §2.57): the owner's request of
                   2026-11-20, "make the number of lines per card configurable 1-40". Applied to the panel at once, also while it
                   shows. Next to the header's buttons: both are how the panel looks. E8E4 = three lines of text (AlignLeft,

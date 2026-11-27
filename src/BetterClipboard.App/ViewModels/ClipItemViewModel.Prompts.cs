@@ -77,20 +77,22 @@ public sealed partial class ClipItemViewModel
     }
 
     /// <summary>
-    /// "Claude Code · BetterClipboard · 5 min ago · sent 3 times · 1 image": the agent, the project folder of the last send,
-    /// when, how often, and the images it carried (archived as a count only).
+    /// The pieces of "Claude Code · BetterClipboard · 5 min ago · sent 3 times · 1 image": the agent and the project folder of
+    /// the last send (where it came from), when, how often, and the images it carried (archived as a count only). Joined into
+    /// one line by <see cref="CardCaption.Compose(CardTitle?, IReadOnlyList{string}, IReadOnlyList{string})"/>, which in a
+    /// right-to-left language reads from the agent's name, at the right.
     /// </summary>
     /// <param name="prompt">The archive row.</param>
-    /// <returns>The caption.</returns>
-    private static string PromptCaption(PromptSummary prompt)
+    /// <returns>The agent and project (where it came from), and the rest.</returns>
+    private static (IReadOnlyList<string> Source, IReadOnlyList<string> Others) PromptCaptionParts(PromptSummary prompt)
     {
-        var parts = new List<string>(5) { PromptAgents.NameOf(prompt.Agent) };
+        var source = new List<string>(2) { PromptAgents.NameOf(prompt.Agent) };
         if (ProjectName(prompt.Project) is { } project)
         {
-            parts.Add(project);
+            source.Add(project);
         }
 
-        parts.Add(RelativeTimeFormatter.Format(prompt.LastSentUtc, DateTimeOffset.UtcNow));
+        var parts = new List<string>(3) { RelativeTimeFormatter.Format(prompt.LastSentUtc, DateTimeOffset.UtcNow) };
         if (prompt.Sends > 1)
         {
             parts.Add(UiText.Plural(prompt.Sends, $"sent once", $"sent {prompt.Sends:N0} times"));
@@ -101,8 +103,7 @@ public sealed partial class ClipItemViewModel
             parts.Add(UiText.Plural(prompt.ImageCount, $"{prompt.ImageCount:N0} image", $"{prompt.ImageCount:N0} images"));
         }
 
-        // One line of pieces: in a right-to-left language it reads from the agent's name, at the right.
-        return UiText.JoinLine(" · ", parts);
+        return (source, parts);
     }
 
     /// <summary>The last folder of a project path ("BetterClipboard" for <c>K:\source\BetterClipboard</c>), or <see langword="null"/>.</summary>

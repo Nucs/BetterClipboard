@@ -1,0 +1,130 @@
+using BetterClipboard.Core.Model;
+using Microsoft.Data.Sqlite;
+
+namespace BetterClipboard.Core.Storage;
+
+/// <summary>
+/// The store's part for the titles users give cards (CLAUDE.md §2.73): <c>clips.title</c>, <c>clips.title_place</c> and
+/// <c>clips.title_hides_source</c>, and the partial index a search uses to find titled cards.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Additive and unversioned</b>, like the groups' column: added at every <see cref="Initialize"/> when missing, so an older
+/// build still opens the file, ignores the columns, and keeps a title on a row it bumps (its <c>UPDATE</c>s name the columns
+/// they change). <c>NULL</c> text = no title; the place and the flag mean nothing without one.
+/// </para>
+/// <para>
+/// <b>What keeps a title.</b> A live copy of the same content bumps the card and keeps it; an edit saved in place keeps it; an
+/// edit saved as a new card gives the copy the original's title, as it gives the pin and the groups; an edit that turned the
+/// text into another card's keeps that card's title, or hands it the edited card's when it has none
+/// (<c>ClipStore.Edits.cs</c>). Deleting or forgetting the card removes it with the card. Setting a title never moves the card
+/// in the list: naming a card is not using it.
+/// </para>
+/// <para>
+/// <b>Search.</b> A search finds a card by its text or by its title (<see cref="TitledIds"/>), each with the search box's
+/// toggles: every word in the text, or every word in the title (a card with one word in each is not a match).
+/// </para>
+/// </remarks>
+public sealed partial class ClipStore
+{
+    /// <summary>
+    /// Name of the per-query SQL function that runs the search's matcher on a title (see
+    /// <see cref="Query(ClipQuery, CancellationToken)"/>). Prefixed so it can never shadow a SQLite built-in.
+    /// </summary>
+    private const string TitleMatchFunction = "bc_title_match";
+
+    /// <summary>The title columns and their types, in the order <see cref="EnsureTitleColumns"/> adds them.</summary>
+    private static readonly (string Name, string Type)[] TitleColumns =
+    [
+        ("title", "TEXT"), ("title_place", "INTEGER"), ("title_hides_source", "INTEGER"),
+    ];
+
+    /// <summary>
+    /// The SQL subquery of a search's titled cards whose title matches: <see cref="TitleMatchFunction"/> over the titled
+    /// cards alone, which the partial index <c>ix_clips_title</c> lists without reading a row. Uncorrelated, so SQLite runs it
+    /// once per query.
+    /// </summary>
+    private static readonly string TitledIds =
+        $"SELECT t.id FROM clips t WHERE t.title IS NOT NULL AND {TitleMatchFunction}(t.title)";
+
+    /// <summary>The SQL condition over the outer <c>clips c</c> of a search: the card is one of <see cref="TitledIds"/>.</summary>
+    private static readonly string TitledSet = $"c.id IN ({TitledIds})";
+
+    /// <summary>
+    /// Gives a card a title, changes it, or takes it away. The card's place in the list (<c>last_used_utc</c>) is not touched.
+    /// </summary>
+    /// <param name="id">The card.</param>
+    /// <param name="title">The title (its text normalized again here, whatever the caller did), or <see langword="null"/> to take the title away.</param>
+    /// <returns>The card as it is now; <see langword="null"/> when it is gone (deleted meanwhile).</returns>
+    /// <exception cref="SqliteException">The write failed (disk full, lock timeout).</exception>
+    public ClipEntry? SetTitle(long id, CardTitle? title)
+    {
+        // A text that normalizes to nothing is no title: the card's title is taken away rather than stored blank.
+        string? text = CardTitles.Normalize(title?.Text);
+        using var connection = Open();
+        using var command = Command(connection,
+            "UPDATE clips SET title = $title, title_place = $place, title_hides_source = $hides WHERE id = $id;");
+        command.Parameters.AddWithValue("$title", (object?)text ?? DBNull.Value);
+        command.Parameters.AddWithValue("$place", text is null ? DBNull.Value : (int)title!.Place);
+        command.Parameters.AddWithValue("$hides", text is null ? DBNull.Value : title!.HidesSource ? 1 : 0);
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteNonQuery() > 0 ? GetEntry(connection, id) : null;
+    }
+
+    /// <summary>
+    /// Adds the nullable title columns of <c>clips</c> and the partial index of titled cards when missing (see the class
+    /// remarks). Existing rows start without a title, which is the truth for every row of a store from before.
+    /// </summary>
+    /// <remarks>
+    /// Idempotent. Runs inside the caller's migration transaction; nullable columns without defaults are metadata-only changes,
+    /// and the partial index covers only titled rows, so both are instant on any history size.
+    /// </remarks>
+    /// <param name="connection">Open connection inside the migration transaction.</param>
+    /// <exception cref="SqliteException">The schema could not be read or altered (lock timeout, disk full); the migration transaction rolls back.</exception>
+    private static void EnsureTitleColumns(SqliteConnection connection)
+    {
+        foreach (var (name, type) in TitleColumns)
+        {
+            using (var columns = Command(connection, "SELECT 1 FROM pragma_table_info('clips') WHERE name = $name;"))
+            {
+                columns.Parameters.AddWithValue("$name", name);
+                if (columns.ExecuteScalar() is not null)
+                {
+                    continue;
+                }
+            }
+
+            // Names and types come from the fixed list above, never from input: safe to splice.
+            Execute(connection, $"ALTER TABLE clips ADD COLUMN {name} {type};");
+        }
+
+        // Covering for the search's title subquery (TitledSet): the titles and their row ids, without reading a row, which
+        // would mean walking a long text's and a thumbnail's overflow pages to reach columns added after them.
+        Execute(connection, "CREATE INDEX IF NOT EXISTS ix_clips_title ON clips (title) WHERE title IS NOT NULL;");
+    }
+
+    /// <summary>
+    /// Gives a card the title of another, unless it has one of its own: an edit saved as a new card (the copy takes the
+    /// original's), and an edit that turned a card's text into another card's (that card takes the edited card's).
+    /// </summary>
+    /// <param name="connection">Open connection inside the caller's transaction.</param>
+    /// <param name="targetId">The card that may take the title.</param>
+    /// <param name="sourceId">The card whose title it takes.</param>
+    /// <returns>Whether the target took a title.</returns>
+    /// <exception cref="SqliteException">The write failed.</exception>
+    private static bool AdoptTitle(SqliteConnection connection, long targetId, long sourceId)
+    {
+        using var command = Command(connection,
+            """
+            UPDATE clips SET
+                title = (SELECT s.title FROM clips s WHERE s.id = $source),
+                title_place = (SELECT s.title_place FROM clips s WHERE s.id = $source),
+                title_hides_source = (SELECT s.title_hides_source FROM clips s WHERE s.id = $source)
+            WHERE id = $target AND title IS NULL
+              AND EXISTS (SELECT 1 FROM clips s WHERE s.id = $source AND s.title IS NOT NULL);
+            """);
+        command.Parameters.AddWithValue("$target", targetId);
+        command.Parameters.AddWithValue("$source", sourceId);
+        return command.ExecuteNonQuery() > 0;
+    }
+}

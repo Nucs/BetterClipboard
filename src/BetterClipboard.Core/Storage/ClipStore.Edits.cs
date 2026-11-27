@@ -20,7 +20,7 @@ internal sealed record EditWrite(ClipEditOutcome Outcome, bool IsNew, bool Group
 /// <remarks>
 /// <para>
 /// <b>In place</b> keeps everything that is the card's rather than its text's — its id, its place in the list
-/// (<c>last_used_utc</c>), its use count, pin, groups, source and first-copied time — and replaces the text and its
+/// (<c>last_used_utc</c>), its use count, pin, groups, title, source and first-copied time — and replaces the text and its
 /// derivatives: kind (a formatted copy saved as plain text becomes text; a text edited into a URL becomes a link), preview,
 /// search text, hash, path count, size and formats; <c>edited_utc</c> is set, which the card's caption shows. The replaced
 /// text is tombstoned like a deleted card's: Windows' own clipboard history still holds it and is imported at every start,
@@ -30,7 +30,8 @@ internal sealed record EditWrite(ClipEditOutcome Outcome, bool IsNew, bool Group
 /// <para>
 /// <b>A new card</b> goes through <see cref="UpsertCore"/> with <see cref="ClipOrigin.Edited"/>: a card holding exactly the
 /// edited text already is moved up instead (it is that card), a tombstone is lifted. It joins the original's groups and
-/// takes its pin, so it shows where the user edited it — a group view, the Pinned tab.
+/// takes its pin, so it shows where the user edited it — a group view, the Pinned tab — and its title (CLAUDE.md §2.73) when
+/// it has none of its own.
 /// </para>
 /// </remarks>
 public sealed partial class ClipStore
@@ -49,8 +50,9 @@ public sealed partial class ClipStore
 
     /// <summary>
     /// Replaces a card's text in place (see the class remarks), or — when another card holds exactly the edited text
-    /// already — merges the card into that one: it takes the edited card's pin and groups and the later of the two places,
-    /// and the edited card goes. Either way the replaced text is tombstoned. One transaction.
+    /// already — merges the card into that one: it takes the edited card's pin and groups, its title when it has none of its
+    /// own, and the later of the two places, and the edited card goes. Either way the replaced text is tombstoned. One
+    /// transaction.
     /// </summary>
     /// <param name="id">The edited card.</param>
     /// <param name="capture">The edited content (<see cref="ClipOrigin.Edited"/>; its time is the edit's).</param>
@@ -138,6 +140,10 @@ public sealed partial class ClipStore
                 groupsMoved = groups.ExecuteNonQuery();
             }
 
+            // The user's title goes with the card too (ClipStore.Titles.cs), unless the card that holds the text has a title
+            // of its own, which the user gave that card on purpose.
+            AdoptTitle(connection, other, id);
+
             using (var delete = Command(connection, "DELETE FROM clips WHERE id = $id;"))
             {
                 delete.Parameters.AddWithValue("$id", id);
@@ -197,7 +203,8 @@ public sealed partial class ClipStore
 
     /// <summary>
     /// Stores an edit as a new card (see the class remarks): a card holding exactly that text already is moved up instead.
-    /// The card that holds the edit is marked as edited, and takes the original's pin and joins its groups. One transaction.
+    /// The card that holds the edit is marked as edited, and takes the original's pin, joins its groups, and takes its title
+    /// when it has none of its own. One transaction.
     /// </summary>
     /// <param name="capture">The edited content (<see cref="ClipOrigin.Edited"/>, the original's source app and title).</param>
     /// <param name="classified">Its classification.</param>
@@ -239,6 +246,9 @@ public sealed partial class ClipStore
                 pin.Parameters.AddWithValue("$original", original);
                 pin.ExecuteNonQuery();
             }
+
+            // The copy is named like the card it was edited from (a card that held the text already keeps a title of its own).
+            AdoptTitle(connection, copyId, original);
 
             using var groups = Command(connection,
                 "INSERT OR IGNORE INTO clip_groups (clip_id, group_id, added_utc) SELECT $copy, group_id, $when FROM clip_groups WHERE clip_id = $original;");

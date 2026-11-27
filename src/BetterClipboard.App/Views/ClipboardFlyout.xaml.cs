@@ -986,6 +986,10 @@ public sealed partial class ClipboardFlyout : Window
                 }
 
                 break;
+            case VirtualKey.T when ctrl:
+                // Title: the selected card's title dialog (the card menu's Title…; ClipboardFlyout.Title.cs).
+                TitleSelectedCard();
+                break;
 
             // The search box's toggles, with Visual Studio's keys. They never take focus, so this is their keyboard
             // route. Not VS Code's Alt+R for the pattern: GPU overlays (NVIDIA, AMD) own Alt+R globally (see the XAML).
@@ -1504,6 +1508,7 @@ public sealed partial class ClipboardFlyout : Window
 
         menu.Items.Add(MenuItem(UiText.Translate("Copy only"), "\uE8C8", null, () => _ = PasteItemAsync(item, plainText: false, paste: false)));
         AddViewItem(menu, item);
+        AddTitleItem(menu, item);
         AddEditItem(menu, item);
         menu.Items.Add(MenuItem(item.IsPinned ? UiText.Translate("Unpin") : UiText.Translate("Pin"), item.IsPinned ? "\uE77A" : "\uE718", "Ctrl+P",
             () => _ = TogglePinAsync(item)));
@@ -2028,6 +2033,7 @@ public sealed partial class ClipboardFlyout : Window
         menu.Items.Add(MenuItem(UiText.Translate("Copy only"), "\uE8C8", null, () => _ = PasteItemAsync(item, plainText: false, paste: false)));
 
         // Its path, edited, becomes a file card of its own: nothing in Everything changes (ClipboardFlyout.Edit.cs).
+        AddTitleItem(menu, item);
         AddEditItem(menu, item);
         menu.Items.Add(MenuItem(UiText.Translate("Pin (keep in history)"), "\uE718", "Ctrl+P", () => _ = TogglePinAsync(item)));
         menu.Items.Add(new MenuFlyoutSeparator());

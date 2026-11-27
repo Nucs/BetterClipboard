@@ -88,6 +88,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
         this.controller = controller;
         ApplySavedSearchOptions();
         ApplyLinesPerCard(controller.Settings.Current.LinesPerCard);
+        ApplyCardTitles(controller.Settings.Current.BoldCardTitles);
     }
 
     /// <summary>
@@ -120,6 +121,22 @@ public sealed partial class FlyoutViewModel : ObservableObject
             {
                 item.ApplyCardLines(kept);
             }
+        }
+    }
+
+    /// <summary>
+    /// Draws every card's title bold or not (Settings › Panel › Card titles, CLAUDE.md §2.73): the cards made from now on
+    /// (<see cref="ClipItemViewModel.DefaultTitlesBold"/>) and the ones listed now, in place. UI thread only. Idempotent: a card
+    /// already drawn that way raises nothing, so the settings change that calls this for an unrelated setting costs one pass
+    /// over the listed cards.
+    /// </summary>
+    /// <param name="bold">Whether titles are bold (<see cref="Core.Settings.AppSettings.BoldCardTitles"/>).</param>
+    public void ApplyCardTitles(bool bold)
+    {
+        ClipItemViewModel.DefaultTitlesBold = bold;
+        foreach (var item in Items)
+        {
+            item.ApplyTitlesBold(bold);
         }
     }
 

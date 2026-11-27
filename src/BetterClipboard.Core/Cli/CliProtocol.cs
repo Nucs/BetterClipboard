@@ -272,6 +272,12 @@ public sealed record CliItem
     public DateTimeOffset? Edited { get; init; }
 
     /// <summary>
+    /// The title the user gave the item in the panel (its menu's <i>Title…</i>, CLAUDE.md §2.73); omitted when it has none.
+    /// The words only: where the panel shows it is the panel's business.
+    /// </summary>
+    public string? Title { get; init; }
+
+    /// <summary>
     /// The file a picture was read from (a screenshot ShareX, Snipping Tool or Win+PrtScn saved) with its details as they were
     /// when read; omitted when no file is known. The file may have been moved or deleted since.
     /// </summary>

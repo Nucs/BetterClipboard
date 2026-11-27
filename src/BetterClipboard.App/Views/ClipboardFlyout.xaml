@@ -17,6 +17,7 @@
     xmlns:loc="using:BetterClipboard.App.Localization"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:views="using:BetterClipboard.App.Views"
     xmlns:vm="using:BetterClipboard.App.ViewModels"
     mc:Ignorable="d">
 
@@ -26,6 +27,72 @@
         Background="Transparent"
         PreviewKeyDown="Root_PreviewKeyDown"
         RowSpacing="8">
+        <Grid.Resources>
+            <!--
+                The title dialog's live preview (ClipboardFlyout.Title.cs, CLAUDE.md §2.73): the card's first rows as they will
+                look, drawn with the card template's own pieces. A template rather than code, so its colors are theme resources
+                and follow the panel's theme (the flyout takes its target's theme), where a brush looked up in code would follow
+                Windows' instead.
+            -->
+            <DataTemplate x:Key="TitlePreviewTemplate" x:DataType="vm:TitlePreviewViewModel">
+                <Border
+                    Padding="12,9,12,10"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6">
+                    <StackPanel Spacing="6">
+                        <Grid ColumnSpacing="6">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                Glyph="{x:Bind Card.KindGlyph}" />
+                            <TextBlock
+                                Grid.Column="1"
+                                views:CaptionInlines.Line="{x:Bind Line, Mode=OneWay}"
+                                views:CaptionInlines.TitleWeight="{x:Bind Card.TitleWeight}"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Tag="{ThemeResource TextFillColorPrimaryBrush}"
+                                TextTrimming="CharacterEllipsis" />
+                            <TextBlock
+                                Grid.Row="1"
+                                Grid.ColumnSpan="2"
+                                Margin="0,3,0,0"
+                                FontSize="13"
+                                FontWeight="{x:Bind Card.TitleWeight}"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                MaxLines="1"
+                                Text="{x:Bind Line.SecondLine, Mode=OneWay}"
+                                TextReadingOrder="DetectFromContent"
+                                TextTrimming="CharacterEllipsis"
+                                Visibility="{x:Bind SecondLineVisibility, Mode=OneWay}" />
+                        </Grid>
+                        <TextBlock
+                            FontFamily="{x:Bind BodyFont}"
+                            FontSize="13.5"
+                            MaxLines="1"
+                            Text="{x:Bind BodyText}"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind BodyVisibility}" />
+                        <Image
+                            MaxHeight="48"
+                            HorizontalAlignment="Left"
+                            Source="{x:Bind Card.Thumbnail, Mode=OneWay}"
+                            Stretch="Uniform"
+                            Visibility="{x:Bind Card.ImageVisibility}" />
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+        </Grid.Resources>
         <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="GroupsColumn" Width="0" />
             <ColumnDefinition Width="*" />
@@ -522,13 +589,17 @@
             </ListView.ItemContainerTransitions>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="vm:ClipItemViewModel">
-                    <Grid AutomationProperties.Name="{x:Bind AutomationName}" RowSpacing="6">
+                    <Grid AutomationProperties.Name="{x:Bind AutomationName, Mode=OneWay}" RowSpacing="6">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <Grid ColumnSpacing="6">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -541,11 +612,21 @@
                                 Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                 Glyph="{x:Bind KindGlyph}"
                                 ToolTipService.ToolTip="{x:Bind KindLabel}" />
+                            <!--
+                                The first row: source app · time · details, and the title the user gave the card at its start
+                                or its end (ClipItemViewModel.Line, CLAUDE.md §2.73). Runs of one text block, so the title can
+                                be bold and in the primary color while the row stays one line of text, laid out right to left
+                                as a whole in a right-to-left language and cut with … at its end. CaptionInlines makes the runs
+                                in code: runs bound with x:Bind here ended the app at the first card (its remarks). Tag carries
+                                the title's color as a theme resource, so it follows the panel's own theme.
+                            -->
                             <TextBlock
                                 Grid.Column="1"
+                                views:CaptionInlines.Line="{x:Bind Line, Mode=OneWay}"
+                                views:CaptionInlines.TitleWeight="{x:Bind TitleWeight, Mode=OneWay}"
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="{x:Bind Caption, Mode=OneWay}"
+                                Tag="{ThemeResource TextFillColorPrimaryBrush}"
                                 TextTrimming="CharacterEllipsis" />
                             <!--
                                 An edit of this card left unsaved (a page with a pencil, E932, checked by rendering): Edit or F2
@@ -575,6 +656,24 @@
                                 Glyph="&#xE842;"
                                 ToolTipService.ToolTip="{loc:Tr Text='Pinned'}"
                                 Visibility="{x:Bind PinVisibility, Mode=OneWay}" />
+                            <!--
+                                The title on a line of its own, under the first row and above the copied text (the owner's
+                                "2nd line (below 1st row of the card not clipboard text)", CLAUDE.md §2.73). Collapsed, its
+                                row takes no room: the header grid has no row spacing. It reads its direction from its first
+                                letter, so a Hebrew title in an English panel starts at its right.
+                            -->
+                            <TextBlock
+                                Grid.Row="1"
+                                Grid.ColumnSpan="5"
+                                Margin="0,3,0,0"
+                                FontSize="13"
+                                FontWeight="{x:Bind TitleWeight, Mode=OneWay}"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                MaxLines="1"
+                                Text="{x:Bind Line.SecondLine, Mode=OneWay}"
+                                TextReadingOrder="DetectFromContent"
+                                TextTrimming="CharacterEllipsis"
+                                Visibility="{x:Bind SecondLineVisibility, Mode=OneWay}" />
                         </Grid>
 
                         <!--

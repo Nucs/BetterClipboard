@@ -1695,13 +1695,14 @@ public sealed partial class AppController
 
             // Idempotent too: the header's buttons follow Settings › Buttons in the panel, the pin its state, and a pinned
             // panel starts or stops following the window in front (ClipboardFlyout.KeepOpen.cs). The cards show the lines
-            // Settings › Lines per card asks for, also while the panel shows (ClipboardFlyout.TextPreview.cs). Always open in
-            // All, turned on while the panel is closed, sends it back to All at once (ClipboardFlyout.Navigation.cs). A panel
-            // not built yet reads all three when it is.
+            // Settings › Lines per card asks for, and draw their titles bold or not as Settings › Card titles says, also while
+            // the panel shows (ClipboardFlyout.TextPreview.cs). Always open in All, turned on while the panel is closed, sends
+            // it back to All at once (ClipboardFlyout.Navigation.cs). A panel not built yet reads them all when it is.
             if (!exiting)
             {
                 flyout?.ApplyHeaderButtons();
                 flyout?.ApplyCardLines();
+                flyout?.ApplyCardTitles();
                 flyout?.ApplyAlwaysOpenInAll();
             }
         });

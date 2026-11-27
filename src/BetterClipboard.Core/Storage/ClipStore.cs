@@ -150,6 +150,12 @@ public sealed record GroupRemoval(bool Removed, bool RetentionReset);
 /// the columns existed fills rows through <see cref="SetSourceFile"/>, which never replaces a file a row already has.
 /// </para>
 /// <para>
+/// <b>Card titles.</b> <c>clips.title</c>, <c>title_place</c> and <c>title_hides_source</c> keep the title a user gave a card
+/// (<see cref="ClipEntry.Title"/>, CLAUDE.md §2.73), with a partial index of titled cards that a search reads to find a card by
+/// its title. Added idempotently like the groups' column (<c>ClipStore.Titles.cs</c>); an older build ignores them, and a row
+/// it bumps keeps them.
+/// </para>
+/// <para>
 /// <b>Threading.</b> Every public method opens its own pooled connection, so the store may be used from
 /// any thread. WAL journaling lets the UI read while the history worker writes. Writers are expected to
 /// be serialized by <see cref="Services.ClipHistoryService"/>; concurrent writers are still correct
@@ -195,7 +201,8 @@ public sealed partial class ClipStore
         "c.image_height, (c.thumbnail IS NOT NULL) AS has_thumbnail, " +
         "(SELECT group_concat(cg.group_id) FROM clip_groups cg WHERE cg.clip_id = c.id) AS group_ids, " +
         "coalesce(c.path_count, 0) AS path_count, c.run_last_utc, c.source_title, c.edited_utc, " +
-        "c.file_path, c.file_size, c.file_created_utc, c.file_modified_utc, c.file_format";
+        "c.file_path, c.file_size, c.file_created_utc, c.file_modified_utc, c.file_format, " +
+        "c.title, c.title_place, c.title_hides_source";
 
     /// <summary>
     /// <c>meta</c> flag of the path verdicts' rules (see <see cref="BackfillPathCounts"/>): a new
@@ -441,6 +448,7 @@ public sealed partial class ClipStore
         EnsureSourceTitleAndEditedColumns(connection);
         EnsureTrackedDocumentsSchema(connection);
         EnsureSourceFileColumns(connection);
+        EnsureTitleColumns(connection);
         transaction.Commit();
         ApplyDataFixups(connection);
         BackfillPathCounts(connection);
@@ -1037,6 +1045,12 @@ public sealed partial class ClipStore
     /// The function is registered on this query's own connection — Microsoft.Data.Sqlite drops it when the connection
     /// goes back to the pool (verified), so no other query can call a stale matcher. The token is honored inside that
     /// function only; the classic search is a single index lookup with nothing worth stopping.
+    /// <para>
+    /// A search also finds a card by its title (CLAUDE.md §2.73): every word in the text, or every word in the title, each
+    /// tested with the toggles (the classic search's words without them). The titled cards are read through their partial
+    /// index, never by scanning the table, and join the index's hits in one list of row ids, so the classic search still
+    /// starts from the index.
+    /// </para>
     /// </remarks>
     /// <param name="query">Search text and toggles, filter, ordering and paging.</param>
     /// <param name="cancellationToken">Stops a toggled search at the next entry it would test (e.g. superseded while typing).</param>
@@ -1052,6 +1066,10 @@ public sealed partial class ClipStore
 
         // Compiled before the connection opens: a pattern that does not parse fails here, never halfway into a scan.
         var matcher = query.SearchOptions == SearchOptions.None ? null : SearchMatcher.Create(query.SearchText, query.SearchOptions);
+
+        // A search also finds a card by the title the user gave it (CLAUDE.md §2.73), word for word like its text, with the
+        // same toggles (without toggles, the classic search's words): compiled here for the same reason.
+        var titleMatcher = matcher ?? SearchMatcher.Create(query.SearchText, SearchOptions.None);
         using var connection = Open();
         using var command = connection.CreateCommand();
         var sql = new StringBuilder($"SELECT {EntryColumns} FROM clips c");
@@ -1063,13 +1081,19 @@ public sealed partial class ClipStore
             : SearchQueryBuilder.BuildPrefilter(query.SearchText, query.SearchOptions);
         if (fts is not null)
         {
-            predicates.Add("c.id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH $fts)");
+            // The index's hits and the titled cards whose title matches: one list of row ids that still drives the query (a
+            // compound subquery inside one IN, so SQLite never falls back to scanning every row because of an OR).
+            predicates.Add(titleMatcher is null
+                ? "c.id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH $fts)"
+                : $"c.id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH $fts UNION {TitledIds})");
             command.Parameters.AddWithValue("$fts", fts);
         }
 
+        // The text's other checks (short words, then the matcher, below): a card whose title matches needs none of them.
+        var textChecks = new List<string>();
         for (int i = 0; i < likes.Count; i++)
         {
-            predicates.Add($"c.search_text LIKE $like{i} ESCAPE '{SearchQueryBuilder.LikeEscape}'");
+            textChecks.Add($"c.search_text LIKE $like{i} ESCAPE '{SearchQueryBuilder.LikeEscape}'");
             command.Parameters.AddWithValue($"$like{i}", likes[i]);
         }
 
@@ -1116,7 +1140,35 @@ public sealed partial class ClipStore
                     throw;
                 }
             });
-            predicates.Add($"{SearchMatchFunction}(c.search_text)");
+            textChecks.Add($"{SearchMatchFunction}(c.search_text)");
+        }
+
+        if (titleMatcher is not null)
+        {
+            connection.CreateFunction<string?, bool>(TitleMatchFunction, title =>
+            {
+                try
+                {
+                    return titleMatcher.IsMatch(title, cancellationToken);
+                }
+                catch (Exception ex) when (ex is OperationCanceledException or SearchTooSlowException)
+                {
+                    // As for the text above: SQLite would carry only the message back.
+                    matchFailure = ex;
+                    throw;
+                }
+            });
+
+            // Every word in the text (the index above, these checks), or every word in the title: (F ∪ T) ∧ (C ∨ T) is F ∧ C
+            // or T. With nothing but long words the index's list above is the whole test.
+            if (textChecks.Count > 0)
+            {
+                predicates.Add($"(({string.Join(" AND ", textChecks)}) OR {TitledSet})");
+            }
+        }
+        else
+        {
+            predicates.AddRange(textChecks);
         }
 
         if (predicates.Count > 0)
@@ -2793,6 +2845,13 @@ public sealed partial class ClipStore
             reader.IsDBNull(23) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(23)),
             reader.IsDBNull(24) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(24)),
             reader.IsDBNull(25) ? null : reader.GetString(25)),
+
+        // The title the user gave the card (ClipStore.Titles.cs): normalized as it is read, so a hand-edited value can never
+        // reach the card as something the title dialog would not have stored.
+        Title = CardTitles.FromStore(
+            reader.IsDBNull(26) ? null : reader.GetString(26),
+            reader.IsDBNull(27) ? null : reader.GetInt64(27),
+            reader.IsDBNull(28) ? null : reader.GetInt64(28)),
     };
 
     /// <summary>Parses <c>group_concat</c>'s comma list (unspecified order) into ascending ids.</summary>

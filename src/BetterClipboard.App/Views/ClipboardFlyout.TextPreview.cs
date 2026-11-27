@@ -302,6 +302,12 @@ public sealed partial class ClipboardFlyout
     public void ApplyCardLines() => ViewModel.ApplyLinesPerCard(controller.Settings.Current.LinesPerCard);
 
     /// <summary>
+    /// Draws the cards' titles bold or not as Settings › Panel › Card titles says (CLAUDE.md §2.73), also while the panel
+    /// shows: called after every settings change; nothing changes for a card already drawn that way.
+    /// </summary>
+    public void ApplyCardTitles() => ViewModel.ApplyCardTitles(controller.Settings.Current.BoldCardTitles);
+
+    /// <summary>
     /// The card's text block (its <c>MaxLines</c> is the card's line count) trimmed or stopped trimming its text: the card's
     /// cut-off state follows. A change of the line count lays the block out again, which raises this too.
     /// </summary>

@@ -539,6 +539,10 @@ public sealed partial class ClipboardFlyout
                 }
 
                 break;
+            case VirtualKey.T when ctrl:
+                // The title dialog takes the keyboard itself when it opens: its title is typed (ClipboardFlyout.Title.cs).
+                TitleSelectedCard();
+                break;
             case VirtualKey.C when altOnly:
                 ViewModel.MatchCase = !ViewModel.MatchCase;
                 break;

@@ -185,6 +185,12 @@ public sealed record AppSettings
     public const string DefaultTab = nameof(Storage.ClipFilter.All);
 
     /// <summary>
+    /// Where the title dialog puts a card's title until the user picks another default (<see cref="CardTitlePlace"/>): the
+    /// start of the card's first row, the owner's choice (2026-11-27, "start of the row is default").
+    /// </summary>
+    public const string DefaultCardTitlePlace = nameof(Model.TitlePlace.Start);
+
+    /// <summary>
     /// The settings file format this build writes (<see cref="SchemaVersion"/>): 2 since 2026-11-20, when the retention
     /// defaults changed and files from before move to the new ones once (<see cref="Normalize"/>).
     /// </summary>
@@ -569,6 +575,45 @@ public sealed record AppSettings
     /// </para>
     /// </remarks>
     public bool AlwaysOpenInAll { get; init; }
+
+    /// <summary>
+    /// Whether the titles users give cards are drawn bold (Settings › Panel › Card titles; on by default). Off, a title keeps
+    /// the normal weight and still reads in the primary text color, apart from the gray of the rest of the card's first row.
+    /// </summary>
+    /// <remarks>
+    /// The owner's request (2026-11-27, CLAUDE.md §2.73): "Titles are bold (checkable in config among other things such as
+    /// the defaults offered)". Applies to every card at once, also while the panel shows; each card's own title keeps its
+    /// place and whether it hides the source (<see cref="Model.CardTitle"/>), which the title dialog sets. Footgun: a version
+    /// from before this member drops it when it saves the file, and titles are bold again.
+    /// </remarks>
+    public bool BoldCardTitles { get; init; } = true;
+
+    /// <summary>
+    /// Where the title dialog offers to put a card's title when the card has none yet (Settings › Panel › Card titles): the
+    /// name of a <see cref="Model.TitlePlace"/>, <see cref="DefaultCardTitlePlace"/> until the user picks another. A card that
+    /// has a title opens the dialog with its own place.
+    /// </summary>
+    /// <remarks>
+    /// A name read leniently (<see cref="Model.CardTitles.ParsePlace"/>), for the reason <see cref="LastTab"/> gives: an enum
+    /// written by name would make the whole file unreadable for a version that does not know a later member. An unknown
+    /// name only costs the default. Footgun: a version from before this member drops it when it saves the file.
+    /// </remarks>
+    public string CardTitlePlace { get; init; } = DefaultCardTitlePlace;
+
+    /// <summary>
+    /// <see cref="CardTitlePlace"/> as a place: what the title dialog offers first. Derived, so it is never written to the file.
+    /// </summary>
+    [JsonIgnore]
+    public Model.TitlePlace CardTitlePlaceValue => Model.CardTitles.ParsePlace(CardTitlePlace);
+
+    /// <summary>
+    /// Whether the title dialog starts with <i>Instead of the app it came from</i> ticked for a card that has no title yet
+    /// (Settings › Panel › Card titles › <i>New titles show instead of the app the copy came from</i>; off by default): the
+    /// owner's "in exclusion to" the window the content came from, as
+    /// against "in addition to" it. A card that has a title opens the dialog with its own choice.
+    /// </summary>
+    /// <remarks>Footgun: a version from before this member drops it when it saves the file, and the dialog starts unticked again.</remarks>
+    public bool CardTitleHidesSource { get; init; }
 
     /// <summary>
     /// The panel's tabs in the order the user arranged them (right-click a tab › <i>Move left</i> / <i>Move right</i>), as
@@ -1320,6 +1365,9 @@ public sealed record AppSettings
 
             // Canonical, so the file never keeps a name no tab answers to ("pinned" becomes "Pinned", a typo becomes "All").
             LastTab = ParseTab(LastTab).ToString(),
+
+            // Canonical too: "secondline" becomes "SecondLine", a typo the default.
+            CardTitlePlace = Model.CardTitles.PlaceName(Model.CardTitles.ParsePlace(CardTitlePlace)),
 
             // Known names only, each once (the hidden lists are worked out above).
             TabOrder = NormalizeTabNames(TabOrder),

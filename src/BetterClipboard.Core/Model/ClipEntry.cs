@@ -110,6 +110,13 @@ public sealed class ClipEntry
     /// </summary>
     public SourceFile? File { get; init; }
 
+    /// <summary>
+    /// The title the user gave the card (its menu's <i>Title…</i>, or Ctrl+T; CLAUDE.md §2.73), with where it shows and whether
+    /// it shows instead of the app the content came from; <see langword="null"/> for a card without one. Not the
+    /// <see cref="SourceTitle"/>, which an integration records (a Notepad++ tab's name) and the user never types.
+    /// </summary>
+    public CardTitle? Title { get; init; }
+
     /// <summary>Whether any rich text format (HTML/RTF) is stored, i.e. "paste as plain text" differs from paste.</summary>
     public bool HasRichFormats =>
         FormatNames.Contains(ClipFormatNames.Html) || FormatNames.Contains(ClipFormatNames.Rtf);

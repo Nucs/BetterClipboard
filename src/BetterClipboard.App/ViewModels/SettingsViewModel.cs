@@ -1,5 +1,6 @@
 using System.Globalization;
 using BetterClipboard.Core.Localization;
+using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Integrations;
 using BetterClipboard.Core.Presentation;
@@ -272,6 +273,29 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool AlwaysOpenInAll { get; set; }
 
+    /// <summary>
+    /// Settings › Panel › Card titles › <i>Bold titles</i> (<see cref="AppSettings.BoldCardTitles"/>, CLAUDE.md §2.73): the
+    /// titles users give cards drawn bold. Applied to the panel at once, also while it shows.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool BoldCardTitles { get; set; }
+
+    /// <summary>
+    /// Settings › Panel › Card titles' list (<see cref="AppSettings.CardTitlePlace"/>): where the title dialog offers to put
+    /// a card's first title — 0 the start of the first row, 1 its end, 2 a line of its own (the list's order is
+    /// <see cref="TitlePlace"/>'s).
+    /// </summary>
+    [ObservableProperty]
+    public partial int CardTitlePlaceIndex { get; set; }
+
+    /// <summary>
+    /// Settings › Panel › Card titles › <i>New titles show instead of the app the copy came from</i>
+    /// (<see cref="AppSettings.CardTitleHidesSource"/>): whether the title dialog's <i>Instead of the app it came from</i> starts
+    /// ticked for a card's first title.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool CardTitleHidesSource { get; set; }
+
     /// <summary>See <see cref="AppSettings.ImportWindowsHistoryOnStartup"/>.</summary>
     [ObservableProperty]
     public partial bool ImportWindowsHistoryOnStartup { get; set; }
@@ -528,6 +552,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             MoveToTopOnPaste = settings.MoveToTopOnPaste;
             PinnedOnTop = settings.PinnedOnTop;
             AlwaysOpenInAll = settings.AlwaysOpenInAll;
+            BoldCardTitles = settings.BoldCardTitles;
+            CardTitlePlaceIndex = (int)settings.CardTitlePlaceValue;
+            CardTitleHidesSource = settings.CardTitleHidesSource;
             ImportWindowsHistoryOnStartup = settings.ImportWindowsHistoryOnStartup;
             IsCapturePaused = settings.IsCapturePaused;
             IgnoredAppsText = string.Join(Environment.NewLine, settings.IgnoredApps);
@@ -1342,6 +1369,24 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// </summary>
     /// <param name="value">New value.</param>
     partial void OnAlwaysOpenInAllChanged(bool value) => Update(s => s with { AlwaysOpenInAll = value });
+
+    /// <summary>Persists the change; the cards follow it when the controller sees the new settings (ClipboardFlyout.ApplyCardTitles).</summary>
+    /// <param name="value">New value.</param>
+    partial void OnBoldCardTitlesChanged(bool value) => Update(s => s with { BoldCardTitles = value });
+
+    /// <summary>Persists the place picked in the list, by its name (a later version's places read as the default).</summary>
+    /// <param name="value">New list index; -1 (nothing selected, while the list is rebuilt) or an index past the list changes nothing.</param>
+    partial void OnCardTitlePlaceIndexChanged(int value)
+    {
+        if (value is >= 0 and <= (int)TitlePlace.SecondLine)
+        {
+            Update(s => s with { CardTitlePlace = CardTitles.PlaceName((TitlePlace)value) });
+        }
+    }
+
+    /// <summary>Persists the change.</summary>
+    /// <param name="value">New value.</param>
+    partial void OnCardTitleHidesSourceChanged(bool value) => Update(s => s with { CardTitleHidesSource = value });
 
     /// <summary>Persists the change.</summary>
     /// <param name="value">New value.</param>

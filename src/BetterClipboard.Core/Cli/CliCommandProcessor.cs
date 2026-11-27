@@ -193,6 +193,7 @@ public sealed class CliCommandProcessor
             LastRun = entry.LastRunUtc,
             SourceTitle = entry.SourceTitle,
             Edited = entry.EditedUtc,
+            Title = entry.Title?.Text,
             File = entry.File is { } file
                 ? new CliFile
                 {
