@@ -276,6 +276,19 @@
             </Style>
 
             <!--
+                The title dialog's bubble (Views/ClipboardFlyout.Title.cs, CLAUDE.md §2.73): the stock presenter, padding and
+                border kept, wide enough for the dialog's 452 DIPs of content (486 with them; the owner asked for it 30%
+                wider on 2026-11-30). The stock MaxWidth (FlyoutThemeMaxWidth, 456) would scroll it sideways instead.
+                Sideways scrolling is off: the content's width is fixed, and a pixel of rounding must never bring up a
+                scroll bar. Up and down it still scrolls on a screen too short for it.
+            -->
+            <Style x:Key="TitleFlyoutPresenterStyle" TargetType="FlyoutPresenter" BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                <Setter Property="MaxWidth" Value="520" />
+                <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
+                <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            </Style>
+
+            <!--
                 The eye button on an image card (bottom-right): opens the full-screen zoom/pan viewer. Its colors are fixed,
                 not theme brushes, because it sits over image content rather than the themed panel surface — a dark circular
                 scrim with a white glyph keeps it legible over a light or dark picture alike. States are template setters so

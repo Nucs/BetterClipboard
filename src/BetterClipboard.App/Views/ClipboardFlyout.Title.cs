@@ -44,10 +44,18 @@ public sealed partial class ClipboardFlyout
     private const string TitleGlyph = "\uE8AC";
 
     /// <summary>
-    /// The dialog's width (DIPs): room for the preview's row, the longest place and check box label of every language, and
-    /// <i>Remove title</i>, <i>Cancel</i> and <i>Save</i> on one row (measured with Segoe UI at 14 px, CLAUDE.md §2.73).
+    /// The dialog's content width (DIPs). With the presenter's padding (16 a side) and border the dialog shows 486 DIPs wide:
+    /// 30% wider than the 374 of its first version (the owner, 2026-11-30: "The title edit panel needs 30% more width"). The
+    /// first version's 340 was the least room its labels need in every language — the longest place and check box label, and
+    /// <i>Remove title</i>, <i>Cancel</i> and <i>Save</i> on one row (measured with Segoe UI at 14 px, CLAUDE.md §2.73) — so
+    /// the extra room goes to the preview's row and the text box.
     /// </summary>
-    private const double TitleDialogWidth = 340;
+    /// <remarks>
+    /// Wider than WinUI lets a stock flyout be (<c>FlyoutThemeMaxWidth</c>, 456 DIPs with the padding and border): the dialog
+    /// uses <c>TitleFlyoutPresenterStyle</c> (App.xaml), which lifts that limit. Without it the presenter would keep 456 DIPs
+    /// and scroll the dialog sideways.
+    /// </remarks>
+    private const double TitleDialogWidth = 452;
 
     /// <summary>
     /// Adds <i>Title…</i> to a card's menu, right where <i>Edit</i> follows (the owner: "usually above where Edit is offered").
@@ -137,6 +145,9 @@ public sealed partial class ClipboardFlyout
             // A window of its own, as the update dialog's: the panel can be 320 DIPs tall, too short for the dialog, which a
             // flyout inside the panel's window then cut and scrolled (seen in the QA).
             ShouldConstrainToRootBounds = false,
+
+            // Room for TitleDialogWidth, past the stock flyout's 456-DIP limit (see its remarks).
+            FlyoutPresenterStyle = (Style)Application.Current.Resources["TitleFlyoutPresenterStyle"],
         };
 
         // What the inputs say now: the place picked (none picked counts as the default), the box's text normalized (blank: no title).
