@@ -9412,8 +9412,12 @@ before the long steps. Signing, the release goes:
 - The Foundation's answer, by mail to the maintainer. On acceptance: the onboarding steps of `docs/code-signing.md` §4
   (MFA, the GitHub App, the project, the two policies, the CI user), the four GitHub settings, a test-signed
   pre-release.
-- The README's code signing paragraph in its "applied for" state (docs/code-signing.md §3): changed only on the
-  owner's word, in all five READMEs.
+- The README's code signing paragraph stays as it is until the Foundation answers. Asked on 2026-12-01, the owner
+  chose "Leave it until they answer" over the "applied for" state of docs/code-signing.md §3. It then changes once,
+  in all five READMEs: the final line on acceptance, or the next plan on a refusal.
+- The wiring (`8453883`) reaches GitHub with the next release's pull request, together with the other unreleased
+  work. The owner chose that on 2026-12-01 over pushing it alone, which GitHub's `main` would have taken as a
+  fast-forward. That pull request's CI is the first run of the packaging stages on GitHub.
 - MFA: GitHub 2FA is on (confirmed by the user, 2026-10-02). SignPath's own MFA is set up at onboarding.
 
 ### 3.4 README photos (made 2026-10-03, retaken 2026-10-09; the hero animation and the gallery 2026-11-15)
