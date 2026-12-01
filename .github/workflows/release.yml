@@ -25,6 +25,13 @@
 # Entra application that the developer account trusts). Without them, or while the app's first submission (which only
 # Partner Center can make) is not published yet, the step warns and the release is still complete. A release whose
 # submission was skipped or failed is sent again by store.yml (run by hand). See docs/microsoft-store.md.
+#
+# Code signing (docs/code-signing.md section 4): the project's own six files are signed through the SignPath Foundation
+# between publishing and archiving, so the zips, the .7z archives, the Chocolatey package and SHA256SUMS.txt all carry
+# the signed files. It needs the SIGNPATH_API_TOKEN secret and the SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG and
+# SIGNPATH_SIGNING_POLICY_SLUG variables, which exist only once the Foundation has accepted the project (applied for on
+# 2026-12-01). Without any of them the release is built unsigned, as every release before; with only some, the run
+# stops before the long steps. A release-signing policy waits for the Approver's approval in SignPath.
 name: Release
 
 on:
@@ -33,12 +40,16 @@ on:
 
 permissions:
   contents: write
+  # SignPath's step reads this run's job details and downloads the uploaded files with the run's own token: the
+  # action's documentation asks for actions: read (and contents: read, which contents: write includes).
+  actions: read
 
 jobs:
   release:
     runs-on: windows-latest
-    # The Store step may wait up to 15 minutes for the Store's answer to the commit.
-    timeout-minutes: 75
+    # The Store step may wait up to 15 minutes for the Store's answer to the commit, and the SignPath step up to an hour
+    # for the Approver to approve the signing request.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
         with:
@@ -102,12 +113,94 @@ jobs:
           "body=$bodyFile" >> $env:GITHUB_OUTPUT
           "translated=$translated" >> $env:GITHUB_OUTPUT
 
+      # Before the long steps, so a signing set up halfway fails in seconds. A secret cannot be named in an "if:", so
+      # the answer goes out as this step's output "sign", which the signing steps below ask.
+      - name: Code signing settings
+        id: signing
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          $names = @('SIGNPATH_API_TOKEN', 'SIGNPATH_ORGANIZATION_ID', 'SIGNPATH_PROJECT_SLUG', 'SIGNPATH_SIGNING_POLICY_SLUG')
+          $set = @($names | Where-Object { [Environment]::GetEnvironmentVariable($_) })
+          if ($set.Count -eq 0) {
+            Write-Host '::notice title=Code signing::Not signed: no SIGNPATH_* secret or variable is set, so this release is built unsigned, as every release before the SignPath Foundation accepts the project (docs/code-signing.md section 4).'
+            'sign=false' >> $env:GITHUB_OUTPUT
+          }
+          elseif ($set.Count -lt $names.Count) {
+            $missing = @($names | Where-Object { $_ -notin $set })
+            throw "Code signing is set up halfway: $($missing -join ', ') missing. Set all four (docs/code-signing.md section 4), or none to release unsigned."
+          }
+          else {
+            # The SDK appends the commit to the version, and every one of our files reports the result as its product
+            # version: "+<commit>", or ".<commit>" after a version that already carries build metadata. SignPath holds
+            # each signed file to the value given here, and package.ps1 checks the files against it before the request.
+            $version = '${{ steps.version.outputs.version }}'
+            $sha = '${{ github.sha }}'
+            $separator = if ($version.Contains('+')) { '.' } else { '+' }
+            'sign=true' >> $env:GITHUB_OUTPUT
+            "productVersion=$version$separator$sha" >> $env:GITHUB_OUTPUT
+          }
+
       - name: Test
         run: dotnet test --solution BetterClipboard.sln -c Release
 
+      # Both architectures into artifacts/publish/release-win-<arch>: the release's files, not archived yet.
+      - name: Publish the binaries
+        shell: pwsh
+        run: tools/release/package.ps1 -Version ${{ steps.version.outputs.version }} -Stage Publish
+
+      # Only the project's own six files, after a check that each reports the product name and version SignPath will
+      # hold it to: artifacts/signing-request/release-win-<arch>, the layout of the artifact configuration.
+      - name: Files to sign
+        if: steps.signing.outputs.sign == 'true'
+        shell: pwsh
+        run: tools/release/package.ps1 -Version ${{ steps.version.outputs.version }} -Stage SigningRequest -ProductVersion '${{ steps.signing.outputs.productVersion }}'
+
+      # SignPath signs only what this run stored as a GitHub artifact. overwrite: a rerun of this job (after a request
+      # that was declined or not approved in time) uploads again under the same name.
+      - name: Upload the files to sign
+        id: unsigned
+        if: steps.signing.outputs.sign == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: files-to-sign
+          path: artifacts/signing-request
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+      # The request waits here for the Approver (the release-signing policy). SignPath's answer, the same files signed,
+      # is extracted into artifacts/signed/release-win-<arch>.
+      - name: Sign the project's own files (SignPath)
+        if: steps.signing.outputs.sign == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: artifacts/signed
+          parameters: |
+            version: ${{ toJSON(steps.signing.outputs.productVersion) }}
+
+      # Zips, .7z archives and SHA256SUMS.txt from the publish folders. When signing, the signed copies replace their
+      # originals first, and the archives are made only if every one of the six carries a signature matching its bytes.
       - name: Package
         shell: pwsh
-        run: tools/release/package.ps1 -Version ${{ steps.version.outputs.version }} -OutputDirectory artifacts/release
+        run: |
+          if ('${{ steps.signing.outputs.sign }}' -eq 'true') {
+            tools/release/package.ps1 -Version ${{ steps.version.outputs.version }} -Stage Archive -OutputDirectory artifacts/release -SignedDirectory artifacts/signed -RequireSignature
+          }
+          else {
+            tools/release/package.ps1 -Version ${{ steps.version.outputs.version }} -Stage Archive -OutputDirectory artifacts/release
+          }
 
       # The app's update button runs this release's own install.ps1 with a fixed command line (-Update -Package ...).
       # A release whose installer no longer accepts it could not be installed by any earlier version, so the exact zip

@@ -33,9 +33,15 @@ jobs:
       - name: Test
         run: dotnet test --solution BetterClipboard.sln -c Release --no-build
 
+      # In the release's stages (tools/release/package.ps1): publish; collect the six files SignPath would sign, which
+      # checks that each reports the product version a signing request names ("<version>+<commit>", docs/code-signing.md
+      # section 4), so a change that breaks it shows here and not in a release; then archive the unsigned files.
       - name: Package smoke test (x64)
         shell: pwsh
-        run: tools/release/package.ps1 -Version 0.0.0-ci -Architectures x64 -OutputDirectory artifacts/ci
+        run: |
+          tools/release/package.ps1 -Version 0.0.0-ci -Architectures x64 -Stage Publish
+          tools/release/package.ps1 -Version 0.0.0-ci -Architectures x64 -Stage SigningRequest -ProductVersion '0.0.0-ci+${{ github.sha }}'
+          tools/release/package.ps1 -Version 0.0.0-ci -Architectures x64 -Stage Archive -OutputDirectory artifacts/ci
 
       # install.ps1's update mode, run with the command line the app's update button uses, in scratch folders
       # (tools/release/test-update.ps1): every installed BetterClipboard depends on later installers accepting it.
