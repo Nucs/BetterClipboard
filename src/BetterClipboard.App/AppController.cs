@@ -1267,6 +1267,10 @@ public sealed partial class AppController
         // Release the shortcut first so Win+V instantly belongs to Windows again.
         hotkeys?.Dispose();
 
+        // The rating banner's count since its last write (at most nine pastes) would be lost otherwise; written while the
+        // settings can still be written (CLAUDE.md §2.75).
+        SaveRatingPromptAtExit();
+
         // No more requests to GitHub, and a download in flight is cancelled. An installer that asked for this exit keeps
         // running: it waits for this process to end before it replaces the files.
         await DisposeUpdatesAsync();

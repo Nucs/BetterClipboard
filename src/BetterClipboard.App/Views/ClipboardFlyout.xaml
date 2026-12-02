@@ -105,13 +105,20 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!--  Header (spans the groups column: its logo is the column's top icon, "the regular view")  -->
+        <!--
+            Header (spans the groups column: its logo is the column's top icon, "the regular view"). Its second row holds the
+            rating banner, which takes no room while collapsed.
+        -->
         <Grid Grid.ColumnSpan="2" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <!--  24 wide when the column is closed (the old logo spot), 36 when open (code-behind)  -->
             <Button
                 x:Name="LogoButton"
@@ -302,6 +309,60 @@
                     Style="{StaticResource IconButtonStyle}"
                     ToolTipService.ToolTip="{loc:Tr Text='Settings'}" />
             </StackPanel>
+
+            <!--
+                The rating banner (ClipboardFlyout.Rating.cs, CLAUDE.md §2.75): only in the Microsoft Store edition, once 100
+                pastes were counted over at least two weeks (RatingPrompt), and shown or hidden only while the panel is
+                concealed or about to be presented, never under the mouse of a panel on screen. "Rate it" opens Windows' own
+                Store rating dialog; "Another time" asks again after 100 more pastes; "Nah, let's not" never again. The same
+                question for everyone, with no "Do you like it?" step first: the Store counts steering reviews as manipulation.
+                Tinted with the user's accent color (two layers, so the tint's opacity does not fade the text), which tells it
+                apart from the cards below. Its buttons take no keyboard (the search box keeps it, CLAUDE.md §2.66); a screen
+                reader invokes them.
+            -->
+            <Grid
+                x:Name="RatingBanner"
+                Grid.Row="1"
+                Grid.ColumnSpan="3"
+                Margin="0,8,0,0"
+                Visibility="Collapsed">
+                <Border
+                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                    CornerRadius="6"
+                    Opacity="0.14" />
+                <Border
+                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Opacity="0.55" />
+                <StackPanel Margin="12,10,12,12" Spacing="8">
+                    <TextBlock
+                        FontSize="13"
+                        Text="{loc:Tr Text='Would you rate BetterClipboard in the Microsoft Store? It helps other people find it.'}"
+                        TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button
+                            x:Name="RateItButton"
+                            Padding="10,4,10,5"
+                            Click="RateItButton_Click"
+                            Content="{loc:Tr Text='Rate it'}"
+                            FontSize="13"
+                            Style="{StaticResource AccentButtonStyle}" />
+                        <Button
+                            x:Name="AnotherTimeButton"
+                            Padding="10,4,10,5"
+                            Click="AnotherTimeButton_Click"
+                            Content="{loc:Tr Text='Another time'}"
+                            FontSize="13" />
+                        <Button
+                            x:Name="NeverAskButton"
+                            Padding="10,4,10,5"
+                            Click="NeverAskButton_Click"
+                            Content="{loc:Tr Text=&quot;Nah, let's not&quot;}"
+                            FontSize="13" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
         </Grid>
 
         <!--
@@ -376,6 +437,12 @@
             QueryIcon, WinUI collapses that button and its column takes no room, so the text gets the 34 DIPs it
             held. Don't add one back as decoration: a button that does nothing is what was removed. Settings' search
             box keeps its magnifier (the owner chose the panel only).
+            TabIndex 0: the search box comes first in the tab order, before the list (TabIndex 1). Where nothing has
+            WinUI's focus yet, WinUI gives it to the first element in that order: at the first click into a panel that
+            leaves the keyboard with the app (CLAUDE.md §2.59), and at a window's first activation. With the list first,
+            that was the list's top row, a pin, scrolled into view: the first click of a session (on a tab, a button,
+            the rating banner) brought the pins into view above the newest copy (§2.28; found 2026-12-02, §2.75).
+            The search box keeps the focus anyway (ClipboardFlyout.SearchFocus.cs), so it may as well be first.
         -->
         <AutoSuggestBox
             x:Name="SearchBox"
@@ -383,6 +450,7 @@
             Grid.Column="1"
             AutomationProperties.Name="{loc:Tr Text='Search clipboard history'}"
             PlaceholderText="{x:Bind ViewModel.SearchPlaceholder, Mode=OneWay}"
+            TabIndex="0"
             Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
             TextBoxStyle="{StaticResource SearchBoxTextBoxStyle}">
             <AutoSuggestBox.Description>

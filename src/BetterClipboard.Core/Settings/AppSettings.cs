@@ -1069,6 +1069,43 @@ public sealed record AppSettings
     public DateTimeOffset? UpdateReminderShownUtc { get; init; }
 
     /// <summary>
+    /// How many pastes the Microsoft Store edition counted toward its rating banner (<see cref="Presentation.RatingPrompt"/>):
+    /// since its first counted paste, or since the user chose "Another time". 0 by default; nothing else counts.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Written every <see cref="Presentation.RatingPrompt.SaveEvery"/> pastes and at exit, not at each paste: every write of
+    /// this file makes the app apply its settings again. An unclean end loses the pastes since the last write.
+    /// </para>
+    /// <para>
+    /// Footgun: a version from before this member drops it when it saves the file, and the count starts over.
+    /// </para>
+    /// </remarks>
+    public int RatingPromptPastes { get; init; }
+
+    /// <summary>
+    /// When the Microsoft Store edition counted its first paste toward the rating banner: the banner waits
+    /// <see cref="Presentation.RatingPrompt.WaitBeforeAsking"/> from here. <see langword="null"/> until that paste; "Another
+    /// time" keeps it (the wait is for the first question only).
+    /// </summary>
+    /// <remarks>
+    /// Footguns: a time far in the future (written while the clock was wrong) is replaced at the next counted paste
+    /// (<see cref="Presentation.RatingPrompt.AfterPaste"/>). A version from before this member drops it when it saves the
+    /// file, and the two weeks start again.
+    /// </remarks>
+    public DateTimeOffset? RatingPromptSinceUtc { get; init; }
+
+    /// <summary>
+    /// Whether the user settled the rating banner for good: "Rate it" (Windows' Microsoft Store rating dialog opened) or
+    /// "Nah, let's not". The banner never shows again and nothing more is counted. Off by default.
+    /// </summary>
+    /// <remarks>
+    /// Which of the two it was is in the log, not here: nothing depends on it. Footgun: a version from before this member
+    /// drops it when it saves the file, and the banner may ask once more after another 100 pastes.
+    /// </remarks>
+    public bool RatingPromptDone { get; init; }
+
+    /// <summary>
     /// Returns a copy whose shortcuts are <paramref name="hotkeys"/>: the first becomes <see cref="OpenHotkey"/>, the rest
     /// <see cref="ExtraOpenHotkeys"/>. Use it instead of setting the two members apart, which can leave the main shortcut
     /// duplicated among the extras.
@@ -1420,6 +1457,11 @@ public sealed record AppSettings
             // One spelling in the file whatever offset a hand edit used. Whether the time makes sense is the reader's
             // question (UpdateReminder.IsDue): this method has no clock.
             UpdateReminderShownUtc = UpdateReminderShownUtc?.ToUniversalTime(),
+
+            // The rating banner's count within what counting reaches (a hand-edited negative is none), and its start in
+            // one spelling; whether that start makes sense is RatingPrompt's question (this method has no clock).
+            RatingPromptPastes = Math.Clamp(RatingPromptPastes, 0, Presentation.RatingPrompt.MaxPastes),
+            RatingPromptSinceUtc = RatingPromptSinceUtc?.ToUniversalTime(),
             Placement = Enum.IsDefined(Placement) ? Placement : FlyoutPlacement.NearCaret,
             Theme = Enum.IsDefined(Theme) ? Theme : AppTheme.System,
         };

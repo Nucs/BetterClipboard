@@ -511,6 +511,10 @@ public sealed partial class ClipboardFlyout : Window
             groupsPaneOpen = settings.ShowGroupsPane;
             ApplyGroupsPaneLayout();
 
+            // The rating banner as the controller says now (ClipboardFlyout.Rating.cs): a paste that made it due came after
+            // the last concealment's PrepareForNextSummon. Cheap; before the panel shows, never after.
+            ApplyRatingBanner();
+
             // Show and take focus FIRST, load after (and only if needed): keys typed right after the shortcut must land in
             // our search box. Loading first (even for a few ms, more on a cold start) lets fast typists' keys leak into the
             // document underneath. A list that is not current briefly shows its previous (near-identical) content.
@@ -541,6 +545,7 @@ public sealed partial class ClipboardFlyout : Window
             // A pinned panel follows the window the user is in from now on, for its pastes (ClipboardFlyout.KeepOpen.cs);
             // until another window takes the foreground, the target is the one the shortcut captured.
             UpdateForegroundTracking();
+            NoteRatingBannerOnScreen();
 
             // The end of the summon proper, for its log line: the page faults it took and its last stage (LogSummon).
             uint faultsOnScreen = ProcessMemory.PageFaults();
@@ -714,6 +719,15 @@ public sealed partial class ClipboardFlyout : Window
 
         if (args.WindowActivationState == WindowActivationState.Deactivated)
         {
+            // Windows' Microsoft Store rating dialog, opened by the rating banner's "Rate it", takes the keyboard: its
+            // frame is no window of the panel's, and the dialog closes itself once the panel, which owns its modal proxy
+            // window, is concealed (measured 2026-12-02). Nothing happens while it shows; once it closed, the panel looks
+            // who is in front (ClipboardFlyout.Rating.cs).
+            if (ratingDialogOpen)
+            {
+                return;
+            }
+
             if (openPopups == 0 && IsOpen && !StaysOpen)
             {
                 Conceal();

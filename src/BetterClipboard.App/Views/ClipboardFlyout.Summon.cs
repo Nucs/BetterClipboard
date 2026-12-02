@@ -282,6 +282,10 @@ public sealed partial class ClipboardFlyout
             ResetViewForShow();
             groupsPaneOpen = controller.Settings.Current.ShowGroupsPane;
             ApplyGroupsPaneLayout();
+
+            // The Store edition's rating banner shows or goes while the panel is off the screen (ClipboardFlyout.Rating.cs),
+            // before the list is placed below it.
+            ApplyRatingBanner();
             if (!ViewModel.GroupsLoaded)
             {
                 _ = ViewModel.LoadGroupsAsync();
