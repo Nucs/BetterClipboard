@@ -165,6 +165,9 @@ def main():
             check("the copyright line is in the default column only",
                   cell(rows, "CopyrightTrademarkInformation", "default") == kit.copyright
                   and cell(rows, "CopyrightTrademarkInformation", "en-us") == "")
+            check("\"Developed by\" is the kit's line, in the default column only",
+                  bool(kit.developed_by) and cell(rows, "DevStudio", "default") == kit.developed_by
+                  and cell(rows, "DevStudio", "he") == "", repr(cell(rows, "DevStudio", "default")))
             check("the title and the release notes stay as exported",
                   cell(rows, "Title", "en-us") == cell(before, "Title", "en-us")
                   and cell(rows, "ReleaseNotes", "en-us") == cell(before, "ReleaseNotes", "en-us"))
@@ -286,6 +289,15 @@ def main():
         code, output = run(GENERATOR, "--check", "--template", write_rows(folder / "edited.csv", edited), "--screenshots", 6)
         check("--check names a text that is not the kit's (exit 1)", code == 1 and "ru: Feature2" in output, output[-300:])
 
+        # "Developed by" set by hand on a listing page lands in a language's own cell, which wins over the default.
+        renamed = read_rows(folder / "r2.csv")
+        renamed_header = [name_.strip().lower() for name_ in renamed[0]]
+        next(row for row in renamed[1:] if row and row[0] == "DevStudio")[renamed_header.index("es")] = "Someone else"
+        code, output = run(GENERATOR, "--check", "--template", write_rows(folder / "renamed.csv", renamed), "--screenshots", 6)
+        check("--check names a language whose \"Developed by\" is not the kit's (exit 1)",
+              code == 1 and "es: \"Developed by\" is not the kit's" in output and "en-us: \"Developed by\"" not in output,
+              output[-300:])
+
         unmarked = [[value.replace(mark, "") for value in row] for row in read_rows(folder / "r2.csv")]
         code, output = run(GENERATOR, "--check", "--template", write_rows(folder / "unmarked.csv", unmarked), "--screenshots", 6)
         check("--check notices a right-to-left listing without its marks (exit 1)",
@@ -391,6 +403,23 @@ def main():
               written <= store_listing.CERTIFICATION_NOTES_AT_MOST and code == 1
               and "notes for certification over" in output,
               f"{written} characters as written; {output[-200:]}")
+
+        developer_line = f"**Developed by:** `{kit.developed_by}`"
+        long_developer = broken("long-developer", developer_line, f"**Developed by:** `{kit.developed_by + ' x' * 130}`")
+        code, output = run(CHECKER, long_developer)
+        check("a \"Developed by\" over 255 characters fails the check (exit 1)",
+              code == 1 and "\"Developed by\" over 255" in output, output[-200:])
+
+        # Optional, and the kit is the source: a kit that names nobody empties a name an earlier import left.
+        with_name = read_rows(TEMPLATE)
+        name_header = [name_.strip().lower() for name_ in with_name[0]]
+        next(row for row in with_name[1:] if row and row[0] == "DevStudio")[name_header.index("default")] = "Old name"
+        nobody = broken("nobody", developer_line + "\n", "")
+        code, output = run(GENERATOR, "--kit", nobody, "--template", write_rows(folder / "with-name.csv", with_name),
+                           "--output", folder / "nobody.csv")
+        check("a kit without \"Developed by\" passes, and empties the field an earlier import filled",
+              code == 0 and cell(read_rows(folder / "nobody.csv"), "DevStudio", "default") == ""
+              and run(CHECKER, nobody)[0] == 0, output[-200:])
 
         long_feature = broken("long-feature", english.features[0], english.features[0] + " and more" * 30)
         code, output = run(CHECKER, long_feature)

@@ -19,6 +19,8 @@ The layout this module relies on (docs/store-listing.md):
     **Screenshot captions**                       followed by a fenced ```text block, one caption per line, in the
                                                   screenshots' order
     **Copyright and trademark info:** `text`      English section only; it serves every language
+    **Developed by:** `text`                      English section only; it serves every language. Optional: without
+                                                  it the page shows the publisher alone ("Published by")
 
 A right-to-left listing (Hebrew) is finished as it is read: its shown texts get a left-to-right mark after the signs
 that end a Latin word ("Notepad++"), so that the Store does not show "++Notepad" (keep_trailing_signs has the story).
@@ -49,6 +51,9 @@ SEARCH_TERMS_AT_MOST = 7            # terms per listing
 SEARCH_TERM_AT_MOST = 40
 SEARCH_TERM_WORDS_AT_MOST = 21      # separate words across all terms of one listing
 COPYRIGHT_AT_MOST = 200
+# "Developed by": "This field has a 255 character limit" (Microsoft's "Add additional information for MSIX app",
+# read 2026-12-02). The page shows it next to "Published by", which is always the account's publisher name.
+DEVELOPED_BY_AT_MOST = 255
 # "The justification must be 500 characters or fewer": Partner Center's own words when the first, 993-character
 # one was saved (2026-11-13). The page saves nothing and says so only in red under the box.
 JUSTIFICATION_AT_MOST = 500
@@ -182,12 +187,15 @@ class Kit:
         copyright: The copyright and trademark line, which serves every language.
         justification: Why the package needs the restricted capability runFullTrust (Submission options page).
         certification_notes: The notes for the Store's testers (Additional Testing Information page).
+        developed_by: The "Developed by" line, which serves every language; empty when the kit names nobody, and
+            then an import empties the field too (the page shows the publisher alone).
     """
 
     listings: list
     copyright: str
     justification: str = ""
     certification_notes: str = ""
+    developed_by: str = ""
 
     def by_code(self):
         """The listings by language code.
@@ -212,6 +220,9 @@ class Kit:
                           + ", ".join(f"{listing.code} {len(listing.captions)}" for listing in self.listings)))
         if not self.copyright or len(self.copyright) > COPYRIGHT_AT_MOST:
             found.append(("kit", f"copyright line missing, or over {COPYRIGHT_AT_MOST} characters"))
+        # Optional, unlike the copyright line: a kit without it leaves the page with "Published by" alone.
+        if len(self.developed_by) > DEVELOPED_BY_AT_MOST:
+            found.append(("kit", f"\"Developed by\" over {DEVELOPED_BY_AT_MOST} characters (it has {len(self.developed_by)})"))
         if not self.justification or len(self.justification) > JUSTIFICATION_AT_MOST:
             found.append(("kit", f"runFullTrust justification missing, or over {JUSTIFICATION_AT_MOST} characters "
                           f"(it has {len(self.justification)})"))
@@ -320,6 +331,7 @@ def read_kit(path=None):
 
     listings = []
     copyright_line = ""
+    developed_by = ""
     for section in sections:
         heading = section.split("\n", 1)[0].strip()
         match = re.fullmatch(r"(.+?)\s*\(([A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*)\)", heading)
@@ -340,6 +352,10 @@ def read_kit(path=None):
         stated = re.search(r"^\*\*Copyright and trademark info:\*\*[ \t]*`(.+?)`[ \t]*$", section, flags=re.M)
         if stated and not copyright_line:
             copyright_line = stated.group(1).strip()
+        # Like the copyright line: the first section that states it (English) speaks for every language.
+        developer = re.search(r"^\*\*Developed by:\*\*[ \t]*`(.+?)`[ \t]*$", section, flags=re.M)
+        if developer and not developed_by:
+            developed_by = developer.group(1).strip()
 
     # The two long answers of the submission pages stand before the listing texts. Missing ones come back empty and
     # Kit.problems() names them: a kit from before they were fenced blocks must fail the check, not the reading.
@@ -350,4 +366,5 @@ def read_kit(path=None):
 
     return Kit(listings=listings, copyright=copyright_line,
                justification=answers.get("Restricted capabilities: why runFullTrust", "").strip(),
-               certification_notes=answers.get("Notes for certification", "").strip())
+               certification_notes=answers.get("Notes for certification", "").strip(),
+               developed_by=developed_by)

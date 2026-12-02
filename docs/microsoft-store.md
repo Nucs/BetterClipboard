@@ -589,7 +589,11 @@ take up to 3 business days"). What was submitted:
 | Submission options | Complete | Publish when certified; the `runFullTrust` justification |
 | Additional testing information | Saved | The notes for certification: a product page, outside every submission; the 0.2.12 kit's text since 2026-11-20 |
 
-[`store-listing.md`](store-listing.md) is what was entered, word for word.
+[`store-listing.md`](store-listing.md) was what was entered, word for word, until 2026-12-02. That day the owner
+reviewed the whole Store page and approved a rewrite into the kit (the short description, the description, the
+features, the search terms, the copyright line, *Developed by*, and on the Properties page the website and the
+keyboard; CLAUDE.md §3.5 has their choices). It is not in Partner Center yet: the import and the Properties page
+wait for the owner's word, and the headline frames that are to replace the screenshots are not drawn yet.
 
 **The notes for certification are a product page** (read 2026-11-20). *Supplemental info › Additional Testing
 Information* sits in the product's left navigation next to *Product management*, at

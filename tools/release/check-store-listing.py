@@ -12,6 +12,7 @@ every language at once:
     screenshot captions  present, each at most 200 characters, and the same number in every language (one set of
                          screenshots serves all of them)
     copyright line       present (the English section states it for every language), at most 200 characters
+    developed by         optional (the English section's line serves every language), at most 255 characters
     runFullTrust reason  present, at most 500 characters (Partner Center refuses a longer one when the page is saved)
     certification notes  present, at most 2,000 characters with every line break counted as two (the release
                          pipeline sends them with every version; submit-store.ps1 checks the same before sending)
@@ -49,7 +50,8 @@ def main():
               f"description {len(listing.description)}, {len(listing.features)} features (longest {longest_feature}), "
               f"{len(listing.search_terms)} search terms ({words} words), "
               f"{len(listing.captions)} captions (longest {longest_caption})")
-    print(f"copyright: {len(kit.copyright)} characters; runFullTrust justification: {len(kit.justification)}; "
+    print(f"copyright: {len(kit.copyright)} characters; developed by: {len(kit.developed_by) or 'none'}; "
+          f"runFullTrust justification: {len(kit.justification)}; "
           f"notes for certification: {len(kit.certification_notes)} "
           f"({store_listing.counted_notes_length(kit.certification_notes)} with line breaks counted as two)")
 

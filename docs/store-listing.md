@@ -4,8 +4,12 @@ What is in Partner Center for BetterClipboard, and where each answer comes from:
 listing texts in the five languages the package declares (Store policy 10.7 asks for a description in each).
 [`microsoft-store.md`](microsoft-store.md) has the reasons and the steps around it.
 
-**State (2026-11-20):** the app is published (Store ID `9PHL574X9BF9`, publisher "Nucs";
-https://apps.microsoft.com/detail/9PHL574X9BF9), certified on 2026-11-15, and its listings hold everything below.
+**State (2026-12-02):** the app is published (Store ID `9PHL574X9BF9`, publisher "Nucs";
+https://apps.microsoft.com/detail/9PHL574X9BF9), certified on 2026-11-15. On 2026-12-02 the owner reviewed the whole
+Store page and approved a rewrite: the short description, the description, the features, the search terms, the
+copyright line and *Developed by* below (§3), and on the Properties page the website and the keyboard (§1). **None of
+it is in Partner Center yet:** the listings there hold the texts of 2026-11-15 until the owner says to import (§4)
+and to change the Properties page by hand. The screenshots are to become headline frames (§2), drawn after the texts.
 This file is the source: change a text here, check it, and import it (§4). The notes for certification (§1) need no
 import: every release sends them, and the product's own notes page is kept the same text by hand.
 
@@ -42,16 +46,16 @@ The Russian, Spanish, Hebrew and Chinese texts were written by Claude with the w
 
 | Field | Answer |
 |---|---|
-| Category | Utilities + tools, without a subcategory (its two, *Backup + manage* and *File managers*, do not fit) |
+| Category | Utilities + tools, without a subcategory (its two, *Backup + manage* and *File managers*, do not fit). Kept by the owner on 2026-12-02, although 22 of the 32 clipboard apps in the Store's search list themselves under Productivity |
 | Secondary category | Productivity |
 | Does this product access, collect, or transmit personal information? | *Yes, my product uses personal information*. It stores what the user copies, on the user's PC only, and transmits nothing. Answering yes makes the privacy policy mandatory, which Store policy 10.5.1 asks of a desktop app anyway |
-| Privacy policy URL | `https://github.com/Nucs/BetterClipboard#privacy` |
-| Website | `https://github.com/Nucs/BetterClipboard` |
+| Privacy policy URL | `https://github.com/Nucs/BetterClipboard#privacy` (kept on 2026-12-02 over the docs site's page) |
+| Website | `https://nucs.github.io/BetterClipboard/`, the documentation site (approved 2026-12-02; until then the repository, `https://github.com/Nucs/BetterClipboard`) |
 | Support contact info | `https://github.com/Nucs/BetterClipboard/issues` |
 | Phone number, address | Empty |
 | Display mode | Nothing checked |
 | Product declarations | The defaults, except: uncheck *Windows can include this product's data in automatic backups to OneDrive*. The history is encrypted with a key bound to the PC and the Windows account, so a backup restored on another PC could not be opened. *This product incorporates generative AI features* stays unchecked: tick it in the submission that first ships such a feature |
-| System requirements | Nothing checked (keyboard and mouse are assumed) |
+| System requirements | *Minimum hardware*: **Keyboard**, nothing else (approved 2026-12-02; until then nothing checked). The page then says "Keyboard: Required". Microsoft's documentation: the Store may warn on a device without the required hardware, and people "won't be able to rate or review your app on those devices" |
 
 ### Age ratings
 
@@ -152,8 +156,20 @@ Uninstall: Windows removes the package and its folders. The history folder stays
   [`packaging/msix/Listing/AppTileIcon.300x300.png`](../packaging/msix/Listing/AppTileIcon.300x300.png), drawn by
   `tools/make_store_assets.py` from the app icon's own drawing, like the package's logos. In every language's
   listing.
-- Poster art, box art, hero art and trailers are for games and promotions: empty. *Developed by*, *Short title*,
-  *Voice title* and *Additional license terms*: empty.
+- **Headline frames, approved on 2026-12-02, not drawn yet:** each picture becomes the window of one of the eight
+  scenes, enlarged on the app icon's gradient under a headline and a line, so that the carousel reads without a
+  click. In this order, headline / line under it: the panel ("Win+V that never forgets" / "Every copy, kept after a
+  restart"), the search ("Find any copy as you type" / "Match case, whole words, regular expressions"), the groups
+  ("Pin it. Group it." / "Keep what you reuse one keystroke away"), the text viewer ("Long texts, in full" /
+  "Markdown drawn, code colored, JSON and XML formatted"), the image viewer ("Screenshots keep their file" / "Zoom in,
+  copy the path, open the folder"), the Claude tab ("What you did in other apps" / "Claude Code and Codex prompts,
+  Win+R, PowerShell, screenshots"), Settings › Privacy ("Private by design" / "Encrypted on your PC. Nothing is sent
+  anywhere."), the welcome ("Nothing is kept until you say Start" / "Win+V goes back to Windows when you close it").
+  The headlines stay English in every listing. They are drawn from new captures at 200 %, so the enlarged windows stay
+  sharp; until then the eight pictures above stay, and so does the captions' order in §3.
+- Poster art, box art, hero art and trailers are for games and promotions: empty. *Developed by*: the English
+  section's line in §3, for every language (approved 2026-12-02; empty until then). *Short title*, *Voice title* and
+  *Additional license terms*: empty.
 
 Captions: every language's section in §3 has a **Screenshot captions** block, one line per screenshot, in the order
 of the pictures above (the first line belongs to the first screenshot).
@@ -167,47 +183,68 @@ of the pictures above (the first line belongs to the first screenshot).
 **Short description**
 
 ```text
-Clipboard history that is kept, searchable and encrypted. Everything you copy stays after a restart and opens with Win+V. Pin it, group it, search it; nothing leaves your PC.
+The Win+V clipboard history Windows should have shipped: every copy kept after a restart, found as you type, and encrypted on your PC.
 ```
 
 **Description**
 
 ```text
-BetterClipboard keeps everything you copy (text, images, files, links, colors) in a searchable history that survives restarts, and opens with Win+V.
+BetterClipboard is a clipboard manager that takes over Win+V and never forgets. Everything you copy (text, pictures, files, links, colors) stays after a restart, and any of it is a few keystrokes away.
 
-Windows' own clipboard history holds 25 items and forgets them when you restart. BetterClipboard keeps thousands, for as long as you want, encrypted on your PC.
+It works with the apps you already use: screenshots from ShareX, files you open in Everything and Notepad++, your PowerShell history, and the prompts you send to Claude Code and Codex, plus Windows' own Snipping Tool, Command Prompt and Win+R. Each gets a tab of its own, with its own switch.
 
-• Press Win+V (or any shortcut you choose) and the panel opens next to your text cursor with your newest copy selected. Type to search, press Enter to paste.
-• Search as you type, with match case, whole word and regular expressions.
-• Pin what you use again and again, and sort items into groups.
-• Text, formatted text, images with a zoomable preview, file lists, links and colors.
-• Tabs for what you copied where: screenshots from Snipping Tool and ShareX, commands you ran with Win+R, your PowerShell and Command Prompt history, files you opened in Everything and Notepad++, and the prompts you sent to Claude Code and Codex.
-• Private by design: the history is encrypted on your PC and bound to your Windows account. Nothing is sent anywhere. Copies that password managers mark as private are never kept, well-known password managers are ignored from the start, and "Forget forever" keeps a text out for good.
-• A command line (bclip) for scripts and AI assistants. It is off until you turn it on.
+Windows' own clipboard history keeps 25 items and empties at every restart. BetterClipboard keeps every copy, with no item limit, encrypted on your PC.
+
+Find any copy
+• Press Win+V, or any shortcut you choose: the panel opens next to your text cursor with your newest copy selected.
+• Type to search. Match case, whole words and regular expressions are one click away.
+• Press Enter to paste into the app you were in. A rename or an address bar you were typing in stays open.
+
+Keep what you reuse
+• Pin items and sort them into groups.
+• Pin the panel open to paste one item after another.
+• Pictures open in a zoomable viewer, and screenshots keep their file. Long texts open in full, with Markdown drawn and code colored.
+
+Works with
+• ShareX, Snipping Tool and Win+PrtScn: every screenshot, the moment it is saved, with its file.
+• Everything: the files and folders you open from its results.
+• Notepad++: your unsaved new tabs, kept and updated, and the files you open.
+• PowerShell, Command Prompt and Win+R: the commands you run.
+• Claude Code and Codex: every prompt you send, kept for good.
+• Windows' own clipboard history: what it still holds comes along at every start.
+• Password managers: copies they mark as private are never kept.
+
+Private by design
+• Encrypted on your PC and bound to your Windows account. The app makes no network requests.
+• Well-known password managers are ignored from the start, and Forget forever keeps a text out for good.
+• Nothing is recorded until you press Start, and Win+V goes back to Windows the moment you close the app.
+• The Store lists it as "Uses all system resources": a clipboard manager has to see every copy and answer Win+V, which only a full desktop app can do.
+
+Also
+• bclip, a command line for scripts and AI assistants. Off until you turn it on.
 • In English, Simplified Chinese, Russian, Spanish and Hebrew.
-
-BetterClipboard asks first: nothing is recorded until you press Start, and Win+V goes back to Windows the moment you close the app.
-
-Free and open source (MIT license).
+• Free and open source (MIT license).
 ```
 
 **Product features**
 
 ```text
-Keeps your clipboard history across restarts: thousands of items instead of Windows' 25
-Opens with Win+V or any shortcut you choose, next to your text cursor
-Search as you type, with match case, whole word and regular expressions
-Pin items and sort them into groups
-Text, formatted text, images with a zoomable preview, files, links and colors
-Tabs for screenshots (Snipping Tool, ShareX), Win+R commands, PowerShell and Command Prompt history
-Tabs for Everything, Notepad++, and the prompts you sent to Claude Code and Codex
-Encrypted on your PC and bound to your Windows account; nothing is sent anywhere
-Never keeps copies that password managers mark as private
-Forget forever: a text you never want kept again stays out
+Keeps every copy after a restart, with no item limit
+Opens with Win+V next to your text cursor: type to search, Enter to paste
+Works with ShareX, Everything, Notepad++, PowerShell, Claude Code and Codex
+Keeps Snipping Tool and Win+PrtScn screenshots, and Command Prompt and Win+R commands
+Encrypted on your PC; the app makes no network requests
+Pin items, sort them into groups, or keep the panel open to paste one after another
+Search with match case, whole word and regular expressions
+Your rename or address bar stays open while you pick a copy
+Pictures, long texts and code open in full, with zoom, Markdown and colors
+Screenshots keep their file: paste it as a file or open its folder
+Skips what password managers mark as private; Forget forever keeps a text out for good
 bclip, a command line for scripts and AI assistants (off by default)
+English, Simplified Chinese, Russian, Spanish and Hebrew
 ```
 
-**Search terms:** clipboard, clipboard manager, clipboard history, copy paste, paste, copy history, snippets
+**Search terms:** clipboard, clipboard manager, clipboard history, copy paste, copy history, paste history, multiple clipboard
 
 **Screenshot captions**
 
@@ -222,54 +259,77 @@ You decide what is kept: ignored apps, limits, Forget forever.
 Nothing is recorded until you say Start.
 ```
 
-**Copyright and trademark info:** `Copyright (c) Eli Belash. MIT license.`
+**Copyright and trademark info:** `© 2026 Eli Belash. Open source under the MIT license.`
+
+**Developed by:** `Eli Belash`
 
 ### Simplified Chinese (zh-Hans)
 
 **Short description**
 
 ```text
-保留、可搜索并且加密的剪贴板历史。你复制的一切在重启后仍然保留，按 Win+V 即可打开。可以固定、分组、搜索；任何内容都不会离开你的电脑。
+Windows 本该自带的 Win+V 剪贴板历史：你复制的每一项在重启后都会保留，输入即可找到，并加密保存在你的电脑上。
 ```
 
 **Description**
 
 ```text
-BetterClipboard 会把你复制的一切（文本、图片、文件、链接、颜色）保存在可搜索的历史中，重启后仍然保留，按 Win+V 即可打开。
+BetterClipboard 是一款接管 Win+V、从不遗忘的剪贴板管理器。你复制的一切（文本、图片、文件、链接、颜色）在重启后仍然保留，任何一项都只需敲几下键盘。
 
-Windows 自带的剪贴板历史只保留 25 项，重启后就会清空。BetterClipboard 可以保留成千上万项，想保留多久就保留多久，并且加密保存在你的电脑上。
+它能配合你已经在用的应用：ShareX 的截图、在 Everything 和 Notepad++ 中打开的文件、你的 PowerShell 历史、你发给 Claude Code 和 Codex 的提示词，还有 Windows 自带的截图工具、命令提示符和 Win+R。每一项都有自己的标签页和开关。
 
-• 按 Win+V（或你选择的任意快捷键），面板会在文本光标旁边打开，并选中最新复制的内容。输入即可搜索，按 Enter 粘贴。
-• 边输入边搜索，支持区分大小写、全字匹配和正则表达式。
-• 固定常用内容，并把条目整理到分组中。
-• 支持文本、带格式文本、图片（可缩放预览）、文件列表、链接和颜色。
-• 按来源分类的标签页：截图工具和 ShareX 的截图、用 Win+R 运行过的命令、PowerShell 和命令提示符历史、在 Everything 和 Notepad++ 中打开的文件，以及你发给 Claude Code 和 Codex 的提示词。
-• 注重隐私：历史加密保存在你的电脑上，并与你的 Windows 账户绑定。不会向任何地方发送任何内容。密码管理器标记为私密的复制内容绝不会保存，常见的密码管理器默认被忽略，“永久忘记”可以让某段内容永远不再被记录。
-• 面向脚本和 AI 助手的命令行（bclip），默认关闭，由你决定是否开启。
+Windows 自带的剪贴板历史只保留 25 项，每次重启都会清空。BetterClipboard 保留每一次复制，没有数量上限，并加密保存在你的电脑上。
+
+找到任何复制内容
+• 按 Win+V 或你选择的任意快捷键：面板会在文本光标旁边打开，并选中最新复制的内容。
+• 输入即可搜索。区分大小写、全字匹配和正则表达式，点一下即可开启。
+• 按 Enter 粘贴到你刚才所在的应用。你正在输入的重命名框或地址栏会保持打开。
+
+留住常用内容
+• 固定条目，并把它们整理到分组中。
+• 固定面板，让它保持打开，逐个粘贴多项内容。
+• 图片在可缩放的查看器中打开，截图保留原文件。长文本可完整打开：Markdown 排版显示，代码着色。
+
+配合这些应用
+• ShareX、截图工具和 Win+PrtScn：每张截图一保存就收录，并保留原文件。
+• Everything：你从它的搜索结果中打开的文件和文件夹。
+• Notepad++：未保存的新标签页会被保留并随之更新，还有你打开的文件。
+• PowerShell、命令提示符和 Win+R：你运行的命令。
+• Claude Code 和 Codex：你发送的每条提示词，永久保留。
+• Windows 自带的剪贴板历史：每次启动时，把它仍保存的内容一并带过来。
+• 密码管理器：它们标记为私密的复制内容绝不会保存。
+
+注重隐私
+• 加密保存在你的电脑上，并与你的 Windows 账户绑定。应用不发出任何网络请求。
+• 常见的密码管理器默认被忽略，“永久忘记”可以让某段内容永远不再被记录。
+• 在你按下“开始”之前不会记录任何内容；关闭应用后，Win+V 立即回到 Windows 手中。
+• 应用商店将它标为“使用全部系统资源”：剪贴板管理器必须看到每一次复制并响应 Win+V，只有完整的桌面应用才能做到。
+
+此外
+• bclip：面向脚本和 AI 助手的命令行，默认关闭，由你决定是否开启。
 • 界面语言：英语、简体中文、俄语、西班牙语和希伯来语。
-
-BetterClipboard 会先征求你的同意：在你按下“开始”之前不会记录任何内容；关闭应用后，Win+V 立即回到 Windows 手中。
-
-免费、开源（MIT 许可证）。
+• 免费、开源（MIT 许可证）。
 ```
 
 **Product features**
 
 ```text
-重启后仍保留剪贴板历史：成千上万项，而不是 Windows 的 25 项
-用 Win+V 或你选择的任意快捷键打开，就在文本光标旁边
-边输入边搜索，支持区分大小写、全字匹配和正则表达式
-固定条目，并整理到分组中
-文本、带格式文本、可缩放预览的图片、文件、链接和颜色
-截图（截图工具、ShareX）、Win+R 命令、PowerShell 和命令提示符历史的标签页
-Everything、Notepad++ 以及发给 Claude Code 和 Codex 的提示词的标签页
-加密保存在你的电脑上，并与你的 Windows 账户绑定；不会向任何地方发送任何内容
-绝不保存密码管理器标记为私密的复制内容
-永久忘记：不想再保存的内容永远不会再被记录
+重启后保留每一次复制，没有数量上限
+按 Win+V 在文本光标旁打开：输入即搜索，按 Enter 粘贴
+配合 ShareX、Everything、Notepad++、PowerShell、Claude Code 和 Codex
+保留截图工具和 Win+PrtScn 的截图，以及命令提示符和 Win+R 的命令
+加密保存在你的电脑上；应用不发出任何网络请求
+固定条目、整理到分组中，或让面板保持打开以逐个粘贴
+支持区分大小写、全字匹配和正则表达式的搜索
+挑选复制内容时，你的重命名框或地址栏保持打开
+图片、长文本和代码可完整打开，支持缩放、Markdown 排版和代码着色
+截图保留原文件：可作为文件粘贴，或打开所在文件夹
+跳过密码管理器标记为私密的内容；“永久忘记”让某段内容永不再被记录
 bclip：面向脚本和 AI 助手的命令行（默认关闭）
+英语、简体中文、俄语、西班牙语和希伯来语
 ```
 
-**Search terms:** 剪贴板, 剪贴板管理器, 剪贴板历史, 复制粘贴, 粘贴, 复制历史, 剪贴板工具
+**Search terms:** 剪贴板, 剪贴板管理器, 剪贴板历史, 复制粘贴, 复制历史, 粘贴历史, 多重剪贴板
 
 **Screenshot captions**
 
@@ -289,47 +349,68 @@ bclip：面向脚本和 AI 助手的命令行（默认关闭）
 **Short description**
 
 ```text
-Журнал буфера обмена, который сохраняется, доступен для поиска и зашифрован. Всё, что вы копируете, остаётся после перезагрузки и открывается по Win+V. Закрепляйте, группируйте, ищите; ничего не покидает ваш компьютер.
+Журнал буфера обмена по Win+V, каким он должен был быть в Windows: каждая копия остаётся после перезагрузки, находится по мере ввода и хранится в зашифрованном виде на вашем компьютере.
 ```
 
 **Description**
 
 ```text
-BetterClipboard сохраняет всё, что вы копируете (текст, изображения, файлы, ссылки, цвета), в журнале с поиском, который переживает перезагрузку и открывается по Win+V.
+BetterClipboard — менеджер буфера обмена, который берёт на себя Win+V и ничего не забывает. Всё, что вы копируете (текст, изображения, файлы, ссылки, цвета), остаётся после перезагрузки, и любая копия — в нескольких нажатиях клавиш.
 
-Собственный журнал буфера обмена Windows хранит 25 элементов и забывает их при перезагрузке. BetterClipboard хранит тысячи элементов столько, сколько вы захотите, в зашифрованном виде на вашем компьютере.
+Он работает с приложениями, которыми вы уже пользуетесь: снимки экрана из ShareX, файлы, которые вы открываете в Everything и Notepad++, ваш журнал PowerShell и запросы, которые вы отправляете в Claude Code и Codex, а также встроенные в Windows «Ножницы», командная строка и Win+R. У каждого — своя вкладка и свой переключатель.
 
-• Нажмите Win+V (или любое выбранное вами сочетание клавиш), и панель откроется рядом с текстовым курсором, а последняя копия уже будет выбрана. Начните печатать, чтобы искать; Enter вставляет.
-• Поиск по мере ввода: с учётом регистра, только слово целиком и регулярные выражения.
-• Закрепляйте то, что нужно снова и снова, и раскладывайте элементы по группам.
-• Текст, форматированный текст, изображения с увеличиваемым предпросмотром, списки файлов, ссылки и цвета.
-• Вкладки по источникам: снимки экрана из «Ножниц» и ShareX, команды, выполненные через Win+R, журнал PowerShell и командной строки, файлы, открытые в Everything и Notepad++, и запросы, отправленные в Claude Code и Codex.
-• Конфиденциальность прежде всего: журнал зашифрован на вашем компьютере и привязан к вашей учётной записи Windows. Никуда ничего не отправляется. Копии, которые менеджеры паролей помечают как личные, никогда не сохраняются, известные менеджеры паролей игнорируются с самого начала, а «Забыть навсегда» больше никогда не даст сохранить выбранный текст.
-• Командная строка (bclip) для скриптов и ИИ-помощников. Она выключена, пока вы её не включите.
+Собственный журнал буфера обмена Windows хранит 25 элементов и очищается при каждой перезагрузке. BetterClipboard хранит каждую копию, без ограничения на число элементов, в зашифрованном виде на вашем компьютере.
+
+Любая копия под рукой
+• Нажмите Win+V или любое выбранное вами сочетание клавиш: панель откроется рядом с текстовым курсором, а последняя копия уже будет выбрана.
+• Начните печатать, чтобы искать. Учёт регистра, слово целиком и регулярные выражения включаются одним щелчком.
+• Нажмите Enter, чтобы вставить в приложение, в котором вы были. Поле переименования или адресная строка, в которых вы печатали, остаются открытыми.
+
+То, что нужно снова
+• Закрепляйте элементы и раскладывайте их по группам.
+• Закрепите панель открытой, чтобы вставлять элементы один за другим.
+• Изображения открываются в просмотрщике с масштабированием, а снимки экрана помнят свой файл. Длинные тексты открываются целиком: Markdown с оформлением, код с подсветкой.
+
+Работает с
+• ShareX, «Ножницы» и Win+PrtScn: каждый снимок экрана в момент сохранения, вместе с его файлом.
+• Everything: файлы и папки, которые вы открываете из его результатов.
+• Notepad++: ваши несохранённые новые вкладки, сохраняемые и обновляемые, и файлы, которые вы открываете.
+• PowerShell, командная строка и Win+R: команды, которые вы выполняете.
+• Claude Code и Codex: каждый запрос, который вы отправляете, сохраняется навсегда.
+• Журнал буфера обмена Windows: то, что в нём ещё есть, переносится при каждом запуске.
+• Менеджеры паролей: копии, которые они помечают как личные, никогда не сохраняются.
+
+Конфиденциальность прежде всего
+• Зашифровано на вашем компьютере и привязано к вашей учётной записи Windows. Приложение не делает сетевых запросов.
+• Известные менеджеры паролей игнорируются с самого начала, а «Забыть навсегда» больше никогда не даст сохранить выбранный текст.
+• Ничего не записывается, пока вы не нажмёте «Начать», а Win+V возвращается к Windows, как только вы закроете приложение.
+• Магазин указывает «Использует все системные ресурсы»: менеджер буфера обмена должен видеть каждую копию и отвечать на Win+V, а это под силу только полноценному настольному приложению.
+
+А ещё
+• bclip — командная строка для скриптов и ИИ-помощников. Выключена, пока вы её не включите.
 • На английском, упрощённом китайском, русском, испанском и иврите.
-
-BetterClipboard сначала спрашивает: ничего не записывается, пока вы не нажмёте «Начать», а Win+V возвращается к Windows, как только вы закроете приложение.
-
-Бесплатно, с открытым исходным кодом (лицензия MIT).
+• Бесплатно, с открытым исходным кодом (лицензия MIT).
 ```
 
 **Product features**
 
 ```text
-Сохраняет журнал буфера обмена после перезагрузки: тысячи элементов вместо 25 в Windows
-Открывается по Win+V или любому выбранному сочетанию клавиш, рядом с текстовым курсором
-Поиск по мере ввода: с учётом регистра, слово целиком, регулярные выражения
-Закрепление элементов и группы
-Текст, форматированный текст, изображения с увеличиваемым предпросмотром, файлы, ссылки и цвета
-Вкладки для снимков экрана («Ножницы», ShareX), команд Win+R, журнала PowerShell и командной строки
-Вкладки для Everything, Notepad++ и запросов, отправленных в Claude Code и Codex
-Зашифровано на вашем компьютере и привязано к учётной записи Windows; ничего никуда не отправляется
-Никогда не сохраняет копии, которые менеджеры паролей помечают как личные
-«Забыть навсегда»: текст, который вы не хотите хранить, больше не сохраняется
+Сохраняет каждую копию после перезагрузки, без ограничения на число элементов
+Открывается по Win+V рядом с текстовым курсором: печатайте для поиска, Enter вставляет
+Работает с ShareX, Everything, Notepad++, PowerShell, Claude Code и Codex
+Сохраняет снимки экрана «Ножниц» и Win+PrtScn, команды командной строки и Win+R
+Зашифровано на вашем компьютере; приложение не делает сетевых запросов
+Закрепляйте элементы, раскладывайте их по группам или оставьте панель открытой, чтобы вставлять один за другим
+Поиск с учётом регистра, по слову целиком и с регулярными выражениями
+Поле переименования или адресная строка остаются открытыми, пока вы выбираете копию
+Изображения, длинные тексты и код открываются целиком: с масштабом, Markdown и подсветкой
+Снимки экрана помнят свой файл: вставьте его как файл или откройте его папку
+Пропускает то, что менеджеры паролей помечают как личное; «Забыть навсегда» больше не даст сохранить текст
 bclip — командная строка для скриптов и ИИ-помощников (по умолчанию выключена)
+На английском, упрощённом китайском, русском, испанском и иврите
 ```
 
-**Search terms:** буфер обмена, менеджер буфера обмена, журнал буфера обмена, копировать вставить, вставка, история копирования, история буфера
+**Search terms:** буфер обмена, менеджер буфера обмена, журнал буфера обмена, история буфера обмена, копировать вставить, история копирования, мультибуфер
 
 **Screenshot captions**
 
@@ -349,47 +430,68 @@ Win+V открывает весь журнал буфера обмена пря�
 **Short description**
 
 ```text
-Historial del portapapeles que se conserva, con búsqueda y cifrado. Todo lo que copias sigue ahí después de reiniciar y se abre con Win+V. Ancla, agrupa y busca; nada sale de tu PC.
+El historial del portapapeles con Win+V que Windows debió traer: cada copia se conserva tras reiniciar, la encuentras mientras escribes y queda cifrada en tu PC.
 ```
 
 **Description**
 
 ```text
-BetterClipboard guarda todo lo que copias (texto, imágenes, archivos, vínculos, colores) en un historial con búsqueda que sobrevive a los reinicios y se abre con Win+V.
+BetterClipboard es un gestor de portapapeles que se encarga de Win+V y nunca olvida. Todo lo que copias (texto, imágenes, archivos, vínculos, colores) sigue ahí después de reiniciar, y cualquier copia está a unas pocas teclas.
 
-El historial del portapapeles de Windows guarda 25 elementos y los olvida al reiniciar. BetterClipboard guarda miles, durante el tiempo que quieras, cifrados en tu PC.
+Funciona con las aplicaciones que ya usas: capturas de ShareX, archivos que abres en Everything y Notepad++, tu historial de PowerShell y los prompts que envías a Claude Code y Codex, además de Recortes, el Símbolo del sistema y Win+R de Windows. Cada una tiene su propia pestaña, con su propio interruptor.
 
-• Pulsa Win+V (o el atajo de teclado que elijas) y el panel se abre junto al cursor de texto, con tu copia más reciente seleccionada. Escribe para buscar y pulsa Enter para pegar.
-• Búsqueda mientras escribes, con coincidencia de mayúsculas y minúsculas, palabras completas y expresiones regulares.
-• Ancla lo que usas una y otra vez y ordena los elementos en grupos.
-• Texto, texto con formato, imágenes con vista previa ampliable, listas de archivos, vínculos y colores.
-• Pestañas según el origen: capturas de Recortes y de ShareX, comandos que ejecutaste con Win+R, tu historial de PowerShell y del Símbolo del sistema, archivos que abriste en Everything y Notepad++, y los mensajes que enviaste a Claude Code y Codex.
-• Privado por diseño: el historial está cifrado en tu PC y ligado a tu cuenta de Windows. No se envía nada a ningún sitio. Las copias que los gestores de contraseñas marcan como privadas nunca se guardan, los gestores de contraseñas conocidos se ignoran desde el principio y «Olvidar para siempre» impide que un texto vuelva a guardarse.
-• Una línea de comandos (bclip) para scripts y asistentes de IA. Está desactivada hasta que la actives.
+El historial del portapapeles de Windows guarda 25 elementos y se vacía en cada reinicio. BetterClipboard guarda cada copia, sin límite de elementos, cifrada en tu PC.
+
+Encuentra cualquier copia
+• Pulsa Win+V o el atajo que elijas: el panel se abre junto al cursor de texto, con tu copia más reciente seleccionada.
+• Escribe para buscar. Mayúsculas y minúsculas, palabras completas y expresiones regulares están a un clic.
+• Pulsa Enter para pegar en la aplicación en la que estabas. Si estabas cambiando un nombre o escribiendo en una barra de direcciones, no se cierra.
+
+Ten a mano lo que reutilizas
+• Ancla elementos y ordénalos en grupos.
+• Ancla el panel abierto para pegar un elemento tras otro.
+• Las imágenes se abren en un visor con zoom, y las capturas conservan su archivo. Los textos largos se abren completos, con Markdown con formato y código en colores.
+
+Funciona con
+• ShareX, Recortes y Win+PrtScn: cada captura, en cuanto se guarda, con su archivo.
+• Everything: los archivos y carpetas que abres desde sus resultados.
+• Notepad++: tus pestañas nuevas sin guardar, conservadas y actualizadas, y los archivos que abres.
+• PowerShell, Símbolo del sistema y Win+R: los comandos que ejecutas.
+• Claude Code y Codex: cada prompt que envías, guardado para siempre.
+• El historial del portapapeles de Windows: lo que aún conserva se incorpora en cada inicio.
+• Gestores de contraseñas: las copias que marcan como privadas nunca se guardan.
+
+Privado por diseño
+• Cifrado en tu PC y ligado a tu cuenta de Windows. La aplicación no hace ninguna solicitud de red.
+• Los gestores de contraseñas conocidos se ignoran desde el principio, y Olvidar para siempre impide que un texto vuelva a guardarse.
+• No se registra nada hasta que pulses Empezar, y Win+V vuelve a Windows en cuanto cierras la aplicación.
+• Microsoft Store indica «Usa todos los recursos del sistema»: un gestor de portapapeles tiene que ver cada copia y responder a Win+V, algo que solo puede hacer una aplicación de escritorio completa.
+
+Además
+• bclip, una línea de comandos para scripts y asistentes de IA. Desactivada hasta que la actives.
 • En inglés, chino simplificado, ruso, español y hebreo.
-
-BetterClipboard pregunta primero: no se registra nada hasta que pulses Empezar, y Win+V vuelve a Windows en cuanto cierras la aplicación.
-
-Gratis y de código abierto (licencia MIT).
+• Gratis y de código abierto (licencia MIT).
 ```
 
 **Product features**
 
 ```text
-Conserva el historial del portapapeles tras reiniciar: miles de elementos en lugar de los 25 de Windows
-Se abre con Win+V o con el atajo que elijas, junto al cursor de texto
-Búsqueda mientras escribes, con mayúsculas y minúsculas, palabras completas y expresiones regulares
-Ancla elementos y ordénalos en grupos
-Texto, texto con formato, imágenes con vista previa ampliable, archivos, vínculos y colores
-Pestañas para capturas (Recortes, ShareX), comandos de Win+R e historial de PowerShell y del Símbolo del sistema
-Pestañas para Everything, Notepad++ y los mensajes enviados a Claude Code y Codex
-Cifrado en tu PC y ligado a tu cuenta de Windows; no se envía nada a ningún sitio
-Nunca guarda las copias que los gestores de contraseñas marcan como privadas
-Olvidar para siempre: un texto que no quieres guardar no vuelve a guardarse
+Conserva cada copia tras reiniciar, sin límite de elementos
+Se abre con Win+V junto al cursor de texto: escribe para buscar y pulsa Enter para pegar
+Funciona con ShareX, Everything, Notepad++, PowerShell, Claude Code y Codex
+Guarda las capturas de Recortes y Win+PrtScn, y los comandos del Símbolo del sistema y Win+R
+Cifrado en tu PC; la aplicación no hace ninguna solicitud de red
+Ancla elementos, ordénalos en grupos o deja el panel abierto para pegar uno tras otro
+Búsqueda con mayúsculas y minúsculas, palabras completas y expresiones regulares
+Tu cambio de nombre o tu barra de direcciones siguen abiertos mientras eliges una copia
+Imágenes, textos largos y código se abren completos, con zoom, Markdown y colores
+Las capturas conservan su archivo: pégalo como archivo o abre su carpeta
+Omite lo que los gestores de contraseñas marcan como privado; Olvidar para siempre impide que un texto vuelva a guardarse
 bclip, una línea de comandos para scripts y asistentes de IA (desactivada de forma predeterminada)
+En inglés, chino simplificado, ruso, español y hebreo
 ```
 
-**Search terms:** portapapeles, gestor de portapapeles, historial del portapapeles, copiar y pegar, pegar, historial de copias, administrador de portapapeles
+**Search terms:** portapapeles, gestor de portapapeles, historial del portapapeles, copiar y pegar, historial de copias, administrador de portapapeles, portapapeles múltiple
 
 **Screenshot captions**
 
@@ -409,47 +511,68 @@ No se registra nada hasta que pulses Empezar.
 **Short description**
 
 ```text
-היסטוריית לוח שנשמרת, ניתנת לחיפוש ומוצפנת. כל מה שמעתיקים נשאר גם אחרי הפעלה מחדש ונפתח עם Win+V. אפשר להצמיד, לקבץ ולחפש; שום דבר לא יוצא מהמחשב שלך.
+היסטוריית הלוח של Win+V שהייתה צריכה להגיע עם Windows: כל העתקה נשמרת גם אחרי הפעלה מחדש, נמצאת תוך כדי הקלדה ומוצפנת במחשב שלכם.
 ```
 
 **Description**
 
 ```text
-BetterClipboard שומר את כל מה שמעתיקים (טקסט, תמונות, קבצים, קישורים, צבעים) בהיסטוריה עם חיפוש, ששורדת הפעלה מחדש ונפתחת עם Win+V.
+BetterClipboard הוא מנהל לוח שמשתלט על Win+V ולא שוכח דבר. כל מה שמעתיקים (טקסט, תמונות, קבצים, קישורים, צבעים) נשאר גם אחרי הפעלה מחדש, וכל העתקה נמצאת במרחק כמה הקשות.
 
-היסטוריית הלוח של Windows שומרת 25 פריטים ושוכחת אותם בהפעלה מחדש. BetterClipboard שומר אלפי פריטים, לכל זמן שתרצו, מוצפנים במחשב שלכם.
+הוא עובד עם האפליקציות שכבר משמשות אתכם: צילומי מסך מ-ShareX, קבצים שאתם פותחים ב-Everything וב-Notepad++, היסטוריית ה-PowerShell שלכם וההנחיות שאתם שולחים ל-Claude Code ול-Codex, וגם כלי החיתוך, שורת הפקודה ו-Win+R של Windows. לכל אחד כרטיסייה משלו, עם מתג משלו.
 
-• לוחצים על Win+V (או על כל קיצור מקשים שתבחרו) והחלונית נפתחת ליד סמן הטקסט, כשההעתקה האחרונה כבר מסומנת. מקלידים כדי לחפש, ולוחצים Enter כדי להדביק.
-• חיפוש תוך כדי הקלדה, עם התאמת רישיות, התאמת מילה שלמה וביטויים רגולריים.
-• מצמידים את מה שצריך שוב ושוב, וממיינים פריטים לקבוצות.
-• טקסט, טקסט מעוצב, תמונות עם תצוגה מקדימה שאפשר להגדיל, רשימות קבצים, קישורים וצבעים.
-• כרטיסיות לפי מקור: צילומי מסך מכלי החיתוך ומ-ShareX, פקודות שהפעלתם עם Win+R, היסטוריית PowerShell ושורת הפקודה, קבצים שפתחתם ב-Everything וב-Notepad++, וההנחיות ששלחתם ל-Claude Code ול-Codex.
-• פרטיות מהיסוד: ההיסטוריה מוצפנת במחשב שלכם וקשורה לחשבון ה-Windows שלכם. שום דבר לא נשלח לשום מקום. העתקות שמנהלי סיסמאות מסמנים כפרטיות לעולם אינן נשמרות, מנהלי סיסמאות מוכרים מוחרגים מראש, ו״שכח לצמיתות״ מונע מטקסט להישמר שוב.
-• שורת פקודה (bclip) לסקריפטים ולעוזרי בינה מלאכותית. היא כבויה עד שתפעילו אותה.
+היסטוריית הלוח של Windows שומרת 25 פריטים ומתרוקנת בכל הפעלה מחדש. BetterClipboard שומר כל העתקה, בלי מגבלת פריטים, מוצפנת במחשב שלכם.
+
+מוצאים כל העתקה
+• לוחצים על Win+V או על כל קיצור מקשים שתבחרו: החלונית נפתחת ליד סמן הטקסט, כשההעתקה האחרונה כבר מסומנת.
+• מקלידים כדי לחפש. התאמת רישיות, מילה שלמה וביטויים רגולריים במרחק לחיצה.
+• לוחצים Enter כדי להדביק באפליקציה שבה הייתם. שינוי שם או שורת כתובת שבהם הקלדתם נשארים פתוחים.
+
+שומרים את מה שחוזרים אליו
+• מצמידים פריטים וממיינים אותם לקבוצות.
+• מצמידים את החלונית כדי שתישאר פתוחה, ומדביקים פריט אחרי פריט.
+• תמונות נפתחות במציג עם זום, וצילומי מסך זוכרים את הקובץ שלהם. טקסטים ארוכים נפתחים במלואם, עם Markdown מעוצב וקוד צבעוני.
+
+עובד עם
+• ShareX, כלי החיתוך ו-Win+PrtScn: כל צילום מסך, ברגע שהוא נשמר, עם הקובץ שלו.
+• Everything: הקבצים והתיקיות שאתם פותחים מתוצאות החיפוש שלו.
+• Notepad++: הכרטיסיות החדשות שלא נשמרו, שמורות ומתעדכנות, והקבצים שאתם פותחים.
+• PowerShell, שורת הפקודה ו-Win+R: הפקודות שאתם מריצים.
+• Claude Code ו-Codex: כל הנחיה שאתם שולחים, שמורה לתמיד.
+• היסטוריית הלוח של Windows: מה שעוד שמור בה מצטרף בכל הפעלה.
+• מנהלי סיסמאות: העתקות שהם מסמנים כפרטיות לעולם אינן נשמרות.
+
+פרטיות מהיסוד
+• מוצפן במחשב שלכם וקשור לחשבון ה-Windows שלכם. האפליקציה לא שולחת שום בקשת רשת.
+• מנהלי סיסמאות מוכרים מוחרגים מראש, ו״שכח לצמיתות״ מונע מטקסט להישמר שוב.
+• שום דבר לא נרשם עד שלוחצים על ״התחל״, ו-Win+V חוזר ל-Windows ברגע שסוגרים את האפליקציה.
+• החנות מציגה ״משתמש בכל משאבי המערכת״: מנהל לוח חייב לראות כל העתקה ולענות ל-Win+V, ורק אפליקציית שולחן עבודה מלאה יכולה לעשות זאת.
+
+ועוד
+• bclip, שורת פקודה לסקריפטים ולעוזרי בינה מלאכותית. כבויה עד שתפעילו אותה.
 • באנגלית, סינית מפושטת, רוסית, ספרדית ועברית.
-
-BetterClipboard שואל קודם: שום דבר לא נרשם עד שלוחצים על ״התחל״, ו-Win+V חוזר ל-Windows ברגע שסוגרים את האפליקציה.
-
-חינמי ובקוד פתוח (רישיון MIT).
+• חינמי ובקוד פתוח (רישיון MIT).
 ```
 
 **Product features**
 
 ```text
-שומר את היסטוריית הלוח גם אחרי הפעלה מחדש: אלפי פריטים במקום 25 של Windows
-נפתח עם Win+V או עם כל קיצור מקשים שתבחרו, ליד סמן הטקסט
-חיפוש תוך כדי הקלדה, עם התאמת רישיות, מילה שלמה וביטויים רגולריים
-הצמדת פריטים ומיון לקבוצות
-טקסט, טקסט מעוצב, תמונות עם תצוגה מקדימה שאפשר להגדיל, קבצים, קישורים וצבעים
-כרטיסיות לצילומי מסך (כלי החיתוך, ShareX), לפקודות Win+R ולהיסטוריית PowerShell ושורת הפקודה
-כרטיסיות ל-Everything, ל-Notepad++ ולהנחיות ששלחתם ל-Claude Code ול-Codex
-מוצפן במחשב שלכם וקשור לחשבון ה-Windows שלכם; שום דבר לא נשלח לשום מקום
-לעולם אינו שומר העתקות שמנהלי סיסמאות מסמנים כפרטיות
-שכח לצמיתות: טקסט שאינכם רוצים לשמור לא יישמר שוב
+שומר כל העתקה גם אחרי הפעלה מחדש, בלי מגבלת פריטים
+נפתח עם Win+V ליד סמן הטקסט: מקלידים כדי לחפש, Enter כדי להדביק
+עובד עם ShareX, Everything, Notepad++, PowerShell, Claude Code ו-Codex
+שומר צילומי מסך של כלי החיתוך ו-Win+PrtScn, ופקודות של שורת הפקודה ו-Win+R
+מוצפן במחשב שלכם; האפליקציה לא שולחת שום בקשת רשת
+הצמדת פריטים, מיון לקבוצות, או חלונית שנשארת פתוחה להדבקה של פריט אחרי פריט
+חיפוש עם התאמת רישיות, מילה שלמה וביטויים רגולריים
+שינוי השם או שורת הכתובת נשארים פתוחים בזמן שבוחרים העתקה
+תמונות, טקסטים ארוכים וקוד נפתחים במלואם, עם זום, Markdown וצבעים
+צילומי מסך זוכרים את הקובץ שלהם: מדביקים אותו כקובץ או פותחים את התיקייה שלו
+מדלג על מה שמנהלי סיסמאות מסמנים כפרטי; ״שכח לצמיתות״ מונע מטקסט להישמר שוב
 bclip: שורת פקודה לסקריפטים ולעוזרי בינה מלאכותית (כבויה כברירת מחדל)
+באנגלית, סינית מפושטת, רוסית, ספרדית ועברית
 ```
 
-**Search terms:** לוח, מנהל לוח, היסטוריית לוח, העתק הדבק, הדבקה, היסטוריית העתקות, ניהול לוח
+**Search terms:** לוח, לוח העתקה, מנהל לוח, היסטוריית לוח, העתק הדבק, היסטוריית העתקות, היסטוריית הדבקות
 
 **Screenshot captions**
 
@@ -469,7 +592,10 @@ Win+V פותח את כל היסטוריית הלוח, בדיוק במקום שב
 A listing is a promise. When a release changes what the app does, change the listing in the same submission:
 a new tab or kind of item goes into the description and the features; a new data source also goes into the README's
 *Privacy* section, which is the privacy policy the listing points at. The Store edition makes no network request;
-if that ever changes, the description's "Nothing is sent anywhere" and the certification notes must change first.
+if that ever changes, the description's and the features' "The app makes no network requests", the frame "Nothing is
+sent anywhere" (§2) and the certification notes must change first. The description names every app the Store edition
+works with in its second paragraph, so that all of them show before "Read more": a new integration joins that
+sentence, its tab's line under *Works with*, and the third feature when it is another maker's app.
 The notes for certification reach the Store's API with the release itself and the product's notes page by hand
 (§1); the listing texts only through an import, below.
 
