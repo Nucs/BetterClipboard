@@ -9,7 +9,8 @@ https://apps.microsoft.com/detail/9PHL574X9BF9), certified on 2026-11-15. On 202
 Store page and approved a rewrite: the short description, the description, the features, the search terms, the
 copyright line and *Developed by* below (§3), and on the Properties page the website and the keyboard (§1). **None of
 it is in Partner Center yet:** the listings there hold the texts of 2026-11-15 until the owner says to import (§4)
-and to change the Properties page by hand. The screenshots are to become headline frames (§2), drawn after the texts.
+and to change the Properties page by hand. The screenshots are headline frames now (§2, drawn on 2026-12-02), and are
+not uploaded either.
 This file is the source: change a text here, check it, and import it (§4). The notes for certification (§1) need no
 import: every release sends them, and the product's own notes page is kept the same text by hand.
 
@@ -137,36 +138,50 @@ Uninstall: Windows removes the package and its folders. The history folder stays
 
 ## 2. Screenshots and logos
 
-- **Screenshots**: the eight pictures in [`packaging/msix/Listing/Screenshots`](../packaging/msix/Listing/Screenshots)
-  (PNG, 2560 × 1440), in the order of their file names: the panel over a document, a search with the regular
-  expression toggle on, a long Markdown copy in the text viewer, a screenshot in the image viewer with its file,
-  a group shown in the groups column, the Claude tab, Settings › Privacy, the welcome window. The Store takes PNG of
-  1366 × 768 or larger, at most 50 MB each, up to ten; at least one per language, four or more recommended. All five
-  listings show the same eight uploads.
-- **How they were made** (repeat it when the panel, Settings or the welcome change visibly; retaken on 0.2.11 on
-  2026-11-13): whole-screen pictures of the released Store package, test-signed with a certificate made for the
-  Store's own publisher (so it installs with the Store's identity), in a claude-desktops Windows desktop at
-  2560 × 1440 and 150 %, dark theme, never the owner's screen. What they show is the demo data in
+- **Screenshots**: the eight headline frames in
+  [`packaging/msix/Listing/Screenshots`](../packaging/msix/Listing/Screenshots) (PNG, 2560 × 1440), in the order of
+  their file names: the panel, a search with the regular expression toggle on, a group shown in the groups column, a
+  long Markdown copy in the text viewer, a screenshot in the image viewer with its file, the Claude tab,
+  Settings › Privacy, the welcome window. Each is the window of one scene, enlarged on the app icon's gradient under
+  a headline and a line, so that the carousel reads without a click (approved on 2026-12-02, drawn the same day from
+  0.2.13). The Store takes PNG of 1366 × 768 or larger, at most 50 MB each, up to ten; at least one per language, four
+  or more recommended. All five listings show the same eight uploads. **Not uploaded yet:** Partner Center shows the
+  plain screenshots of 2026-11-13 until the owner says to upload (§4, "Replacing the pictures").
+- **Headline frames**: the headline and the line of each picture are in the block below, in the pictures' order,
+  each after the picture's file name. The headlines stay English in every listing. `tools/readme/store-frames.py
+  draw` reads the block and draws the pictures from it.
+
+**Screenshot frames**
+
+```text
+1-panel    | Win+V that never forgets            | Every copy, kept after a restart
+2-search   | Find any copy as you type           | Match case, whole words, regular expressions
+3-groups   | Pin it. Group it.                   | Keep what you reuse one keystroke away
+4-text     | Long texts, in full                 | Markdown drawn, code colored, JSON and XML formatted
+5-picture  | Screenshots keep their file         | Zoom in, copy the path, open the folder
+6-prompts  | What you did in other apps          | Claude Code and Codex prompts, Win+R, PowerShell, screenshots
+7-settings | Private by design                   | Encrypted on your PC. Nothing is sent anywhere.
+8-welcome  | Nothing is kept until you say Start | Win+V goes back to Windows when you close it
+```
+
+- **How they were made** (repeat it when the panel, Settings or the welcome change visibly; the plain screenshots
+  were retaken on 0.2.11 on 2026-11-13, the frames' captures on 0.2.13 on 2026-12-02): the released Store package,
+  test-signed with a certificate made for the Store's own publisher (so it installs with the Store's identity), in a
+  claude-desktops Windows desktop at 3840 × 2160, dark theme, never the owner's screen; at 200 % for the panel,
+  Settings and the welcome, which then enter their frames at about their own size, and at 300 % for the two viewers,
+  which fill most of the screen and would otherwise be drawn too small. What they show is the demo data in
   [`tools/readme/demo-data.zip`](../tools/readme/demo-data.zip) (the owner's own history, screened by hand, and
   pictures of the owner's public repositories; its `ABOUT.md` names every source), loaded with
-  [`tools/readme/seed-demo.cs`](../tools/readme/seed-demo.cs). CLAUDE.md §3.5 has the steps;
-  `tools/readme/capture-screen.ps1` takes the pictures and `tools/readme/screen-shot.py` rounds the window corners
-  that a desktop without a GPU draws square.
+  [`tools/readme/seed-demo.cs`](../tools/readme/seed-demo.cs). `tools/readme/capture-screen.ps1` takes the screen and
+  prints the windows' rectangles; [`tools/readme/store-frames.py`](../tools/readme/store-frames.py) `cut` keeps one
+  window of it in [`packaging/msix/Listing/Captures`](../packaging/msix/Listing/Captures) (DWM's border band left
+  out, the window's corner radius kept with it), `draw` draws the frames from those captures and the block above
+  (the window enlarged, then rounded at its radius), and `check` says whether the pictures still match both.
+  CLAUDE.md §3.5 has the steps.
 - **1:1 app tile icon, 300 × 300**:
   [`packaging/msix/Listing/AppTileIcon.300x300.png`](../packaging/msix/Listing/AppTileIcon.300x300.png), drawn by
   `tools/make_store_assets.py` from the app icon's own drawing, like the package's logos. In every language's
   listing.
-- **Headline frames, approved on 2026-12-02, not drawn yet:** each picture becomes the window of one of the eight
-  scenes, enlarged on the app icon's gradient under a headline and a line, so that the carousel reads without a
-  click. In this order, headline / line under it: the panel ("Win+V that never forgets" / "Every copy, kept after a
-  restart"), the search ("Find any copy as you type" / "Match case, whole words, regular expressions"), the groups
-  ("Pin it. Group it." / "Keep what you reuse one keystroke away"), the text viewer ("Long texts, in full" /
-  "Markdown drawn, code colored, JSON and XML formatted"), the image viewer ("Screenshots keep their file" / "Zoom in,
-  copy the path, open the folder"), the Claude tab ("What you did in other apps" / "Claude Code and Codex prompts,
-  Win+R, PowerShell, screenshots"), Settings › Privacy ("Private by design" / "Encrypted on your PC. Nothing is sent
-  anywhere."), the welcome ("Nothing is kept until you say Start" / "Win+V goes back to Windows when you close it").
-  The headlines stay English in every listing. They are drawn from new captures at 200 %, so the enlarged windows stay
-  sharp; until then the eight pictures above stay, and so does the captions' order in §3.
 - Poster art, box art, hero art and trailers are for games and promotions: empty. *Developed by*: the English
   section's line in §3, for every language (approved 2026-12-02; empty until then). *Short title*, *Voice title* and
   *Additional license terms*: empty.
@@ -251,9 +266,9 @@ English, Simplified Chinese, Russian, Spanish and Hebrew
 ```text
 Win+V opens your whole clipboard history, right where you type.
 Search as you type: match case, whole words, regular expressions.
+Pin what you need again and sort it into groups.
 Long copies open in full: Markdown drawn, code colored, XML and JSON formatted.
 Screenshots keep their file: copy its path, open it, or view it at full size.
-Pin what you need again and sort it into groups.
 Tabs for what you did in other apps: Claude Code and Codex prompts, Win+R and PowerShell commands, screenshots.
 You decide what is kept: ignored apps, limits, Forget forever.
 Nothing is recorded until you say Start.
@@ -336,9 +351,9 @@ bclip：面向脚本和 AI 助手的命令行（默认关闭）
 ```text
 按 Win+V，就在你输入的位置打开完整的剪贴板历史。
 边输入边搜索：区分大小写、全字匹配、正则表达式。
+固定常用内容，并整理到分组中。
 长内容可完整打开：Markdown 排版显示，代码着色，XML 和 JSON 自动格式化。
 截图保留原文件：复制路径、打开文件，或以完整尺寸查看。
-固定常用内容，并整理到分组中。
 其他应用中的操作也有标签页：Claude Code 和 Codex 提示词、Win+R 和 PowerShell 命令、截图。
 保留什么由你决定：忽略的应用、数量限制、永久忘记。
 在你按下“开始”之前，不会记录任何内容。
@@ -417,9 +432,9 @@ bclip — командная строка для скриптов и ИИ-пом
 ```text
 Win+V открывает весь журнал буфера обмена прямо там, где вы печатаете.
 Поиск по мере ввода: с учётом регистра, слово целиком, регулярные выражения.
+Закрепляйте нужное и раскладывайте по группам.
 Длинные копии открываются целиком: Markdown с оформлением, код с подсветкой, XML и JSON отформатированы.
 Снимки экрана помнят свой файл: скопируйте путь, откройте его или посмотрите в полном размере.
-Закрепляйте нужное и раскладывайте по группам.
 Вкладки для того, что вы делали в других приложениях: запросы Claude Code и Codex, команды Win+R и PowerShell, снимки экрана.
 Вы решаете, что хранить: игнорируемые приложения, ограничения, «Забыть навсегда».
 Ничего не записывается, пока вы не нажмёте «Начать».
@@ -498,9 +513,9 @@ En inglés, chino simplificado, ruso, español y hebreo
 ```text
 Win+V abre todo tu historial del portapapeles, justo donde escribes.
 Búsqueda mientras escribes: mayúsculas y minúsculas, palabras completas, expresiones regulares.
+Ancla lo que vuelves a necesitar y ordénalo en grupos.
 Las copias largas se abren completas: Markdown con formato, código en colores, XML y JSON ordenados.
 Las capturas conservan su archivo: copia su ruta, ábrelo o míralo a tamaño completo.
-Ancla lo que vuelves a necesitar y ordénalo en grupos.
 Pestañas para lo que haces en otras apps: prompts de Claude Code y Codex, comandos de Win+R y PowerShell, capturas.
 Tú decides qué se guarda: aplicaciones ignoradas, límites, Olvidar para siempre.
 No se registra nada hasta que pulses Empezar.
@@ -579,9 +594,9 @@ bclip: שורת פקודה לסקריפטים ולעוזרי בינה מלאכו
 ```text
 Win+V פותח את כל היסטוריית הלוח, בדיוק במקום שבו מקלידים.
 חיפוש תוך כדי הקלדה: התאמת רישיות, מילה שלמה, ביטויים רגולריים.
+מצמידים את מה שצריך שוב וממיינים לקבוצות.
 העתקות ארוכות נפתחות במלואן: Markdown מעוצב, קוד צבעוני, XML ו-JSON מסודרים.
 צילומי מסך זוכרים את הקובץ שלהם: מעתיקים את הנתיב, פותחים אותו או צופים בו בגודל מלא.
-מצמידים את מה שצריך שוב וממיינים לקבוצות.
 כרטיסיות למה שעשיתם באפליקציות אחרות: הנחיות ל-Claude Code ול-Codex, פקודות Win+R ו-PowerShell, צילומי מסך.
 אתם מחליטים מה נשמר: אפליקציות מוחרגות, מגבלות, ״שכח לצמיתות״.
 שום דבר לא נרשם עד שלוחצים על ״התחל״.

@@ -593,7 +593,8 @@ take up to 3 business days"). What was submitted:
 reviewed the whole Store page and approved a rewrite into the kit (the short description, the description, the
 features, the search terms, the copyright line, *Developed by*, and on the Properties page the website and the
 keyboard; CLAUDE.md §3.5 has their choices). It is not in Partner Center yet: the import and the Properties page
-wait for the owner's word, and the headline frames that are to replace the screenshots are not drawn yet.
+wait for the owner's word, and so does the upload of the headline frames that are to replace the screenshots (drawn
+on 2026-12-02 from 0.2.13 by `tools/readme/store-frames.py`; `store-listing.md` §2).
 
 **The notes for certification are a product page** (read 2026-11-20). *Supplemental info › Additional Testing
 Information* sits in the product's left navigation next to *Product management*, at
