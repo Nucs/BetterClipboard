@@ -1,0 +1,45 @@
+[ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.14) / **简体中文**
+
+<!-- source sha256:9cd75602f471208dbec94d3a991fde088d2da934fa9b39e1cba54d5aab0a7a2f -->
+
+BetterClipboard 0.2.14
+
+```powershell
+irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | iex
+```
+
+**编辑卡片。** 按 `F2`，或在卡片菜单或文本查看器中选择 *编辑*，即可在编辑器中打开卡片的文本。
+- *保存*（`Ctrl+S`）会在原处修改卡片：它在列表中的位置、固定状态和所属分组都保持不变。*另存为副本*（`Ctrl+Shift+S`）会保留原卡片不变，并把编辑后的文本添加为一张新卡片。
+- 可以编辑文本、链接、颜色、路径、文件列表和带格式的文本；带格式的文本会保存为纯文本。
+- 由其他应用保持更新或列出的项目，例如 Notepad++ 中未保存的标签页、Win+R 命令或 Claude 标签页中的提示词，会保存为一张新卡片，原项目保持该应用中的样子。
+- `Esc` 会把你的修改保留为草稿，并在卡片上标出；按 `F2` 即可找回，重启后也可以。如果在你编辑时卡片发生了变化，BetterClipboard 会询问是否加载它的新文本。
+
+**为卡片加标题。** 在卡片菜单中选择 *标题…*，或按 `Ctrl+T`，即可为卡片起一个你自己的标题。
+- 标题以粗体显示在卡片第一行的开头或末尾，或者单独显示在其下方的一行中，可以与复制来源的应用并列，也可以取代它。对话框会在你输入时预览卡片的样子。
+- 搜索也会按标题找到卡片。
+- *设置 › 面板 › 卡片标题* 用于设置新标题的位置、标题是否使用粗体，以及新标题是否取代应用的名称。
+
+**始终在“全部”中打开。** 新设置 *设置 › 面板 › 始终在“全部”中打开* 默认关闭；打开后，面板每次关闭时都会回到 *全部* 标签页，因此 `Win+V` 总是在那里打开。固定的面板会保持它的标签页，直到你关闭它。
+
+**搜索框中的光标。** 当面板把键盘留给你正在输入的应用时（这是默认行为），它的搜索框现在会在你输入的位置显示一个闪烁的光标。`Ctrl+A` 会选中整个搜索内容，下一个字母会替换它；搜索为空时，`Ctrl+A` 会传给你的应用，由它选中自己的文本。
+
+**请求评分。** 粘贴 100 次并使用两周后，Microsoft Store 版会在面板顶部的横幅中询问你是否愿意在商店中为 BetterClipboard 评分。*去评分* 会打开 Windows 自带的评分对话框，*下次再说* 会在再粘贴 100 次后再次询问，*不了，谢谢* 则不会再问。
+
+**修复**
+- 面板可能会自行切换到另一个标签页，例如在 *全部* 中取消固定某个项目时。现在，既不是你也不是面板做出的标签页切换会被撤销。
+- 启动后第一次单击面板（单击其标题、某个标签页或某个按钮）时，列表会向上滚动到你的固定项目。现在列表会停留在打开时的位置。
+
+| 下载 | 说明 |
+|---|---|
+| [Microsoft Store](https://apps.microsoft.com/detail/9PHL574X9BF9) | 由 Microsoft 签名，并由商店保持更新 |
+| [`install.ps1`](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.14/install.ps1) | `irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 \| iex` |
+| [x64 zip](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.14/BetterClipboard-0.2.14-win-x64.zip) · [ARM64 zip](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.14/BetterClipboard-0.2.14-win-arm64.zip) | 便携版：完整的应用和 `bclip`，自带运行时；解压到任意位置后运行 `BetterClipboard.exe` |
+| [x64 .7z](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.14/BetterClipboard-0.2.14-win-x64.7z) · [ARM64 .7z](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.14/BetterClipboard-0.2.14-win-arm64.7z) | 相同的文件，体积更小（7-Zip） |
+| [`SHA256SUMS.txt`](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.14/SHA256SUMS.txt) | 每个 zip 和 .7z 的 SHA-256；安装程序和更新按钮会校验它 |
+| [Chocolatey 包](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.14/betterclipboard.0.2.14.nupkg) | 内含 .7z 压缩包；尚未发布到 Chocolatey 源 |
+
+- 尚未进行代码签名：用浏览器下载的 zip 可能触发 SmartScreen；PowerShell 安装程序、更新按钮和 Microsoft Store 版不受影响。
+
+---
+
+**代码签名政策：** 本版本是否已签名、签名了什么以及由谁批准，请参阅 [README](https://github.com/Nucs/BetterClipboard/blob/main/docs/translations/README.zh-CN.md#code-signing-policy)。
