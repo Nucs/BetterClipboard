@@ -820,22 +820,28 @@
                         </Grid>
 
                         <!--
-                            Image thumbnail. Resting the mouse on it opens a full-screen peek after a short delay, gone the
-                            instant the mouse moves (ClipboardFlyout.ImagePreview.cs); the eye button opens the zoom/pan
-                            viewer. The pointer handlers are on the Border so they cover the letterboxing around the image too.
+                            Image thumbnail. Resting the mouse on the picture itself opens a full-screen peek after a short
+                            delay, gone the instant the mouse moves (ClipboardFlyout.ImagePreview.cs; Settings › Panel › Peek on
+                            hover can switch it off, change the delay, or ask for Shift); the eye button opens the zoom/pan
+                            viewer. The pointer handlers are on the Image, not on the Border, since 2026-12-04 (the owner: "show
+                            only when user hovers/points on the image, not when user hovers on the entire panel row", CLAUDE.md
+                            §2.77): a picture with Stretch Uniform is laid out at its drawn size, centered in the box, so the
+                            gray letterbox beside a narrow picture, and the eye (a sibling drawn over it), start no peek.
+                            VerticalAlignment Center says what WinUI does anyway with an image smaller than its slot.
                         -->
                         <Border
                             Grid.Row="1"
                             Height="128"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                             CornerRadius="6"
-                            PointerEntered="ImageCard_PointerEntered"
-                            PointerExited="ImageCard_PointerExited"
-                            PointerMoved="ImageCard_PointerMoved"
                             Visibility="{x:Bind ImageVisibility}">
                             <Grid>
                                 <Image
                                     HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    PointerEntered="ImageCard_PointerEntered"
+                                    PointerExited="ImageCard_PointerExited"
+                                    PointerMoved="ImageCard_PointerMoved"
                                     Source="{x:Bind Thumbnail, Mode=OneWay}"
                                     Stretch="Uniform" />
                                 <!--  Opens the zoom/pan viewer. A scrim background keeps the eye legible over any picture.  -->

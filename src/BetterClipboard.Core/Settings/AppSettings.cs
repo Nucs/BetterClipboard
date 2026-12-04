@@ -526,6 +526,51 @@ public sealed record AppSettings
     public int LinesPerCard { get; init; } = DefaultLinesPerCard;
 
     /// <summary>
+    /// Whether resting the mouse on an image card's picture shows the picture big in the middle of the screen until the mouse
+    /// moves (Settings › Panel › Peek on hover › <i>Pictures</i>; on by default). Off, only the card's eye opens it (the
+    /// viewer), and hovering a picture no longer reads its full-size image ahead.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The owner's request of 2026-12-04, "add ability to disable auto-preview, have for images, for text" (CLAUDE.md §2.77).
+    /// The same day the peek's hit area became the picture itself: the gray box around a narrow picture and the eye no longer
+    /// start it (the owner: "show only when user hovers/points on the image, not when user hovers on the entire panel row").
+    /// </para>
+    /// <para>Footgun: a version from before this member drops it when it saves the file, and the peek opens again.</para>
+    /// </remarks>
+    public bool PeekPicturesOnHover { get; init; } = true;
+
+    /// <summary>
+    /// Whether resting the mouse on the text of a card that shows less than its text shows all of it in the middle of the
+    /// panel until the mouse moves (Settings › Panel › Peek on hover › <i>Long texts</i>; on by default). Off, the card's eye
+    /// and F3 still open the text viewer, and hovering a card no longer reads its whole text ahead.
+    /// </summary>
+    /// <remarks>Footgun: a version from before this member drops it when it saves the file, and the peek opens again.</remarks>
+    public bool PeekTextsOnHover { get; init; } = true;
+
+    /// <summary>
+    /// How long the mouse must rest on a picture or a long text before its peek opens, in milliseconds (Settings › Panel ›
+    /// Peek on hover's slider): <see cref="Presentation.HoverPeek.MinDelayMs"/> to <see cref="Presentation.HoverPeek.MaxDelayMs"/>
+    /// in steps of <see cref="Presentation.HoverPeek.DelayStepMs"/>, <see cref="Presentation.HoverPeek.DefaultDelayMs"/> until
+    /// the user picks another. One delay for both peeks, also with <see cref="PeekOnlyWithShift"/> on (the rest comes first).
+    /// </summary>
+    /// <remarks>Footgun: a version from before this member drops it when it saves the file, and the delay is 450 ms again.</remarks>
+    public int HoverPeekDelayMs { get; init; } = Presentation.HoverPeek.DefaultDelayMs;
+
+    /// <summary>
+    /// Whether a hover peek opens only when Shift is held (Settings › Panel › Peek on hover › <i>Only when Shift is held</i>;
+    /// off by default, the owner's choice): the mouse rests on a picture or a long text, then Shift opens the peek — held at
+    /// the end of the rest, or pressed while the mouse still rests there. Releasing Shift does not close it; the mouse moving
+    /// does, as always (<see cref="Presentation.HoverPeek"/>'s remarks).
+    /// </summary>
+    /// <remarks>
+    /// While it is on, Shift alone no longer closes a peek in the panel that has the keyboard (its repeats came every few
+    /// dozen milliseconds while it was held). Footgun: a version from before this member drops it when it saves the file,
+    /// and the peeks open by themselves again.
+    /// </remarks>
+    public bool PeekOnlyWithShift { get; init; }
+
+    /// <summary>
     /// The panel's tab (All, Pinned, Text, …) the user last chose, as the name of its <see cref="Storage.ClipFilter"/>:
     /// every Win+V opens the panel in it, also after a restart. <see cref="DefaultTab"/> until a tab was chosen.
     /// </summary>
@@ -1445,6 +1490,10 @@ public sealed record AppSettings
 
             // A hand-edited 0 would hide every card's text, and 1,000 lines more than any preview holds.
             LinesPerCard = Math.Clamp(LinesPerCard, MinLinesPerCard, MaxLinesPerCard),
+
+            // On one of the slider's steps, so Settings shows what applies; a hand-edited 0 would open a peek at every
+            // twitch of the mouse, and a minute would make it no hover at all.
+            HoverPeekDelayMs = Presentation.HoverPeek.NormalizeDelay(HoverPeekDelayMs),
 
             // The viewer's text size within what its zoom allows; a hand-edited NaN or infinity is 100 %.
             TextViewerTextSize = double.IsFinite(TextViewerTextSize) ? Math.Clamp(TextViewerTextSize, TextView.TextViewStyle.MinScale, TextView.TextViewStyle.MaxScale) : 1,

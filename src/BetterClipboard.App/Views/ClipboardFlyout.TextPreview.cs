@@ -2,6 +2,7 @@ using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Model;
+using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.TextView;
 using BetterClipboard.Windows.Input;
 using Microsoft.UI;
@@ -334,9 +335,15 @@ public sealed partial class ClipboardFlyout
     /// <summary>The mouse rests on a card's text: when the card is cut off, start reading its text and the peek's countdown.</summary>
     /// <param name="sender">The card's text area.</param>
     /// <param name="e">Pointer data.</param>
+    /// <remarks>
+    /// Nothing while Settings › Panel › Peek on hover › <i>Long texts</i> is off (ClipboardFlyout.HoverPeek.cs): no countdown,
+    /// and no text read ahead for a peek that cannot open (the eye and F3 read it when the viewer opens). The text area keeps
+    /// its whole width, the eye included (the owner's "keep the text area", 2026-12-04).
+    /// </remarks>
     private void TextCard_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
-        if (CardOf(sender) is not { CanViewText: true, IsCutOff: true } card || e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
+        if (CardOf(sender) is not { CanViewText: true, IsCutOff: true } card || e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse ||
+            !PeekOn(HoverPeekKind.Text))
         {
             return;
         }
@@ -386,6 +393,7 @@ public sealed partial class ClipboardFlyout
         if (textPeekPopup is null)
         {
             textHoverTimer?.Stop();
+            StopShiftWait(HoverPeekKind.Text);
             textHoverCard = null;
             textHoverElement = null;
         }
@@ -638,7 +646,8 @@ public sealed partial class ClipboardFlyout
     /// <summary>Restarts the peek's rest timer (it opens the peek once the mouse has rested long enough).</summary>
     /// <param name="replayed">
     /// Whether the pointer event behind the call was one of WinUI's replays (<see cref="PointerRoutedEventArgs.IsGenerated"/>):
-    /// such an event may start a countdown, never restart one that runs.
+    /// such an event may start a countdown, never restart one that runs or end a wait for Shift. Nor may a real event while
+    /// the cursor is still where the rest started (<see cref="HoverPeek.StartsNewRest"/>).
     /// </param>
     /// <remarks>
     /// <para>
@@ -649,6 +658,14 @@ public sealed partial class ClipboardFlyout
     /// <para>
     /// A replay is not a move: while Settings was open, WinUI replayed the pointer to the card every half second, and each
     /// replay restarting the 450-ms countdown left it a race of a few dozen milliseconds to end in (ClipboardFlyout.Leaving.cs).
+    /// Nor does a replay end a rest that waits for Shift: restarted, the wait would lose a tap of Shift made during the new
+    /// countdown. A real move does end it (the mouse moved, so Shift is asked about again at the end of the new rest), and the
+    /// delay is read at every start, so Settings' slider applies from the next rest (ClipboardFlyout.HoverPeek.cs).
+    /// </para>
+    /// <para>
+    /// Nor is an event that WinUI does not mark as a replay a move while the cursor is still where the rest started: in the
+    /// live check of 2026-12-04 one came about a second into a rest with the mouse lying still, and this peek opened 266 ms
+    /// late (CLAUDE.md §2.77).
     /// </para>
     /// </remarks>
     private void RestartTextHoverTimer(bool replayed)
@@ -659,44 +676,55 @@ public sealed partial class ClipboardFlyout
         }
 
         textHoverTimer ??= CreateTextHoverTimer();
-        if (replayed && textHoverTimer.IsEnabled)
+        bool pending = textHoverTimer.IsEnabled || WaitsForShift(HoverPeekKind.Text);
+        if (!HoverPeek.StartsNewRest(pending, replayed, CursorStillAt(textRestSpot)))
         {
             return;
         }
 
+        // The spot this rest starts at: an event there later is no move.
+        textRestSpot = ScreenPointer.Cursor();
+        StopShiftWait(HoverPeekKind.Text);
         textHoverTimer.Stop();
+        textHoverTimer.Interval = PeekDelay;
         textHoverTimer.Start();
     }
 
-    /// <summary>Creates the one-shot rest timer of the text peek (the image peek's delay).</summary>
+    /// <summary>
+    /// Creates the one-shot rest timer of the text peek (the image peek's delay): it ends the rest, and the peek opens then or
+    /// waits for Shift (<see cref="PeekRested"/>, ClipboardFlyout.HoverPeek.cs).
+    /// </summary>
     /// <returns>The timer.</returns>
     private DispatcherTimer CreateTextHoverTimer()
     {
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(HoverPeekDelayMs) };
+        var timer = new DispatcherTimer { Interval = PeekDelay };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            _ = ShowTextPeekAsync();
+            PeekRested(HoverPeekKind.Text);
         };
         return timer;
     }
 
     /// <summary>
     /// Whether a text peek may open now: the panel is up, nothing else is open over it (a menu, an overlay), nothing is being
-    /// dragged, the mouse rests on a cut-off card, and the panel does not stand beside Start or Search
-    /// (<see cref="besideSurface"/>: the peek is centered on the panel and up to 900 DIPs wide, so Start would hide part of it).
+    /// dragged, the mouse rests on a cut-off card, the panel does not stand beside Start or Search
+    /// (<see cref="besideSurface"/>: the peek is centered on the panel and up to 900 DIPs wide, so Start would hide part of it),
+    /// and Settings › Panel › Peek on hover › <i>Long texts</i> is on (<see cref="PeekOn"/>).
     /// </summary>
     /// <returns><see langword="true"/> when it may.</returns>
     private bool CanShowTextPeek() =>
         IsOpen && !besideSurface && textPeekPopup is null && textViewer is null && peekPopup is null && viewerPopup is null &&
-        drag is null && draggedClipIds is null && openPopups == 0 && textHoverCard is { IsCutOff: true };
+        drag is null && draggedClipIds is null && openPopups == 0 && textHoverCard is { IsCutOff: true } &&
+        PeekOn(HoverPeekKind.Text);
 
     /// <summary>
     /// Forgets the card the mouse rested on once its countdown ended with the mouse elsewhere: no peek of it opens until
-    /// the mouse comes back over a card, whose "pointer entered" starts a countdown again.
+    /// the mouse comes back over a card, whose "pointer entered" starts a countdown again. A wait for Shift ends with it.
     /// </summary>
     private void ForgetTextHover()
     {
+        StopShiftWait(HoverPeekKind.Text);
         textHoverCard = null;
         textHoverElement = null;
     }
@@ -1338,10 +1366,15 @@ public sealed partial class ClipboardFlyout
         return ((dx * dx) + (dy * dy)) > (long)TextPeekMoveThresholdPx * TextPeekMoveThresholdPx;
     }
 
-    /// <summary>Closes the text peek, if any (safe to call when none is open).</summary>
+    /// <summary>
+    /// Closes the text peek, if any (safe to call when none is open), and ends a rest that waits for Shift, of either peek
+    /// (ClipboardFlyout.HoverPeek.cs): this runs at every key the panel takes (through <see cref="HidePeek"/>), at a summon and
+    /// when the panel goes away — each a sign the user is doing something else than peeking.
+    /// </summary>
     private void HideTextPeek()
     {
         textHoverTimer?.Stop();
+        StopShiftWait();
         textPeekLoad?.Cancel();
         if (textPeekPopup is not { } popup)
         {

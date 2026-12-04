@@ -277,6 +277,11 @@ public sealed partial class ClipboardFlyout : Window
         // The list follows the search 0.4 s after the text's last change: the arrow keys pressed meanwhile wait for its
         // results, and Esc and the box's × clear at once (ClipboardFlyout.SearchDelay.cs).
         InitializeSearchDelay();
+
+        // Settings › Panel › Peek on hover: which hover peeks open, after how long a rest, and whether only with Shift
+        // (ClipboardFlyout.HoverPeek.cs). Read whenever a hover asks; applied here only to log settings that are not the
+        // defaults, as the controller's call after each settings change logs a change.
+        ApplyHoverPeekSettings();
         ItemsList.Loaded += (_, _) => HookScrollViewer();
 
         // The very first summon runs ShowAt and OnActivated before the XAML tree is loaded, when Focus() is a silent no-op,
@@ -878,6 +883,15 @@ public sealed partial class ClipboardFlyout : Window
         // the peek at each of them, before the text or the menu saw the key: Ctrl+C after Select all copied nothing, and
         // Down on the menu closed it with the peek (QA, 2026-11-14).
         if (IsTextPeekKey(e.OriginalSource))
+        {
+            return;
+        }
+
+        // With Settings › Panel › Peek on hover › Only when Shift is held, Shift is what opens a peek: it must not close the
+        // peek it opened, nor end a rest that waits for it. Held, its key-down repeats every few dozen milliseconds, and each
+        // repeat came to the dismissal below. Shift alone does nothing else in the panel (NoteKeyLeftToText and
+        // TakeClickedTabForKey leave modifiers alone), so nothing is lost by leaving it here (ClipboardFlyout.HoverPeek.cs).
+        if (IsPeekShiftKey(e.Key))
         {
             return;
         }

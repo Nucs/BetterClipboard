@@ -1701,13 +1701,16 @@ public sealed partial class AppController
             // panel starts or stops following the window in front (ClipboardFlyout.KeepOpen.cs). The cards show the lines
             // Settings › Lines per card asks for, and draw their titles bold or not as Settings › Card titles says, also while
             // the panel shows (ClipboardFlyout.TextPreview.cs). Always open in All, turned on while the panel is closed, sends
-            // it back to All at once (ClipboardFlyout.Navigation.cs). A panel not built yet reads them all when it is.
+            // it back to All at once (ClipboardFlyout.Navigation.cs). A peek switched off in Settings › Panel › Peek on hover
+            // stops waiting at once, and the change is logged (ClipboardFlyout.HoverPeek.cs). A panel not built yet reads them
+            // all when it is.
             if (!exiting)
             {
                 flyout?.ApplyHeaderButtons();
                 flyout?.ApplyCardLines();
                 flyout?.ApplyCardTitles();
                 flyout?.ApplyAlwaysOpenInAll();
+                flyout?.ApplyHoverPeekSettings();
             }
         });
     }

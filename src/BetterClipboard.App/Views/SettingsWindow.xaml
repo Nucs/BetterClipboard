@@ -451,6 +451,54 @@
                         Value="{x:Bind ViewModel.LinesPerCard, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <!--
+                  The hover peeks (CLAUDE.md §2.77): the owner's request of 2026-12-04, "add ability to disable auto-preview, have
+                  for images, for text", with the hover delay and "Hold a key to peek" of the extras offered ("(The shift part, off
+                  by default)"). Pictures and Long texts switch each peek; the slider is how long the mouse rests first (0.1 to
+                  2 s in steps of 0.05 s, 0.45 s by default), its words under it and as its help text for screen readers (the
+                  thumb's own tooltip would show bare milliseconds); Only when Shift is held makes a peek wait for Shift. The
+                  slider and the Shift box are off while both peeks are. Next to Lines per card: both are about what a card
+                  shows. Saved like the other sliders once the slider rests (SettingsViewModel.HoverPeek.cs); the panel reads
+                  it at the next rest (ClipboardFlyout.HoverPeek.cs). The range is written here as plain numbers (HoverPeek's
+                  MinDelayMs, MaxDelayMs and DelayStepMs): applied while the XAML loads, before the bound value, which a
+                  slider still at its default maximum of 100 would cut to 100 and write back. E890 = an eye (View, checked
+                  by rendering).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text='Rest the mouse on a picture, or on a text longer than its card, to see all of it until the mouse moves. Choose which ones open, how long the mouse must rest first, and whether Shift must be held too.'}"
+                    Glyph="&#xE890;"
+                    Header="{loc:Tr Text='Peek on hover'}"
+                    Keywords="{loc:Tr Text='preview, peek, hover, tooltip, popup, pop-up, mouse, rest, delay, wait, Shift, picture, image, screenshot, text, automatic'}">
+                    <StackPanel Width="220" Spacing="2">
+                        <Slider
+                            AutomationProperties.HelpText="{x:Bind ViewModel.HoverPeekDelayText, Mode=OneWay}"
+                            AutomationProperties.Name="{loc:Tr Text='Hover delay'}"
+                            IsEnabled="{x:Bind ViewModel.AnyHoverPeekOn, Mode=OneWay}"
+                            IsThumbToolTipEnabled="False"
+                            LargeChange="250"
+                            Maximum="2000"
+                            Minimum="100"
+                            SmallChange="50"
+                            StepFrequency="50"
+                            Value="{x:Bind ViewModel.HoverPeekDelay, Mode=TwoWay}" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            AutomationProperties.LiveSetting="Polite"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind ViewModel.HoverPeekDelayText, Mode=OneWay}" />
+                    </StackPanel>
+                    <controls:SettingsCard.Footer>
+                        <StackPanel Spacing="2">
+                            <CheckBox Content="{loc:Tr Text='Pictures'}" IsChecked="{x:Bind ViewModel.PeekPicturesOnHover, Mode=TwoWay}" />
+                            <CheckBox Content="{loc:Tr Text='Long texts'}" IsChecked="{x:Bind ViewModel.PeekTextsOnHover, Mode=TwoWay}" />
+                            <CheckBox
+                                Content="{loc:Tr Text='Only when Shift is held'}"
+                                IsChecked="{x:Bind ViewModel.PeekOnlyWithShift, Mode=TwoWay}"
+                                IsEnabled="{x:Bind ViewModel.AnyHoverPeekOn, Mode=OneWay}" />
+                        </StackPanel>
+                    </controls:SettingsCard.Footer>
+                </controls:SettingsCard>
+                <!--
                   The panel header's buttons (AppSettings.HiddenPanelButtons and PanelButtonOrder, CLAUDE.md §2.55, §2.58): one
                   row per button, top to bottom as the header runs left to right, each with its box (shown or hidden) and its up
                   and down arrows, which move it left and right in the panel. The rows are places that swap their buttons on a

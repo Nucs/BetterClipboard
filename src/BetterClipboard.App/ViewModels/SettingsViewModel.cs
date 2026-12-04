@@ -561,6 +561,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             PlacementIndex = PlacementIndexOf(settings);
             RefreshPanelButtonRows(settings);
             LinesPerCard = settings.LinesPerCard;
+            LoadHoverPeek(settings);
             ThemeIndex = (int)settings.Theme;
 
             // Not over a value the slider holds and has not saved yet: another setting saved meanwhile would put the thumb
@@ -1653,9 +1654,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>
     /// The window is closing: saves what a slider shows and has not saved yet (Settings closed within a moment of the last
-    /// step: the transparency level, the panel's keep time), and lets go of their timers: a handler on a timer that refers to
-    /// this object would keep it, and the window with it, in memory (CLAUDE.md §4, the timers of a closed window). Called from
-    /// <c>SettingsWindow.OnClosed</c>.
+    /// step: the transparency level, the panel's keep time, the hover delay), and lets go of their timers: a handler on a
+    /// timer that refers to this object would keep it, and the window with it, in memory (CLAUDE.md §4, the timers of a
+    /// closed window). Called from <c>SettingsWindow.OnClosed</c>.
     /// </summary>
     public void Close()
     {
@@ -1673,6 +1674,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             panelMemoryTimer.Tick -= PanelMemoryTimer_Tick;
             panelMemoryTimer = null;
         }
+
+        // And the hover delay's (SettingsViewModel.HoverPeek.cs).
+        CloseHoverPeek();
     }
 
     /// <summary>Persists the change.</summary>
