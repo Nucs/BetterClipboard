@@ -547,6 +547,163 @@
             </Style>
 
             <!--
+                The FUZZ toggle (CLAUDE.md §2.78; issue #11): SearchOptionToggleStyle's look with a third state. A click or
+                Alt+F goes off → FUZZ (best matches first: Checked) → FUZZ with a small ↑ at its bottom-right corner (one
+                order from match and recency: Indeterminate, IsChecked null) → off; that is WinUI's own cycle of a toggle
+                with IsThreeState, whose third state is "indeterminate". Both "on" states look alike (accent label inside the
+                accent outline); the ↑ alone tells the second, as the owner asked ("have fuzz with a uparrow at bottop-right
+                corner of FUZZ"). A copy of the template, not BasedOn: a template cannot be extended, and the stock
+                ToggleButton's Indeterminate states would draw it as a filled accent button.
+                32 DIPs wide for its four letters at 11 px (some 26 DIPs in Cascadia Mono, 3 a side). The ↑, a Segoe Fluent
+                Icons arrow at 7 px, sits in the bottom-right corner, and the label is set 1.5 DIPs left and 1 DIP up in every
+                state, so the arrow's tip stays below the last letter's foot and nothing moves when the toggle cycles (the
+                live check of 2026-12-04 saw a centered label's last Z touched by an 8-px arrow). Every DIP of the toggle
+                comes out of the search text's room (the five placeholders' descriptions in en.json say how much is left).
+            -->
+            <Style x:Key="FuzzyToggleStyle" TargetType="ToggleButton">
+                <Setter Property="Width" Value="32" />
+                <Setter Property="Height" Value="24" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="IsTabStop" Value="False" />
+                <Setter Property="AllowFocusOnInteraction" Value="False" />
+                <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="4" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Grid>
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                                <Setter Target="Label.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Label.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Checked">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                                <Setter Target="Outline.Opacity" Value="1" />
+                                                <Setter Target="Label.Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedPointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                                <Setter Target="Outline.Opacity" Value="1" />
+                                                <Setter Target="Label.Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedPressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                                <Setter Target="Outline.Opacity" Value="1" />
+                                                <Setter Target="Label.Foreground" Value="{ThemeResource AccentTextFillColorTertiaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedDisabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Outline.Opacity" Value="0.4" />
+                                                <Setter Target="Label.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <!--  The second "on" state, the ↑: Checked's look, and the arrow shown.  -->
+                                        <VisualState x:Name="Indeterminate">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                                <Setter Target="Outline.Opacity" Value="1" />
+                                                <Setter Target="Label.Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                                <Setter Target="Arrow.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="IndeterminatePointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                                <Setter Target="Outline.Opacity" Value="1" />
+                                                <Setter Target="Label.Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                                <Setter Target="Arrow.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="IndeterminatePressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                                <Setter Target="Outline.Opacity" Value="1" />
+                                                <Setter Target="Label.Foreground" Value="{ThemeResource AccentTextFillColorTertiaryBrush}" />
+                                                <Setter Target="Arrow.Foreground" Value="{ThemeResource AccentTextFillColorTertiaryBrush}" />
+                                                <Setter Target="Arrow.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="IndeterminateDisabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Outline.Opacity" Value="0.4" />
+                                                <Setter Target="Label.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}" />
+                                                <Setter Target="Arrow.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}" />
+                                                <Setter Target="Arrow.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Border
+                                    x:Name="Chrome"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="{TemplateBinding CornerRadius}">
+                                    <ContentPresenter
+                                        x:Name="Label"
+                                        Margin="0,0,3,2"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        Content="{TemplateBinding Content}"
+                                        FontFamily="{TemplateBinding FontFamily}"
+                                        FontSize="{TemplateBinding FontSize}"
+                                        FontWeight="{TemplateBinding FontWeight}"
+                                        Foreground="{TemplateBinding Foreground}" />
+                                </Border>
+                                <!--  The ↑ of the second "on" state, in the bottom-right corner; hidden (Opacity 0) in every other state.  -->
+                                <FontIcon
+                                    x:Name="Arrow"
+                                    Margin="0,0,1,1"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Bottom"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                    FontSize="7"
+                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                    Glyph="&#xE74A;"
+                                    IsHitTestVisible="False"
+                                    Opacity="0" />
+                                <!--  The "on" outline, as SearchOptionToggleStyle's.  -->
+                                <Border
+                                    x:Name="Outline"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    IsHitTestVisible="False"
+                                    Opacity="0" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!--
                 The panel's search box (AutoSuggestBox.TextBoxStyle): WinUI's AutoSuggestBoxTextBoxStyle template
                 (Microsoft.WindowsAppSDK.WinUI 2.3.9 generic.xaml), copied unchanged except for one more column. That
                 column, between the clear (X) button and the query button, shows the TextBox's Description — which the

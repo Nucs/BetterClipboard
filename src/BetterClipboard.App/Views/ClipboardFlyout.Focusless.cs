@@ -576,13 +576,22 @@ public sealed partial class ClipboardFlyout
                 TitleSelectedCard();
                 break;
             case VirtualKey.C when altOnly:
-                ViewModel.MatchCase = !ViewModel.MatchCase;
+                // Grayed out under FUZZ, which folds case (CLAUDE.md §2.78): the key does nothing then, like a click.
+                if (ViewModel.MatchCaseEnabled)
+                {
+                    ViewModel.MatchCase = !ViewModel.MatchCase;
+                }
+
                 break;
             case VirtualKey.W when altOnly:
                 ViewModel.WholeWord = !ViewModel.WholeWord;
                 break;
             case VirtualKey.E when altOnly:
                 ViewModel.UseRegex = !ViewModel.UseRegex;
+                break;
+            case VirtualKey.F when altOnly:
+                // FUZZ's three states, like a click: off → FUZZ → ↑ → off (CLAUDE.md §2.78).
+                ViewModel.CycleFuzzy();
                 break;
             case >= VirtualKey.Number1 and <= VirtualKey.Number9 when ctrl:
                 int index = virtualKey - VirtualKey.Number1;

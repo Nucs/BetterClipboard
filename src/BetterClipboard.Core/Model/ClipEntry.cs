@@ -117,6 +117,13 @@ public sealed class ClipEntry
     /// </summary>
     public CardTitle? Title { get; init; }
 
+    /// <summary>
+    /// How well the entry matched a FUZZ search (<see cref="Storage.SearchOptions.Fuzzy"/>; CLAUDE.md §2.78), from 1 (every word
+    /// as typed, as a whole word) down; <see langword="null"/> outside such a search. A merged tab sorts the entry among another
+    /// source's rows by it (<see cref="Search.SearchRanking.Key"/>).
+    /// </summary>
+    public double? SearchQuality { get; init; }
+
     /// <summary>Whether any rich text format (HTML/RTF) is stored, i.e. "paste as plain text" differs from paste.</summary>
     public bool HasRichFormats =>
         FormatNames.Contains(ClipFormatNames.Html) || FormatNames.Contains(ClipFormatNames.Rtf);

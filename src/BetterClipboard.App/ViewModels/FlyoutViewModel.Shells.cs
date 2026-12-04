@@ -1,5 +1,6 @@
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Presentation;
+using BetterClipboard.Core.Search;
 using BetterClipboard.Core.Shells;
 using BetterClipboard.Core.Storage;
 
@@ -119,7 +120,8 @@ public sealed partial class FlyoutViewModel
     /// <summary>
     /// Loads a shell tab's rows: every stored entry kept from it and every live command the shell remembers, both narrowed by
     /// the search box (same toggles as the history), merged newest first without forgotten or hidden commands
-    /// (<see cref="ShellTab.Merge"/>).
+    /// (<see cref="ShellTab.Merge"/>) — or, under FUZZ, in FUZZ's order (CLAUDE.md §2.78): each command's match quality and
+    /// each stored entry's are weighed by the same <see cref="SearchRanking"/>, so both halves form one order.
     /// </summary>
     /// <remarks>
     /// Until 2026-11-21 the live commands were capped at the newest 500 and the stored entries at 200, so most of a long
@@ -136,10 +138,16 @@ public sealed partial class FlyoutViewModel
     {
         var shell = CurrentShell;
         var history = controller.History;
+        var search = SearchText;
+        var options = CurrentSearchOptions;
+        var alternates = SearchAlternatesFor(search);
+        bool pinnedFirst = controller.Settings.Current.PinnedOnTop;
         var storedTask = QueryEveryEntryAsync(new ClipQuery
         {
-            SearchText = SearchText,
-            SearchOptions = CurrentSearchOptions,
+            SearchText = search,
+            SearchOptions = options,
+            SearchAlternates = alternates,
+            RankedAt = rankedAt,
             Filter = Filter,
             PinnedFirst = false, // the merge orders them
             HiddenRows = HiddenRows,
@@ -151,21 +159,68 @@ public sealed partial class FlyoutViewModel
         // from the panel against (read right after the read that set it). The Command Prompt's carry their own.
         var newestTyped = shell == ShellKind.PowerShell ? controller.PowerShellNewestCommandUtc : null;
 
-        // Off the UI thread: a backtracking pattern may take up to its timeout per command.
-        var search = SearchText;
-        var options = CurrentSearchOptions;
-        var matching = await Task.Run(() =>
-        {
-            var matcher = SearchMatcher.Create(search, options);
-            return matcher is null ? all : all.Where(c => matcher.IsMatch(c.ClipboardText, cancellationToken)).ToList();
-        }, cancellationToken);
+        // Off the UI thread: a backtracking pattern may take up to its timeout per command, and FUZZ measures every one.
+        var (matching, qualities) = await Task.Run(() => MatchCommands(all, search, options, alternates, cancellationToken), cancellationToken);
 
         // One query per 500 commands (ClipStore.FindForgotten), however long the history.
         var hidden = ShellTab.ParseHidden(await history.GetStateValueAsync(ShellTab.HiddenStateName(shell)));
         var forgotten = await history.FindForgottenAsync(matching.Select(c => c.Fingerprint).ToList());
         var stored = await storedTask;
         lastShellCommands = matching;
-        return ShellTab.Merge(stored, matching, hidden, forgotten, controller.Settings.Current.PinnedOnTop, newestTyped);
+
+        // Under FUZZ the merge orders both halves by one key (the stored half's qualities come from the store's own query);
+        // otherwise newest first, as always.
+        var ranking = qualities is null ? null : SearchRanking.For(options, pinnedFirst, rankedAt);
+        return ShellTab.Merge(
+            stored, matching, hidden, forgotten, pinnedFirst, newestTyped, ranking, ranking is null ? null : c => qualities!.GetValueOrDefault(c));
+    }
+
+    /// <summary>
+    /// The shell's commands the search box matches, with how well each matched under FUZZ.
+    /// </summary>
+    /// <param name="all">Every command the shell remembers.</param>
+    /// <param name="search">The search text.</param>
+    /// <param name="options">The search toggles.</param>
+    /// <param name="alternates">The search as typed in the PC's other keyboard layouts (FUZZ), or <see langword="null"/>.</param>
+    /// <param name="cancellationToken">Cancels a superseded load (checked per command).</param>
+    /// <returns>
+    /// The matching commands in the shell's order, and under FUZZ each one's quality (by reference: two equal commands are
+    /// the same text, so either way the same quality); <see langword="null"/> qualities without FUZZ.
+    /// </returns>
+    /// <exception cref="OperationCanceledException">Superseded by a newer load.</exception>
+    /// <exception cref="SearchPatternException">The search is an invalid regular expression.</exception>
+    /// <exception cref="SearchTooSlowException">The search's regular expression ran out of time on a command.</exception>
+    private static (IReadOnlyList<ShellCommand> Matching, Dictionary<ShellCommand, double>? Qualities) MatchCommands(
+        IReadOnlyList<ShellCommand> all,
+        string search,
+        SearchOptions options,
+        IReadOnlyList<string>? alternates,
+        CancellationToken cancellationToken)
+    {
+        var matcher = SearchMatcher.Create(search, options, alternates);
+        if (matcher is null)
+        {
+            return (all, null);
+        }
+
+        if (!matcher.IsFuzzy)
+        {
+            return (all.Where(c => matcher.IsMatch(c.ClipboardText, cancellationToken)).ToList(), null);
+        }
+
+        var qualities = new Dictionary<ShellCommand, double>(ReferenceEqualityComparer.Instance);
+        var matching = new List<ShellCommand>();
+        foreach (var command in all)
+        {
+            double quality = matcher.Quality(command.ClipboardText, cancellationToken);
+            if (quality > 0)
+            {
+                qualities[command] = quality;
+                matching.Add(command);
+            }
+        }
+
+        return (matching, qualities);
     }
 
     /// <summary>The empty shell tab's wording: no matches, or how the tab fills (and why it may not).</summary>

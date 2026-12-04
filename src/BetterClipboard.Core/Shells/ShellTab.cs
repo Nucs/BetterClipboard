@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Presentation;
+using BetterClipboard.Core.Search;
 
 namespace BetterClipboard.Core.Shells;
 
@@ -65,15 +66,25 @@ public static class ShellTab
     /// write. A stored entry used at or after it goes above every command. <see langword="null"/> for the Command Prompt,
     /// whose commands carry their own times.
     /// </param>
+    /// <param name="ranking">
+    /// FUZZ's order (CLAUDE.md §2.78; <see cref="MergedTabOrder{TItem}"/>'s rank mode), or <see langword="null"/> for the order
+    /// by time. The stored entries then carry their qualities (the store's FUZZ query), the commands' come from
+    /// <paramref name="qualityOf"/>.
+    /// </param>
+    /// <param name="qualityOf">A command's match quality; required with <paramref name="ranking"/>.</param>
     /// <returns>The rows in display order, each with the time it sorts by (<see cref="ShellTabRow.Time"/>).</returns>
-    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">
+    /// An argument is <see langword="null"/> (<paramref name="ranking"/> may be; <paramref name="qualityOf"/> only without it).
+    /// </exception>
     public static IReadOnlyList<ShellTabRow> Merge(
         IReadOnlyList<ClipEntry> stored,
         IReadOnlyList<ShellCommand> commands,
         IReadOnlyList<HiddenCommand> hidden,
         IReadOnlySet<string> forgottenFingerprints,
         bool pinnedFirst,
-        DateTimeOffset? newestTypedUtc = null)
+        DateTimeOffset? newestTypedUtc = null,
+        SearchRanking? ranking = null,
+        Func<ShellCommand, double>? qualityOf = null)
     {
         ArgumentNullException.ThrowIfNull(stored);
         ArgumentNullException.ThrowIfNull(commands);
@@ -97,7 +108,7 @@ public static class ShellTab
             shown.Add(command);
         }
 
-        var order = new MergedTabOrder<ShellCommand>(stored, pinnedFirst, c => c.ContentHash, c => c.LastSeen);
+        var order = new MergedTabOrder<ShellCommand>(stored, pinnedFirst, c => c.ContentHash, c => c.LastSeen, ranking, qualityOf);
         return order.Next(shown, last: true, newestTypedUtc)
             .Select(r => new ShellTabRow(r.Entry, r.Item, r.Time))
             .ToList();

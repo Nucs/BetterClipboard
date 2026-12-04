@@ -1042,14 +1042,23 @@ public sealed partial class ClipboardFlyout : Window
 
             // The search box's toggles, with Visual Studio's keys. They never take focus, so this is their keyboard
             // route. Not VS Code's Alt+R for the pattern: GPU overlays (NVIDIA, AMD) own Alt+R globally (see the XAML).
+            // Alt+F walks FUZZ's three states like a click (CLAUDE.md §2.78); "Aa" is grayed out under FUZZ, and its key
+            // does nothing then, as a click would not (still handled: nothing else should act on it).
             case VirtualKey.C when altOnly:
-                ViewModel.MatchCase = !ViewModel.MatchCase;
+                if (ViewModel.MatchCaseEnabled)
+                {
+                    ViewModel.MatchCase = !ViewModel.MatchCase;
+                }
+
                 break;
             case VirtualKey.W when altOnly:
                 ViewModel.WholeWord = !ViewModel.WholeWord;
                 break;
             case VirtualKey.E when altOnly:
                 ViewModel.UseRegex = !ViewModel.UseRegex;
+                break;
+            case VirtualKey.F when altOnly:
+                ViewModel.CycleFuzzy();
                 break;
             case >= VirtualKey.Number1 and <= VirtualKey.Number9 when ctrl:
                 int index = e.Key - VirtualKey.Number1;

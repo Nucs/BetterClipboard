@@ -5,7 +5,7 @@ namespace BetterClipboard.Core.Storage;
 /// can never be invalid).
 /// </summary>
 /// <remarks>
-/// Thrown before any database work (<see cref="SearchMatcher.Create"/>), so a query never half-runs with a broken
+/// Thrown before any database work (<see cref="SearchMatcher.Create(string?, SearchOptions, IReadOnlyList{string}?)"/>), so a query never half-runs with a broken
 /// pattern. It is an <see cref="ArgumentException"/> because the input is at fault, which also lets callers that
 /// already catch argument errors keep working. <see cref="Reason"/> is meant for people: the panel shows it in its
 /// empty state while the user is still typing the pattern (an unfinished <c>(foo</c> is a normal moment, not an error

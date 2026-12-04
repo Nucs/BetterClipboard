@@ -1,4 +1,5 @@
 using BetterClipboard.Core.Model;
+using BetterClipboard.Core.Search;
 
 namespace BetterClipboard.Core.Presentation;
 
@@ -38,6 +39,14 @@ namespace BetterClipboard.Core.Presentation;
 /// older than every item of a page waits for a later page, and the last page places what is left. One instance per load
 /// of the list. Not thread-safe: the panel uses it on the UI thread only.
 /// </para>
+/// <para>
+/// <b>FUZZ</b> (CLAUDE.md §2.78): with a <see cref="SearchRanking"/> the same rules hold with each row's sort key
+/// (<see cref="SearchRanking.Key"/>, from its match quality, pin and time) in place of its time, so a tab that pages one
+/// source (ranked by the store with the same ranking) and merges another stays in one order. The pins go into the key (in
+/// the best-matches order they lead their part, not the whole list); a page's items are sorted by their keys (stably, so
+/// items of equal keys keep the order they came in); an item without a time is keyed at the newest item's time (or the
+/// ranking's moment), which keeps the app's own order among items of one part.
+/// </para>
 /// </remarks>
 public sealed class MergedTabOrder<TItem>
     where TItem : class
@@ -47,6 +56,15 @@ public sealed class MergedTabOrder<TItem>
 
     /// <summary>An item's own time, or <see langword="null"/> when its app keeps none.</summary>
     private readonly Func<TItem, DateTimeOffset?> timeOf;
+
+    /// <summary>FUZZ's order, or <see langword="null"/> for the order by time (see the class remarks).</summary>
+    private readonly SearchRanking? ranking;
+
+    /// <summary>An item's match quality, for <see cref="ranking"/>.</summary>
+    private readonly Func<TItem, double>? qualityOf;
+
+    /// <summary>Each waiting entry's sort key, while <see cref="ranking"/> is set (by entry: entries are compared by reference).</summary>
+    private readonly Dictionary<ClipEntry, long> entryKeys = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>Pinned entries still to place on top (only while pinned ones go first), most recently used first.</summary>
     private readonly List<ClipEntry> pinned;
@@ -72,19 +90,70 @@ public sealed class MergedTabOrder<TItem>
     /// <param name="timeOf">An item's own time (sent, typed, opened), or <see langword="null"/> when its app keeps none.</param>
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>, or <paramref name="stored"/> holds a <see langword="null"/>.</exception>
     public MergedTabOrder(IEnumerable<ClipEntry> stored, bool pinnedFirst, Func<TItem, string> hashOf, Func<TItem, DateTimeOffset?> timeOf)
+        : this(stored, pinnedFirst, hashOf, timeOf, ranking: null, qualityOf: null)
+    {
+    }
+
+    /// <summary>
+    /// Starts the order of one load of a tab, in FUZZ's order when <paramref name="ranking"/> is given (see the class remarks).
+    /// </summary>
+    /// <param name="stored">
+    /// The tab's stored entries, any order (each one is placed exactly once). With a ranking, each one's quality is its
+    /// <see cref="ClipEntry.SearchQuality"/> (the store's FUZZ query fills it; none counts as 0).
+    /// </param>
+    /// <param name="pinnedFirst">Put pinned entries on top (the "Show pinned items first" setting); with a ranking, the ranking's own <see cref="SearchRanking.PinnedFirst"/> decides instead.</param>
+    /// <param name="hashOf">An item's content hash, as a stored copy of the same content would have it.</param>
+    /// <param name="timeOf">An item's own time (sent, typed, opened), or <see langword="null"/> when its app keeps none.</param>
+    /// <param name="ranking">FUZZ's order, or <see langword="null"/> for the order by time.</param>
+    /// <param name="qualityOf">An item's match quality; required with a ranking.</param>
+    /// <exception cref="ArgumentNullException">
+    /// An argument but <paramref name="ranking"/> is <see langword="null"/> (<paramref name="qualityOf"/> only with a ranking),
+    /// or <paramref name="stored"/> holds a <see langword="null"/>.
+    /// </exception>
+    public MergedTabOrder(
+        IEnumerable<ClipEntry> stored,
+        bool pinnedFirst,
+        Func<TItem, string> hashOf,
+        Func<TItem, DateTimeOffset?> timeOf,
+        SearchRanking? ranking,
+        Func<TItem, double>? qualityOf)
     {
         ArgumentNullException.ThrowIfNull(stored);
         ArgumentNullException.ThrowIfNull(hashOf);
         ArgumentNullException.ThrowIfNull(timeOf);
+        if (ranking is not null)
+        {
+            ArgumentNullException.ThrowIfNull(qualityOf);
+        }
+
         this.hashOf = hashOf;
         this.timeOf = timeOf;
+        this.ranking = ranking;
+        this.qualityOf = qualityOf;
 
-        // OrderBy is stable: entries used at the same time keep the store's own order.
-        var entries = stored.Select(e => e ?? throw new ArgumentNullException(nameof(stored), "The stored entries hold a null."))
-            .OrderByDescending(e => e.LastUsedUtc)
-            .ToList();
-        pinned = pinnedFirst ? entries.Where(e => e.IsPinned).ToList() : [];
-        waiting = pinnedFirst ? entries.Where(e => !e.IsPinned).ToList() : entries;
+        var checkedEntries = stored.Select(e => e ?? throw new ArgumentNullException(nameof(stored), "The stored entries hold a null."));
+        List<ClipEntry> entries;
+        if (ranking is null)
+        {
+            // OrderBy is stable: entries used at the same time keep the store's own order.
+            entries = checkedEntries.OrderByDescending(e => e.LastUsedUtc).ToList();
+            pinned = pinnedFirst ? entries.Where(e => e.IsPinned).ToList() : [];
+            waiting = pinnedFirst ? entries.Where(e => !e.IsPinned).ToList() : entries;
+        }
+        else
+        {
+            // The pins are part of the key (the ranking's PinnedFirst): nothing is placed on top by itself. Stable again, so
+            // equal keys keep the store's order (which ranked them with the same key).
+            entries = checkedEntries.ToList();
+            foreach (var entry in entries)
+            {
+                entryKeys[entry] = ranking.Key(entry.SearchQuality ?? 0, entry.IsPinned, entry.LastUsedUtc);
+            }
+
+            pinned = [];
+            waiting = entries.OrderByDescending(e => entryKeys[e]).ToList();
+        }
+
         foreach (var entry in waiting)
         {
             waitingHashes[entry.ContentHash] = waitingHashes.GetValueOrDefault(entry.ContentHash) + 1;
@@ -108,14 +177,23 @@ public sealed class MergedTabOrder<TItem>
     /// <param name="newestItemUtc">
     /// When the newest item of the app came to be, for an app whose items carry no times (PowerShell: its history file's
     /// last write, when the newest command was typed): entries used at or after it are newer than every item and go
-    /// first. <see langword="null"/> when the items' own times decide.
+    /// first. <see langword="null"/> when the items' own times decide. With a ranking, it is the time an item without one
+    /// is keyed at.
     /// </param>
-    /// <returns>The rows in display order: the pinned entries on the first call, then entries and items newest first.</returns>
+    /// <returns>
+    /// The rows in display order: the pinned entries on the first call, then entries and items newest first; with a ranking,
+    /// entries and items by their keys.
+    /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="items"/> holds a <see langword="null"/>.</exception>
     public IReadOnlyList<MergedTabRow<TItem>> Next(IReadOnlyList<TItem> items, bool last, DateTimeOffset? newestItemUtc = null)
     {
         ArgumentNullException.ThrowIfNull(items);
+        if (ranking is not null)
+        {
+            return NextRanked(items, last, newestItemUtc ?? ranking.RankedAt);
+        }
+
         var rows = new List<MergedTabRow<TItem>>(items.Count + pinned.Count);
 
         // The pins lead the list whatever the items' times (the panel's "Show pinned items first"), in the first page only.
@@ -166,6 +244,70 @@ public sealed class MergedTabOrder<TItem>
         if (last)
         {
             // Older than every item, and no twin came: after them, most recently used first.
+            foreach (var entry in waiting)
+            {
+                Place(rows, entry, entry.LastUsedUtc);
+            }
+
+            waiting.Clear();
+            waitingHashes.Clear();
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// <see cref="Next"/> in FUZZ's order: the same merge, by each row's sort key (see the class remarks).
+    /// </summary>
+    /// <param name="items">The page's items, any order (sorted here by their keys, stably).</param>
+    /// <param name="last">Whether no page follows.</param>
+    /// <param name="untimedAt">The time an item without one is keyed at.</param>
+    /// <returns>The rows in display order.</returns>
+    /// <exception cref="ArgumentException"><paramref name="items"/> holds a <see langword="null"/>.</exception>
+    private List<MergedTabRow<TItem>> NextRanked(IReadOnlyList<TItem> items, bool last, DateTimeOffset untimedAt)
+    {
+        var keyed = new List<(TItem Item, long Key, DateTimeOffset? Time)>(items.Count);
+        foreach (var item in items)
+        {
+            if (item is null)
+            {
+                throw new ArgumentException("The items hold a null.", nameof(items));
+            }
+
+            var time = timeOf(item);
+            keyed.Add((item, ranking!.Key(qualityOf!(item), pinned: false, time ?? untimedAt), time));
+        }
+
+        var rows = new List<MergedTabRow<TItem>>(items.Count);
+        foreach (var (item, key, time) in keyed.OrderByDescending(k => k.Key))
+        {
+            // Every entry that ranks at or above this item (and every item after it) goes first: a tie puts the entry first.
+            while (waiting.Count > 0 && entryKeys[waiting[0]] >= key)
+            {
+                var entry = waiting[0];
+                Unlist(0);
+                Place(rows, entry, entry.LastUsedUtc);
+            }
+
+            var hash = hashOf(item);
+            if (placed.Contains(hash))
+            {
+                continue;
+            }
+
+            if (TakeTwin(hash) is { } twin)
+            {
+                // The entry ranks below this item (it was used earlier, or matched worse): it shows here, as the entry.
+                Place(rows, twin, time is { } newer && newer > twin.LastUsedUtc ? newer : twin.LastUsedUtc);
+                continue;
+            }
+
+            placed.Add(hash);
+            rows.Add(new MergedTabRow<TItem>(null, item, time));
+        }
+
+        if (last)
+        {
             foreach (var entry in waiting)
             {
                 Place(rows, entry, entry.LastUsedUtc);

@@ -6,6 +6,7 @@ using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.Services;
 using BetterClipboard.Core.Storage;
+using BetterClipboard.Windows.Input;
 using BetterClipboard.Windows.Integrations;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -198,15 +199,88 @@ public sealed partial class FlyoutViewModel : ObservableObject
     [ObservableProperty]
     public partial bool WholeWord { get; set; }
 
-    /// <summary>The search box's ".*" toggle (<see cref="SearchOptions.Regex"/>); remembered like <see cref="MatchCase"/>.</summary>
+    /// <summary>
+    /// The search box's ".*" toggle (<see cref="SearchOptions.Regex"/>); remembered like <see cref="MatchCase"/>. Turning it on
+    /// turns FUZZ off (<see cref="FuzzyState"/>): a pattern is no spelling to forgive.
+    /// </summary>
     [ObservableProperty]
     public partial bool UseRegex { get; set; }
 
-    /// <summary>The three toggles as the store's <see cref="SearchOptions"/> (what <see cref="CreateQuery"/> sends).</summary>
-    public SearchOptions CurrentSearchOptions =>
-        (MatchCase ? SearchOptions.MatchCase : SearchOptions.None)
-        | (WholeWord ? SearchOptions.WholeWord : SearchOptions.None)
-        | (UseRegex ? SearchOptions.Regex : SearchOptions.None);
+    /// <summary>
+    /// The search box's "FUZZ" toggle, three states (CLAUDE.md §2.78; issue #11; the owner's design, 2026-12-04):
+    /// <see langword="false"/> off; <see langword="true"/> FUZZ — words found however they are spelled, best matches first
+    /// (<see cref="SearchOptions.Fuzzy"/>); <see langword="null"/> FUZZ with its ↑ — one order from how well each entry matched
+    /// and how recently it was used (<see cref="SearchOptions.FuzzyBlend"/>). Remembered like <see cref="MatchCase"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see langword="null"/> for the third state because that is how a three-state <c>ToggleButton</c> reports it
+    /// (<c>IsChecked</c> = indeterminate), and its own click cycle is the owner's: off → FUZZ → ↑ → off. Alt+F walks the same
+    /// cycle (<see cref="CycleFuzzy"/>).
+    /// </para>
+    /// <para>
+    /// FUZZ and ".*" exclude each other: turning either on turns the other off, in one change (one save, one reload). "Aa" is
+    /// kept but means nothing under FUZZ, which folds case (<see cref="MatchCaseEnabled"/> grays it out).
+    /// </para>
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Fuzzy), nameof(FuzzyBlend), nameof(MatchCaseEnabled), nameof(FuzzyToolTip), nameof(FuzzyStatus))]
+    public partial bool? FuzzyState { get; set; } = false;
+
+    /// <summary>Whether FUZZ is on, in either of its states (<see cref="FuzzyState"/> is not <see langword="false"/>).</summary>
+    public bool Fuzzy => FuzzyState != false;
+
+    /// <summary>Whether FUZZ is in its second state, the ↑: one order from match and recency (<see cref="FuzzyState"/> null).</summary>
+    public bool FuzzyBlend => FuzzyState is null;
+
+    /// <summary>Whether "Aa" can be used: not under FUZZ, which folds case anyway (the toggle is grayed out, its state kept).</summary>
+    public bool MatchCaseEnabled => !Fuzzy;
+
+    /// <summary>
+    /// FUZZ's tooltip for its current state: what it does, and what the next click (or Alt+F) does — the toggle has three
+    /// states, and only the tooltip says which comes next.
+    /// </summary>
+    public string FuzzyToolTip => FuzzyState switch
+    {
+        false => UiText.Translate("Fuzzy search (Alt+F): also finds words with other accents, typos, abbreviations, words that sound alike, and words typed in another keyboard layout."),
+        true => UiText.Translate("Fuzzy search: best matches first. Click again (Alt+F) to weigh in how recent each one is (↑)."),
+        null => UiText.Translate("Fuzzy search ↑: one order from how well each one matches and how recent it is. Click again (Alt+F) to turn it off."),
+    };
+
+    /// <summary>
+    /// FUZZ's state in words for screen readers (UI Automation's item status): a toggle's own state reads "on", "off" or
+    /// "mixed", and "mixed" would say nothing about the ↑.
+    /// </summary>
+    public string FuzzyStatus => FuzzyState switch
+    {
+        false => string.Empty,
+        true => UiText.Translate("Best matches first"),
+        null => UiText.Translate("Match and recency as one order"),
+    };
+
+    /// <summary>
+    /// The toggles as the store's <see cref="SearchOptions"/> (what <see cref="CreateQuery"/> sends). Under FUZZ only "W" goes
+    /// along ("Aa" and ".*" mean nothing there), so a change of "Aa" while FUZZ is on is no change of the view.
+    /// </summary>
+    public SearchOptions CurrentSearchOptions => Fuzzy
+        ? SearchOptions.Fuzzy
+          | (FuzzyBlend ? SearchOptions.FuzzyBlend : SearchOptions.None)
+          | (WholeWord ? SearchOptions.WholeWord : SearchOptions.None)
+        : (MatchCase ? SearchOptions.MatchCase : SearchOptions.None)
+          | (WholeWord ? SearchOptions.WholeWord : SearchOptions.None)
+          | (UseRegex ? SearchOptions.Regex : SearchOptions.None);
+
+    /// <summary>
+    /// The moment a FUZZ search's ages are measured from (<see cref="ClipQuery.RankedAt"/>): set when a load starts its search,
+    /// and kept for its pages (<see cref="LoadMoreAsync"/>), so the second page is ordered with the first one's clock.
+    /// </summary>
+    private DateTimeOffset rankedAt = DateTimeOffset.UtcNow;
+
+    /// <summary>The search text <see cref="searchAlternates"/> were read for (<see langword="null"/>: none yet).</summary>
+    private string? searchAlternatesText;
+
+    /// <summary>The search as typed in the PC's other keyboard layouts, for <see cref="searchAlternatesText"/>.</summary>
+    private IReadOnlyList<string> searchAlternates = [];
 
     /// <summary>
     /// Whether the regular expression in the search box is why the list is empty: it does not parse
@@ -620,6 +694,10 @@ public sealed partial class FlyoutViewModel : ObservableObject
             // shows once it is in (RaiseReloaded). The view and the history version are taken at the same moment: a change
             // reported after this point marks the result stale.
             searchingText = SearchText;
+
+            // FUZZ's ages are measured from one moment per load (its pages included), so its order cannot shift between
+            // pages while the clock moves (ClipQuery.RankedAt).
+            rankedAt = DateTimeOffset.UtcNow;
             var view = CurrentViewKey;
             int version = historyVersion;
             if (IsShellView)
@@ -1063,12 +1141,60 @@ public sealed partial class FlyoutViewModel : ObservableObject
     /// <param name="value">New state.</param>
     partial void OnWholeWordChanged(bool value) => OnSearchOptionChanged();
 
-    /// <summary>The ".*" toggle changed (click, Alt+E).</summary>
+    /// <summary>The ".*" toggle changed (click, Alt+E): turned on, it turns FUZZ off first (they exclude each other).</summary>
     /// <param name="value">New state.</param>
-    partial void OnUseRegexChanged(bool value) => OnSearchOptionChanged();
+    partial void OnUseRegexChanged(bool value)
+    {
+        if (value && Fuzzy)
+        {
+            // Silently: the one save and reload below cover both toggles.
+            ChangeQuietly(() => FuzzyState = false);
+        }
+
+        OnSearchOptionChanged();
+    }
+
+    /// <summary>The "FUZZ" toggle changed (click, Alt+F): turned on, it turns ".*" off first (they exclude each other).</summary>
+    /// <param name="value">New state.</param>
+    partial void OnFuzzyStateChanged(bool? value)
+    {
+        if (value != false && UseRegex)
+        {
+            ChangeQuietly(() => UseRegex = false);
+        }
+
+        OnSearchOptionChanged();
+    }
+
+    /// <summary>FUZZ's next state, as a click on it gives it: off → FUZZ → ↑ → off (Alt+F, CLAUDE.md §2.78).</summary>
+    public void CycleFuzzy() => FuzzyState = FuzzyState switch
+    {
+        false => true,
+        true => null,
+        null => false,
+    };
 
     /// <summary>
-    /// A search toggle changed: remember all three, and re-run the search at once (no debounce: a click is one
+    /// Changes a toggle without its own save and reload (<see cref="OnSearchOptionChanged"/> returns at once while
+    /// <see cref="suppressReload"/> is set): for the toggle the other one turns off, whose change is saved and searched with it.
+    /// </summary>
+    /// <param name="change">The change.</param>
+    private void ChangeQuietly(Action change)
+    {
+        bool wasSuppressed = suppressReload;
+        suppressReload = true;
+        try
+        {
+            change();
+        }
+        finally
+        {
+            suppressReload = wasSuppressed;
+        }
+    }
+
+    /// <summary>
+    /// A search toggle changed: remember all four, and re-run the search at once (no debounce: a click is one
     /// deliberate change, not a burst of keystrokes).
     /// </summary>
     /// <remarks>
@@ -1085,7 +1211,14 @@ public sealed partial class FlyoutViewModel : ObservableObject
 
         try
         {
-            controller.Settings.Update(s => s with { SearchMatchCase = MatchCase, SearchWholeWord = WholeWord, SearchUseRegex = UseRegex });
+            controller.Settings.Update(s => s with
+            {
+                SearchMatchCase = MatchCase,
+                SearchWholeWord = WholeWord,
+                SearchUseRegex = UseRegex,
+                SearchFuzzy = Fuzzy,
+                SearchFuzzyBlend = FuzzyBlend,
+            });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1099,16 +1232,45 @@ public sealed partial class FlyoutViewModel : ObservableObject
         }
     }
 
-    /// <summary>Sets the three toggles from settings without saving them back or reloading.</summary>
+    /// <summary>
+    /// Sets the four toggles from settings without saving them back or reloading. A file with both FUZZ and ".*" on (edited by
+    /// hand: the panel never saves both) shows FUZZ on and ".*" off, as <see cref="Core.Settings.AppSettings.SearchFuzzy"/> says.
+    /// </summary>
     private void ApplySavedSearchOptions()
     {
         var settings = controller.Settings.Current;
-        bool wasSuppressed = suppressReload;
-        suppressReload = true;
-        MatchCase = settings.SearchMatchCase;
-        WholeWord = settings.SearchWholeWord;
-        UseRegex = settings.SearchUseRegex;
-        suppressReload = wasSuppressed;
+        ChangeQuietly(() =>
+        {
+            MatchCase = settings.SearchMatchCase;
+            WholeWord = settings.SearchWholeWord;
+            UseRegex = settings.SearchUseRegex && !settings.SearchFuzzy;
+            FuzzyState = !settings.SearchFuzzy ? false : settings.SearchFuzzyBlend ? null : true;
+        });
+    }
+
+    /// <summary>
+    /// The search as typed in the PC's other keyboard layouts, for FUZZ's "wrong keyboard layout" level
+    /// (<see cref="ClipQuery.SearchAlternates"/>; <see cref="KeyboardLayouts.SearchAlternates"/>): read once per search text,
+    /// and only while FUZZ is on.
+    /// </summary>
+    /// <param name="text">The search text.</param>
+    /// <returns>The readings (often none), or <see langword="null"/> while FUZZ is off.</returns>
+    private IReadOnlyList<string>? SearchAlternatesFor(string text)
+    {
+        if (!Fuzzy)
+        {
+            return null;
+        }
+
+        if (!string.Equals(searchAlternatesText, text, StringComparison.Ordinal))
+        {
+            // A few user32 calls per character and pair of layouts (none with one layout); never throws (an unreadable
+            // layout means no readings, and the rest of FUZZ still works).
+            searchAlternates = KeyboardLayouts.SearchAlternates(text);
+            searchAlternatesText = text;
+        }
+
+        return searchAlternates;
     }
 
     /// <summary>
@@ -1215,6 +1377,8 @@ public sealed partial class FlyoutViewModel : ObservableObject
     {
         SearchText = SearchText,
         SearchOptions = CurrentSearchOptions,
+        SearchAlternates = SearchAlternatesFor(SearchText),
+        RankedAt = rankedAt,
         Filter = Filter,
         Offset = offset,
         Limit = PageSize,
@@ -1236,6 +1400,11 @@ public sealed partial class FlyoutViewModel : ObservableObject
     private string DescribeSearch()
     {
         var qualifiers = new List<string>(3);
+        if (Fuzzy)
+        {
+            qualifiers.Add(UiText.Translate("fuzzy"));
+        }
+
         if (UseRegex)
         {
             qualifiers.Add(UiText.Translate("regular expression"));
@@ -1246,7 +1415,8 @@ public sealed partial class FlyoutViewModel : ObservableObject
             qualifiers.Add(UseRegex ? UiText.Translate("whole words only") : UiText.Translate("whole words"));
         }
 
-        if (MatchCase)
+        // FUZZ folds case: "Aa" changes nothing then, so it is not named (it is grayed out meanwhile).
+        if (MatchCase && !Fuzzy)
         {
             qualifiers.Add(UiText.Translate("match case"));
         }

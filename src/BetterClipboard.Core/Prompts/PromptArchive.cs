@@ -113,6 +113,17 @@ public sealed record PromptQuery
     /// was sent again (<see cref="Presentation.MergedTabOrder{TItem}"/>), and show it once either way.
     /// </summary>
     public IReadOnlyCollection<string>? ExcludeTextHashes { get; init; }
+
+    /// <summary>
+    /// The search as read through the PC's other keyboard layouts, for FUZZ's "wrong layout" level
+    /// (<see cref="ClipQuery.SearchAlternates"/>); <see langword="null"/> for none.
+    /// </summary>
+    public IReadOnlyList<string>? SearchAlternates { get; init; }
+
+    /// <summary>
+    /// The moment a FUZZ search's ages are measured from (<see cref="ClipQuery.RankedAt"/>); <see langword="null"/> = now.
+    /// </summary>
+    public DateTimeOffset? RankedAt { get; init; }
 }
 
 /// <summary>
@@ -159,6 +170,12 @@ public sealed record PromptSummary
 
     /// <summary>The full text, when the query asked for it (the command line's <c>--full</c>); <see langword="null"/> otherwise.</summary>
     public string? Text { get; init; }
+
+    /// <summary>
+    /// How well the text matched a FUZZ search (<see cref="SearchOptions.Fuzzy"/>; CLAUDE.md §2.78); <see langword="null"/>
+    /// outside such a search. The prompt tabs merge kept entries among the archive's rows by it.
+    /// </summary>
+    public double? SearchQuality { get; init; }
 }
 
 /// <summary>Counts over the prompt archive.</summary>

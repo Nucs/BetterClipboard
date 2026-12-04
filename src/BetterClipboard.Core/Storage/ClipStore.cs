@@ -1051,6 +1051,10 @@ public sealed partial class ClipStore
     /// index, never by scanning the table, and join the index's hits in one list of row ids, so the classic search still
     /// starts from the index.
     /// </para>
+    /// <para>
+    /// A FUZZ search (<see cref="SearchOptions.Fuzzy"/>; CLAUDE.md §2.78) takes another path: no index, every entry of the
+    /// slice matched, the page ordered by how well each matched (see <c>QueryFuzzy</c> in ClipStore.Fuzzy.cs).
+    /// </para>
     /// </remarks>
     /// <param name="query">Search text and toggles, filter, ordering and paging.</param>
     /// <param name="cancellationToken">Stops a toggled search at the next entry it would test (e.g. superseded while typing).</param>
@@ -1065,7 +1069,15 @@ public sealed partial class ClipStore
         ArgumentNullException.ThrowIfNull(query);
 
         // Compiled before the connection opens: a pattern that does not parse fails here, never halfway into a scan.
-        var matcher = query.SearchOptions == SearchOptions.None ? null : SearchMatcher.Create(query.SearchText, query.SearchOptions);
+        var matcher = query.SearchOptions == SearchOptions.None
+            ? null
+            : SearchMatcher.Create(query.SearchText, query.SearchOptions, query.SearchAlternates);
+
+        // FUZZ forgives spelling, so the index cannot narrow it and the order is its own: a path of its own.
+        if (matcher is { IsFuzzy: true })
+        {
+            return QueryFuzzy(query, matcher, cancellationToken);
+        }
 
         // A search also finds a card by the title the user gave it (CLAUDE.md §2.73), word for word like its text, with the
         // same toggles (without toggles, the classic search's words): compiled here for the same reason.
@@ -1097,30 +1109,7 @@ public sealed partial class ClipStore
             command.Parameters.AddWithValue($"$like{i}", likes[i]);
         }
 
-        var filter = FilterPredicate(query.Filter);
-        if (filter is not null)
-        {
-            predicates.Add(filter);
-        }
-
-        if (query.UsedSince is { } since)
-        {
-            predicates.Add("c.last_used_utc >= $since");
-            command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
-        }
-
-        // Several selected groups are merged: EXISTS rather than a join, so an entry in two of them is one row, and the
-        // ORDER BY below interleaves them by recency like any other page (never group by group).
-        if (query.GroupIds is { Count: > 0 } groupIds)
-        {
-            predicates.Add($"EXISTS (SELECT 1 FROM clip_groups cg WHERE cg.clip_id = c.id AND cg.group_id IN ({BindIds(command, "$group", groupIds)}))");
-        }
-
-        // The rows of tabs hidden with their rows: left out, unless the entry is in a group.
-        if (HiddenRowsCondition(query.HiddenRows) is { } hiddenRows)
-        {
-            predicates.Add($"NOT {hiddenRows}");
-        }
+        AddSliceConditions(command, query, predicates);
 
         // Last, so every cheaper predicate above has narrowed the rows before a text is tested.
         Exception? matchFailure = null;
@@ -1200,6 +1189,42 @@ public sealed partial class ClipStore
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Adds the conditions that pick a query's slice of the history apart from its search: the tab's filter, the time, the
+    /// groups shown and the rows of hidden tabs. Shared by the usual search and FUZZ's (ClipStore.Fuzzy.cs), so the two can
+    /// never list different slices.
+    /// </summary>
+    /// <param name="command">The command the conditions' parameters are bound on.</param>
+    /// <param name="query">The query.</param>
+    /// <param name="predicates">The query's predicates, over <c>clips c</c>; the conditions are appended in this order.</param>
+    private static void AddSliceConditions(SqliteCommand command, ClipQuery query, List<string> predicates)
+    {
+        var filter = FilterPredicate(query.Filter);
+        if (filter is not null)
+        {
+            predicates.Add(filter);
+        }
+
+        if (query.UsedSince is { } since)
+        {
+            predicates.Add("c.last_used_utc >= $since");
+            command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
+        }
+
+        // Several selected groups are merged: EXISTS rather than a join, so an entry in two of them is one row, and the
+        // ORDER BY interleaves them by recency like any other page (never group by group).
+        if (query.GroupIds is { Count: > 0 } groupIds)
+        {
+            predicates.Add($"EXISTS (SELECT 1 FROM clip_groups cg WHERE cg.clip_id = c.id AND cg.group_id IN ({BindIds(command, "$group", groupIds)}))");
+        }
+
+        // The rows of tabs hidden with their rows: left out, unless the entry is in a group.
+        if (HiddenRowsCondition(query.HiddenRows) is { } hiddenRows)
+        {
+            predicates.Add($"NOT {hiddenRows}");
+        }
     }
 
     /// <summary>
@@ -2813,8 +2838,9 @@ public sealed partial class ClipStore
 
     /// <summary>Materializes the current row of a reader selecting <see cref="EntryColumns"/>.</summary>
     /// <param name="reader">A reader positioned on a row.</param>
+    /// <param name="searchQuality">How well the row matched a FUZZ search (<see cref="ClipEntry.SearchQuality"/>), or <see langword="null"/>.</param>
     /// <returns>The entry snapshot.</returns>
-    private static ClipEntry ReadEntry(SqliteDataReader reader) => new()
+    private static ClipEntry ReadEntry(SqliteDataReader reader, double? searchQuality = null) => new()
     {
         Id = reader.GetInt64(0),
         Kind = (ClipKind)reader.GetInt32(1),
@@ -2852,6 +2878,7 @@ public sealed partial class ClipStore
             reader.IsDBNull(26) ? null : reader.GetString(26),
             reader.IsDBNull(27) ? null : reader.GetInt64(27),
             reader.IsDBNull(28) ? null : reader.GetInt64(28)),
+        SearchQuality = searchQuality,
     };
 
     /// <summary>Parses <c>group_concat</c>'s comma list (unspecified order) into ascending ids.</summary>

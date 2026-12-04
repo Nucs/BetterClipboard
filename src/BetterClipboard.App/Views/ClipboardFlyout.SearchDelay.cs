@@ -72,7 +72,8 @@ public sealed partial class ClipboardFlyout
             // moves meant for the old view's results must not act on the new one's. The text stays the same, so the batch
             // would otherwise be replayed by that load.
             if (e.PropertyName is nameof(FlyoutViewModel.Filter) or nameof(FlyoutViewModel.GroupSelection)
-                or nameof(FlyoutViewModel.MatchCase) or nameof(FlyoutViewModel.WholeWord) or nameof(FlyoutViewModel.UseRegex))
+                or nameof(FlyoutViewModel.MatchCase) or nameof(FlyoutViewModel.WholeWord) or nameof(FlyoutViewModel.UseRegex)
+                or nameof(FlyoutViewModel.FuzzyState))
             {
                 movesForSearch.Clear();
             }

@@ -2,6 +2,7 @@ using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.Prompts;
+using BetterClipboard.Core.Search;
 using BetterClipboard.Core.Storage;
 
 namespace BetterClipboard.App.ViewModels;
@@ -77,12 +78,16 @@ public sealed partial class FlyoutViewModel
         var agent = CurrentAgent;
         var history = controller.History;
         bool pinnedFirst = controller.Settings.Current.PinnedOnTop;
+        var options = CurrentSearchOptions;
+        var alternates = SearchAlternatesFor(SearchText);
         // Every kept prompt (CLAUDE.md §2.62: until 2026-11-21 the 200 most recently used, so an older one could not be
         // reached): the merge places each where its time falls among the archive's pages, a page not loaded yet included.
         var stored = await QueryEveryEntryAsync(new ClipQuery
         {
             SearchText = SearchText,
-            SearchOptions = CurrentSearchOptions,
+            SearchOptions = options,
+            SearchAlternates = alternates,
+            RankedAt = rankedAt,
             Filter = Filter,
             PinnedFirst = pinnedFirst,
             HiddenRows = HiddenRows,
@@ -94,7 +99,9 @@ public sealed partial class FlyoutViewModel
         {
             Agent = agent,
             SearchText = SearchText,
-            SearchOptions = CurrentSearchOptions,
+            SearchOptions = options,
+            SearchAlternates = alternates,
+            RankedAt = rankedAt,
             Limit = PageSize,
         }, includeText: false, cancellationToken);
         var stats = await history.GetPromptStatsAsync(agent);
@@ -103,7 +110,11 @@ public sealed partial class FlyoutViewModel
             return;
         }
 
-        var order = new MergedTabOrder<PromptSummary>(stored, pinnedFirst, p => p.TextHash, p => p.LastSentUtc);
+        // Under FUZZ both halves follow one ranking (CLAUDE.md §2.78): the archive pages in its order (the store sorts by the
+        // same key), and the kept prompts join the page their key falls on.
+        var ranking = SearchRanking.For(options, pinnedFirst, rankedAt);
+        var order = new MergedTabOrder<PromptSummary>(
+            stored, pinnedFirst, p => p.TextHash, p => p.LastSentUtc, ranking, ranking is null ? null : p => p.SearchQuality ?? 0);
         nextPromptCardId = -1;
         bool last = rows.Count < PageSize;
 
@@ -142,6 +153,8 @@ public sealed partial class FlyoutViewModel
             Agent = CurrentAgent,
             SearchText = SearchText,
             SearchOptions = CurrentSearchOptions,
+            SearchAlternates = SearchAlternatesFor(SearchText),
+            RankedAt = rankedAt,
             Offset = promptOffset,
             Limit = PageSize,
         }, includeText: false, cancellationToken);

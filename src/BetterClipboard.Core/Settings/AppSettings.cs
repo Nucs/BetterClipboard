@@ -741,6 +741,22 @@ public sealed record AppSettings
     public bool SearchUseRegex { get; init; }
 
     /// <summary>
+    /// The panel search box's FUZZ toggle (CLAUDE.md §2.78; issue #11): words found however they are spelled, the best
+    /// matches first (<see cref="Storage.SearchOptions.Fuzzy"/>). Off by default; remembered (see <see cref="SearchMatchCase"/>).
+    /// </summary>
+    /// <remarks>
+    /// FUZZ and ".*" exclude each other in the panel (a pattern is not a spelling); a file that has both on (written by hand)
+    /// shows FUZZ on and ".*" off. Footgun: a version from before FUZZ drops this member when it saves the file.
+    /// </remarks>
+    public bool SearchFuzzy { get; init; }
+
+    /// <summary>
+    /// FUZZ's second state, its ↑: one score from how well an entry matched and how recently it was used, instead of the best
+    /// matches first (<see cref="Storage.SearchOptions.FuzzyBlend"/>). Means nothing while <see cref="SearchFuzzy"/> is off.
+    /// </summary>
+    public bool SearchFuzzyBlend { get; init; }
+
+    /// <summary>
     /// The text viewer's text size (the eye's viewer and the hover peek of a long text), as a factor of the normal size:
     /// 1 is 100 %. Changed with Ctrl+wheel, Ctrl+= and Ctrl+- in the viewer and remembered (the owner's choice,
     /// 2026-11-13); clamped to 0.5–3 by <see cref="Normalize"/>.

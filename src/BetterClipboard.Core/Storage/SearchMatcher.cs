@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using BetterClipboard.Core.Search;
 
 namespace BetterClipboard.Core.Storage;
 
@@ -28,6 +29,10 @@ namespace BetterClipboard.Core.Storage;
 /// </para>
 /// <para>
 /// <b>Whole word</b> applies to each word, or to each match of the pattern; see <see cref="IsWholeWord"/>.
+/// </para>
+/// <para>
+/// <b>FUZZ</b> (<see cref="SearchOptions.Fuzzy"/>; CLAUDE.md §2.78) hands the words to <see cref="FuzzyMatcher"/>, which
+/// forgives spelling and says how well a text matched (<see cref="Quality"/>); case and the pattern toggle are ignored then.
 /// </para>
 /// <para>
 /// Entries without text (images, an empty search text) never match: a search is about text, and a pattern that
@@ -58,17 +63,22 @@ public sealed class SearchMatcher
     /// <summary>The search text as typed, for <see cref="SearchTooSlowException"/>.</summary>
     private readonly string pattern;
 
-    /// <summary>Creates a matcher; see <see cref="Create"/>.</summary>
+    /// <summary>FUZZ's matcher, or <see langword="null"/> without <see cref="SearchOptions.Fuzzy"/>.</summary>
+    private readonly FuzzyMatcher? fuzzy;
+
+    /// <summary>Creates a matcher; see <see cref="Create(string?, SearchOptions, IReadOnlyList{string}?)"/>.</summary>
     /// <param name="options">The toggles.</param>
-    /// <param name="terms">The words (empty for a regular expression).</param>
+    /// <param name="terms">The words (empty for a regular expression and for FUZZ).</param>
     /// <param name="regex">The compiled pattern, or <see langword="null"/> for words.</param>
     /// <param name="pattern">The search text as typed.</param>
-    private SearchMatcher(SearchOptions options, string[] terms, Regex? regex, string pattern)
+    /// <param name="fuzzy">FUZZ's matcher, or <see langword="null"/>.</param>
+    private SearchMatcher(SearchOptions options, string[] terms, Regex? regex, string pattern, FuzzyMatcher? fuzzy = null)
     {
         Options = options;
         this.terms = terms;
         this.regex = regex;
         this.pattern = pattern;
+        this.fuzzy = fuzzy;
         comparison = options.HasFlag(SearchOptions.MatchCase) ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         wholeWord = options.HasFlag(SearchOptions.WholeWord);
     }
@@ -83,6 +93,12 @@ public sealed class SearchMatcher
     public bool UsesBacktracking => regex is not null && (regex.Options & RegexOptions.NonBacktracking) == 0;
 
     /// <summary>
+    /// Whether this is a FUZZ search (<see cref="SearchOptions.Fuzzy"/>): its matches have qualities below 1
+    /// (<see cref="Quality"/>), and a list of them is ordered by <see cref="SearchRanking"/>.
+    /// </summary>
+    public bool IsFuzzy => fuzzy is not null;
+
+    /// <summary>
     /// Compiles the search box's text and toggles.
     /// </summary>
     /// <param name="search">The search text. <see langword="null"/>, empty or whitespace-only means "no search".</param>
@@ -92,11 +108,34 @@ public sealed class SearchMatcher
     /// <paramref name="options"/> has <see cref="SearchOptions.Regex"/> and <paramref name="search"/> is not a valid
     /// .NET regular expression.
     /// </exception>
-    public static SearchMatcher? Create(string? search, SearchOptions options)
+    public static SearchMatcher? Create(string? search, SearchOptions options) => Create(search, options, null);
+
+    /// <summary>
+    /// Compiles the search box's text and toggles, with the search as it reads in the PC's other keyboard layouts for FUZZ.
+    /// </summary>
+    /// <param name="search">The search text. <see langword="null"/>, empty or whitespace-only means "no search".</param>
+    /// <param name="options">The toggles.</param>
+    /// <param name="alternates">
+    /// The search as typed through the PC's other keyboard layouts (FUZZ's "wrong layout" level; see
+    /// <see cref="ClipQuery.SearchAlternates"/>), or <see langword="null"/>. Used only with <see cref="SearchOptions.Fuzzy"/>.
+    /// </param>
+    /// <returns>The matcher, or <see langword="null"/> when there is nothing to search for.</returns>
+    /// <exception cref="SearchPatternException">
+    /// <paramref name="options"/> has <see cref="SearchOptions.Regex"/> (without <see cref="SearchOptions.Fuzzy"/>) and
+    /// <paramref name="search"/> is not a valid .NET regular expression.
+    /// </exception>
+    public static SearchMatcher? Create(string? search, SearchOptions options, IReadOnlyList<string>? alternates)
     {
         if (string.IsNullOrWhiteSpace(search))
         {
             return null;
+        }
+
+        if (options.HasFlag(SearchOptions.Fuzzy))
+        {
+            // FUZZ forgives case by folding and is no pattern: those two toggles mean nothing with it.
+            var fuzzyMatcher = FuzzyMatcher.Create(search, options.HasFlag(SearchOptions.WholeWord), alternates);
+            return fuzzyMatcher is null ? null : new SearchMatcher(options, [], null, search, fuzzyMatcher);
         }
 
         if (!options.HasFlag(SearchOptions.Regex))
@@ -151,6 +190,11 @@ public sealed class SearchMatcher
             return false;
         }
 
+        if (fuzzy is not null)
+        {
+            return fuzzy.Quality(text) > 0;
+        }
+
         if (regex is null)
         {
             foreach (var term in terms)
@@ -172,6 +216,26 @@ public sealed class SearchMatcher
         {
             throw new SearchTooSlowException(pattern, ex);
         }
+    }
+
+    /// <summary>
+    /// How well an entry's text matches: for FUZZ the quality <see cref="FuzzyMatcher"/> measures (1 = every word as typed,
+    /// as a whole word; 0 = no match), otherwise 1 for a match and 0 for none.
+    /// </summary>
+    /// <param name="text">The entry's indexed text (or a title, a prompt, a command); <see langword="null"/> or empty never matches.</param>
+    /// <param name="cancellationToken">Checked once per call, so a superseded search over thousands of entries stops at the next one.</param>
+    /// <returns>The quality, in [0, 1].</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <exception cref="SearchTooSlowException">A backtracking pattern exceeded <see cref="MatchTimeout"/> on this text.</exception>
+    public double Quality(string? text, CancellationToken cancellationToken = default)
+    {
+        if (fuzzy is null)
+        {
+            return IsMatch(text, cancellationToken) ? 1 : 0;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return fuzzy.Quality(text);
     }
 
     /// <summary>

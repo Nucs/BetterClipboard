@@ -424,10 +424,11 @@
         </Grid>
 
         <!--
-            Search. The match-case / whole-word / regex toggles sit inside the box, at its right end: they are the box's
-            Description, which SearchBoxTextBoxStyle (App.xaml) shows in a column of its own instead of below.
-            Order as in VS Code and Rider (case, word, pattern); Alt+C / Alt+W / Alt+E toggle them from the keyboard
-            (Root_PreviewKeyDown), since they never take focus. Alt+E, Visual Studio's key, not VS Code's Alt+R: GPU
+            Search. The match-case / whole-word / regex / FUZZ toggles sit inside the box, at its right end: they are the
+            box's Description, which SearchBoxTextBoxStyle (App.xaml) shows in a column of its own instead of below.
+            Order as in VS Code and Rider (case, word, pattern), then FUZZ next to the pattern (the owner's place for it,
+            issue #11); Alt+C / Alt+W / Alt+E / Alt+F toggle them from the keyboard (Root_PreviewKeyDown), since they
+            never take focus. Alt+F was free on the owner's PC (probed 2026-12-04 with RegisterHotKey, CLAUDE.md §2.78). Alt+E, Visual Studio's key, not VS Code's Alt+R: GPU
             overlays register Alt+R globally (NVIDIA's performance overlay, AMD's Radeon overlay), so on such PCs it
             never reaches the panel (measured 2026-10-01: RegisterHotKey(Alt+R) fails with 1409 here).
             No QueryIcon, so no magnifier (the owner's request, 2026-11-21; CLAUDE.md §2.6.2): the list follows the
@@ -455,12 +456,14 @@
             TextBoxStyle="{StaticResource SearchBoxTextBoxStyle}">
             <AutoSuggestBox.Description>
                 <StackPanel Orientation="Horizontal" Spacing="2">
+                    <!--  Grayed out under FUZZ, which folds case anyway (FlyoutViewModel.MatchCaseEnabled); its state is kept.  -->
                     <ToggleButton
                         x:Name="MatchCaseToggle"
                         AutomationProperties.AcceleratorKey="Alt+C"
                         AutomationProperties.Name="{loc:Tr Text='Match case'}"
                         Content="Aa"
                         IsChecked="{x:Bind ViewModel.MatchCase, Mode=TwoWay}"
+                        IsEnabled="{x:Bind ViewModel.MatchCaseEnabled, Mode=OneWay}"
                         Style="{StaticResource SearchOptionToggleStyle}"
                         ToolTipService.ToolTip="{loc:Tr Text='Match case (Alt+C)'}" />
                     <ToggleButton
@@ -480,6 +483,23 @@
                         IsChecked="{x:Bind ViewModel.UseRegex, Mode=TwoWay}"
                         Style="{x:Bind RegexToggleStyle(ViewModel.HasPatternError), Mode=OneWay}"
                         ToolTipService.ToolTip="{loc:Tr Text='Use regular expression (Alt+E)'}" />
+                    <!--
+                        FUZZ (CLAUDE.md §2.78; issue #11): three states, off → FUZZ (best matches first) → FUZZ with its ↑
+                        (one order from match and recency) → off, by a click or Alt+F (FlyoutViewModel.FuzzyState; null is the
+                        ↑, WinUI's indeterminate). Its label stays English like Aa, W and .*; the tooltip says the state and what
+                        the next click does, and the item status tells screen readers which "on" it is (a toggle's own state
+                        would read "mixed" for the ↑). Turning it on turns ".*" off, and the other way round.
+                    -->
+                    <ToggleButton
+                        x:Name="FuzzyToggle"
+                        AutomationProperties.AcceleratorKey="Alt+F"
+                        AutomationProperties.ItemStatus="{x:Bind ViewModel.FuzzyStatus, Mode=OneWay}"
+                        AutomationProperties.Name="{loc:Tr Text='Fuzzy search'}"
+                        Content="FUZZ"
+                        IsChecked="{x:Bind ViewModel.FuzzyState, Mode=TwoWay}"
+                        IsThreeState="True"
+                        Style="{StaticResource FuzzyToggleStyle}"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.FuzzyToolTip, Mode=OneWay}" />
                 </StackPanel>
             </AutoSuggestBox.Description>
         </AutoSuggestBox>
