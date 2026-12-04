@@ -38,10 +38,26 @@ public sealed partial class FlyoutViewModel : ObservableObject
     private Task currentReload = Task.CompletedTask;
 
     /// <summary>
-    /// The search text the shown list was loaded for, or <see langword="null"/> before the first load: when it differs from
-    /// <see cref="SearchText"/>, a typed search is still waiting for its debounce.
+    /// The search text whose results the list shows — or whose search problem it shows (an invalid or too slow regular
+    /// expression) — or <see langword="null"/> before the first load: when it differs from <see cref="SearchText"/>, a typed
+    /// search is still waiting or loading (<see cref="IsSearchPending"/>). Set by <see cref="RaiseReloaded"/>, right before
+    /// the list's subscribers hear of the new list, so they already know what it shows.
     /// </summary>
     private string? loadedSearchText;
+
+    /// <summary>
+    /// Whether the latest load still waits out <see cref="SearchDelay.AfterTyping"/> after a typed change (CLAUDE.md §2.76):
+    /// set by every load as it starts (to whether it waits), cleared when its wait is over. A load that a newer one cancels
+    /// never touches it again.
+    /// </summary>
+    private bool waitingForTyping;
+
+    /// <summary>
+    /// The search text the latest load searches, set once its wait is over (at once for a load that does not wait) and kept
+    /// after it finished; <see langword="null"/> while it waits. What a key that needs the results compares with the box, so
+    /// it awaits a load already searching that text instead of starting a second one (<see cref="SettleSearchAsync"/>).
+    /// </summary>
+    private string? searchingText;
     private int loaded;
     private bool hasMore;
     private bool loadingMore;
@@ -93,9 +109,17 @@ public sealed partial class FlyoutViewModel : ObservableObject
 
     /// <summary>
     /// Raised after <see cref="ReloadAsync"/> replaced the list (UI thread), so the view can restore a
-    /// selection — a reload clears it, and Enter must always have an item to paste.
+    /// selection — a reload clears it, and Enter must always have an item to paste. Raised before the load's task completes,
+    /// so a key that awaits the load (<see cref="SettleSearchAsync"/>) acts on what the handlers left selected.
     /// </summary>
     public event EventHandler? Reloaded;
+
+    /// <summary>
+    /// The search text whose results — or whose search problem — the list shows; <see langword="null"/> before the first
+    /// load. Inside a <see cref="Reloaded"/> handler: the text the list just loaded, which the arrow keys pressed while it
+    /// waited were pressed for (CLAUDE.md §2.76).
+    /// </summary>
+    public string? ShownSearchText => loadedSearchText;
 
     /// <summary>The visible cards.</summary>
     public ObservableCollection<ClipItemViewModel> Items { get; } = [];
@@ -140,9 +164,28 @@ public sealed partial class FlyoutViewModel : ObservableObject
         }
     }
 
-    /// <summary>Search box text; changes reload (debounced).</summary>
+    /// <summary>
+    /// Search box text. A change reloads the list once the text stayed unchanged for <see cref="SearchDelay.AfterTyping"/>
+    /// (0.4 s; each change starts the wait again), so the list does not change while the user types (CLAUDE.md §2.76).
+    /// Clear it with <see cref="ClearSearch"/> to show the whole list at once.
+    /// </summary>
     [ObservableProperty]
     public partial string SearchText { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Whether the list does not show the results of <see cref="SearchText"/> yet: a typed change waits out
+    /// <see cref="SearchDelay.AfterTyping"/>, or its search is still loading (or failed). Up, Down, Page Up and Page Down wait
+    /// for it then (<c>ClipboardFlyout.SearchDelay.cs</c>), and paging stops (<see cref="LoadMoreAsync"/>). Inside a
+    /// <see cref="Reloaded"/> handler it tells whether the list just loaded shows the box's text.
+    /// </summary>
+    public bool IsSearchPending => SearchDelay.IsPending(waitingForTyping, loadedSearchText, SearchText);
+
+    /// <summary>
+    /// Whether the latest load still waits out <see cref="SearchDelay.AfterTyping"/> after a typed change (CLAUDE.md §2.76).
+    /// A reload for another reason (a history change while the panel shows) waits as well then, so a copy landing mid-word
+    /// does not search the half-typed text at once.
+    /// </summary>
+    public bool IsWaitingForTyping => waitingForTyping;
 
     /// <summary>
     /// The search box's "Aa" toggle (<see cref="SearchOptions.MatchCase"/>). Changes are remembered in settings and
@@ -488,25 +531,57 @@ public sealed partial class FlyoutViewModel : ObservableObject
     /// <summary>
     /// Loads the first page for the current search/filter, replacing the list.
     /// </summary>
-    /// <param name="debounce">Wait briefly first (typing) so only the last keystroke queries.</param>
+    /// <param name="debounce">
+    /// Wait out <see cref="SearchDelay.AfterTyping"/> first (a typed change), so only the last of a burst of keystrokes
+    /// queries: every newer load cancels this one, its wait included.
+    /// </param>
     /// <returns>A task completing when the list is updated (or the query was superseded); it never throws.</returns>
     public Task ReloadAsync(bool debounce = false) => currentReload = ReloadCoreAsync(debounce);
 
     /// <summary>
-    /// Makes the list match the search box before a paste with Enter: when the text typed last is still waiting for its
-    /// debounce (or was never loaded), the search runs now; when a load is already running, it is awaited.
+    /// Makes the list match the search box before a key acts on what was typed — Enter before it pastes, and Up, Down, Page
+    /// Up and Page Down before they move the selection (CLAUDE.md §2.76): when the text typed last still waits out
+    /// <see cref="SearchDelay.AfterTyping"/> (or was never searched), the search runs now; when a load is already running —
+    /// one that searches this very text, or any while the list shows it already — it is awaited, never started twice.
     /// </summary>
     /// <remarks>
     /// Found in the QA pass (2026-10-09): "delta" typed and Enter pressed at once pasted the newest item, because the search
-    /// runs 120 ms after the last key and Enter pasted whatever was selected before. A failed search (an invalid pattern)
-    /// leaves the list empty, so nothing is pasted then.
+    /// ran 120 ms after the last key and Enter pasted whatever was selected before. A failed search (an invalid pattern)
+    /// leaves the list empty, so nothing is pasted then. The rule is <see cref="SearchDelay.Settle"/>.
     /// </remarks>
     /// <returns>A task completing when the list shows the current search's results; it never throws.</returns>
     public Task SettleSearchAsync() =>
-        string.Equals(loadedSearchText, SearchText, StringComparison.Ordinal) ? currentReload : ReloadAsync();
+        SearchDelay.Settle(waitingForTyping, loadedSearchText, searchingText, !currentReload.IsCompleted, SearchText) == SearchSettle.AwaitLatestLoad
+            ? currentReload
+            : ReloadAsync();
+
+    /// <summary>
+    /// Empties the search box and shows the whole list at once: Esc, and the box's × button (CLAUDE.md §2.76). A command that
+    /// ends the search is no typing, so it does not wait out <see cref="SearchDelay.AfterTyping"/> — as a search toggle
+    /// re-runs the search at once. A typed search still waiting is cancelled by this load.
+    /// </summary>
+    /// <remarks>
+    /// Reloads also when the list shows the whole history already (a text typed and cleared within the wait): one cheap
+    /// load, where telling that case apart from a list loaded for another tab meanwhile would need the view's whole state.
+    /// </remarks>
+    public void ClearSearch()
+    {
+        // The change itself must not start the typed change's wait: the load below replaces it.
+        suppressReload = true;
+        try
+        {
+            SearchText = string.Empty;
+        }
+        finally
+        {
+            suppressReload = false;
+        }
+
+        _ = ReloadAsync();
+    }
 
     /// <summary>The body of <see cref="ReloadAsync"/>.</summary>
-    /// <param name="debounce">Wait briefly first (typing) so only the last keystroke queries.</param>
+    /// <param name="debounce">Wait out <see cref="SearchDelay.AfterTyping"/> first (a typed change).</param>
     /// <returns>A task completing when the list is updated (or the query was superseded); it never throws.</returns>
     private async Task ReloadCoreAsync(bool debounce)
     {
@@ -520,16 +595,31 @@ public sealed partial class FlyoutViewModel : ObservableObject
         }
 
         var cancellation = queryCancellation = new CancellationTokenSource();
+
+        // This is the latest load now (the one before was cancelled above): whether it waits, and — once that is over — the
+        // text it searches, are what a key that needs the results reads (SettleSearchAsync, IsSearchPending).
+        waitingForTyping = debounce;
+        searchingText = null;
         try
         {
             if (debounce)
             {
-                await Task.Delay(120, cancellation.Token);
+                await Task.Delay(SearchDelay.AfterTyping, cancellation.Token);
+
+                // The wait can end just as a newer load cancels this one: the delay completed first, and its continuation
+                // was queued before the cancellation. The newer load owns the state below now; this one stops.
+                if (cancellation.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                waitingForTyping = false;
             }
 
-            // The text this load searches for: what SettleSearchAsync compares with the box once the list is in. The view and
-            // the history version are taken at the same moment: a change reported after this point marks the result stale.
-            var search = SearchText;
+            // The text this load searches for: what SettleSearchAsync compares with the box while it runs, and what the list
+            // shows once it is in (RaiseReloaded). The view and the history version are taken at the same moment: a change
+            // reported after this point marks the result stale.
+            searchingText = SearchText;
             var view = CurrentViewKey;
             int version = historyVersion;
             if (IsShellView)
@@ -537,7 +627,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
                 // A shell tab: kept commands merged with the shell's live ones, every one, turned into cards a page at a time
                 // (FlyoutViewModel.Shells.cs).
                 await ReloadShellAsync(cancellation.Token);
-                MarkLoaded(search, cancellation, view, version);
+                MarkLoaded(cancellation, view, version);
                 return;
             }
 
@@ -546,7 +636,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
                 // A prompt tab: kept prompts and the archive merged newest first, one card per text, paged
                 // (FlyoutViewModel.Prompts.cs).
                 await ReloadPromptsAsync(cancellation.Token);
-                MarkLoaded(search, cancellation, view, version);
+                MarkLoaded(cancellation, view, version);
                 return;
             }
 
@@ -568,8 +658,8 @@ public sealed partial class FlyoutViewModel : ObservableObject
                 hasMore = everythingPages.HasMore;
                 HasPatternError = false;
                 UpdateEmptyState();
-                MarkLoaded(search, cancellation, view, version);
-                Reloaded?.Invoke(this, EventArgs.Empty);
+                MarkLoaded(cancellation, view, version);
+                RaiseReloaded();
                 await UpdateStatusAsync();
                 return;
             }
@@ -586,8 +676,8 @@ public sealed partial class FlyoutViewModel : ObservableObject
             hasMore = entries.Count == PageSize;
             HasPatternError = false;
             UpdateEmptyState();
-            MarkLoaded(search, cancellation, view, version);
-            Reloaded?.Invoke(this, EventArgs.Empty);
+            MarkLoaded(cancellation, view, version);
+            RaiseReloaded();
             await UpdateStatusAsync();
         }
         catch (OperationCanceledException)
@@ -625,7 +715,10 @@ public sealed partial class FlyoutViewModel : ObservableObject
     /// <returns>A task completing when appended.</returns>
     public async Task LoadMoreAsync()
     {
-        if (!hasMore || loadingMore)
+        // Not while the list does not show the box's text yet (a typed change waits out SearchDelay.AfterTyping, CLAUDE.md
+        // §2.76): the next page would be queried for the new text and appended to the old text's results. The load that
+        // follows replaces the list anyway, and scrolling to its end asks for its own next page.
+        if (!hasMore || loadingMore || IsSearchPending)
         {
             return;
         }
@@ -790,20 +883,36 @@ public sealed partial class FlyoutViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Records that the list now shows the results for <paramref name="search"/> in <paramref name="view"/> as of history
-    /// version <paramref name="version"/> — unless a newer load took over meanwhile, whose own result is the one that counts.
+    /// Records that the list now shows <paramref name="view"/> as of history version <paramref name="version"/> — unless a
+    /// newer load took over meanwhile, whose own result is the one that counts. The search text the list shows is recorded
+    /// earlier, as the list's subscribers hear of it (<see cref="RaiseReloaded"/>): the shell and prompt tabs get here only
+    /// after their status line was updated.
     /// </summary>
-    /// <param name="search">The search text the finished load used.</param>
     /// <param name="cancellation">That load's cancellation (set when a newer load superseded it).</param>
-    /// <param name="view">The view the load was made for.</param>
+    /// <param name="view">The view the load was made for (its search text included).</param>
     /// <param name="version">The history version when the load started (see <see cref="IsListCurrent"/>).</param>
-    private void MarkLoaded(string search, CancellationTokenSource cancellation, ViewKey view, int version)
+    private void MarkLoaded(CancellationTokenSource cancellation, ViewKey view, int version)
     {
         if (!cancellation.IsCancellationRequested)
         {
-            loadedSearchText = search;
             loadedState = (view, version);
         }
+    }
+
+    /// <summary>
+    /// Tells the list's subscribers that <see cref="ReloadAsync"/> replaced the list (<see cref="Reloaded"/>), after recording
+    /// that it shows the search text the latest load searched — so a subscriber already knows what the list shows
+    /// (<see cref="ShownSearchText"/>, <see cref="IsSearchPending"/>): the panel replays the arrow keys pressed while that
+    /// search waited (CLAUDE.md §2.76).
+    /// </summary>
+    /// <remarks>
+    /// Only the latest load calls this: every caller checks right before that no newer load cancelled it, with no await in
+    /// between, so <see cref="searchingText"/> is still that load's text (the UI thread runs nothing else meanwhile).
+    /// </remarks>
+    private void RaiseReloaded()
+    {
+        loadedSearchText = searchingText;
+        Reloaded?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -879,7 +988,11 @@ public sealed partial class FlyoutViewModel : ObservableObject
     /// <exception cref="ArgumentException"><paramref name="cards"/> holds the same instance twice, or a <see langword="null"/>.</exception>
     private void ReplaceItems(IReadOnlyList<ClipItemViewModel> cards) => CollectionPatch.Apply(Items, cards);
 
-    /// <summary>Reloads when the search text changes (debounced).</summary>
+    /// <summary>
+    /// Reloads when the search text changes, once it stayed unchanged for <see cref="SearchDelay.AfterTyping"/> (0.4 s; every
+    /// change starts the wait again, CLAUDE.md §2.76). Changes made with the reload suppressed (a reset for a summon,
+    /// <see cref="ClearSearch"/>) are their caller's to load.
+    /// </summary>
     /// <param name="value">New text.</param>
     partial void OnSearchTextChanged(string value)
     {
@@ -1169,7 +1282,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
 
         // Both callers are pattern problems (only a regular expression can fail to parse or time out).
         HasPatternError = true;
-        Reloaded?.Invoke(this, EventArgs.Empty);
+        RaiseReloaded();
         _ = UpdateStatusAsync();
     }
 

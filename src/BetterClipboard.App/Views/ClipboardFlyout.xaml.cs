@@ -273,6 +273,10 @@ public sealed partial class ClipboardFlyout : Window
         // The search box's caret, drawn by the panel while it leaves the keyboard with the app, and its Ctrl+A selection:
         // ClipboardFlyout.SearchCaret.cs.
         InitializeSearchCaret();
+
+        // The list follows the search 0.4 s after the text's last change: the arrow keys pressed meanwhile wait for its
+        // results, and Esc and the box's × clear at once (ClipboardFlyout.SearchDelay.cs).
+        InitializeSearchDelay();
         ItemsList.Loaded += (_, _) => HookScrollViewer();
 
         // The very first summon runs ShowAt and OnActivated before the XAML tree is loaded, when Focus() is a silent no-op,
@@ -314,6 +318,11 @@ public sealed partial class ClipboardFlyout : Window
             {
                 ArmCard();
             }
+
+            // Up, Down, Page Up and Page Down pressed while this search waited act on its results now, from the card just
+            // armed (ClipboardFlyout.SearchDelay.cs). Before the load's task completes, so an Enter awaiting it pastes what
+            // they selected.
+            ReplayMovesForSearch();
         };
     }
 
@@ -809,10 +818,17 @@ public sealed partial class ClipboardFlyout : Window
             if (IsOpen)
             {
                 // A card an edit was just saved into is the one to select (the owner's "Save only": back to the list with
-                // the edited card selected; ClipboardFlyout.Edit.cs), else the card the user had selected.
+                // the edited card selected; ClipboardFlyout.Edit.cs), else the card the user had selected — unless the list
+                // did not show the search box's text yet (CLAUDE.md §2.76): a card selected in the old list is no choice
+                // among the results this reload brings, which arms its own card and replays the arrow keys pressed meanwhile
+                // (ClipboardFlyout.SearchDelay.cs).
                 var savedEdit = pendingEditSelection;
-                var selected = savedEdit ?? (ItemsList.SelectedItem as ClipItemViewModel)?.Id;
-                await ViewModel.ReloadAsync();
+                bool searchPending = ViewModel.IsSearchPending;
+                var selected = savedEdit ?? (searchPending ? null : (ItemsList.SelectedItem as ClipItemViewModel)?.Id);
+
+                // While the user types, the reload waits for the typing to stop like the typed change it replaces: a copy
+                // landing mid-word must not search the half-typed text at once.
+                await ViewModel.ReloadAsync(debounce: ViewModel.IsWaitingForTyping);
                 if (savedEdit is not null && pendingEditSelection == savedEdit)
                 {
                     pendingEditSelection = null;
@@ -959,7 +975,8 @@ public sealed partial class ClipboardFlyout : Window
             case VirtualKey.Escape:
                 if (!string.IsNullOrEmpty(ViewModel.SearchText))
                 {
-                    ViewModel.SearchText = string.Empty;
+                    // At once, not 0.4 s later: ending the search is no typing (ClipboardFlyout.SearchDelay.cs).
+                    ViewModel.ClearSearch();
                 }
                 else
                 {

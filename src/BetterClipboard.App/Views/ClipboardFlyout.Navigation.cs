@@ -657,13 +657,38 @@ public sealed partial class ClipboardFlyout
     /// <summary>
     /// Up, Down, Page Up or Page Down: moves the selection through the rows, walks from the top row into the groups column
     /// (a new press of Up only), or — while the keys are in that column — moves through the groups, and out of it again
-    /// at its lower end (a new press of Down on the lowest group, unless the keys pick groups there).
+    /// at its lower end (a new press of Down on the lowest group, unless the keys pick groups there). While the list does
+    /// not show the search box's text yet, a move through the rows waits for that search's results (CLAUDE.md §2.76).
     /// </summary>
     /// <param name="delta">Rows (or groups) to move: negative is up.</param>
     /// <param name="isRepeat">
     /// Whether the key repeats because it is held down: a held Up stops at the top row, and a held Down on the lowest group.
     /// </param>
     private void MoveVertical(int delta, bool isRepeat)
+    {
+        arrowNavigating = true;
+
+        // A typed change still waits out SearchDelay.AfterTyping, or its search loads, or moves wait already: the move waits
+        // behind them for the results of what was typed, or the reload that brings them would undo it by arming its own card
+        // (ClipboardFlyout.SearchDelay.cs). Not while the keys walk the groups column, which does not follow the search.
+        if (!groupsNavigation && (movesForSearch.HasMoves || ViewModel.IsSearchPending))
+        {
+            WaitForSearchBeforeMove(new SelectionMove(delta, isRepeat));
+            return;
+        }
+
+        MoveVerticalNow(delta, isRepeat);
+    }
+
+    /// <summary>
+    /// The move of <see cref="MoveVertical"/> itself, on the list as it is: a key pressed while the list shows the search
+    /// box's text, or one replayed by the reload that shows it (<see cref="ReplayMovesForSearch"/>).
+    /// </summary>
+    /// <param name="delta">Rows (or groups) to move: negative is up.</param>
+    /// <param name="isRepeat">
+    /// Whether the key repeated because it was held down: a held Up stops at the top row, and a held Down on the lowest group.
+    /// </param>
+    private void MoveVerticalNow(int delta, bool isRepeat)
     {
         arrowNavigating = true;
         if (groupsNavigation)

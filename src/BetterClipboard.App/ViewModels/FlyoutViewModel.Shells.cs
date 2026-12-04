@@ -80,7 +80,7 @@ public sealed partial class FlyoutViewModel
         hasMore = shellPages.HasMore;
         HasPatternError = false;
         UpdateEmptyState();
-        Reloaded?.Invoke(this, EventArgs.Empty);
+        RaiseReloaded();
         await UpdateStatusAsync();
     }
 

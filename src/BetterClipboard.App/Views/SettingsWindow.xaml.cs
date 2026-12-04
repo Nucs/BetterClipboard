@@ -150,11 +150,9 @@ public sealed partial class SettingsWindow : Window
     /// </remarks>
     public void ShowHistoryBudget()
     {
-        if (!string.IsNullOrEmpty(SearchBox.Text))
-        {
-            // Through the box's own TextChanged, so the page comes back whole (EndSearch).
-            SearchBox.Text = string.Empty;
-        }
+        // The page comes back whole at once (EndSearch), also from a search that only waits: text erased by typing whose
+        // 0.4 s wait has not run out, while the page still shows the query before (CLAUDE.md §2.76).
+        ClearSearchNow();
 
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {

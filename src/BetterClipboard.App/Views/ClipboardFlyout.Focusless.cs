@@ -505,7 +505,8 @@ public sealed partial class ClipboardFlyout
             case VirtualKey.Escape:
                 if (!string.IsNullOrEmpty(ViewModel.SearchText))
                 {
-                    ViewModel.SearchText = string.Empty;
+                    // At once, not 0.4 s later: ending the search is no typing (ClipboardFlyout.SearchDelay.cs).
+                    ViewModel.ClearSearch();
                 }
                 else
                 {

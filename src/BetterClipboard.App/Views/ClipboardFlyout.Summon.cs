@@ -192,6 +192,9 @@ public sealed partial class ClipboardFlyout
         presented = false;
         finishPending = true;
 
+        // Arrow keys waiting for a search act on no list once the panel is away (ClipboardFlyout.SearchDelay.cs).
+        movesForSearch.Clear();
+
         // Settings › Panel › Always open in All: the remembered tab goes back to All as the panel closes, whatever closed it
         // (ClipboardFlyout.Navigation.cs). A field only, set before the rest of the put-away saves it and prepares the hidden
         // panel in it. A pinned panel that stays open after a paste never comes here, so it keeps its tab until it closes.
@@ -421,6 +424,9 @@ public sealed partial class ClipboardFlyout
         enterPending = false;
         enterSerial++;
         presented = true;
+
+        // Arrow keys still waiting for a search belong to the last use (ClipboardFlyout.SearchDelay.cs).
+        movesForSearch.Clear();
 
         // Without the keyboard, the search box gets the caret the panel draws (ClipboardFlyout.SearchCaret.cs): queued at
         // normal priority, behind the summon's own work (the shortcut runs at high priority), so it adds nothing before the

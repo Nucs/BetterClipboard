@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.14) / **简体中文**
 
-<!-- source sha256:9cd75602f471208dbec94d3a991fde088d2da934fa9b39e1cba54d5aab0a7a2f -->
+<!-- source sha256:64a9e7cf065296ec21c0b9c56ecace6a3ee4070678d2b3048cdd6edf2c6ed71b -->
 
 BetterClipboard 0.2.14
 
@@ -22,6 +22,8 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 **始终在“全部”中打开。** 新设置 *设置 › 面板 › 始终在“全部”中打开* 默认关闭；打开后，面板每次关闭时都会回到 *全部* 标签页，因此 `Win+V` 总是在那里打开。固定的面板会保持它的标签页，直到你关闭它。
 
 **搜索框中的光标。** 当面板把键盘留给你正在输入的应用时（这是默认行为），它的搜索框现在会在你输入的位置显示一个闪烁的光标。`Ctrl+A` 会选中整个搜索内容，下一个字母会替换它；搜索为空时，`Ctrl+A` 会传给你的应用，由它选中自己的文本。
+
+**停顿后再搜索。** 面板和设置中的搜索现在会在你停止输入 0.4 秒后才运行，因此你输入时列表保持不动；每按一个键都会重新开始等待。`Enter` 和方向键无需等待：`Enter` 会粘贴与你输入内容最匹配的项目，等待期间按下的方向键会在结果显示后生效。`Esc` 和搜索框的 `×` 会立即清除搜索。
 
 **请求评分。** 粘贴 100 次并使用两周后，Microsoft Store 版会在面板顶部的横幅中询问你是否愿意在商店中为 BetterClipboard 评分。*去评分* 会打开 Windows 自带的评分对话框，*下次再说* 会在再粘贴 100 次后再次询问，*不了，谢谢* 则不会再问。
 

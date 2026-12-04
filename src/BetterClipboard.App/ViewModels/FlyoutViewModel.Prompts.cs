@@ -117,7 +117,7 @@ public sealed partial class FlyoutViewModel
         hasMore = !last;
         HasPatternError = false;
         UpdateEmptyState();
-        Reloaded?.Invoke(this, EventArgs.Empty);
+        RaiseReloaded();
         await UpdateStatusAsync();
     }
 
