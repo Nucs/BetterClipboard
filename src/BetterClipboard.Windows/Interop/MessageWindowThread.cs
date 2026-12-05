@@ -28,6 +28,11 @@ namespace BetterClipboard.Windows.Interop;
 /// All callbacks (<see cref="MessageHandler"/>, <see cref="Post"/> actions) run on the window thread and
 /// are wrapped so an exception is logged instead of unwinding into user32 (which would crash the process).
 /// </para>
+/// <para>
+/// <b>Only <see cref="Dispose"/> ends the window.</b> A <c>WM_CLOSE</c> from outside (a program that closes every window
+/// of the process) reaches <see cref="MessageHandler"/> and is then swallowed, where <c>DefWindowProc</c> would destroy the
+/// window and end the thread under its owner.
+/// </para>
 /// </remarks>
 public sealed class MessageWindowThread : IDisposable
 {
@@ -138,6 +143,7 @@ public sealed class MessageWindowThread : IDisposable
     /// </summary>
     /// <param name="action">The action.</param>
     /// <returns><see langword="false"/> when the window is gone and the action will never run.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="action"/> is <see langword="null"/>.</exception>
     public bool Post(Action action)
     {
         ArgumentNullException.ThrowIfNull(action);
@@ -150,6 +156,7 @@ public sealed class MessageWindowThread : IDisposable
     /// <typeparam name="T">Result type.</typeparam>
     /// <param name="func">The function.</param>
     /// <returns>A task with the function's result or exception.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="func"/> is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">The window thread has been shut down.</exception>
     public Task<T> InvokeAsync<T>(Func<T> func)
     {
@@ -189,6 +196,7 @@ public sealed class MessageWindowThread : IDisposable
     /// </summary>
     /// <param name="action">The action.</param>
     /// <returns>A task completing after the action (faulted with its exception).</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="action"/> is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">The window thread has been shut down.</exception>
     public Task InvokeAsync(Action action)
     {
@@ -322,7 +330,11 @@ public sealed class MessageWindowThread : IDisposable
             AppLog.Error($"Message 0x{msg:X4} handler on {name} thread failed.", ex);
         }
 
-        return DefWindowProc(hwnd, msg, wParam, lParam);
+        // Only Dispose ends this window, also after a handler failed. DefWindowProc answers WM_CLOSE by destroying the
+        // window, which would end the thread under a component that still uses it (the tray icon, the font watcher) while
+        // the app runs on: a program that closes an app sends WM_CLOSE to each of its windows. Whoever must react to such a
+        // request (the tray icon tells the app to exit) sees it in MessageHandler above.
+        return msg == WM_CLOSE ? 0 : DefWindowProc(hwnd, msg, wParam, lParam);
     }
 
     /// <summary>Unregisters the window class and frees the pinned class name.</summary>

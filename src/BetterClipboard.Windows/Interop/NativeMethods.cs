@@ -20,6 +20,31 @@ internal static partial class NativeMethods
     /// <summary>Sent to a window being destroyed.</summary>
     internal const uint WM_DESTROY = 0x0002;
 
+    /// <summary>
+    /// A request to close a window. Passed to <c>DefWindowProc</c> it destroys the window, so a hidden window that must live
+    /// until its owner disposes it answers it itself (<see cref="MessageWindowThread"/>).
+    /// </summary>
+    internal const uint WM_CLOSE = 0x0010;
+
+    /// <summary>
+    /// Windows asks every top-level window whether the session may end, or (lParam <see cref="ENDSESSION_CLOSEAPP"/>) whether
+    /// this app may close for a package update or removal; returning nonzero agrees. Nothing must close yet: the answer
+    /// of another app can still call it off.
+    /// </summary>
+    internal const uint WM_QUERYENDSESSION = 0x0011;
+
+    /// <summary>
+    /// The outcome of <see cref="WM_QUERYENDSESSION"/>: wParam nonzero means the session ends, or, with lParam
+    /// <see cref="ENDSESSION_CLOSEAPP"/>, that this app is to close now.
+    /// </summary>
+    internal const uint WM_ENDSESSION = 0x0016;
+
+    /// <summary>
+    /// lParam flag of <see cref="WM_QUERYENDSESSION"/> and <see cref="WM_ENDSESSION"/>: not the session but this app is to
+    /// close (package servicing, or an installer using the Restart Manager), and Windows ends the process if it stays.
+    /// </summary>
+    internal const nint ENDSESSION_CLOSEAPP = 0x1;
+
     /// <summary>No-op message; posted after <c>TrackPopupMenuEx</c> so the menu dismisses correctly (KB135788).</summary>
     internal const uint WM_NULL = 0x0000;
 

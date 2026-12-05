@@ -507,6 +507,10 @@ public sealed partial class AppController
         tray.NotificationClicked += (_, tag) => ui.TryEnqueue(() => OnNotificationClicked(tag));
         tray.MenuProvider = BuildTrayMenu;
 
+        // Windows' request to close the app (a package update or removal, an installer through the Restart Manager) reaches
+        // the icon's hidden window: the app exits at once instead of being ended 30 s later (AppController.CloseRequest.cs).
+        WatchCloseRequests(tray);
+
         // Updates from GitHub's releases (AppController.Updates.cs). After the tray icon: the outcome of an update that
         // restarted the app is told through its notification. The first automatic check comes a minute later.
         StartUpdates();
