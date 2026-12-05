@@ -435,9 +435,9 @@ This page does not record when the answer came, how it was worded, or why.
   README. Changing published pages is the owner's call. §4's "Re-publishing the old notes" is the way, without the
   footer.
 - `docs/release-notes/0.2.12/zh-Hans.md` and `docs/release-notes/0.2.13/zh-Hans.md` keep their footers. Their link
-  into the Chinese README's section breaks the same way once that section goes. Those versions are never composed
-  again, and `test-release-notes.py` reads both as they are: an old file still reads, its footer kept as part of its
-  notes.
+  into the Chinese README's section breaks the same way: the section went on 2026-12-05, when the README was
+  shortened and its translations with it. Those versions are never composed again, and `test-release-notes.py` reads
+  both as they are: an old file still reads, its footer kept as part of its notes.
 
 **To resume:**
 1. A signing service accepts the project. For SignPath, §4's steps in SignPath, and the four settings in GitHub.

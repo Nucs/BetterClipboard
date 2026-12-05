@@ -12,7 +12,7 @@ and settings.
 |---|---|---|---|---|
 | [The PowerShell installer](powershell-installer.md) | You, on your own PC (the usual way) | No | `%LOCALAPPDATA%\Programs\BetterClipboard` | The update button, when you approve |
 | [The portable zip](portable-zip.md) | Trying it out; no installer | No | Any folder you extract it to | The update button, in its own folder (0.2.11 and newer) |
-| [For every user of a PC](for-every-user-of-a-pc.md) | Shared and family PCs | Yes | `%ProgramFiles%\BetterClipboard` | An administrator runs the installer again |
+| [For every user of a PC](powershell-installer.md#options) | Shared and family PCs | Yes | `%ProgramFiles%\BetterClipboard` | An administrator runs the installer again |
 | [Intune, RMM tools and scripts](intune-and-rmm.md) | Managed PCs | Runs as SYSTEM | `%ProgramFiles%\BetterClipboard` | The same command, run again |
 | [Chocolatey](chocolatey.md) | Chocolatey users (not published yet) | Usually | `%ChocolateyInstall%\lib\betterclipboard\tools\app` | `choco upgrade betterclipboard` |
 | [Microsoft Store edition](microsoft-store-edition.md) | A copy signed by Microsoft, from the Store | No | Windows' own app folder | The Store |
@@ -40,7 +40,7 @@ and settings.
   copies never fight over the clipboard or Win+V. A *newer* copy started by hand takes over from an older one instead:
   the older one closes, and the newer one carries on.
 - **The same checks.** Every release lists the SHA-256 of each download in its `SHA256SUMS.txt`, and the installer
-  refuses a download that does not match. Releases are not code-signed yet ([Code signing policy](code-signing-policy.md)).
+  refuses a download that does not match. Releases are not code-signed.
 
 To see exactly which files, folders and registry values each way creates, see
 [What it changes on your PC](what-it-changes.md).

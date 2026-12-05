@@ -28,13 +28,13 @@
 <a id="features"></a>
 ## Funciones
 
-- **Reemplaza <kbd>Win</kbd>+<kbd>V</kbd>.** El mismo atajo abre el panel al instante, junto a tu cursor de texto. Agrega más atajos, con cualquier tecla o combinación, o deja Win+V para Windows y elige los tuyos ([Tomar Win+V](#taking-over-winv)).
+- <a id="taking-over-winv"></a><a id="choosing-shortcuts"></a>**Reemplaza <kbd>Win</kbd>+<kbd>V</kbd>.** El mismo atajo abre el panel al instante, junto a tu cursor de texto. Agrega más atajos, con cualquier tecla o combinación, o deja Win+V para Windows y elige los tuyos ([Tomar Win+V](https://nucs.github.io/BetterClipboard/docs/taking-over-winv.html), en inglés).
 - **Recuerda todo, también después de reiniciar.** 10.000 elementos de hasta 64 MB cada uno de forma predeterminada, todo ajustable. Win+V guarda 25 elementos de hasta 4 MB, y un reinicio borra todo salvo lo anclado.
 - **Todo tipo de copia,** con la aplicación y la hora en cada tarjeta. Lo que vuelves a copiar sube arriba en vez de duplicarse ([Pestañas](#tabs)):
   - **Texto, vínculos y colores**, texto enriquecido y HTML.
-  - **Textos largos** completos: deja el mouse sobre uno para leerlo, o presiona <kbd>F3</kbd> para abrir un visor que dibuja Markdown y colorea el código ([Vista previa de texto](#text-previews)).
-  - **Imágenes** con una vista a tamaño completo y un visor con zoom ([Vista previa de imágenes](#image-previews)). Una captura de pantalla recuerda su archivo, para pegarla como archivo o abrir su carpeta ([Imágenes y sus archivos](#pictures-and-their-files)).
-  - **Archivos** copiados en el Explorador y **rutas** copiadas como texto ([Rutas en la pestaña Archivos](#paths-in-the-files-tab)).
+  - <a id="text-previews"></a>**Textos largos** completos: deja el mouse sobre uno para leerlo, o presiona <kbd>F3</kbd> para abrir un visor que dibuja Markdown y colorea el código ([Vista previa de texto](https://nucs.github.io/BetterClipboard/docs/text-previews.html), en inglés).
+  - <a id="pictures-and-their-files"></a>**Imágenes** con una vista a tamaño completo y un visor con zoom. Una captura de pantalla recuerda su archivo, para pegarla como archivo o abrir su carpeta ([Imágenes y sus archivos](https://nucs.github.io/BetterClipboard/docs/pictures-and-their-files.html), en inglés).
+  - **Archivos** copiados en el Explorador y **rutas** copiadas como texto.
   - **El historial propio de Windows**, incluido lo anclado, importado en cada inicio. Lo que eliminas aquí no se vuelve a importar.
   - **Pestañas para otras aplicaciones,** cada una con su propio interruptor. BetterClipboard solo lee sus orígenes, y la pestaña de una aplicación que no tienes permanece oculta ([Pestañas para otras aplicaciones](#tabs-for-other-apps)):
     - **ShareX** y **Recortes:** cada captura que guardan, en el momento en que se guarda.
@@ -43,13 +43,13 @@
     - **Pwsh** y **Cmd:** todo el historial de PowerShell y los comandos que escribes en las ventanas del Símbolo del sistema, que se conservan después de cerrar la ventana.
     - **Claude** y **Codex:** cada prompt que envías a Claude Code y Codex, guardado para siempre.
     - **Everything:** los archivos que abres desde [Everything](https://www.voidtools.com/), para pegarlos como archivo o como ruta.
-- **Búsqueda instantánea** en cualquier idioma, con los interruptores de VS Code: coincidir mayúsculas y minúsculas, palabra completa y expresión regular ([Búsqueda](#search)). Win+V no tiene búsqueda.
+- **Búsqueda instantánea** en cualquier idioma, con los interruptores de VS Code: coincidir mayúsculas y minúsculas, palabra completa y expresión regular. Win+V no tiene búsqueda.
 - **Hecho para el teclado.** <kbd>Enter</kbd> pega en la aplicación de la que viniste, <kbd>Shift</kbd>+<kbd>Enter</kbd> pega texto sin formato, y las flechas recorren los elementos, las pestañas y tus grupos ([Uso](#use)).
 - **Pega un elemento tras otro.** Ancla el panel y se queda abierto: cada elemento en el que haces clic va a la aplicación en la que estuviste por última vez ([Uso](#use)).
 - **Un panel a tu medida.** Muévelo, cambia su tamaño, muestra de 1 a 40 líneas de cada texto, reordena u oculta sus pestañas y sus botones; se abre en la pestaña que usaste por última vez ([Pestañas](#tabs)).
-- **Anclados y grupos.** Ancla lo que reutilizas y reúne cosas en grupos con tus propios iconos. Los elementos anclados y agrupados sobreviven a todos los límites ([Grupos](#groups)).
-- **Poca memoria.** Después de cada uso libera la memoria que ya no necesita y mantiene listo solo lo que necesita el próximo Win+V ([Cómo funciona](#how-it-works)).
-- **Lee cada copia.** Las copias separadas por 2 ms o más se guardan todas. Las más rápidas se sobrescriben unas a otras antes de que cualquier aplicación pueda leerlas: se guarda la última y las demás se cuentan ([Cómo funciona](#how-it-works)).
+- <a id="groups"></a>**Anclados y grupos.** Ancla lo que reutilizas y reúne cosas en grupos con tus propios iconos. Los elementos anclados y agrupados sobreviven a todos los límites ([Grupos](https://nucs.github.io/BetterClipboard/docs/groups.html), en inglés).
+- <a id="how-it-works"></a>**Poca memoria.** Después de cada uso libera la memoria que ya no necesita y mantiene listo solo lo que necesita el próximo Win+V ([Cómo funciona](https://nucs.github.io/BetterClipboard/docs/how-it-works.html), en inglés).
+- **Lee cada copia.** Las copias separadas por 2 ms o más se guardan todas. Las más rápidas se sobrescriben unas a otras antes de que cualquier aplicación pueda leerlas: se guarda la última y las demás se cuentan ([Cómo funciona](https://nucs.github.io/BetterClipboard/docs/how-it-works.html), en inglés).
 - **Privado.** Sin telemetría y sin cuenta; la única solicitud que hace por su cuenta es una comprobación diaria de actualizaciones, que un interruptor desactiva. El historial se guarda cifrado, las copias que las aplicaciones marcan como privadas y 46 administradores de contraseñas quedan fuera, y *Olvidar para siempre* deja fuera un secreto para siempre ([Privacidad](#privacy)).
 - **Una línea de comandos, `bclip`,** para scripts y agentes de IA: lista, busca, aplica grep y lee tu historial, o espera tu próxima copia, con salida en JSON ([Línea de comandos](#command-line-for-scripts-and-ai-agents)).
 - **Se instala con una línea**, por usuario y sin derechos de administrador, o para todos los usuarios de una PC ([Instalación](#install)).
@@ -74,7 +74,7 @@
 <a id="install"></a>
 ## Instalación
 
-Windows 10 (versión 2004 o posterior) o Windows 11, x64 o ARM64.
+<a id="for-every-user-of-a-pc"></a>Windows 10 (2004 o posterior) u 11, x64 o ARM64.
 
 - **PowerShell**, sin derechos de administrador. Toma Win+V, así que el Explorador se reinicia una vez:
 
@@ -85,12 +85,10 @@ Windows 10 (versión 2004 o posterior) o Windows 11, x64 o ARM64.
 - **Microsoft Store**, firmada por Microsoft y actualizada por la tienda:
   <a href="https://apps.microsoft.com/detail/9PHL574X9BF9"><img src="https://get.microsoft.com/images/es%20dark.svg" width="160" alt="Descargar desde Microsoft Store" align="absmiddle"></a>
   o `winget install 9PHL574X9BF9 --source msstore`
-- **Portátil**: extrae el zip de la [versión más reciente](https://github.com/Nucs/BetterClipboard/releases/latest) donde quieras y ejecuta `BetterClipboard.exe`. No se instala nada.
+- **Portátil**: extrae el zip de la [versión más reciente](https://github.com/Nucs/BetterClipboard/releases/latest) donde quieras y ejecuta `BetterClipboard.exe`.
 
 <details>
 <summary><b>Instalación avanzada</b></summary>
-
-Pasa las opciones del instalador a través de un bloque de script:
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1))) -NoTakeOverWinV
@@ -98,33 +96,27 @@ Pasa las opciones del instalador a través de un bloque de script:
 
 | Opción | Efecto |
 |---|---|
-| `-NoTakeOverWinV` | Dejar Win+V para Windows (entonces BetterClipboard se abre con Win+Alt+V, o con tu `-Hotkey`) |
-| `-Hotkey A, B, …` | Tus propios atajos, por ejemplo `-Hotkey Win+Alt+V, Ctrl+Alt+F9` |
-| `-AllUsers` | Para todos los usuarios de la PC, como administrador ([más abajo](#for-every-user-of-a-pc)) |
-| `-AddToPath` | Poner `bclip` en tu PATH |
-| `-NoUpdateCheck` | Sin comprobación diaria de actualizaciones |
-| `-Version X.Y.Z` / `-Package <zip>` | Una versión concreta / un zip de versión en el disco |
-| `-InstallDir <path>` | Otra carpeta |
-| `-NoStartup` / `-NoShortcut` / `-NoLaunch` | Sin inicio con Windows / sin acceso directo / sin abrirla al terminar |
-| `-Uninstall [-RemoveData]` | Quitarla (`-RemoveData`: también el historial) |
+| `-NoTakeOverWinV` | Dejar Win+V para Windows; BetterClipboard se abre con los atajos de `-Hotkey` o, si no hay, con <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> |
+| `-Hotkey A, B, …` | Tus propios atajos, en lugar de los definidos antes (Win+V sigue primero, salvo con `-NoTakeOverWinV`) |
+| `-TakeOverWinV` | Volver a tomar Win+V en una actualización cuyos atajos ya no lo tienen (lo predeterminado en una instalación nueva) |
+| `-AllUsers` | Instalar para todos los usuarios de la PC, en PowerShell como administrador (con `-Uninstall`: quitar esa copia) |
+| `-UIAccess` / `-NoUIAccess` | Program Files, y el panel se abre sobre Inicio y la búsqueda (como administrador) / deshacerlo |
+| `-AddToPath` | Poner `bclip` en tu PATH (responde cuando *Línea de comandos (bclip)* está activada en la configuración) |
+| `-NoUpdateCheck` | Sin comprobación diaria de actualizaciones (*Configuración › Actualizaciones* la activa más tarde) |
+| `-NoStartup` / `-NoShortcut` / `-NoLaunch` | Sin inicio con Windows / sin acceso directo en el menú Inicio / no abrirla ahora |
+| `-Version X.Y.Z` | Una versión distinta de la más reciente |
+| `-Package <zip>` / `-PackageSha256 <hash>` | Instalar un zip de versión desde el disco (sin conexión) / el SHA-256 que debe tener ese zip |
+| `-InstallDir <path>` | Otra carpeta (una copia instalada en otro lugar se mueve allí) |
+| `-Repository <owner/name>` | Instalar desde un fork |
+| `-Uninstall` | Quitarla; Win+V y los demás atajos que tomó del Explorador vuelven a Windows |
+| `-RemoveData` / `-KeepWinVReleased` | Con `-Uninstall`: borrar también el historial / no devolver Win+V al Explorador |
 
-Una descarga portátil: compara `Get-FileHash .\BetterClipboard-*.zip` con el `SHA256SUMS.txt` de la versión. Las versiones aún no están firmadas con código, así que si SmartScreen la detiene, elige *Más información › Ejecutar de todas formas*.
+`-Update`, `-ResultPath`, `-LogPath` y `-KeepProcessId` son para el botón de actualización de la propia aplicación y para la edición de Microsoft Store. Las versiones no están firmadas con código: si SmartScreen detiene una descarga, elige *Más información › Ejecutar de todas formas*.
 
 </details>
 
-Todas las demás formas (Intune y herramientas RMM, Chocolatey):
+Intune, herramientas RMM, Chocolatey y todas las demás formas:
 [el sitio de documentación](https://nucs.github.io/BetterClipboard/docs/ways-to-install.html) (en inglés).
-
-<a id="for-every-user-of-a-pc"></a>
-### Para todos los usuarios de una PC
-
-En PowerShell como administrador:
-
-```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1))) -AllUsers
-```
-
-Cada persona que inicia sesión obtiene BetterClipboard, con su propio historial. Cuando el instalador se ejecuta como SYSTEM (Intune, herramientas RMM), lo hace por sí solo.
 
 <a id="microsoft-store-edition"></a>
 ### Edición de Microsoft Store
@@ -136,247 +128,80 @@ Firmada por Microsoft y actualizada por la tienda. Pregunta antes de registrar n
 <a id="updates"></a>
 ## Actualizaciones
 
-BetterClipboard se actualiza desde sus [versiones en GitHub](https://github.com/Nucs/BetterClipboard/releases), y solo cuando tú lo dices.
+**Las versiones nuevas llegan cuando tú lo dices.** El botón de actualización del panel se ilumina cuando sale una versión nueva. *Actualizar y reiniciar* la descarga desde GitHub, la comprueba con las sumas de verificación de la versión y la instala, sin tocar tu historial. Nunca se instala nada sin tu clic.
+
+La comprobación se hace una vez al día, solo envía la versión de la aplicación y se desactiva en *Configuración › Actualizaciones*. La edición de Microsoft Store la actualiza la tienda.
 
 <p align="center">
   <img src="../images/update.png" width="640" alt="El cuadro de diálogo de actualización, abierto bajo el botón de actualización resaltado en el encabezado del panel. Dice que BetterClipboard 0.2.5 está disponible y qué versión tienes, con los botones Actualizar y reiniciar y Más tarde, y el vínculo Omitir esta versión. Debajo: Novedades, un vínculo Ver en GitHub y las notas de la versión con un comando, texto, un vínculo y una lista.">
 </p>
 
-- **El botón de actualización** está en el encabezado del panel, a la izquierda de Pausa. Mientras tienes la versión más reciente, se ve como sus vecinos. Cuando existe una versión más nueva, se rellena con tu color de énfasis, y el menú del icono de la bandeja muestra *Actualizar a x.y.z…*.
-- **Un recordatorio una vez por semana.** Mientras espera una versión más nueva, la información sobre herramientas del botón —*Actualización disponible: BetterClipboard x.y.z*— se abre por sí sola durante unos segundos al abrir el panel, como mucho una vez cada siete días. Se abre encima del panel, donde no tapa nada (junto al botón cuando el panel está en la parte superior de la pantalla), y se cierra sola: no hay nada que descartar y puedes seguir escribiendo como siempre. Un clic en ella abre el cuadro de diálogo de actualización. Abrir ese cuadro de diálogo también cuenta como recordatorio, así que *Más tarde* significa una semana. No hay recordatorio mientras la comprobación automática está desactivada.
-- **Un clic abre el cuadro de diálogo de actualización:** arriba la decisión —*Actualizar y reiniciar*, *Más tarde* u *Omitir esta versión*— y debajo las notas de la versión. Mientras estás al día, muestra las novedades de tu versión y *Comprobar ahora*.
-- **No se instala nada sin tu aprobación.** *Actualizar y reiniciar* descarga de GitHub la versión para tu PC y compara su SHA-256 con el `SHA256SUMS.txt` de la versión y con el resumen que calcula el propio GitHub. Luego el instalador de esa versión reemplaza los archivos de la aplicación: BetterClipboard se cierra y vuelve a iniciarse solo, en segundo plano. Tu historial, tu configuración y tus atajos se quedan como están, y una notificación te dice cómo fue.
-- **Si una actualización falla,** la versión instalada se queda en su lugar y sigue funcionando, y el cuadro de diálogo o una notificación dice por qué. Una descarga que no coincide con su suma de comprobación se elimina. Una carpeta de instalación que otro programa mantiene abierta se deja como estaba.
-- **La comprobación:** una vez al día (la primera vez, un minuto después de iniciarse), BetterClipboard pide a GitHub la lista pública de versiones de este proyecto. La solicitud solo indica la versión de la aplicación: no se envía nada sobre ti, tu PC o tu portapapeles ([Privacidad](#privacy)). *Configuración › Actualizaciones* desactiva la comprobación, y también instalar con `-NoUpdateCheck`. *Comprobar ahora* pregunta una vez, diga lo que diga el interruptor.
-- **Omitir esta versión** quita el resaltado y el recordatorio semanal de esa versión. La siguiente versión trae ambos de vuelta.
-
-<details>
-<summary><b>Otros tipos de copia:</b> una compilación de desarrollo, una copia del zip, una copia más nueva, una copia para todos los usuarios, la edición de Microsoft Store</summary>
-
-- **Una compilación de desarrollo** (una versión como `0.2.10-dev.12.gabc1234`, consulta [Compilar desde el código fuente](#build-from-source)) recibe primero las compilaciones publicadas en la carpeta `dev-builds` de su PC: *Compilación de desarrollo disponible*, y *Actualizar y reiniciar* copia la compilación de esa carpeta en vez de descargarla. Si no, siempre se le ofrece la versión más reciente de GitHub, aunque sea más antigua, como camino de vuelta a la versión oficial (*Instalar y reiniciar*). No recibe recordatorio semanal.
-- **Una copia que extrajiste del zip de la versión** se actualiza a sí misma en su propia carpeta, a partir de 0.2.11. *Actualizar y reiniciar* descarga y comprueba la versión como se describe arriba; luego la versión nueva cierra BetterClipboard, reemplaza los archivos de la versión uno a uno y vuelve a iniciarse. Los archivos que no forman parte de la versión (los tuyos, si la carpeta tiene alguno) se quedan como están, y si alguno de sus archivos no se puede reemplazar (otro programa lo mantiene abierto), todos los archivos vuelven a como estaban. Una copia en una carpeta que no puedes cambiar, como Program Files sin derechos de administrador, recibe en su lugar la página de descarga y el comando de instalación.
-- **Una copia más nueva toma el relevo.** Inicia un BetterClipboard más nuevo mientras se ejecuta uno más antiguo (una versión nueva extraída en una carpeta nueva, por ejemplo), y el antiguo se cierra y el nuevo sigue, en lugar de abrirse la configuración del antiguo. Si *Iniciar con Windows* inicia una copia más antigua, o una que ya no existe, pasa a la copia que ejecutas; una entrada que desactivaste en las aplicaciones de inicio de Windows sigue desactivada.
-- **Una copia instalada para todos los usuarios** ni se reemplaza a sí misma ni busca actualizaciones por su cuenta: solo un administrador puede cambiar su carpeta. *Comprobar ahora* sigue preguntando, y el cuadro de diálogo copia el comando para ejecutarlo en PowerShell como administrador ([Para todos los usuarios de una PC](#for-every-user-of-a-pc)).
-- **La edición de Microsoft Store** no tiene botón de actualización y no le pregunta nada a GitHub: la actualiza la tienda, y *Configuración › Actualizaciones de Microsoft Store* abre su página en la tienda.
-
-</details>
-
 <a id="use"></a>
 ## Uso
 
-Presiona **Win+V**. El panel aparece al instante junto a tu cursor de texto, en la pestaña que usaste por última vez, con el foco en el cuadro de búsqueda: solo escribe. Se abre en tu copia más reciente, arriba y seleccionada, así que <kbd>Enter</kbd> la pega. Tus elementos anclados están encima de ella, fuera de la vista: desplázate hacia arriba o presiona <kbd>↑</kbd> para verlos (*Configuración › Pegado* puede ordenarlos por fecha en su lugar). Una búsqueda o un grupo empiezan arriba, con sus elementos anclados a la vista.
-
-*Configuración › Atajo de teclado › Posición del panel* lo abre junto al mouse en su lugar, o en el centro de una pantalla: la principal o aquella en la que escribes (con varios monitores, la pantalla de la ventana en la que estabas; después de un clic en el escritorio, la pantalla del mouse).
-
-**El botón de anclar** del encabezado del panel lo mantiene abierto después de pegar: haz clic en un elemento tras otro, y cada uno va a la aplicación en la que estuviste por última vez. Sigue anclado, también después de reiniciar, hasta que vuelvas a hacer clic en él. <kbd>Esc</kbd> sigue cerrando el panel, y <kbd>Win</kbd>+<kbd>V</kbd> trae un panel anclado al frente donde está.
+Presiona <kbd>Win</kbd>+<kbd>V</kbd>: el panel se abre junto a tu cursor de texto, en tu copia más reciente. Escribe para buscar, <kbd>Enter</kbd> pega en la aplicación de la que viniste y <kbd>Esc</kbd> lo cierra. El botón de anclar de su encabezado lo mantiene abierto, para pegar un elemento tras otro.
 
 | Tecla | Acción |
 |---|---|
-| *escribir* | Buscar (por subcadena, sin distinguir mayúsculas, incluidos hebreo, CJK y emoji) |
-| <kbd>Alt</kbd>+<kbd>C</kbd> / <kbd>Alt</kbd>+<kbd>W</kbd> / <kbd>Alt</kbd>+<kbd>E</kbd> | Activan o desactivan **Aa** (coincidir mayúsculas y minúsculas), **W** (palabra completa) y **.\*** (expresión regular) del cuadro de búsqueda, o haz clic en ellos. Se quedan como los dejas. |
-| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd> | Mueven la selección. El panel se abre en tu copia más reciente, así que <kbd>↑</kbd> va primero a los elementos anclados que están encima, empezando por el de más abajo. Con la columna de grupos abierta, presiona <kbd>↑</kbd> en el primer elemento para entrar en los grupos (consulta [Grupos](#groups)). |
-| <kbd>Space</kbd> / <kbd>Enter</kbd> en la columna de grupos | Mientras las flechas están en la columna de grupos: quedarse con el grupo bajo el anillo y volver a los elementos. Mientras hay varios grupos abiertos: agregar a la lista el grupo bajo el anillo, o quitarlo (consulta [Grupos](#groups)). En cualquier otro lugar, <kbd>Space</kbd> escribe un espacio y <kbd>Enter</kbd> pega. |
-| <kbd>←</kbd> <kbd>→</kbd> | Pestaña anterior / siguiente, en círculo: <kbd>←</kbd> en la primera pestaña va a la última, <kbd>→</kbd> en la última va a la primera. Mientras editas el texto de búsqueda, mueven su cursor; después de <kbd>↑</kbd> o <kbd>↓</kbd> vuelven a cambiar de pestaña. Una tecla mantenida se detiene en la primera o la última pestaña. |
-| Mouse sobre un elemento | Lo selecciona. Las pestañas y los iconos de grupo solo se seleccionan con un clic. |
-| <kbd>Enter</kbd> / clic | Pegar en la aplicación de la que viniste |
-| <kbd>Shift</kbd>+<kbd>Enter</kbd> | Pegar como texto sin formato |
-| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | En un comando que ejecutaste con Win+R: volver a ejecutarlo (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>: como administrador) |
-| <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd> | Pegar el elemento n |
-| <kbd>Ctrl</kbd>+<kbd>P</kbd> | Anclar / desanclar (los elementos anclados ignoran la retención y «borrar») |
-| <kbd>Del</kbd> (o <kbd>Shift</kbd>+<kbd>Del</kbd> mientras buscas) | Eliminar el elemento. En las pestañas Pwsh, Cmd y Everything, ocultar el comando o el archivo hasta que lo vuelvas a usar. En las pestañas Claude y Codex, eliminar el prompt hasta que lo vuelvas a enviar. |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Volver al cuadro de búsqueda |
-| <kbd>Ctrl</kbd>+<kbd>G</kbd> | Mostrar / ocultar la columna de grupos (igual que el botón del marcador) |
-| <kbd>F3</kbd> | Ver el elemento seleccionado: todo su texto en el visor de texto, o una imagen en el visor de imágenes (consulta [Vista previa de texto](#text-previews)) |
-| <kbd>Menu</kbd> / <kbd>Shift</kbd>+<kbd>F10</kbd> / clic derecho | Menú del elemento: pegar, pegar como texto sin formato, solo copiar, ver (<kbd>F3</kbd>), anclar, grupos (agregar / quitar), abrir vínculo / mostrar en el Explorador / mostrar en Everything, ejecutar (comandos de Win+R), el archivo de una imagen (copiar ruta, copiar imagen como archivo, abrir archivo, abrir carpeta) y *Guardar en carpeta temporal y* (consulta [Imágenes y sus archivos](#pictures-and-their-files)), eliminar, olvidar para siempre |
-| Clic derecho en una pestaña (o <kbd>Menu</kbd> en una pestaña en la que hiciste clic) | Menú de la pestaña: *Mover a la izquierda*, *Mover a la derecha*, *Ocultar pestaña*, *Ocultar pestaña y sus filas del portapapeles*, *Mostrar todas las ocultas*. Un clic derecho en el espacio vacío de las pestañas también ofrece *Mostrar todas las ocultas* (consulta [Pestañas](#tabs)). |
-| <kbd>Esc</kbd> | Borrar la búsqueda y luego cerrar: el foco vuelve a donde estabas |
-| Arrastrar cualquier espacio vacío | Mover el panel, como arrastrar una barra de título (<kbd>Esc</kbd> mientras arrastras lo devuelve a su sitio). La próxima vez se abre de nuevo donde indica *Posición del panel*. |
-| Arrastrar un borde | Cambiar el tamaño del panel. Desde entonces se abre con ese tamaño. |
-| Rueda o arrastre sobre las pestañas | Desplazar las pestañas de lado cuando no caben, o hacer clic en las flechas ‹ › de sus extremos |
-| Dejar el mouse sobre una imagen | Verla a tamaño completo; su botón de ojo abre un visor con zoom (consulta [Vista previa de imágenes](#image-previews)) |
-| Dejar el mouse sobre un texto largo | Leerlo entero y desplazarlo con la rueda (mover el mouse lo cierra); clic derecho para copiarlo o para el menú del elemento; su botón de ojo abre el visor de texto, que se queda abierto (consulta [Vista previa de texto](#text-previews)) |
-| El botón de anclar, a la izquierda del de actualización | Mantener el panel abierto después de pegar, para pegar un elemento tras otro; haz clic otra vez para desanclarlo |
-| El botón de actualización, a la izquierda de Pausa | Abrir el cuadro de diálogo de actualización: las notas de la versión y *Actualizar y reiniciar* cuando existe una versión más nueva (entonces el botón está resaltado; consulta [Actualizaciones](#updates)) |
+| <kbd>↑</kbd> <kbd>↓</kbd> · <kbd>←</kbd> <kbd>→</kbd> | Elementos · pestañas |
+| <kbd>Enter</kbd> · <kbd>Shift</kbd>+<kbd>Enter</kbd> | Pegar · pegar como texto sin formato |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> · <kbd>Del</kbd> | Anclar · eliminar |
+| <kbd>F2</kbd> · <kbd>F3</kbd> | Editar · ver completo |
+| <kbd>Ctrl</kbd>+<kbd>G</kbd> | Grupos |
 
-Escribe y presiona <kbd>Enter</kbd> tan rápido como quieras: <kbd>Enter</kbd> espera a que termine la búsqueda y pega su mejor coincidencia, la más reciente que no está anclada cuando las coincidencias ancladas aparecen encima.
+<details>
+<summary><b>Todas las teclas</b></summary>
 
-**Pegar en una ventana que se ejecuta como administrador** (una terminal con privilegios elevados, por ejemplo): Windows no deja que una aplicación sin derechos de administrador escriba en ella. BetterClipboard pone el elemento en el portapapeles, vuelve a esa ventana y te avisa una vez (con una notificación) para que presiones <kbd>Ctrl</kbd>+<kbd>V</kbd> tú mismo. El propio atajo funciona sobre esas ventanas cuando Win+V está liberado del Explorador (lo que hace el instalador de forma predeterminada).
+| Tecla | Acción |
+|---|---|
+| *escribir* | Buscar; <kbd>Alt</kbd>+<kbd>C</kbd> / <kbd>W</kbd> / <kbd>E</kbd> / <kbd>F</kbd> activan o desactivan coincidir mayúsculas y minúsculas, palabra completa, expresión regular y FUZZ |
+| <kbd>↑</kbd> en el primer elemento | Entrar en la columna de grupos |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | Pegar el elemento n |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Volver a ejecutar un comando de Win+R (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>: como administrador) |
+| <kbd>Ctrl</kbd>+<kbd>T</kbd> | Ponerle un título al elemento |
+| <kbd>Menu</kbd> o clic derecho | El menú del elemento; en una pestaña, el de la pestaña (mover, ocultar) |
+| Arrastrar un espacio vacío / un borde | Mover el panel / cambiar su tamaño |
+| Dejar el mouse sobre una imagen o un texto largo | Echarle un vistazo completo |
 
-El icono de la bandeja abre el panel y la configuración. El cuadro de búsqueda de la parte superior de la configuración (<kbd>Ctrl</kbd>+<kbd>F</kbd>) filtra la página mientras escribes, erratas incluidas; <kbd>Esc</kbd> lo vacía. Sus secciones:
+</details>
 
-- **Atajo de teclado:** las teclas que abren el panel (agrega todas las que quieras: haz clic en el cuadro y presiónalas, o elige una en su menú de sugerencias y atajos usados antes), dónde se abre el panel (junto al cursor de texto, junto al mouse, en el centro de la pantalla principal o en el centro de la pantalla en la que escribes), qué botones muestra su encabezado (todos menos Configuración se pueden ocultar), cuántas líneas de texto muestra cada tarjeta (de 1 a 40) y la liberación de atajos Win+letra del Explorador ([Elegir atajos](#choosing-shortcuts)).
-- **Historial:** cuántos elementos, durante cuántos días, de qué tamaño, qué registrar y cuánto tiempo se conservan las imágenes de *Guardar en carpeta temporal y*.
-- **Pegado:** pegar al elegir un elemento, mover al principio los elementos pegados, anclados primero.
-- **Privacidad:** pausa, aplicaciones ignoradas, *Olvidados para siempre*, fiabilidad de la captura, borrar historial.
-- **Portapapeles de Windows:** el historial propio de Windows e **Importar desde Windows**, que trae todo lo que Win+V todavía recuerda, incluidos sus elementos anclados.
-- **Integraciones:** un interruptor para cada pestaña de otra aplicación, dos para Notepad++ (sus pestañas sin guardar y los archivos que abres en él), y en cada tarjeta *Eliminar lo guardado…*: un cuadro de diálogo que enumera lo que BetterClipboard guardó de ese origen, parte por parte con cantidades, tamaños y los ejemplos más recientes, y elimina las partes que marques, con la opción de desactivar antes el interruptor (consulta [Pestañas para otras aplicaciones](#tabs-for-other-apps)).
-- **Aplicación:** el idioma de la interfaz (el de Windows o uno que elijas; *Reiniciar ahora*, junto a la lista, lo aplica), iniciar con Windows (solo para ti, también cuando BetterClipboard se instaló para todos los usuarios), el tema, la línea de comandos, la carpeta de datos.
-- **Actualizaciones:** el interruptor de la comprobación diaria, *Comprobar ahora* y el cuadro de diálogo de actualización ([Actualizaciones](#updates)).
-- **Terceros:** las aplicaciones con las que funciona BetterClipboard y los componentes con los que está hecho, con sus vínculos oficiales.
+<details>
+<summary><b>Configuración</b></summary>
 
-**La memoria vuelve después de cada uso.** Poco después de que guardas el panel o cierras la configuración, BetterClipboard libera la memoria que ya no necesita; lo que el panel mismo necesita se queda en su lugar, así que el próximo Win+V no tiene que esperarlo. La configuración además deja atrás memoria que solo un proceso nuevo devuelve (entre 80 y 100 MB, aproximadamente), así que unos segundos después de cerrarla, una vez que el panel está cerrado y el teclado y el mouse llevan un momento quietos, BetterClipboard se reemplaza en silencio por una copia nueva. No se abre ni parpadea nada, y el puntero no cambia: el icono de la bandeja se queda donde está, los atajos siguen funcionando (uno presionado en ese segundo abre el panel un momento después) y se registra cualquier copia hecha mientras tanto.
+Desde el icono de la bandeja; <kbd>Ctrl</kbd>+<kbd>F</kbd> busca en ella, incluso con erratas.
 
-<p align="center">
-  <img src="../images/settings.png" width="694" alt="La configuración de BetterClipboard: el nombre de la aplicación y tres etiquetas (Capturando; Win+V; 7 elementos, 3,3 MB, 1 anclado, 5 en grupos). Luego la sección Atajo de teclado: el cuadro que graba un atajo con su botón Agregar y su menú, la fila de Win+V, el interruptor que toma los atajos que usa Windows y Liberar del Explorador. Luego la sección Historial: número máximo de elementos, días que se conservan, elemento más grande.">
-</p>
+- **Atajo de teclado:** las teclas que abren el panel ([Elegir atajos](https://nucs.github.io/BetterClipboard/docs/choosing-shortcuts.html), en inglés).
+- **Panel:** dónde se abre, dejar el teclado a tu aplicación, los anclados primero, *Abrir siempre en “Todo”*, títulos de tarjeta, líneas por tarjeta, vistazos al pasar el mouse, botones del encabezado, tema y transparencia.
+- **Pegado** y **Captura:** pegar al elegir, pausar y qué registrar.
+- **Historial:** cuántos elementos, de qué antigüedad, de qué tamaño y el tamaño máximo del historial.
+- **Privacidad:** aplicaciones ignoradas, *Olvidados para siempre*, la línea de comandos, borrar el historial.
+- **Portapapeles de Windows**, **Integraciones**, **Aplicación**, **Actualizaciones** y **Terceros**.
+
+</details>
 
 <a id="tabs"></a>
 ### Pestañas
 
 | Pestaña | Lo que muestra | Cuándo aparece |
 |---|---|---|
-| Todo | Todo tu historial, lo más reciente primero | Siempre |
-| Anclados | Los elementos que anclaste | Siempre |
-| Texto | Texto y texto enriquecido, rutas incluidas | Siempre |
-| Imágenes | Las imágenes que copiaste y las capturas guardadas | Siempre |
-| Vínculos | Las URL copiadas | Siempre |
-| Archivos | Los archivos que copiaste en el Explorador y el texto que no es más que rutas | Siempre |
-| [ShareX](#sharex-screenshots) | Las capturas que guardó ShareX y todo lo que copiaste desde ShareX | Cuando ShareX está instalado |
-| [Recortes](#snipping-tool-and-winprtscn) | Las capturas que guardaron Recortes y Win+PrtScn | Cuando tu historial tiene una captura de ellos |
-| [Notepad++](#notepad) | El texto de las pestañas sin guardar de Notepad++, los archivos que abriste en Notepad++ y lo que copiaste en él | Cuando tu historial tiene algo de Notepad++ |
-| [Ejecutar](#winr-history) | Los comandos que ejecutaste con Win+R | Cuando tu historial tiene un comando de Win+R |
-| [Pwsh](#powershell-and-command-prompt) | El historial de comandos propio de PowerShell | Cuando PowerShell tiene un archivo de historial |
-| [Cmd](#powershell-and-command-prompt) | Los comandos escritos en ventanas del Símbolo del sistema | Siempre |
-| [Claude](#claude-code-and-codex-prompts) | Los prompts que enviaste a Claude Code | Cuando Claude Code tiene prompts |
-| [Codex](#claude-code-and-codex-prompts) | Los prompts que enviaste a Codex | Cuando Codex tiene prompts |
-| [Everything](#everything) | Los archivos que abriste en Everything | Cuando Everything está instalado o en ejecución |
+| Todo, Anclados, Texto, Imágenes, Vínculos | Tu historial, y sus elementos anclados, textos, imágenes y vínculos | Siempre |
+| Archivos | Los archivos copiados en el Explorador y el texto que no es más que rutas | Siempre |
+| [ShareX](#sharex-screenshots), [Recortes](#snipping-tool-and-winprtscn) | Las capturas que guardan | En cuanto hay una |
+| [Notepad++](#notepad) | Sus pestañas sin guardar y los archivos que abres en él | En cuanto hay algo |
+| [Ejecutar](#winr-history) | Tus comandos de Win+R | En cuanto ejecutas uno |
+| [Pwsh](#powershell-and-command-prompt) | El historial propio de PowerShell | Cuando lo tiene |
+| [Cmd](#powershell-and-command-prompt) | Lo que escribes en las ventanas del Símbolo del sistema | Siempre |
+| [Claude, Codex](#claude-code-and-codex-prompts) | Los prompts que les envías | Cuando tienen prompts |
+| [Everything](#everything) | Los archivos que abres en Everything | Cuando está instalado |
 
-Cada pestaña después de Archivos tiene su propio interruptor en *Configuración › Integraciones*. Todas están activadas de forma predeterminada; desactiva una y su pestaña desaparece. [Pestañas para otras aplicaciones](#tabs-for-other-apps) explica lo que lee cada una.
-
-**Ordena las pestañas** haciendo clic derecho en una:
-- *Mover a la izquierda* y *Mover a la derecha* la mueven un lugar entre las pestañas que ves. Todo siempre se queda primera y no se puede mover.
-- *Ocultar pestaña* saca la pestaña de la fila. Solo se va la pestaña: sus elementos siguen apareciendo en Todo y en las demás pestañas, su interruptor en *Configuración › Integraciones* sigue activado y BetterClipboard sigue recopilando para ella. Ocultar la pestaña en la que estás cambia a Todo. Todo no se puede ocultar.
-- *Ocultar pestaña y sus filas del portapapeles* además saca los elementos de la pestaña de todas las listas: Todo, las demás pestañas, las búsquedas. Los elementos que pusiste en un grupo se quedan donde aparecen. El pie del panel dice entonces cuántos están ocultos (`1.240 elementos · 37 ocultos`). No se elimina nada, y `bclip` los sigue listando.
-- *Mostrar todas las ocultas* devuelve todas las pestañas ocultas, con cuántas son, y los elementos ocultos con ellas. Un clic derecho en el espacio vacío de la fila también lo ofrece.
-
-Tu orden y tus pestañas ocultas se conservan, también después de reiniciar. <kbd>←</kbd> y <kbd>→</kbd> se saltan las pestañas ocultas.
-
-**El panel se abre en la pestaña que usaste por última vez**, también después de reiniciar. <kbd>←</kbd> y <kbd>→</kbd> recorren las pestañas en círculo. Si la pestaña que usaste por última vez no está (su aplicación ya no está, su interruptor está desactivado o la ocultaste), el panel se abre en Todo y vuelve a tu pestaña cuando regresa. El texto de búsqueda y los grupos que abriste no se conservan: cada Win+V empieza con una búsqueda vacía sobre todo tu historial.
-
-<a id="search"></a>
-### Búsqueda
-
-Escribe para buscar. Una palabra coincide en cualquier parte del texto de un elemento, en cualquier idioma, en mayúsculas o minúsculas. Tres interruptores en el cuadro de búsqueda acotan la búsqueda, como en VS Code:
-
-- **Aa** (<kbd>Alt</kbd>+<kbd>C</kbd>): coincidir mayúsculas y minúsculas.
-- **W** (<kbd>Alt</kbd>+<kbd>W</kbd>): solo palabras completas. Así `log` encuentra «log file», pero no «login» ni «my_log».
-- **.\*** (<kbd>Alt</kbd>+<kbd>E</kbd>): una expresión regular (sintaxis de .NET); `^` y `$` coinciden en cada línea. Un patrón no válido pone en rojo el contorno del interruptor y dice qué está mal.
-
-Los interruptores se quedan como los dejas, y el texto de búsqueda se borra cada vez que se abre el panel. Funcionan en todas las pestañas y grupos, salvo la pestaña Everything, donde busca el propio Everything.
-
-<a id="image-previews"></a>
-### Vista previa de imágenes
-
-- **Vistazo:** deja el mouse sobre una tarjeta de imagen. Tras un momento la imagen aparece a tamaño completo en el centro de la pantalla (hasta el 80% de ella). Mueve el mouse y desaparece.
-- **Visor:** haz clic en el botón de ojo de la esquina inferior derecha de una tarjeta de imagen. La imagen se abre sobre toda la pantalla y se queda hasta que la cierres. Gira la rueda del mouse para hacer zoom hacia el puntero, arrastra para desplazarte y haz doble clic para alternar entre ajustar y ampliar. Ciérralo con <kbd>Esc</kbd>, con su botón X o con un clic fuera de la imagen.
-
-<a id="text-previews"></a>
-### Vista previa de texto
-
-Una tarjeta muestra las primeras cuatro líneas de un texto (*Configuración › Atajo de teclado › Líneas por tarjeta* lo cambia de 1 a 40), en una fuente monoespaciada para que las tablas queden alineadas. Cuando el texto es más largo, lo indican una fina línea de puntos debajo de ellas y un pequeño ojo en la esquina de la tarjeta.
-
-- **Vistazo:** deja el mouse sobre el texto de la tarjeta. Tras un momento todo el texto aparece en el centro del panel, coloreado como lo muestra el visor, y la rueda lo desplaza. Mover el mouse lo cierra, y también <kbd>Esc</kbd>. Un clic derecho con el mouse quieto ofrece *Copiar* y *Seleccionar todo* encima del propio menú del elemento. Un texto de más de 64.000 caracteres muestra su comienzo y lo indica.
-- **Visor:** haz clic en el ojo, presiona <kbd>F3</kbd> o elige *Ver* en el menú del elemento. La pantalla se oscurece y el texto se abre encima en una tarjeta grande:
-  - **Markdown** se dibuja como un documento: encabezados, listas, tablas, citas, vínculos y bloques de código, cada bloque de código coloreado en su propio lenguaje. Markdown también es como se muestra un texto cuando no se reconoce ningún lenguaje. Se dibuja con la misma fuente monoespaciada que *Tal como se copió*, y cada línea conserva sus propios espacios, así que las tablas ASCII quedan alineadas.
-  - **El código** se colorea en C#, Java, Kotlin, JavaScript, TypeScript, Python, Ruby, PHP, Go, Rust, C y C++, PowerShell, scripts de shell, archivos por lotes, SQL, CSS, HTML, XML, JSON, YAML, INI y TOML, y diffs. El lenguaje se reconoce solo; el botón de lenguaje elige otro (el reconocido aparece marcado como *(detectado)*).
-  - **XML y JSON** se vuelven a sangrar, un elemento o valor por línea; *Tal como se copió* los muestra como se copiaron.
-  - **Ajustar** corta las líneas largas en el borde de la ventana y ajusta cada tabla a ella, con las celdas largas partidas dentro de su propia columna (desactivado, las líneas y las tablas se desplazan de lado), **Números de línea** numera las líneas de código, y **A−** / **A+** (<kbd>Ctrl</kbd>+<kbd>Minus</kbd>, <kbd>Ctrl</kbd>+<kbd>Plus</kbd>, <kbd>Ctrl</kbd>+<kbd>0</kbd>, o <kbd>Ctrl</kbd> con la rueda) cambian el tamaño del texto. Los tres se recuerdan.
-  - **Las copias de varios megabytes** se abren en páginas de unos 64.000 caracteres, con ‹ › para pasar las páginas (<kbd>Ctrl</kbd>+<kbd>PageUp</kbd>, <kbd>Ctrl</kbd>+<kbd>PageDown</kbd>); los números de línea siguen de una página a otra.
-  - Selecciona y copia como en cualquier sitio. Mover el mouse no lo cierra: lo cierran <kbd>Esc</kbd>, su botón X o un clic fuera del texto.
-
-<a id="pictures-and-their-files"></a>
-### Imágenes y sus archivos
-
-Una captura que guardaron ShareX, Recortes o <kbd>Win</kbd>+<kbd>PrtScn</kbd> recuerda el archivo en el que se guardó: su nombre, carpeta, formato, tamaño y fechas se conservan con la imagen en tu historial.
-
-- **Haz clic derecho en la imagen.** El menú nombra el archivo, con su formato, su tamaño y cuándo cambió por última vez. Mientras el archivo está en el disco, le siguen cuatro elementos: *Copiar ruta*; *Copiar imagen como archivo*, para pegarla en una carpeta, un correo o un chat como archivo, igual que un archivo copiado en el Explorador de archivos; *Abrir archivo*; y *Abrir carpeta*, el Explorador de archivos con el archivo seleccionado. Un archivo que se movió o se eliminó se indica como tal, y esos cuatro elementos no aparecen.
-- **Cualquier imagen, también una que copiaste desde una aplicación:** *Guardar en carpeta temporal y ›* tiene los mismos cuatro elementos. BetterClipboard primero escribe la imagen como PNG en una carpeta propia dentro de tus archivos temporales (`%TEMP%\BetterClipboard\Images`), con el nombre de su archivo cuando lo tiene. Guardar de nuevo la misma imagen encuentra ese archivo; una copia que editaste desde entonces nunca se sobrescribe.
-- **Las imágenes temporales se eliminan al iniciarse BetterClipboard,** cuando llevan 30 días sin usarse. *Configuración › Historial › Conservar imágenes temporales (días)* lo cambia, y 0 las elimina en cada inicio. Nunca se eliminan mientras BetterClipboard está en ejecución, así que una imagen que acabas de pegar como archivo sigue ahí para la aplicación que la lee.
-- **En el visor,** el archivo de la imagen aparece encima de ella: su nombre, formato, tamaño y tamaño en píxeles en una fila, su carpeta y fechas en la siguiente. Haz clic en el nombre para abrir el archivo, o en la carpeta para abrirla en el Explorador de archivos.
-- **Las capturas que ya están en tu historial** encuentran sus archivos una vez, en el primer inicio de una versión que los conserva: cada una recibe el archivo de las carpetas de ShareX o de la carpeta Capturas de pantalla que se guardó en los dos minutos cercanos y tiene los mismos píxeles.
-- **Los archivos en una unidad de red** nunca se comprueban (un recurso compartido que ya no está haría esperar al menú), así que sus elementos se quedan.
-
-<a id="paths-in-the-files-tab"></a>
-### Rutas en la pestaña Archivos
-
-**La pestaña Archivos** muestra los archivos que copiaste en el Explorador y el texto que no es más que rutas:
-
-- **Rutas absolutas:** `C:\Users\you\notes.txt`, `C:/a/path`, `\\server\share`, `/var/log/syslog`, `%APPDATA%\Code`.
-- **Rutas relativas:** `~/.bashrc`, `./build.sh`, `src\app\main.cs`, `folder/file.cs`.
-- **Varias:** una ruta por línea, tantas líneas como quieras.
-- **Sigue siendo texto:** una ruta copiada se sigue pegando como texto, y la pestaña Texto la sigue mostrando.
-
-Es estricta a propósito, así que esto se queda solo en Texto:
-
-- barras en la prosa (`and/or`, `24/7`);
-- una oración que empieza con una ruta (`C:\Windows is where …`);
-- las URL y una línea de comandos (`./run.sh src/a.txt`);
-- una ruta relativa sin nombre de archivo al final (`src/app`).
-
-Un nombre de carpeta con espacios cuenta cuando parece un nombre (`C:\Program Files (x86)`, `D:\Games\Call of Duty`). Los que van en minúsculas (`C:\Users\you\my stuff`) cuentan entre comillas, como los escribe *Copiar como ruta de acceso* del Explorador.
-
-<a id="groups"></a>
-### Grupos
-
-Reúne en grupos lo que reutilizas: fragmentos, direcciones, vínculos de un proyecto.
-
-- **Abre la columna:** el botón del marcador junto a Pausa (o <kbd>Ctrl</kbd>+<kbd>G</kbd>). El panel se ensancha hacia la izquierda y aparece una columna de iconos. El logotipo del portapapeles de arriba es todo tu historial.
-- **Crea un grupo:** presiona **+** abajo, ponle un nombre si quieres y elige un icono.
-- **Llénalo:** arrastra cualquier tarjeta sobre el icono de un grupo. Entonces la tarjeta muestra el icono de ese grupo.
-- **Ábrelo:** haz clic en el icono y el panel muestra solo los elementos de ese grupo (la búsqueda y las pestañas de filtro siguen funcionando dentro). Haz clic otra vez en el icono, o en el logotipo, para volver a todo.
-- **Abre varios:** <kbd>Ctrl</kbd>+clic en más iconos muestra sus grupos juntos, y <kbd>Shift</kbd>+clic, una serie de iconos. Se combinan en una sola lista en el orden habitual, con cada elemento una vez, y la búsqueda y las pestañas funcionan sobre ella. Sin teclado: clic derecho en un icono › *Agregar a la vista*.
-- **Con el teclado:** presiona <kbd>↑</kbd> en el primer elemento. Aparece un anillo en el icono de lo que tienes abierto: el grupo, o el logotipo cuando no hay ningún grupo abierto (todo tu historial). Nada más cambia todavía. Ahora <kbd>↑</kbd> y <kbd>↓</kbd> recorren la columna, y cada paso abre aquello en lo que cae: <kbd>↓</kbd> desde el logotipo abre el primer grupo, y <kbd>↑</kbd> desde el primer grupo vuelve a mostrar todo tu historial. Para volver a los elementos con el grupo en el que estás, presiona <kbd>Enter</kbd>, <kbd>Space</kbd> o <kbd>→</kbd>, o presiona <kbd>↓</kbd> en el último grupo. Escribir, o mover el mouse sobre un elemento, también vuelve. Después <kbd>Enter</kbd> pega el elemento seleccionado.
-- **Varios grupos con el teclado:** mientras hay más de un grupo abierto, <kbd>↑</kbd> en el primer elemento pone el anillo en el primero de ellos, y luego <kbd>↑</kbd> y <kbd>↓</kbd> mueven solo el anillo: tu lista combinada se queda, y <kbd>↓</kbd> se detiene en el último grupo. Presiona <kbd>Space</kbd> o <kbd>Enter</kbd> para agregar a la lista el grupo bajo el anillo, o para quitarlo. Sobre el logotipo, muestran todo tu historial. El pie del panel muestra estas teclas. <kbd>→</kbd> vuelve a los elementos, donde <kbd>Enter</kbd> pega de nuevo. <kbd>Shift</kbd>+<kbd>Enter</kbd> pega el elemento seleccionado como texto sin formato en cualquier momento, también mientras el anillo está en la columna de grupos.
-- **Saca cosas:** clic derecho en una tarjeta → *Quitar de …*, o usa *Grupos* en el mismo menú. Haz clic derecho en el icono de un grupo para cambiarle el nombre, cambiar su icono o eliminarlo. Eliminar un grupo nunca elimina sus elementos.
-
-Los elementos de un grupo **se conservan como los anclados**: ningún límite de retención (cantidad, antigüedad, tamaño) los elimina y *Borrar* los salta. Cuando un elemento sale de su último grupo, su reloj de retención vuelve a empezar. No se eliminará solo por ser antiguo, y conserva su lugar en la lista.
-
-<a id="forget-forever"></a>
-### Olvidar para siempre
-
-¿Copiaste una contraseña, un token o cualquier otra cosa que nunca quieres en tu historial? Haz clic derecho en ella (o presiona la tecla de menú) y elige **Olvidar para siempre…**. Se elimina, y **BetterClipboard nunca vuelve a registrarla**, sea cual sea la aplicación que la copie la próxima vez: un navegador, una terminal, ShareX o `bclip put`. Tampoco se vuelve a importar nunca desde el historial del portapapeles propio de Windows.
-
-- **Qué cuenta como lo mismo:** todo debe coincidir, mayúsculas y minúsculas incluidas. Los finales de línea y los espacios alrededor del texto no importan, así que `token` copiado de nuevo desde una terminal con un salto de línea detrás también queda fuera. Las copias que ya están en tu historial y solo difieren en eso desaparecen junto con la que olvidas.
-- **Imágenes y archivos:** una imagen se reconoce por sus píxeles, así que la misma captura en PNG o en mapa de bits también cuenta. Una lista de archivos se reconoce por sus rutas (no por el contenido de los archivos).
-- **Lo que se conserva:** una huella (un hash SHA-256) del contenido, cifrada con el resto de tu historial, además de su tipo, su longitud y su aplicación de origen, para que puedas distinguir las entradas. El contenido en sí ya no está.
-- **No solo copias:** funciona igual con un comando de la pestaña Pwsh o Cmd (una contraseña que escribiste, por ejemplo), un archivo de la pestaña Everything y un prompt de la pestaña Claude o Codex. Un prompt olvidado sale del archivo de prompts y nunca se vuelve a archivar.
-- **¿Cambiaste de opinión?** *Configuración › Olvidados para siempre* lista cada entrada con cuántas veces se dejó fuera desde entonces. *Volver a permitir* la vuelve a registrar a partir de su próxima copia. Nada de lo que se eliminó regresa.
-
-**Los administradores de contraseñas se ignoran desde el principio.** *Aplicaciones ignoradas* viene llena con 46 administradores de contraseñas y aplicaciones de autenticación, 65 nombres de proceso en total: 1Password, Bitwarden, KeePass, KeePassXC, LastPass, Dashlane, Keeper, NordPass, Proton Pass, RoboForm, Enpass y muchos más. Consulta la [lista completa con fuentes](../password-managers.md). Elimina los que sí quieras registrar y se quedarán eliminados; las actualizaciones solo agregan nombres nuevos para el catálogo.
-
-<a id="taking-over-winv"></a>
-## Tomar Win+V
-
-Win+V es del Explorador. BetterClipboard admite dos formas de tomarlo:
-
-- **Liberarlo del Explorador** (lo que hace el instalador, o *Configuración › Liberar del Explorador*). Se le indica al Explorador que no registre Win+V (`DisabledHotkeys` = `V`) y BetterClipboard lo registra de forma normal, así que también funciona cuando el foco está en una ventana con privilegios elevados (de administrador). La contrapartida: mientras BetterClipboard no se está ejecutando, Win+V no hace nada. Al desinstalar, Win+V vuelve a Windows.
-- **Hook de teclado, sin cambios en el sistema** (una copia que ejecutas sin el instalador, la edición de Microsoft Store, o después de `-NoTakeOverWinV` si vuelves a agregar Win+V). Mientras BetterClipboard se ejecuta, un hook de teclado de bajo nivel intercepta Win+V antes de que el Explorador lo vea. Cierra BetterClipboard y el panel propio de Windows vuelve al instante.
-
-**¿Prefieres dejar Win+V para Windows?** Instala con `-NoTakeOverWinV` y elige tus propios atajos con `-Hotkey`, o agrégalos y quítalos en *Configuración › Atajo de teclado*. Cualquier cantidad de atajos puede abrir el panel, y cada uno se toma de la misma forma:
-
-- **Win más una letra o un dígito que tiene el Explorador** (Win+E, Win+R, Win+1): el Explorador puede liberarlo, como Win+V. El instalador lo hace para cada atajo de ese tipo que le das; en la aplicación lo hace *Configuración › Liberar del Explorador*. Algunos pertenecen a otra parte de Windows (Win+C, Copilot, en Windows 11 25H2): esos los toma el hook de teclado.
-- **Cualquier otro atajo que ya usa una aplicación** (Win+Shift+V es el Pegado avanzado de PowerToys): el hook de teclado intercepta exactamente esa combinación mientras BetterClipboard se ejecuta. *Configuración › Tomar atajos que usa Windows* lo desactiva.
-- **Un atajo libre** (Win+Alt+V, Ctrl+Alt+F9): BetterClipboard lo registra.
-
-El Explorador solo puede liberar un atajo exacto de Win+letra o Win+dígito: la `V` libera Win+V, pero Win+Ctrl+V sigue siendo de Windows.
-
-<a id="choosing-shortcuts"></a>
-### Elegir atajos
-
-En *Configuración › Atajo de teclado*, haz clic en el cuadro y **presiona el atajo**. El cuadro lo muestra (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>), y <kbd>Enter</kbd> o **Agregar** lo guarda. No se guarda nada antes, así que una combinación presionada por error no cuesta nada. Mientras el cuadro tiene el foco, recibe las teclas aunque sean del Explorador o del propio BetterClipboard: <kbd>Win</kbd>+<kbd>E</kbd> se escribe en el cuadro en lugar de abrir el Explorador de archivos.
-
-- **Cualquier tecla sirve:** letras, dígitos y signos de puntuación, el teclado numérico (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Num5</kbd>, <kbd>Ctrl</kbd>+<kbd>NumPlus</kbd>), <kbd>Pause</kbd>, <kbd>PrintScreen</kbd>, las teclas de bloqueo, la tecla de menú (<kbd>Apps</kbd>), las teclas multimedia y de volumen, las teclas del navegador, <kbd>F1</kbd>–<kbd>F24</kbd> (la tecla Copilot de los portátiles nuevos envía <kbd>Shift</kbd>+<kbd>Win</kbd>+<kbd>F23</kbd>) y teclas sin nombre, que se escriben con su código (`0x97`, de teclados de macros).
-- **Las teclas que no hacen nada en un texto pueden ir solas:** <kbd>F9</kbd>, <kbd>Pause</kbd>, <kbd>MediaPlayPause</kbd>. Las teclas que escriben o editan necesitan <kbd>Ctrl</kbd>, <kbd>Alt</kbd> o <kbd>Win</kbd>, porque una `V` sola (o <kbd>Shift</kbd>+<kbd>V</kbd>) como atajo global impediría que esa tecla escriba en todas las aplicaciones.
-- **Rechazadas, con el motivo debajo del cuadro:** <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>X</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> y <kbd>Ctrl</kbd>+<kbd>Insert</kbd> (copiar tiene que seguir funcionando, y BetterClipboard pega él mismo con <kbd>Ctrl</kbd>+<kbd>V</kbd>), y las teclas que Windows se reserva: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Delete</kbd>, <kbd>Win</kbd>+<kbd>L</kbd>, <kbd>Alt</kbd>+<kbd>Tab</kbd>, <kbd>Alt</kbd>+<kbd>Esc</kbd>, <kbd>Ctrl</kbd>+<kbd>Esc</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd> y <kbd>Alt</kbd>+<kbd>F4</kbd>. En el cuadro siguen funcionando (<kbd>Alt</kbd>+<kbd>Tab</kbd> cambia de ventana, <kbd>Ctrl</kbd>+<kbd>V</kbd> pega texto).
-- **Escribir sigue funcionando:** las letras, <kbd>Backspace</kbd> y <kbd>Enter</kbd> llegan al cuadro, así que también puedes escribir un nombre como `ctrl + alt + page down` o `0x97`.
-- **El menú junto al cuadro** muestra sugerencias y luego **Usados antes**: todos los atajos que tuviste, el más reciente primero. Una marca señala los que están en uso; haz clic en uno para agregarlo o quitarlo.
+Haz clic derecho en una pestaña para moverla, ocultarla u ocultarla junto con sus elementos; *Mostrar todas las ocultas* las trae de vuelta. El panel se abre en la pestaña que usaste por última vez, o siempre en Todo (*Configuración › Panel › Abrir siempre en “Todo”*).
 
 <a id="tabs-for-other-apps"></a>
 ## Pestañas para otras aplicaciones
 
-BetterClipboard también guarda lo que otras herramientas de tu PC olvidan o entierran: capturas de pantalla, las pestañas sin guardar de Notepad++, los comandos de Win+R, el historial del shell, los prompts que envías a agentes de programación con IA y los archivos que abres en Everything. Cada origen tiene su propia pestaña y su propio interruptor en *Configuración › Integraciones*. Todos están activados de forma predeterminada, y la pestaña de una aplicación que no tienes permanece oculta. BetterClipboard solo lee estos orígenes; nunca cambia sus archivos ni sus listas. [Privacidad](#privacy) resume lo que lee cada uno.
-
-**Eliminar lo que dejó un origen.** *Eliminar lo guardado…* en cada tarjeta abre un cuadro de diálogo que muestra lo que BetterClipboard guardó de ese origen, una parte por fila: cuántos, de qué tamaño y los ejemplos más recientes (miniaturas para las capturas). Las partes de todos los días están marcadas; los elementos anclados y agrupados, y las listas de comandos o archivos que ocultaste, se conservan salvo que los marques. Cancelar es el botón predeterminado, así que <kbd>Enter</kbd> no elimina nada. Los archivos de la otra aplicación nunca se tocan (las capturas de ShareX se quedan en las carpetas de ShareX), y lo que eliminaste no se vuelve a importar en la siguiente puesta al día, mientras que las capturas, ejecuciones y prompts nuevos se registran mientras el interruptor esté activado (*Desactivar también “…”* del cuadro de diálogo lo desactiva primero). Para Claude Code y Codex, todo lo que el agente todavía tiene se vuelve a leer al momento mientras el interruptor esté activado.
+1. Usa tus aplicaciones como siempre: ShareX, Recortes, Notepad++, Win+R, PowerShell, Símbolo del sistema, Claude Code, Codex, Everything.
+2. Cada una que usas recibe una pestaña en el panel, con lo que guardó, ejecutó o envió.
+3. ¿No quieres alguna? Desactiva su interruptor en *Configuración › Integraciones*; *Eliminar lo guardado…* quita lo que se guardó (los archivos propios de la aplicación nunca se tocan).
 
 <p align="center">
   <img src="../images/prompts.png" width="417" alt="La pestaña Claude del panel: prompts enviados a Claude Code en el proyecto Acme, el más reciente primero, cada uno con cuándo se envió; uno se envió 2 veces. Encima, las pestañas están desplazadas hasta Archivos, Recortes, Ejecutar, Pwsh, Cmd, Claude y Codex.">
@@ -503,93 +328,19 @@ bclip list -f run -n 5                    # los últimos cinco comandos de Win+R
 bclip prompts migration -a claude         # ¿qué le pregunté a Claude Code sobre la migración?
 ```
 
-<a id="how-it-works"></a>
-## Cómo funciona
-
-- **El panel.** Se construye una sola vez y nunca se oculta entre usos: Windows lo mantiene fuera de la pantalla (encubierto) mientras sigue dibujado, y después de cada copia su lista se actualiza en segundo plano. Win+V mueve el panel ya terminado hasta tu cursor y lo pone en pantalla en un solo paso, sin fundido ni deslizamiento. En una máquina de prueba sin tarjeta gráfica, el panel estaba completo unos 0,1 s después de la tecla, frente a 0,6 s antes de este cambio.
-- **Inicio.** BetterClipboard se distribuye precompilado (ReadyToRun), así que nada de su código se compila mientras esperas. En una máquina de prueba sin tarjeta gráfica, la configuración se abría en 0,6 s en lugar de 1,2 s, y el primer Win+V después de iniciarse tardaba 0,09 s en lugar de 0,21 s.
-- **Memoria.** Poco después de que guardas el panel o cierras la configuración (nunca mientras alguno de los dos está en pantalla), BetterClipboard libera la memoria que ya no usa, pero conserva en memoria las páginas que necesita el panel: cuando las devolvía a Windows, un Win+V después de una pausa tenía que esperarlas, hasta medio segundo en una PC con poca memoria. Las imágenes se decodifican al tamaño con el que se dibujan, y una imagen decodificada a tamaño completo se suelta cuando se cierra el panel. La configuración deja atrás cachés que solo un proceso nuevo devuelve, así que unos segundos después de cerrarla, BetterClipboard inicia una copia nueva de sí mismo: la copia nueva toma los atajos y el icono de la bandeja antes de que la antigua termine, y lee cualquier copia hecha en el intervalo. En una máquina de prueba sin tarjeta gráfica necesitaba unos 53 MB de memoria privada en reposo después de iniciarse (87 MB en 0.2.10), y la columna *Memoria* del Administrador de tareas mostraba de 32 a 52 MB.
-- **Captura.** BetterClipboard escucha con `AddClipboardFormatListener`, la misma notificación de cambios que usa el servicio de historial del portapapeles propio de Windows (en Windows no existe una API del portapapeles «atómica que nunca se pierde nada»; cada consumidor lee el portapapeles justo después de que se le avisa del cambio). Lee cada cambio de inmediato en un hilo de alta prioridad.
-  - **Lo que se midió:** las copias separadas por 2 ms o más se capturan todas, y a 1 ms casi todas. Un programa que copia en un bucle cerrado sobrescribe sus copias intermedias antes de que nadie, Win+V incluido, pueda leerlas.
-  - **Lo que ocurre entonces:** BetterClipboard igualmente obtiene la última copia y lleva una cuenta exacta de las sobrescritas, que se muestra en Configuración › Fiabilidad de la captura.
-  - **Red de seguridad:** un vigilante vuelve a activar el agente de escucha si Windows deja de enviar avisos.
-- **Marcas de privacidad.** Las copias que las aplicaciones marcan como privadas (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, `Clipboard Viewer Ignore`, que usan los administradores de contraseñas) nunca se registran. Muchos administradores, sobre todo los basados en Electron, no ponen esas marcas. La lista de aplicaciones ignoradas los atrapa por el nombre del proceso que hizo la copia.
-- **Otros orígenes.** Cada pestaña de otra aplicación vigila su origen de la forma más barata que aún ve cada cambio:
-  - carpetas de capturas: un vigilante de carpeta;
-  - la lista de Win+R: una notificación de cambio del registro;
-  - los archivos de historial de los agentes: un lector que guarda un punto de control por archivo y lee solo los bytes agregados desde entonces. Un vigilante de carpeta solo no basta: Windows no informa de las escrituras en un archivo que otra aplicación mantiene abierto, así que una comprobación breve cada 5 segundos lo respalda;
-  - las pestañas sin guardar de Notepad++: un vigilante sobre su carpeta de copias de seguridad; una pestaña se lee solo cuando lleva un minuto sin cambios;
-  - los archivos abiertos en Notepad++: una notificación cuando cambia el título de su ventana, y cada 5 segundos una pregunta sobre cuántos documentos tiene abiertos; BetterClipboard pregunta cuáles solo cuando cambiaron el título o la cantidad;
-  - el archivo de historial de PowerShell y la lista de archivos abiertos de Everything: se leen solo cuando abres su pestaña;
-  - las ventanas del Símbolo del sistema: las lee un proceso auxiliar de corta duración, para que una ventana que se cierra durante la lectura nunca pueda arrastrar consigo a BetterClipboard.
-- **Olvidar para siempre.** Todo lo que se guardaría (copias en vivo, capturas, comandos de Win+R, comandos y prompts conservados, `bclip put`, la importación de Windows) se comprueba contra la lista de olvidados antes de escribir nada. El texto recibe su huella después de unificar los finales de línea y recortar los espacios de alrededor; las imágenes, por sus píxeles decodificados; las listas de archivos, por sus rutas. Mientras la lista está vacía, ni siquiera se calcula ningún hash. La lista vive en la base de datos cifrada, no en `settings.json`: el hash sin más de una contraseña corta podría adivinarse sin conexión.
-- **Almacenamiento.** Una base de datos SQLite, cifrada por completo con [SQLite3 Multiple Ciphers](https://github.com/utelle/SQLite3MultipleCiphers) (ChaCha20-Poly1305: cada página, el registro de escritura anticipada, el índice de texto completo, las miniaturas y el archivo de prompts). La búsqueda usa un índice de trigramas FTS5 sobre las páginas descifradas en memoria.
-- **La clave.** Una clave aleatoria de 256 bits, guardada solo sellada con DPAPI de Windows para tu cuenta, con entropía adicional derivada (HKDF-SHA256) del `MachineGuid` de esta PC y del SID de tu cuenta. El nombre de la carpeta del historial es un UUIDv5 calculado a partir del mismo vínculo. Resultado: el historial solo se abre para BetterClipboard, en esta instalación de Windows, con tu sesión iniciada. Protege los datos en reposo (discos robados, copias de seguridad, otras cuentas) pero, como cualquier aplicación basada en DPAPI, no contra malware que ya se ejecuta como tú. Un historial que ya no se puede descifrar (por ejemplo, después de reinstalar Windows) se aparta, nunca se elimina.
-- **Actualizaciones.** La comprobación lee la lista de versiones de GitHub y guarda una copia con su etiqueta de entidad, así que una lista sin cambios cuesta una respuesta «no modificado» al día. Una comprobación fallida se reintenta después de 1, 2, 4 … horas, y nunca antes de que termine un límite de frecuencia. Una actualización aprobada se descarga solo de las descargas de versiones de este repositorio, y su SHA-256 debe coincidir con el `SHA256SUMS.txt` de la versión y con el resumen que GitHub calculó al subirla. Un programa en ejecución no puede reemplazar su propia carpeta, así que la aplicación saca `install.ps1` del paquete comprobado y lo ejecuta con Windows PowerShell, sin ventana: comprueba el paquete una vez más, pide a BetterClipboard que se cierre (las copias en cola se guardan primero), intercambia la carpeta mediante cambios de nombre (un intercambio fallido devuelve la carpeta antigua a su lugar) y vuelve a iniciar la aplicación. Escribe su resultado en un archivo, que la aplicación lee en su siguiente inicio para decirte cómo fue. Solo se toca la carpeta de instalación. Una copia extraída del zip la actualiza en cambio el propio programa de la versión nueva, iniciado desde el paquete desempaquetado: pide a BetterClipboard que se cierre, aparta cambiándole el nombre cada archivo de la versión y copia el nuevo en su lugar (un archivo que no se puede reemplazar devuelve todos los archivos a como estaban), escribe el mismo archivo de resultado y vuelve a iniciar la aplicación desde la misma carpeta.
-- **Idiomas.** Cada idioma de la interfaz es un catálogo integrado en el programa, con su bandera, así que una sola compilación contiene todos los idiomas y a ninguna copia le puede faltar un archivo de idioma. Las cadenas se encuentran por su texto en inglés, las cantidades toman la forma que necesita cada idioma (las reglas de plurales de CLDR), y una cadena que le falta a una traducción se muestra en inglés; un idioma se ofrece cuando está traducido casi por completo. Cada cadena en inglés lleva una descripción para los traductores. Un idioma que se escribe de derecha a izquierda conserva el diseño de izquierda a derecha, y su texto se incrusta de derecha a izquierda para que cada oración se lea en su propio orden. Los registros y la salida de `bclip` siguen en inglés. Consulta [docs/localization.md](../localization.md).
-
-Los datos viven en `%LOCALAPPDATA%\BetterClipboard` (`stores\<id>\history.db` + `history.key`, `settings.json`, `logs\`, `updates\`) para cualquier forma de instalarlo, incluida la edición de Microsoft Store (si Windows no la deja escribir de verdad en esa carpeta, usa `%LOCALAPPDATA%\Packages\<su paquete>\LocalState\BetterClipboard`). Los registros nunca contienen contenido del portapapeles.
-
-La investigación detrás de todo esto (cómo está hecho Win+V: el servicio `cbdhsvc`, el panel `TextInputHost`, la tecla de acceso rápido del Explorador; por qué olvida, su formato en disco para lo anclado y las mediciones citadas arriba) está en [CLAUDE.md](../../CLAUDE.md).
-
 <a id="privacy"></a>
 ## Privacidad
 
-**BetterClipboard no envía nada sobre ti, tu PC o tu portapapeles a nadie.** No tiene telemetría ni cuenta. Usa la red solo en estos casos:
+**Tu portapapeles nunca sale de tu PC.** BetterClipboard no tiene telemetría ni cuenta, y no envía nada sobre ti, tu PC o tu portapapeles a nadie.
 
-- **La comprobación de actualizaciones, la única solicitud que hace por su cuenta.** Una vez al día (la primera vez, un minuto después de iniciarse), pide a GitHub la lista pública de versiones de este proyecto (`https://api.github.com/repos/Nucs/BetterClipboard/releases`), para que el botón de actualización pueda avisarte de una versión más nueva.
-  - **Lo que se envía:** una solicitud web normal, sin cuenta, cookie ni identificador. Como cualquier solicitud web, le muestra a GitHub tu dirección de red, e indica la aplicación y su versión (`BetterClipboard/0.2.6`). Nada más: ni contenido del portapapeles, ni nombres de archivo, ni configuración. La [declaración de privacidad](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) de GitHub explica lo que GitHub hace con las solicitudes.
-  - **Cómo desactivarla:** *Configuración › Actualizaciones › Buscar actualizaciones automáticamente*, o instala con `-NoUpdateCheck`: el instalador lo dice al terminar. Desactivada significa ninguna solicitud hasta que presiones *Comprobar ahora*.
-  - **Quién nunca comprueba por su cuenta:** una copia que actualiza un administrador de paquetes.
-- **Cuando lo pides:** *Comprobar ahora* pide a GitHub la lista de versiones. *Actualizar y reiniciar* descarga de GitHub la versión y su lista de sumas de comprobación. El instalador descarga la versión de GitHub. *Abrir vínculo*, los vínculos de las notas de la versión y los vínculos de *Configuración › Terceros* se abren en tu navegador.
+- **Una sola solicitud propia:** una vez al día pide a GitHub la lista pública de versiones de este proyecto (`https://api.github.com/repos/Nucs/BetterClipboard/releases`), indicando solo la versión de la aplicación ([declaración de privacidad de GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)). *Configuración › Actualizaciones*, o instalar con `-NoUpdateCheck`, la desactiva. La edición de Microsoft Store no hace ninguna.
+- **Todo lo demás es tu clic:** *Comprobar ahora*, *Actualizar y reiniciar*, el instalador, un vínculo que abres.
+- **Cifrado en reposo:** el historial solo se abre para tu cuenta, en esta PC.
+- **Fuera:** las copias marcadas como privadas, 46 administradores de contraseñas y todo aquello a lo que aplicas *Olvidar para siempre*.
+- **Lo que lee, cada cosa activada de forma predeterminada y con su propio interruptor en la configuración:** el historial propio del portapapeles de Windows, tus carpetas de capturas, Notepad++, la lista de Win+R, el historial de PowerShell y del Símbolo del sistema, Everything y los prompts que envías a Claude Code y Codex. Solo se leen, nunca se cambian.
+- **La línea de comandos está desactivada de forma predeterminada:** mientras *Línea de comandos (bclip)* está activada, los programas que se ejecutan como tú pueden leer el historial a través de ella.
 
 Aparte de la comprobación de actualizaciones, **este programa no transferirá ninguna información a otros sistemas en red a menos que lo solicite específicamente el usuario o la persona que lo instala o lo opera.**
-
-**La edición de Microsoft Store** no hace ninguna solicitud por su cuenta: no tiene comprobación de actualizaciones, porque la actualiza la tienda. No registra nada hasta que presionas *Empezar* en su ventana de bienvenida. No cambia ninguna configuración de Windows: a Win+V lo responde un hook de teclado mientras la aplicación se ejecuta, y se inicia con Windows mediante la lista de aplicaciones de inicio, donde puedes desactivarla. Su historial está en `%LOCALAPPDATA%\BetterClipboard`, la carpeta que usan todas las formas de instalarlo, y se queda ahí cuando la desinstalas (donde Windows no le deja escribir de verdad en esa carpeta, usa su propia carpeta de datos de aplicación, que Windows quita junto con la aplicación). Cuando reemplaza una copia del instalador, con tu visto bueno, desinstala esa copia y deja tu historial donde está; nada sale de tu PC.
-
-Lo que guarda se queda en tu PC, en el historial cifrado que se describe en [Cómo funciona](#how-it-works). Además del portapapeles, lee algunos otros lugares de tu PC, cada uno tras su propio interruptor en la configuración:
-
-| Origen | Lo que BetterClipboard hace con él | Predeterminado | Opción |
-|---|---|---|---|
-| El portapapeles | Guarda cada copia, salvo las que las aplicaciones marcan como privadas, las copias hechas por *Aplicaciones ignoradas* (los administradores de contraseñas, desde el principio) y las copias que solo tienen espacios, tabulaciones o líneas vacías | Activado | *Pausar la captura*, *Aplicaciones ignoradas* |
-| El historial del portapapeles propio de Windows | Importa en cada inicio lo que Win+V todavía recuerda, incluidos sus elementos anclados | Activado | *Importar desde Windows › Importar automáticamente cada vez que se inicie BetterClipboard* |
-| Las carpetas de capturas de ShareX | Guarda cada captura que guarda ShareX | Activado, mientras ShareX está instalado | *Capturas de ShareX* |
-| La carpeta Capturas de pantalla de Windows | Guarda cada captura que Recortes o Win+PrtScn guardan allí | Activado | *Recortes y Win+PrtScn* |
-| Los archivos de sesión y de copia de seguridad de Notepad++ | Guarda el texto de sus pestañas sin guardar, que se lee cuando una pestaña lleva un minuto sin cambios | Activado, mientras Notepad++ está instalado | *Pestañas sin guardar de Notepad++* |
-| Un Notepad++ en ejecución | Le pregunta qué archivos tiene abiertos (con sus mensajes para complementos) y guarda la ruta de cada archivo que abres | Activado, mientras Notepad++ se ejecuta | *Archivos abiertos en Notepad++* |
-| La lista de Win+R de Windows | Guarda cada comando que registra la lista | Activado | *Historial de Win+R* |
-| El archivo de historial de PowerShell | Muestra sus comandos en la pestaña Pwsh; guarda un comando solo cuando lo pegas, lo copias, lo anclas o lo agregas a un grupo | Activado | *Pestaña Pwsh (historial de PowerShell)* |
-| Las ventanas del Símbolo del sistema que abriste | Lee su historial de comandos cada 30 segundos y lo guarda, porque el Símbolo del sistema lo olvida al cerrarse la ventana | Activado | *Pestaña Cmd (historial de Símbolo del sistema)* |
-| voidtools Everything | Pregunta a Everything qué archivos abriste desde él cada vez que se carga la pestaña Everything; recuerda un archivo solo cuando haces algo con él (pegarlo, copiarlo, anclarlo, agruparlo u ocultarlo) | Activado, mientras Everything está instalado o en ejecución | *Everything* |
-| Claude Code y Codex | Guarda los prompts que les enviaste, leídos de sus propios archivos de historial | Activado | *Prompts de Claude Code*, *Prompts de Codex* |
-
-- **Nada privado en los registros:** registran lo que pasó (cantidades, versiones, errores), nunca lo que copiaste, ejecutaste, escribiste o enviaste. Siempre están en inglés.
-- **Las teclas que pulsas mientras pega:** desde tu Enter hasta que termina su Ctrl+V (una fracción de segundo), BetterClipboard las retiene y las escribe justo después del texto pegado, así ninguna llega como Ctrl+tecla. No se guardan; el registro solo las cuenta.
-- **Las imágenes temporales son archivos normales:** *Guardar en carpeta temporal y* escribe una imagen como un PNG corriente en `%TEMP%\BetterClipboard\Images`, fuera del historial cifrado, para que otras aplicaciones puedan abrirla. BetterClipboard elimina esas imágenes al iniciarse, cuando llevan 30 días sin usarse (*Configuración › Historial*).
-- **La línea de comandos está desactivada de forma predeterminada.** Mientras *Línea de comandos (bclip)* está activada, cualquier programa que se ejecute con tu usuario puede leer el historial a través de ella (consulta [Línea de comandos](#command-line-for-scripts-and-ai-agents)).
-- **Las funciones propias de Windows:** un elemento que pegas va al portapapeles como cualquier copia, así que el historial del portapapeles de Windows y su sincronización entre dispositivos (*Historial del Portapapeles en todos tus dispositivos*) lo tratan como los configuraste en Windows (la [declaración de privacidad](https://privacy.microsoft.com/privacystatement) de Microsoft cubre esas funciones).
-- **Al quitarlo:** desinstalar con `-RemoveData` elimina todo lo que BetterClipboard guardó, imágenes temporales incluidas. Desinstalar la edición de Microsoft Store conserva la carpeta del historial, como cualquier desinstalación sin `-RemoveData`: elimina `%LOCALAPPDATA%\BetterClipboard` para quitarlo (un historial en la carpeta propia de esa edición se va con la aplicación). Sus imágenes temporales se quedan en `%TEMP%\BetterClipboard` hasta que las elimines tú o la limpieza de archivos temporales de Windows. *Configuración › Borrar historial*, y *Eliminar lo guardado…* en la tarjeta de cada origen de *Configuración › Integraciones*, eliminan partes de él; ninguno de los dos toca los archivos propios de las otras aplicaciones.
-
-<a id="uninstall"></a>
-## Desinstalar
-
-*Configuración › Aplicaciones › Aplicaciones instaladas › BetterClipboard › Desinstalar*, o:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\BetterClipboard\install.ps1" -Uninstall
-```
-
-Tu historial se queda en `%LOCALAPPDATA%\BetterClipboard` salvo que agregues `-RemoveData`, que también elimina las imágenes que *Guardar en carpeta temporal y* dejó en `%TEMP%\BetterClipboard`; la edición de Microsoft Store también usa ese historial, y la desinstalación te avisa antes de que `-RemoveData` lo vacíe. Win+V, y cualquier otro atajo de Win+ que BetterClipboard liberó del Explorador, vuelve a Windows (agrega `-KeepWinVReleased` para mantenerlos liberados).
-
-Una copia para todos los usuarios: la misma entrada en *Aplicaciones instaladas* (pide derechos de administrador), o en PowerShell como administrador:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File "$env:ProgramFiles\BetterClipboard\install.ps1" -Uninstall -AllUsers
-```
-
-El historial de cada usuario se queda en su propio perfil.
-
-La edición de Microsoft Store: *Configuración › Aplicaciones › Aplicaciones instaladas › BetterClipboard › Desinstalar*. Su historial se queda en `%LOCALAPPDATA%\BetterClipboard`, como el de cualquier otra forma de instalarlo; elimina esa carpeta para quitarlo. Un historial en la carpeta propia de la edición (*Configuración › Carpeta de datos* dice cuál) se quita con ella.
 
 <a id="build-from-source"></a>
 ## Compilar desde el código fuente
@@ -619,23 +370,6 @@ pwsh tools/release/publish-dev.ps1 -Install    # la primera vez: la instala ya (
 El botón de actualización de una compilación de desarrollo siempre ofrece también la versión más reciente de GitHub, como camino de vuelta.
 Las versiones las compila [`.github/workflows/release.yml`](../../.github/workflows/release.yml) a partir de una etiqueta `v*`.
 Las traducciones viven en la propia compilación, un archivo por idioma: [docs/localization.md](../localization.md) explica cómo agregar uno o corregir una cadena.
-
-<a id="code-signing-policy"></a>
-## Política de firma de código
-
-**Todavía sin firmar.** Las versiones hasta ahora no están firmadas, así que Windows puede decir que el editor es desconocido cuando ejecutas una copia descargada. El instalador comprueba cada descarga con el `SHA256SUMS.txt` de la versión, y puedes hacer lo mismo a mano (consulta [Instalación](#install)). La firma está prevista a través de la [SignPath Foundation](https://signpath.org), que firma gratis proyectos de código abierto. Cuando se conceda, este párrafo dirá: *Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).*
-
-Las reglas que siguen las versiones firmadas:
-
-- **Solo se firman los archivos propios de este proyecto:** `BetterClipboard.exe`, `BetterClipboard.dll`, `BetterClipboard.Core.dll`, `BetterClipboard.Windows.dll`, `bclip.exe` y `bclip.dll`. Cada uno lo compila GitHub Actions ([`release.yml`](../../.github/workflows/release.yml)) a partir del commit etiquetado de este repositorio, nunca en la PC de un desarrollador, y lleva el nombre de producto `BetterClipboard` y la versión de la publicación.
-- **Los archivos de otros fabricantes nunca se firman con el certificado de este proyecto.** Los archivos de tiempo de ejecución de .NET y del Windows App SDK de Microsoft y CommunityToolkit.Mvvm vienen con las firmas propias de sus fabricantes. SQLite3 Multiple Ciphers, SQLitePCLRaw y ZstdSharp se distribuyen sin firmar, tal como los publican sus proyectos de código abierto. Todos están listados en [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md).
-- **Cada versión se aprueba a mano** antes de firmarse.
-- **Funciones del equipo:**
-  - Committers y revisores: [Eli Belash (@Nucs)](https://github.com/Nucs)
-  - Aprobadores: [Eli Belash (@Nucs)](https://github.com/Nucs)
-
-  Los cambios de cualquier otra persona llegan como pull requests, y un committer los revisa antes de fusionarlos.
-- **Política de privacidad:** [Privacidad](#privacy). En resumen: una vez al día el programa pide a GitHub la lista pública de sus versiones, lo que no envía nada sobre el usuario y se puede desactivar en la configuración o al instalar (`-NoUpdateCheck`). Aparte de eso, este programa no transferirá ninguna información a otros sistemas en red a menos que lo solicite específicamente el usuario o la persona que lo instala o lo opera. La misma sección enumera lo que el programa lee y guarda en tu PC.
 
 <a id="license"></a>
 ## Licencia

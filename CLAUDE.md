@@ -6214,14 +6214,16 @@ owner chose:
   tabs and the same items.
 - **The manual, 38 pages** in a left menu: every `##` section of the README is a page (13), its `###` subsections are
   child pages, and 7 guides exist only on the site. Search, light and dark, a link to the next page, and *Edit this
-  page*, which opens the README lines the page came from.
+  page*, which opens the README lines the page came from. Since the README was shortened (2026-12-05, below): 32 pages,
+  18 from the README (9 sections, 9 subsections) and 14 guides.
 - **For AI tools:** `llms.txt` (every page with a line on it, in menu order), `llms-full.txt` (the whole manual in one
   file), `robots.txt`, and docfx's `sitemap.xml`.
 - English only, as the owner asked; the home page links the translated READMEs.
 
 **Pieces** (the generated ones are git-ignored):
 - `docs/website-src/`: `docfx.json`, `toc.yml` (the navbar), `index.md` (the home page, hand-written HTML), `build.ps1`,
-  `scripts/generate_pages.py`, `scripts/generate_llms_txt.py`, `guides/` (7), `images/` (the home page's two photos),
+  `scripts/generate_pages.py`, `scripts/generate_llms_txt.py`, `guides/` (7; 14 since 2026-12-05), `images/` (the home
+  page's two photos),
   and `templates/betterclipboard/public/main.css` and `main.js` (an overlay on docfx's modern template).
 - `.config/dotnet-tools.json`: docfx **2.81.0** as a local .NET tool, so CI and every PC build with the same docfx. It is
   the first docfx line that runs on .NET 10 by itself; this PC's global docfx (2.78.4) was left as it was.
@@ -6263,6 +6265,21 @@ Python with nothing hard-coded: the pages, titles and descriptions come from the
   32-bit process, where `%ProgramFiles%` names `Program Files (x86)`. The installer itself uses the 64-bit folder
   (`Get-ProgramFilesFolder`).
 
+**The README shortened (2026-12-05, §4).** Seven sections left the README and became guides of the same name, so their
+pages kept their addresses, with their text as it was: *Taking over Win+V* (after *Use*, *Choosing shortcuts* under it),
+*Text previews*, *Pictures and their files* and *Groups* (under *Use*, after *Tabs*), *How it works* (after *Command
+line*) and *Uninstall* (after *Privacy*). Five sections went without a page (*For every user of a PC*, *Search*, *Image
+previews*, *Paths in the Files tab*, *Forget forever*) and so did *Code signing policy*; the guides' links to two of them
+now point at *The PowerShell installer*'s options and at nothing (the signing policy), and *Ways to install* and *The
+portable zip* say "not code-signed" without the "yet" that promised it (§3.3). The home page's *Search* card became
+*Groups*.
+- **The README links the moved pages by their published address** (`https://nucs.github.io/BetterClipboard/docs/
+  <slug>.html`): GitHub shows the README without the site. `generate_pages.py` (`SITE_PAGES_URL`, `site_page_target`)
+  turns such an address into the page's own `<slug>.md` on the site, and a slug no page has is a problem like a broken
+  link, so a typo fails the build instead of shipping a 404.
+- Verified: `build.ps1 -Strict` 0 warnings (32 pages); the seven pages at their old addresses, the five removed ones
+  absent; every README anchor a released tag's notes link still exists (§4).
+
 **The look.**
 - The app icon's gradient (indigo `#6366F1`, violet `#8B5CF6`, fuchsia `#D946EF`: `tools/make_icon.py`'s stops) as
   Bootstrap's primary and link colors, in light and dark. The app icon is the logo and the favicon, copied from
@@ -6297,7 +6314,8 @@ of the same pull request, never a run of main.
 
 **Limits / not built:**
 - English only, and no API reference (both the owner's choice).
-- Renaming a README heading changes its page's address: links to the old one break (no redirects).
+- Renaming a README heading changes its page's address: links to the old one break (no redirects). A section that
+  leaves the README keeps its address only as a guide of the same name (2026-12-05, above).
 - The photos show the panel of 2026-11-15: retake them like §3.4 when it changes visibly.
 - No test sees a guide drift from the code: a change to `install.ps1`'s options, the Chocolatey package or the app's
   switches needs its guide changed too (§4).
@@ -9486,8 +9504,8 @@ phrase by phrase.
 
 **Limits / not built:**
 - The README describes none of it (the owner's rule since 2026-11-20): the would-be lines are the *Features* bullet on
-  groups (192 icons in sections, a search by name and search words) and the groups paragraph under *Use*, in all five
-  languages.
+  groups (192 icons in sections, a search by name and search words), in all five languages, and the docs site's
+  *Groups* page (`docs/website-src/guides/groups.md`, where the README's groups section went on 2026-12-05, §4).
 - The picker builds its 192 buttons at every opening: 0.32–0.51 s on the GPU-less test desktop, the session's first opening
   over a second.
 - The names and search words in Chinese, Russian, Spanish and Hebrew are Claude's, not reviewed by a native speaker.
@@ -10330,7 +10348,8 @@ this PC (§4):
   since: the All tab with the groups column (692×947).
 - `docs/images/prompts.png`, under *Tabs for other apps*: the Claude tab, the strip scrolled to the other apps' tabs
   (626×947).
-- `docs/images/settings.png`, after the Settings list under *Use*: the top of Settings (1388×1307).
+- `docs/images/settings.png`, after the Settings list under *Use*: the top of Settings (1388×1307). Shown nowhere since
+  2026-12-05: the shortened README's Settings list is a fold without a picture (§4).
 - `docs/images/update.png`, under *Updates* (new 2026-10-09): the update dialog under the highlighted update button,
   on the wallpaper (960×1033).
 
@@ -11407,8 +11426,12 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
     asked to "reduce duplicates", so each feature has one bullet and no bullet repeats another. Since the restyle of
     2026-11-15 (below) each bullet is one or two lines that name the feature and link the section with its details,
     and the list stays tight: one item with a second paragraph (a blank line inside the list) makes GitHub space
-    every item apart;
-  - a new tab: the *Use › Tabs* table, plus a subsection under *Tabs for other apps*. Since 2026-11-20 (the owner:
+    every item apart. Since the README was shortened (2026-12-05, below) a feature whose details outgrow its bullet
+    gets a page of its own on the docs site (`docs/website-src/guides/<slug>.md`, §2.51), and its bullet links that
+    page by its published address, `https://nucs.github.io/BetterClipboard/docs/<slug>.html` (the docs build checks
+    that such a page exists); the README gets no section for it;
+  - a new tab: the *Use › Tabs* table, plus a subsection under *Tabs for other apps*, and another program's name in
+    that section's first step (the list of apps). Since 2026-11-20 (the owner:
     "hyperlinked to its section, in there it has link to official project/website") a tab of another program has
     its name in the table's Tab column linked to that subsection (`[Everything](#everything)`; tabs that share a
     subsection share its anchor, Pwsh and Cmd, Claude and Codex). The subsection links the program's own site at
@@ -11416,17 +11439,28 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
     (Snipping Tool, the Run dialog, Command Prompt) get the subsection link only. The translations link the same
     anchors (`check-translations.py` compares link targets), and the Hebrew one keeps a trailing sign's mark after
     the link: `[Notepad++](#notepad)&lrm;`;
-  - a new key or gesture: the keys table under *Use*;
-  - a new menu entry: the keys table's menu row;
+  - a new key or gesture: the five-row key table under *Use* only for the panel's everyday keys, else the *Every key*
+    fold under it;
+  - a new menu entry: the *Every key* fold's menu row;
   - a new `bclip` command or filter: the *Command line* table;
-  - a new Settings section: the Settings list under *Use*.
+  - a new Settings section: the *Settings* fold under *Use*, one bullet per section of Settings.
+  - **Since 2026-11-20 the owner decides when a feature reaches the README** ("Undo any README changes", §2.58): name
+    the lines a feature would get in the reply, and write them only when asked. A correction of a fact the README gets
+    wrong is the owner's call too ("Leave the README alone", §2.38).
 
-  Keep the anchors other files link to: `#privacy` (the nuspec, `docs/code-signing.md`) and `#readme`. Until 2026-12-05
+  Keep the anchors other files link to: `#privacy` (the nuspec, `docs/code-signing.md`), `#readme`, and every anchor the
+  released notes link (`#use`, `#updates`, `#notepad`, `#microsoft-store-edition`, `#text-previews`,
+  `#pictures-and-their-files`, `#groups`, `#how-it-works`, `#choosing-shortcuts`, `#for-every-user-of-a-pc`: checked
+  2026-12-05 with `git tag -l --format='%(contents)'`). The sections that moved to the docs site keep theirs as an inline
+  `<a id="…"></a>` at the start of the Features bullet that links their page, and `#for-every-user-of-a-pc` sits at the
+  start of *Install*'s first line, so an old link still lands on the right line. Until 2026-12-05
   `#code-signing-policy` was one too (release.yml's footer, the nuspec, `docs/code-signing.md`); none of them links it
-  since signing was paused (§3.3). README.md's pictures: the hero animation `docs/images/hero.gif` and the
+  since signing was paused (§3.3), and the released pages' footers now open the top of the README. README.md's
+  pictures: the hero animation `docs/images/hero.gif` and the
   gallery under *Features* (`docs/images/gallery/`), both of 0.2.11 with the owner's screened demo data (2026-11-15,
-  §3.4), and three photos of `7d7df8d` with invented demo data (2026-10-09): `prompts.png`, `settings.png` and
-  `update.png`. The translations show the same pictures (since 2026-11-20). All come from claude-desktops Windows
+  §3.4), and two photos of `7d7df8d` with invented demo data (2026-10-09): `prompts.png` and `update.png`.
+  `settings.png` is shown nowhere since 2026-12-05 (the Settings list became a fold without a picture); the file stays
+  for §3.4. The translations show the same pictures (since 2026-11-20). All come from claude-desktops Windows
   desktops, never the user's screen.
   When a change makes one of them wrong, retake it the same way (§3.4).
   The title carries the app icon, `src/BetterClipboard.App/Assets/AppIcon.png` (256 px, from `tools/make_icon.py`; the
@@ -11464,6 +11498,25 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
       quote that shows `[!IMPORTANT]` as text (found 2026-11-20 on the Hebrew README, below; `check-translations.py`
       catches it in the translations);
     - no heading changed, so every anchor and every page of the docs site stayed.
+  - **The shortening of 2026-12-05** (the owner: "I feel like the README is good but bloated, show me 4 options for
+    every section where 1 is the current. use design review", then "The alternatives you have given me are shit, add 3
+    more complete redos": options 5 Showcase, 6 Walkthrough and 7 Q&A for every section; two review rounds, the second
+    finished with "Write the README with these picks"). 981 lines became 465:
+    - **kept as they were** (option 1, word for word): the top, *Features* (only its links changed: those to the moved
+      sections go to the docs site, those to the removed ones went), *Microsoft Store edition*, the six subsections
+      under *Tabs for other apps*, *Command line*, *Build from source* and *License*;
+    - **rewritten:** *Install* (one line of requirements, three ways, the *Advanced install* fold with every option in
+      one table, and a line to every other way on the docs site), *Updates* (two paragraphs and the photo), *Use* (two
+      sentences, a five-row key table, and the *Every key* and *Settings* folds), *Tabs* (one table and a paragraph),
+      *Tabs for other apps* (three steps and the photo) and *Privacy* (a headline, six bullets, the standard sentence);
+    - **moved to the docs site** at their old addresses, as guides (§2.51): *Taking over Win+V*, *Choosing shortcuts*,
+      *Text previews*, *Pictures and their files*, *Groups*, *How it works* and *Uninstall*, their text as it was;
+    - **gone, with no page:** *For every user of a PC* (its options are rows of *Install*'s table), *Search*, *Image
+      previews*, *Paths in the Files tab*, *Forget forever*, and *Code signing policy* (§3.3: signing paused);
+    - the translations followed the same day: the kept sections byte for byte, *Features* and *Install* edited in place
+      (each edit asserted to hit exactly once), the rewritten sections translated with the app's catalog words, by
+      `assemble_tr.py` in session ed376b2c's scratchpad (`readme-apply/`, with one data file per language);
+    - facts the kept text has wrong stayed, the owner's call (§6).
 - **The docs site is cut from README.md** (§2.51). Each `##` heading is a page and each `###` a child page, named by its
   GitHub anchor, so renaming a heading renames its page and changes its address.
   - A README link to a heading that is gone, or to a file that does not exist, fails `build.ps1 -Strict`, and with it the
@@ -11471,6 +11524,10 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
     or newer).
   - Content only the site has goes into `docs/website-src/guides/` (front matter `parent`, `after`). Never edit
     `docs/website-src/docs/`: every build rewrites it.
+  - A section that leaves the README keeps its address when it becomes a guide of the same name (seven did on
+    2026-12-05). The README links such a page by its published address,
+    `https://nucs.github.io/BetterClipboard/docs/<slug>.html`, because GitHub shows the README without the site; the
+    generator turns that address into the page's own link and fails when no page has the slug.
   - The guides repeat facts from `install.ps1`, the Chocolatey package and the app's command-line switches: a change
     there updates the guide in the same commit.
   - The site is English only for now (the owner: "We only do one language first"); the translated READMEs stay on GitHub.
@@ -11536,7 +11593,10 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
   itself, not a translated value handed over in a variable.
 - **A README change goes into its translations** (`docs/translations/*.md`, §2.37), in the same commit when the
   wording is clear. The translations say at their top that the English README prevails, and they keep the English
-  section ids as explicit `<a id=…>` anchors, so `#privacy` and `#code-signing-policy` work in every language.
+  section ids as explicit `<a id=…>` anchors, so `#privacy` works in every language (and `#code-signing-policy` did
+  until 2026-12-05). The inline anchors of the sections that moved to the docs site (§4's README rules above) sit at the
+  start of the same Features bullets in every translation, and the links to the site's pages say the page is in
+  English ("，英文", ", на английском", ", en inglés", ", באנגלית").
   - **A merge brings main's README changes in English only.** The Chinese README was written on a branch; three
     commits made on `main` meanwhile changed only the English one, and two of them (dev builds `83c0e5a`, the tab
     menu `3cbefdc` + `7dce6ca`) stayed missing in Chinese from 2026-11-08 until `2d5371b` (2026-11-13). After merging
@@ -11553,6 +11613,10 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
     draws it as a plain quote (since 2026-11-20; the rendering in README mode draws no box at all, so it cannot tell).
     - Until 2026-11-20 it saw neither keys, alerts nor folds: after the restyle it reported 12 differences per
       translation, but none for the missing *Updates* fold or the 134 keys still written as code.
+    - **A paragraph is a run of lines, and a line that starts with `<` ends the run** (as one starting with `|`, `>`
+      or two spaces does). So an English paragraph wrapped right before a `<kbd>` counts as two, and every translation
+      that keeps it as one is reported short (found 2026-12-05 on *Use*'s first paragraph). Wrap the English so no
+      line starts with `<`; a translation's own wrapping is free.
     - It asks with gh's stored sign-in (`gh auth token`, with `GH_TOKEN`/`GITHUB_TOKEN` hidden), else anonymously:
       60 requests an hour per address, which a few runs used up on 2026-11-13 (HTTP 403 "rate limit exceeded").
     - A README.md that holds another session's unstaged text makes every translation differ (on 2026-11-13 the AI
@@ -11588,8 +11652,9 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
       left to right (measured 2026-11-20 on GitHub's own HTML of the page, `gh api -H "Accept:
       application/vnd.github.html" repos/…/contents/<file>`: 3 loose lists, all left to right). Keep a list tight where
       the structure allows: the *Install* list has no blank lines around its code block (a fenced block may follow a
-      line of text directly). The ShareX *Where it looks* list and the *Code signing policy* list cannot be tight: a
-      paragraph follows a nested list there (§6).
+      line of text directly). The ShareX *Where it looks* list cannot be tight: a paragraph follows a nested list there
+      (§6). (The *Code signing policy* list could not either; it went with its section on 2026-12-05, and every list
+      the shortening wrote is tight: one loose list in the Hebrew README, measured through GitHub's renderer.)
 
     `check-translations.py` checks all of these but the loose lists (the entities rule in every translation, not only
     the Hebrew one). The page was also drawn
@@ -12158,6 +12223,7 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
 
 | Feature | How | Result |
 |---|---|---|
+| **The README shortened, and its translations rebuilt** (2026-12-05, §4, §2.51; the owner: "I feel like the README is good but bloated, show me 4 options for every section where 1 is the current. use design review", then three more complete redos, two review rounds, and "Write the README with these picks"). README.md 981 → 465 lines; the translations rebuilt by `assemble_tr.py` (kept sections byte for byte, *Features* and *Install* edited in place with every edit asserted, the rewritten sections translated): zh-CN 645 → 377, ru 643 → 377, es 643 → 377, he 653 → 387. **`check-translations.py`** offline and with GitHub's rendering (the Hebrew blocks' directions included): all four `ok`; before the English *Use* paragraph was rewrapped, every translation was reported one paragraph short (a wrapped line starting with `<kbd>`, §4). **Hebrew drawn** (the new sections through GitHub's `/markdown` HTML with the `dir="auto"` github.com adds, github-markdown-css 5.8.1, a headless Chrome with a throw-away profile; scratch `render_he.py`): key combinations left to right, every parenthesis mirrored as Hebrew needs, `Notepad++` whole, the tables' `·`-separated keys one left-to-right run like the kept *Command line* table's. **Loose lists** through GitHub's renderer (scratch `loose_lists.py`): Hebrew 1 (ShareX's, as before), English 2. **Links into the README** (scratch `anchor_refs.py`, every tracked file): 16 references to anchors that are gone, all the signing pause's leftovers (test sample data, the released 0.2.12 and 0.2.13 Chinese notes) or GitHub's own `#readme`; every anchor the released tags' notes link still exists. **Docs site** `build.ps1 -Strict`: 0 warnings, 32 pages and the home page; the seven moved sections' pages at their old addresses, the five removed ones absent. | scratch scripts in session ed376b2c's scratchpad (`readme-apply/`), `check-translations.py`, `build.ps1 -Strict` | ✅ Not run: CI and Docs on the pushed commit (below, once pushed), a native speaker's read of the new sentences |
 | **Group icons, live on the commit's code** (2026-12-05, §2.81; after the rebase onto `949ee0f`, FUZZ's length rule and the new search ranking). A claude-desktops Windows 11 desktop on the worker (`bc-icons2`, 1600×900; deleted afterwards with its persist folder, the worker's gateway checked up), a package of the change (`0.2.14-qa.icons4`) installed with its own `install.ps1 -Package`, Notepad in front and the panel leaving the keyboard with it. The groups column's "+" opened the picker with its search box focused ("The panel took the keyboard: the icon picker's search box."). Read through UI Automation: "ca" listed 23 icons, the names that start with it first and shorter first (Car, Calls, Camera, Calendar, Video calls), then icons whose search words start with it, and nothing that holds "ca" only inside a word; "book": Books, Address book, Reading, Library, PDFs, Schedule, Links, Laptop; "money": Payments, Bank, Vault; "termnal": Terminal alone, with the ring. Enter made a group named Terminal and gave the keyboard back to the panel's search box. The app's log: 0 WRN/ERR; the first summon 19 ms | claude-desktops MCP tools (`press_keys`, `type_text`, `click`, screenshots, `run_command`); guest scripts `setup.ps1` and `ui.ps1` (session a4b39828's scratchpad, `icons/guest/`) | ✅ |
 | Group icons, tests, mutations and cost (2026-12-05, §2.81): Core 75 new cases (the §2.1 row). Mutations, each built and its classes run (`mutate_search.py`, `mutate_grid.py`; the sources written back and touched, then built and run again: 0 failed): 14 of 14 caught in the search and the matcher — no word-start tie with whole words, search words weighing like names, no short-search rule, short searches ignoring it, no CJK exemption, no English name or English words in another language, no name-length tie-break, alternates dropped, no phrase by phrase, an inside match taken for a word's start, no hump starts, "W" ignored, one word of the search enough — and 8 of 8 in the grids' arithmetic (no clamp into a shorter row or the next grid, empty grids not passed over going down or up, Up landing in the previous grid's first row, Up losing the column, staying at the top instead of leaving, a negative size accepted). The 64 icons of before all kept with their names, Star and Heart first (`old_vs_new.py`). Cost of `GroupIconSearch.Find` over the whole catalog, 2,000 calls each after a warm-up (`bench/bench.cs`): English medians 0.12–0.30 ms ("s", 99 icons, the slowest), p95 at most 0.66 ms; Russian, where every icon is matched in both languages, medians 0.43–0.93 ms, p95 up to 1.51 ms. The whole suite on `949ee0f` plus the change: 3,831 = 3,822 passed + 9 opt-in skipped, 0 failed (Core 3,115, Windows 716); on `4cd34f2` plus the change (the commit's tree): 3,821 passed + 9 skipped + 1 failed, `ClipboardCaptureTests.QuickSuccessiveCopies_AreAllCaptured` (24 of 25 copies, 1 superseded; alone 1 of 3 at 38 % processor load), §6's load-dependent timing test, in code this change does not touch. The 0.2.14 notes' new paragraph and its Chinese: `release_notes.py check` "zh-Hans: translated from these notes", GitHub's renderer every lead-in bold; the Store's What's new 1,461 of 1,500 characters (en-us) and 727 (zh-hans). The documentation checker 0 gaps and no raw invisible or private-use character in the changed files; `catalog.py check` 0 missing and 0 to review in every language | the test executables, `dotnet test --solution`, scratch scripts in session a4b39828's scratchpad (`icons/`) | ✅ |
 | **Group icons, live before the rebase** (2026-12-05, §2.81; the first build, on `241de2d`, before FUZZ's length rule and with the first search ranking, since replaced). A claude-desktops Windows 11 desktop on the worker (`bc-icons`, deleted afterwards with its persist folder), packages `0.2.14-qa.icons1` to `icons3` installed over each other. The picker opened in 0.32–0.51 s (the session's first over a second). Found by name, by a typo, by a search word; "zzqx" showed "No icon matches “zzqx”."; Enter and Space picked; Esc emptied the search, then closed the picker; Enter in a new group's name box moved to the search box; Tab from the search box went to the icons (one stop), the name box and the search box again, and Shift+Tab the other way round; the dark theme. *Change icon…* opened with the group's icon scrolled into view and highlighted, and the change kept the group's name. In Russian, Chinese and Hebrew the sections, names and search words, and "rjat" (the Russian "кофе" typed on an English layout) found Кофе. In the mode that leaves the keyboard with the app, the picker took the keyboard from Notepad and nothing typed reached Notepad. Down from Star walked the first column through every section to Vault and Up all the way back; a walk down from Reviews kept its column, and from Garden it went to Puzzles, the last icon of a shorter row; with "s", Down went Star, Support, Tag and Up back to the search box. **Found and fixed:** the picker moved down the screen at every key (an area that shrank with the results: now a fixed 380 DIPs, icons2); Down scrolled the area instead of moving into the icons (icons1); Up from the first row of a section jumped to the search box past every row scrolled out above (WinUI's own navigation weighs only what is in view: `IconGridNavigation`, icons3). The app's log: 159 lines, 0 WRN/ERR | claude-desktops MCP tools; guest scripts `setup.ps1`, `ui.ps1`, `walk.ps1`, `timeopen.ps1`, `lang.ps1` (session a4b39828's scratchpad, `icons/guest/`) | ✅ on the first ranking; the commit's ranking: the row above |
@@ -12474,8 +12540,8 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
 
 - **Group icons** (2026-12-05, §2.81), next steps:
   - the README, when the owner asks: the *Features* bullet on groups (192 icons in eight sections, a search by name and
-    search words, typos forgiven) and the groups paragraph under *Use* (the picker's keys: Enter, the arrow keys, Esc), in
-    all five languages;
+    search words, typos forgiven), in all five languages, and the docs site's *Groups* page (the picker's keys: Enter,
+    the arrow keys, Esc), where the README's groups section went on 2026-12-05 (§4);
   - a native review of the icons' names and search words in Chinese, Russian, Spanish and Hebrew (issues #4 and #5 ask for
     Russian and Spanish reviews already);
   - build the picker's buttons once per panel and keep them, instead of at every opening (0.32–0.51 s on the GPU-less test
@@ -12736,10 +12802,21 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
   - redirects for renamed README headings, so old page addresses keep working.
 - ~~**The translated READMEs follow the restyle of 2026-11-15** and the short *Install* of 2026-11-16, and their
   *Privacy* paragraph on the Store edition~~: done 2026-11-20 on `release/0.2.12` (§5).
-- **Two loose lists in the Hebrew README lay out left to right on GitHub** (bullets on the left; their text still reads
-  right to left, §4): ShareX's *Where it looks* list and the *Code signing policy* list, whose items hold a paragraph
-  after a nested list, which Markdown writes only as a loose list. A list written as raw HTML (`<ul>` with no `dir`)
-  would follow the page's `<div dir="rtl">`, at the cost of the checker's comparison of list items; not done.
+- **A loose list in the Hebrew README lays out left to right on GitHub** (bullets on the left; its text still reads
+  right to left, §4): ShareX's *Where it looks* list, whose items hold a paragraph after a nested list, which Markdown
+  writes only as a loose list. (Until 2026-12-05 the *Code signing policy* list did too; it went with its section.) A
+  list written as raw HTML (`<ul>` with no `dir`) would follow the page's `<div dir="rtl">`, at the cost of the
+  checker's comparison of list items; not done.
+- **Facts the README's kept text has wrong** (the shortening of 2026-12-05 kept the owner's option-1 sections word for
+  word, §4; changed only on the owner's word, in all five READMEs): *Features* says "10,000 items of up to 64 MB each by
+  default" (no item limit and a 16 GB budget since §2.60); the tagline's "searches instantly" and the bullet "Instant
+  search" (the search waits 0.4 s, §2.76; the bullet names no FUZZ, §2.78, which only the *Every key* fold
+  mentions); *ShareX screenshots* and *Snipping Tool and Win+PrtScn* say a catch-up
+  imports "up to the 100 newest" (every one by default since §2.62); the *Text previews* guide (moved to the docs site
+  as it was) names *Settings › Shortcut › Lines per card*, which is under *Settings › Panel* since §2.65. Older §6
+  entries that name README lines (*Search*, *Text previews*, the keys table, the Settings list) describe the layout
+  before the shortening: such lines now go into a Features bullet, the *Every key* or *Settings* fold under *Use*, or
+  a guide on the docs site.
 - **Left from the hunt for bugs like the reviving pin** (2026-11-14, §5):
   - Windows' own clipboard history service (`cbdhsvc`) still competes for the clipboard. Copies it holds are now read late
     (logged with the wait and the holder) instead of lost. Turning Windows' history off would end the contention, but

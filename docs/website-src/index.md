@@ -51,7 +51,7 @@ _disableContribution: true
       <a class="bc-card" href="docs/ways-to-install.md"><span>Install</span><strong>Every way to install</strong><p>The one-line installer, the portable zip, for every user, Intune and RMM tools, Chocolatey and the Microsoft Store edition.</p></a>
       <a class="bc-card" href="docs/use.md"><span>Use</span><strong>The panel</strong><p>Keys, tabs, search, previews, pins and groups.</p></a>
       <a class="bc-card" href="docs/tabs-for-other-apps.md"><span>Sources</span><strong>Tabs for other apps</strong><p>ShareX, Snipping Tool, Notepad++, Win+R, PowerShell, Command Prompt, Everything, Claude Code and Codex.</p></a>
-      <a class="bc-card" href="docs/search.md"><span>Find</span><strong>Search</strong><p>Any language, with match case, whole word and regular expressions.</p></a>
+      <a class="bc-card" href="docs/groups.md"><span>Organize</span><strong>Groups</strong><p>Gather what you reuse in groups with your own icons, kept like pinned items.</p></a>
       <a class="bc-card" href="docs/taking-over-winv.md"><span>Shortcuts</span><strong>Taking over Win+V</strong><p>Released from Explorer or answered by a keyboard hook, or any shortcuts you choose.</p></a>
       <a class="bc-card" href="docs/command-line-for-scripts-and-ai-agents.md"><span>Scripts &amp; agents</span><strong>bclip</strong><p>List, search, grep and wait for copies, with JSON output.</p></a>
       <a class="bc-card" href="docs/privacy.md"><span>Trust</span><strong>Privacy</strong><p>What it reads, what it keeps, and the one request it makes by itself.</p></a>
