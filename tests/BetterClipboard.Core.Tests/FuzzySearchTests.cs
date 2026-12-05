@@ -396,6 +396,61 @@ public sealed class FuzzyMatcherTests
     }
 
     /// <summary>
+    /// The cases of <see cref="StartsWords_WordAndHumpStarts"/>: a search, a text, whether "W" is on, and whether every word
+    /// of the search starts a word or a camel hump of the text. Kept here, not in <c>InlineData</c> rows, so each case can
+    /// say what it shows (CLAUDE.md §4).
+    /// </summary>
+    public static TheoryData<string, string, bool, bool> StartsWordsCases => new()
+    {
+        { "book", "Books", false, true },          // a word's start
+        { "book", "Address book", false, true },   // a whole word
+        { "ook", "Books", false, false },          // inside a word
+        { "user", "GetUserById", false, true },    // a camel hump's start
+        { "ser", "GetUserById", false, false },    // inside a hump
+        { "cs", "file.cs", false, true },          // after punctuation
+        { "cafe", "Café au lait", false, true },   // folded
+        { "termnal", "Terminal", false, false },   // a typo is no start
+        { "bo ad", "Address book", false, true },  // every word, in any order
+        { "bo xy", "Address book", false, false }, // one word missing
+        { "book", "Books", true, false },          // "W": only whole words
+        { "book", "Address book", true, true },    // "W": a whole word
+    };
+
+    /// <summary>
+    /// Whether every word starts a word or a camel hump of a text, as typed, whatever the lengths (the group icon picker's
+    /// question, CLAUDE.md §2.81): with "W" only whole words; inside matches and typos never count.
+    /// </summary>
+    /// <param name="search">What is typed.</param>
+    /// <param name="text">The text.</param>
+    /// <param name="wholeWord">Whether "W" is on.</param>
+    /// <param name="expected">Whether every word of the search starts a word of the text.</param>
+    [Theory]
+    [MemberData(nameof(StartsWordsCases))]
+    public void StartsWords_WordAndHumpStarts(string search, string text, bool wholeWord, bool expected) =>
+        Assert.Equal(expected, FuzzyMatcher.Create(search, wholeWord, null)!.StartsWords(text));
+
+    /// <summary>
+    /// Why the picker asks <see cref="FuzzyMatcher.StartsWords"/>: with the length terms a word's start in a long word scores
+    /// below a match inside a short one, so no quality tells the two apart; the wrong-layout alternates are not asked, and an
+    /// empty text starts nothing.
+    /// </summary>
+    [Fact]
+    public void StartsWords_NotFromTheQuality()
+    {
+        var test = FuzzyMatcher.Create("test", wholeWord: false, null)!;
+        Assert.True(test.Quality("testamentary") < test.Quality("contest"));
+        Assert.True(test.StartsWords("testamentary"));
+        Assert.False(test.StartsWords("contest"));
+
+        var hebrew = FuzzyMatcher.Create("akuo", wholeWord: false, ["שלום"])!;
+        Assert.True(hebrew.Quality("שלום") > 0);
+        Assert.False(hebrew.StartsWords("שלום"));
+
+        Assert.False(test.StartsWords(null));
+        Assert.False(test.StartsWords(string.Empty));
+    }
+
+    /// <summary>
     /// The search box's toggle reaches the matcher through <see cref="SearchMatcher"/>: case and the pattern toggle are
     /// ignored with FUZZ, and <see cref="SearchMatcher.Quality"/> is 1 or 0 without it.
     /// </summary>

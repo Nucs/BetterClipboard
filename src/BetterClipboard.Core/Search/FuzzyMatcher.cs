@@ -257,6 +257,37 @@ internal sealed class FuzzyMatcher
     }
 
     /// <summary>
+    /// Whether every word of the search is found in a text as typed (folded), at the start of a word or of a camel hump: the
+    /// as-typed levels down to <see cref="WordStartQuality"/>, whatever the lengths. The group icon picker asks it (CLAUDE.md
+    /// §2.81): its short searches count only such matches, and a name that starts with the search ranks there as a whole
+    /// word. A quality alone no longer tells: since the length terms (see the class remarks) a word's start in a long word
+    /// scores below a match inside a short one.
+    /// </summary>
+    /// <param name="text">The text; <see langword="null"/> or empty never matches.</param>
+    /// <returns>
+    /// <see langword="true"/> when every word of the search starts a word or a camel hump of the text (with "W", only a whole
+    /// word counts); the wrong-layout alternates are not asked.
+    /// </returns>
+    internal bool StartsWords(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        using var folded = FuzzyText.Fold(text);
+        foreach (var word in words)
+        {
+            if (!StartsAWord(word, folded))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// How close two lengths are (see the class remarks): the shorter over the longer, 1 when they are equal, near 0 when one
     /// is many times the other.
     /// </summary>
@@ -517,6 +548,47 @@ internal sealed class FuzzyMatcher
         }
 
         return best;
+    }
+
+    /// <summary>
+    /// Whether one word occurs in a text as typed at a word's or a camel hump's start (<see cref="StartsWords"/>): the same
+    /// occurrences and edges <see cref="AsTyped"/> weighs, without the lengths.
+    /// </summary>
+    /// <param name="word">The word.</param>
+    /// <param name="text">The folded text.</param>
+    /// <returns><see langword="true"/> when an occurrence reaches <see cref="WordStartQuality"/> or better.</returns>
+    private bool StartsAWord(Word word, FuzzyText text)
+    {
+        if ((word.Mask & text.Mask) != word.Mask || word.Text.Length > text.Length)
+        {
+            return false;
+        }
+
+        var chars = text.Chars;
+        var needle = word.Text.AsSpan();
+
+        // Every occurrence until one starts a word: each search resumes one character further, so overlaps count.
+        for (int from = 0; from <= chars.Length - needle.Length;)
+        {
+            int at = chars[from..].IndexOf(needle);
+            if (at < 0)
+            {
+                return false;
+            }
+
+            at += from;
+            bool start = IsEdgeStart(text, at);
+
+            // With "W" only a whole word counts, as in AsTyped; otherwise a word's or a hump's start is enough.
+            if (wholeWord ? start && IsEdgeEnd(text, at + needle.Length) : start || text.IsHumpStart(at))
+            {
+                return true;
+            }
+
+            from = at + 1;
+        }
+
+        return false;
     }
 
     /// <summary>
