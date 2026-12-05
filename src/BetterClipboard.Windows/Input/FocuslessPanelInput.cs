@@ -508,11 +508,15 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <param name="scanCode">Its scan code.</param>
     /// <param name="held">The modifiers held.</param>
     /// <returns>The printable characters, or <see langword="null"/> (none, or a dead key waiting).</returns>
+    /// <remarks>
+    /// The layout is the one of the thread with the app's keyboard focus (<see cref="SystemCaret.TypingLayout()"/>), read at
+    /// every key, so a switch the user makes while the panel shows (Win+Space passes to Windows) applies to the next key. The
+    /// thread of the app's frame was asked until 2026-12-05, and Hebrew typed over Windows 11's Notepad, whose text has a
+    /// thread of its own, reached the search as Latin letters (CLAUDE.md §2.59).
+    /// </remarks>
     private unsafe string? Translate(uint virtualKey, uint scanCode, HotkeyModifiers held)
     {
-        nint foreground = GetForegroundWindow();
-        uint foregroundThread = foreground == 0 ? 0 : GetWindowThreadProcessId(foreground, out _);
-        nint layout = GetKeyboardLayout(foregroundThread);
+        nint layout = SystemCaret.TypingLayout();
 
         byte* state = stackalloc byte[256];
         new Span<byte>(state, 256).Clear();

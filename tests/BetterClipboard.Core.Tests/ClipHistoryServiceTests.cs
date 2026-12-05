@@ -1,4 +1,5 @@
 using BetterClipboard.Core.Content;
+using BetterClipboard.Core.Editing;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Services;
 using BetterClipboard.Core.Storage;
@@ -226,6 +227,28 @@ public sealed class ClipHistoryServiceTests : IAsyncLifetime
         }
 
         Assert.Equal(["t3", "t2"], (await service.QueryAsync(new ClipQuery(), TestContext.Current.CancellationToken)).Select(e => e.Preview));
+    }
+
+    /// <summary>
+    /// A state write queued before the service stops is written, because the history drains its queue when it is disposed;
+    /// one asked for after is refused at once. The app's exit relies on the first half to keep an open editor's unsaved change
+    /// (it queues the draft before anything stops, CLAUDE.md §2.71), and the second half is what lost it before: the editor
+    /// closed after the history had stopped.
+    /// </summary>
+    [Fact]
+    public async Task StateWrite_QueuedBeforeDispose_IsWritten_OneAfterIsRefused()
+    {
+        // Not awaited before the dispose: the exit queues the draft and goes on stopping the app.
+        var queued = service.SetStateValueAsync(EditDrafts.StateName, "BC-TEST draft");
+        await service.DisposeAsync();
+        await queued;
+
+        var late = await Assert.ThrowsAsync<InvalidOperationException>(() => service.SetStateValueAsync(EditDrafts.StateName, "BC-TEST late"));
+        Assert.Contains("shutting down", late.Message, StringComparison.Ordinal);
+
+        var reopened = new ClipStore(temp.DatabasePath);
+        reopened.Initialize();
+        Assert.Equal("BC-TEST draft", reopened.GetStateValue(EditDrafts.StateName));
     }
 
     /// <summary>Queued work fails fast after shutdown instead of hanging.</summary>

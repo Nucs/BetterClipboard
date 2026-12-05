@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.14) / **简体中文**
 
-<!-- source sha256:82171907fad5121ebfcf7bb6abe7fd2ff2c6615173f179be198a428ca07cecaf -->
+<!-- source sha256:0b818d83de5ae86a6666ae023dfa94ccd61ac03b4635c84c8567725774f30b7f -->
 
 BetterClipboard 0.2.14
 
@@ -44,6 +44,7 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 - 面板可能会自行切换到另一个标签页，例如在 *全部* 中取消固定某个项目时。现在，既不是你也不是面板做出的标签页切换会被撤销。
 - 启动后第一次单击面板（单击其标题、某个标签页或某个按钮）时，列表会向上滚动到你的固定项目。现在列表会停留在打开时的位置。
 - Microsoft Store 版在运行时被更新或卸载时，会忽略 Windows 的关闭请求：Windows 约 30 秒后将其结束，并把这记为一次挂起。现在它会立即关闭，更新后 Windows 会重新启动新版本。
+- 当面板把键盘留给你正在输入的应用时，它的搜索可能会用错键盘布局：在 Windows 11 的记事本中用 `Win+Space` 切换到另一种布局后，搜索输入的仍是原来那种布局的字母。现在它会使用你切换到的布局。
 
 | 下载 | 说明 |
 |---|---|

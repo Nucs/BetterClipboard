@@ -12,8 +12,9 @@ namespace BetterClipboard.App;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Drafts.</b> An edit the editor closed with changes — Esc, another window, a paste, the panel put away — is kept (the
-/// owner's "Keep the draft") under the card's key (<see cref="ViewModels.ClipItemViewModel.EditKey"/>), and Edit on that
+/// <b>Drafts.</b> An edit the editor closed with changes — Esc, another window, a paste, the panel put away, the app
+/// exiting while it is open (kept before the history stops, <see cref="ExitAsync"/>) — is kept (the owner's "Keep the
+/// draft") under the card's key (<see cref="ViewModels.ClipItemViewModel.EditKey"/>), and Edit on that
 /// card brings it back. They are kept in the encrypted store (state <see cref="EditDrafts.StateName"/>), not in memory alone:
 /// the silent restart after Settings (CLAUDE.md §2.46) replaces the process a few seconds after Settings closes, and an update
 /// restarts it too. At most <see cref="EditDrafts.MaxDrafts"/>, the newest first. A draft of a stored card goes with its card

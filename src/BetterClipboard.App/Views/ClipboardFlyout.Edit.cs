@@ -41,7 +41,8 @@ namespace BetterClipboard.App.Views;
 /// <para>
 /// <b>Drafts and changes from outside</b> (the owner's "Keep the draft, a change from outside is ignored while editing, when
 /// change detected prompt user to decide if to discard changed and reload or keep editing"). The editor closing with changes
-/// keeps them (<see cref="KeepEditDraft"/>; the card shows a mark, Edit brings them back). The text the user types is never
+/// keeps them (<see cref="KeepEditDraft"/>; the card shows a mark, Edit brings them back), and so does the app exiting while
+/// it is open (<see cref="KeepUnsavedEditForExit"/>, before the history stops). The text the user types is never
 /// replaced from outside: when the card's text changes in the history while it is edited (a Notepad++ tab updated, another
 /// copy merged in) or since the draft was kept, a bar asks — Reload (the changes go) or Keep editing. A card deleted meanwhile
 /// can still be saved, as a new card.
@@ -347,10 +348,14 @@ public sealed partial class ClipboardFlyout
         ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
         AutomationProperties.SetName(box, UiText.Translate("Edited text"));
 
-        var save = new Button { Padding = new Thickness(12, 4, 12, 5), Style = OverlayStyle("AccentButtonStyle"), IsEnabled = false };
-        var saveCopy = new Button { Content = UiText.Translate("Save as copy"), Padding = new Thickness(10, 4, 10, 5), IsEnabled = false };
+        // The three buttons that act on the text stay hidden until it is in the box (UpdateEditor shows them, labelled): while
+        // it loads, and when it is refused (too long to edit, or not loadable), there is nothing to save or discard. Shown
+        // from the start, Save had no label yet and drew as an empty pill, and stayed so beside a refusal (seen in the QA,
+        // 2026-12-05).
+        var save = new Button { Padding = new Thickness(12, 4, 12, 5), Style = OverlayStyle("AccentButtonStyle"), IsEnabled = false, Visibility = Visibility.Collapsed };
+        var saveCopy = new Button { Content = UiText.Translate("Save as copy"), Padding = new Thickness(10, 4, 10, 5), IsEnabled = false, Visibility = Visibility.Collapsed };
         ToolTipService.SetToolTip(saveCopy, UiText.Translate("Save the edit as a new card; this card stays as it is (Ctrl+Shift+S)"));
-        var discard = new Button { Content = UiText.Translate("Discard changes"), Padding = new Thickness(10, 4, 10, 5), IsEnabled = false };
+        var discard = new Button { Content = UiText.Translate("Discard changes"), Padding = new Thickness(10, 4, 10, 5), IsEnabled = false, Visibility = Visibility.Collapsed };
         ToolTipService.SetToolTip(discard, UiText.Translate("Discard the changes and close the editor"));
         var wrap = new ToggleButton { Content = UiText.Translate("Wrap"), IsChecked = state.Wrap, Padding = new Thickness(10, 4, 10, 5) };
         ToolTipService.SetToolTip(wrap, UiText.Translate("Wrap long lines (off: scroll sideways)"));
@@ -517,7 +522,8 @@ public sealed partial class ClipboardFlyout
     /// <summary>
     /// Brings the editor's buttons and status line in step with its text: Save and Discard only for changes, Save as copy
     /// only where Save would not make one already, and the line under the text — lines, characters, whether there are
-    /// changes, and what saving will do.
+    /// changes, and what saving will do. The first call also shows the three buttons, hidden while the text loaded (a
+    /// refused text never gets here, so they stay hidden beside the refusal: <see cref="BuildEditSession"/>).
     /// </summary>
     /// <param name="state">The viewer.</param>
     /// <param name="edit">The editor.</param>
@@ -530,6 +536,8 @@ public sealed partial class ClipboardFlyout
             ? UiText.Translate("Save the edit as a new card (Ctrl+S)")
             : UiText.Translate("Save the changes in this card (Ctrl+S)"));
         edit.SaveButton.IsEnabled = canSave;
+        edit.SaveButton.Visibility = Visibility.Visible;
+        edit.DiscardButton.Visibility = Visibility.Visible;
         edit.SaveCopyButton.Visibility = edit.MustCopy ? Visibility.Collapsed : Visibility.Visible;
         edit.SaveCopyButton.IsEnabled = canSave;
         edit.DiscardButton.IsEnabled = edit.Loaded && dirty && !edit.Saving;
@@ -811,6 +819,41 @@ public sealed partial class ClipboardFlyout
         {
             controller.RemoveEditDraft(edit.Key);
         }
+    }
+
+    /// <summary>
+    /// The app is exiting (Exit, <c>--exit</c>, Windows' request to close for an update or a removal, a restart): an editor
+    /// that is open keeps its unsaved change as its card's draft now, while the history still takes writes, and counts as
+    /// done, so the window's own close later in the exit keeps nothing again. Nothing happens without an open editor.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Why now.</b> The exit closes this window only after the history has stopped (<see cref="AppController.ExitAsync"/>:
+    /// every integration and then the history worker first, the windows last). The editor closing then kept its draft as
+    /// always, and the write was refused ("Writing the unsaved edits failed: The history service is shutting down.", twice):
+    /// <c>--exit</c> with the editor open lost what was typed since the editor opened [verified 2026-12-05 in a test desktop,
+    /// CLAUDE.md §2.71]. Windows' request to close takes the same exit when it reaches the tray icon first. The draft's write
+    /// is queued at once (<see cref="AppController.SetEditDraft"/>), and the history drains what is queued before it stops.
+    /// </para>
+    /// <para>
+    /// A save under way when the exit starts is left to its own course: the history drains it too. No draft is kept beside
+    /// it, which would come back with a card that already holds its text (a draft left from before that says what its card
+    /// says is dropped when the editor next opens it).
+    /// </para>
+    /// </remarks>
+    public void KeepUnsavedEditForExit()
+    {
+        if (textViewer is not { Edit: { } edit } state)
+        {
+            return;
+        }
+
+        if (!edit.Saving)
+        {
+            KeepEditDraft(state);
+        }
+
+        edit.Done = true;
     }
 
     /// <summary>Shows the editor's bar.</summary>

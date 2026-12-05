@@ -1301,6 +1301,10 @@ public sealed partial class AppController
         // Release the shortcut first so Win+V instantly belongs to Windows again.
         hotkeys?.Dispose();
 
+        // An open editor's unsaved change is kept now, before anything stops: its write is queued at once and the history
+        // drains it below. The window closes only after the history has stopped, too late to keep it then (CLAUDE.md §2.71).
+        flyout?.KeepUnsavedEditForExit();
+
         // The rating banner's count since its last write (at most nine pastes) would be lost otherwise; written while the
         // settings can still be written (CLAUDE.md §2.75).
         SaveRatingPromptAtExit();

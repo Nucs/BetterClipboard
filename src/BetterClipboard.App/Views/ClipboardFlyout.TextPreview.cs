@@ -2216,7 +2216,9 @@ public sealed partial class ClipboardFlyout
         }
 
         // An editor closed with changes keeps them (the owner's "Keep the draft"): every way it closes comes here — Esc, the
-        // X, the dim backdrop, another window, a paste, the panel put away (ClipboardFlyout.Edit.cs).
+        // X, the dim backdrop, another window, a paste, the panel put away (ClipboardFlyout.Edit.cs). The app's exit keeps
+        // them earlier, while the history still takes writes, and the close at the exit finds the edit done
+        // (KeepUnsavedEditForExit).
         KeepEditDraft(state);
 
         // Cleared first, so the load continuation and late events find no viewer. The text surface leaves the viewer now,

@@ -45,19 +45,72 @@ public static class SystemCaret
     /// at a change of text direction, and whether the caret carries its right-to-left flag (<see cref="SearchCaret"/>).
     /// </summary>
     /// <remarks>
-    /// Read from the window in front's thread, as the panel's hook reads the layout it types with
-    /// (<see cref="FocuslessPanelInput"/>); with nothing in front, the calling thread's. Each Windows language says how its
-    /// text reads (<c>LOCALE_IREADINGLAYOUT</c>), so no list of languages is kept here.
+    /// The layout the app in front types with (<see cref="TypingLayout()"/>), the same one the panel's hook types the search
+    /// with (<see cref="FocuslessPanelInput"/>), so the caret and the letters agree. Each Windows language says how its text
+    /// reads (<c>LOCALE_IREADINGLAYOUT</c>), so no list of languages is kept here.
     /// </remarks>
-    public static bool KeyboardReadsRightToLeft
+    public static bool KeyboardReadsRightToLeft => LayoutReadsRightToLeft(TypingLayout());
+
+    /// <summary>
+    /// The keyboard layout the user types into the app in front with: the layout of the thread that holds that app's keyboard
+    /// focus, which need not be the thread of its top-level window. The panel's hook asks it what a key types while the panel
+    /// leaves the keyboard with that app (<see cref="FocuslessPanelInput"/>), and the drawn caret asks it which way the typing
+    /// goes (<see cref="KeyboardReadsRightToLeft"/>).
+    /// </summary>
+    /// <returns>The layout (<c>HKL</c>); with no window in front, the calling thread's.</returns>
+    /// <remarks>
+    /// <para>
+    /// <b>Why the focus thread.</b> An app's text can live on another thread than its frame, the two threads' input attached:
+    /// Windows 11's Notepad keeps its frame on one thread and its text (<c>RichEditD2DPT</c>) on another. Windows keeps a
+    /// keyboard layout per thread, and a switch (Win+Space, Alt+Shift) changes the layout of the thread with the focus alone:
+    /// the frame's thread stayed English while Notepad typed Hebrew, so Hebrew typed over Notepad reached the panel's search
+    /// as Latin letters, and the drawn caret took the English direction [verified 2026-12-05 on Windows 11 26200 in a test
+    /// desktop; CLAUDE.md §2.59, §2.74]. Until then both read the frame's thread.
+    /// </para>
+    /// <para>
+    /// The focus comes from <c>GetGUIThreadInfo</c> on the frame's thread (<see cref="InputThreadWatch.KeyboardWindow"/>: the
+    /// focus window, else the active window, else the frame itself), which attached threads share. In an app with one thread
+    /// that is the frame's own thread, as before.
+    /// </para>
+    /// </remarks>
+    public static nint TypingLayout() =>
+        TypingLayout(GetForegroundWindow(), InputThreadWatch.KeyboardWindow, ThreadOf, GetKeyboardLayout);
+
+    /// <summary>
+    /// The rule of <see cref="TypingLayout()"/> over the three reads it makes, so a test can stand in for Windows: the layout of
+    /// the thread that owns the window with the keyboard focus.
+    /// </summary>
+    /// <param name="foreground">The window in front, or 0 for none.</param>
+    /// <param name="keyboardWindow">The window that gets the keys sent to a window's thread (<see cref="InputThreadWatch.KeyboardWindow"/>).</param>
+    /// <param name="threadOf">The thread that owns a window, or 0 for a window that is gone.</param>
+    /// <param name="layoutOf">A thread's keyboard layout (0: the calling thread's).</param>
+    /// <returns>The layout.</returns>
+    /// <exception cref="ArgumentNullException">A delegate is <see langword="null"/>.</exception>
+    internal static nint TypingLayout(nint foreground, Func<nint, nint> keyboardWindow, Func<nint, uint> threadOf, Func<uint, nint> layoutOf)
     {
-        get
+        ArgumentNullException.ThrowIfNull(keyboardWindow);
+        ArgumentNullException.ThrowIfNull(threadOf);
+        ArgumentNullException.ThrowIfNull(layoutOf);
+        if (foreground == 0)
         {
-            nint foreground = GetForegroundWindow();
-            uint thread = foreground == 0 ? 0 : GetWindowThreadProcessId(foreground, out _);
-            return LayoutReadsRightToLeft(GetKeyboardLayout(thread));
+            return layoutOf(0);
         }
+
+        // The focus window can go between the two reads (its thread then answers 0): the frame's thread is the next best, as
+        // before the focus was asked. A frame that is gone too leaves 0, the calling thread's layout.
+        uint thread = threadOf(keyboardWindow(foreground));
+        if (thread == 0)
+        {
+            thread = threadOf(foreground);
+        }
+
+        return layoutOf(thread);
     }
+
+    /// <summary>The thread that owns a window.</summary>
+    /// <param name="window">The window, or 0.</param>
+    /// <returns>Its thread, or 0 for no window or one that is gone.</returns>
+    private static uint ThreadOf(nint window) => window == 0 ? 0 : GetWindowThreadProcessId(window, out _);
 
     /// <summary>
     /// Whether a keyboard layout types a language that reads right to left: its low word is the language, and Windows knows
