@@ -272,7 +272,11 @@ the .NET SDK, §2.67),
 [`probe_fuzz_blend.cs`](tools/probes/probe_fuzz_blend.cs) (what FUZZ's ↑ changes against plain FUZZ on the user's own
 history and prompt archives: a read-only snapshot under a key of its own, searched in both states with the store's own
 code, then deleted; which rows match, where the orders part, and why pairs swap; counts and ranks only, never an
-entry's text, and the words it takes from the history never printed, §2.78).
+entry's text, and the words it takes from the history never printed, §2.78),
+[`probe_app_formats.cs`](tools/probes/probe_app_formats.cs) (what a copy holds and what BetterClipboard keeps of it in
+each mode, with render times; `--save` keeps BC-TEST copies only, and `--replay` puts a saved copy or any part of it
+back as the paste would, markers too; it holds the clipboard while it reads and asks the app for every format, so keep
+copies small on a PC in use, §2.80).
 Run C# probes with `dotnet run tools/probes/<name>.cs`, Python ones with `python tools/probes/<name>.py`, PowerShell
 ones with `pwsh tools/probes/<name>.ps1`.
 
@@ -9291,6 +9295,108 @@ under the list once one is picked, and a font removed and installed again treate
 - Not run: fonts installed for one user only (Windows 10 1809 and later), Narrator on the lists, a right-to-left interface's
   lists, a real GPU, the owner's PC with its 233 families.
 
+### 2.80 Preserve app-specific formats: what the switch keeps, what it costs, what a paste needs (research 2026-12-05; nothing built yet)
+
+User request (2026-12-05): "Preserve app-specific formats, learn all about it. and all around and whats missing and how
+could it be perfect". The full report is [`docs/app-formats.md`](docs/app-formats.md); this section keeps what the code
+and later decisions need. How it was learned:
+- **The new [`probe_app_formats.cs`](tools/probes/probe_app_formats.cs):**
+  - `--describe` lists the copy on the clipboard: every format with its id, size, render time and class, and what
+    BetterClipboard keeps of it in each mode (the code's rules, reproduced). Content-free.
+  - `--save` writes BC-TEST copies only.
+  - `--replay` puts a saved copy back as BetterClipboard's paste writes it, or any subset by name or class (`@app`,
+    `@bc-portable`, `@bc-preserve`, `@ole-bookkeeping`, …). `--markers --hold N` also places the markers with a NULL
+    handle, from a window kept alive N seconds.
+- **The test desktop:** a claude-desktops Windows 11 desktop on the worker (`bc-appfmt`; deleted afterwards with its
+  persist folder), running BetterClipboard `0.2.14-dev.86.g25f1bf8`, Notepad++ 8.9.9, VS Code 1.149, LibreOffice
+  26.8.3.1, Edge and File Explorer, with BC-TEST documents only.
+- **The owner's history,** read content-free through `bclip list --json`.
+- **Office was not run** (a license does not belong in a test desktop): its facts are [docs] or [inferred], and the
+  report's §9 has a content-free check for the owner's PC.
+
+**The switch today** **[verified from the code]**.
+- **What it adds:** `AppSettings.PreserveAllFormats` (off; Settings › Capture) turns on `ClipboardReader`'s pass 2:
+  every other format the producer placed that carries an HGLOBAL. It comes after the portable formats, in the
+  producer's order, and under the same byte budget (*Largest item*, 64 MB).
+- **What pass 2 skips:** synthesized text, both DIB flavors, `CF_LOCALE`, the handle formats (the metafiles,
+  `CF_BITMAP`), and, with *Record images* off, the four standard picture names only.
+- **When the cost is paid:** `GetClipboardData` renders a delayed format in the producer while BetterClipboard holds the
+  clipboard open. The size is checked after the render.
+- **What is recorded:** the classifier and the content hash see the portable formats only. A copy with nothing portable
+  is not recorded; a re-copy replaces the stored formats with the new copy's.
+- **When the rules apply:** pause and ignored apps are applied after the read (`ClipHistoryService.StoreAsync`).
+- **The paste** writes every stored format at once (`WriteCore`, one `GlobalAlloc` each). Formats over 4 MB are read from
+  the store at the paste (§2.52).
+- **No test turns it on.** The owner has it off: none of their 4,431 entries holds an app-specific format.
+
+**What a paste from history needs** **[verified, by replaying saved copies with and without formats]**:
+
+| Copy | Off (the default) | On |
+|---|---|---|
+| Notepad++ column (Alt+Shift+arrows) | lines, not a rectangle | a rectangle (the 1-byte `Borland IDE Block Type`) |
+| Notepad++ line (Ctrl+C, nothing selected) | mid-line | mid-line too. Its `MSDEVLineSelect` and Visual Studio's line tag are markers with no data, never kept; replayed as markers, a whole line |
+| VS Code line | mid-line | a whole line (`Chromium Web Custom MIME Data Format`: `vscode-editor-data`'s `isFromEmptySelection`) |
+| Calc 3×3 (formula, merged cell, comment, styles) | **a picture of the cells** | the cells (`Star Embed Source (XML)`); 45,046 → 100,601 B |
+| Writer part (heading, styles, footnote, comment, field, picture, table) | all but the heading's outline level and the quote style used directly | all; 8,761 → 26,178 B |
+| Draw shapes | **a picture** | editable shapes; 258,885 → 561,676 B (`Star Embed Source`, its descriptor, PNG and DIB suffice: 265,788 B) |
+| Edge: a page's own `DataTransfer` type; an async-clipboard web format | text and HTML only | the page gets its data back (`Chromium Web Custom MIME Data Format`; `Web Custom Format Map` + `Web Custom Format0`) |
+| Explorer: a file | the file | the file |
+| Explorer: a file inside a zip | not recorded | not recorded (nothing portable; its bytes only through OLE's `FileContents`) |
+
+**What it costs** **[verified]**: 20,000 × 10 Calc cells (`=ROW()*COLUMN()`), copied once per mode.
+- **The hold:** LibreOffice renders every format on request (on a thread of its own: Calc stayed responsive), and
+  BetterClipboard held the clipboard 71.5 s with the switch on and 43.6 s with it off.
+- **Switch on:** 60.6 MB stored in 14 formats. `CF_DIB`, `Windows Bitmap` and `Richtext Format` were rendered and then
+  refused by the 64 MB budget.
+- **Switch off:** 32.5 MB stored (PNG, HTML, text, RTF). The DIB was rendered for 20.8 s and refused.
+- **The pictures:** the three take 61 s of the 70.8 s that all the kept formats take to render.
+- **Meanwhile:** a Notepad++ paste during the hold pasted nothing. Pasting the 32.5-MB entry later logged
+  "formats 505 ms".
+- **The owner's history:** their 11 Excel copies are text with a `CF_DIB`, about 9.4 MB each (103.9 MB in all), the only
+  text entries in their history that carry a picture.
+
+**What is missing** (the report's §5):
+- **Markers are never kept,** so Notepad++'s line paste from history breaks in both modes.
+- **Small semantic formats are lost while the switch is off:** the Borland byte, and Chromium's and the async clipboard's
+  web data.
+- **The cost is blind:** every format is rendered before its size is known, and pictures of copied text are rendered
+  with the switch off too.
+- **Duplicates are stored:** `Windows Bitmap` (the DIB plus 14 bytes), LibreOffice's second RTF and HTML.
+- **Bookkeeping and metadata are stored:** OLE's and the shell's formats, and Chromium's source URL and RFH token.
+- ***Record images* off leaks pictures** with the switch on: `Windows Bitmap`, `GDIMetaFile` and the SVG are still kept
+  (a re-copy kept 58,329 of 100,601 B).
+- **Privacy:** LibreOffice's `Link` holds the document's path, and Chromium's source URL holds VS Code's install path
+  with the user name.
+- **Virtual files are not recorded,** and the EMF is never kept.
+- **Pause and ignored apps come after the read.**
+- **The paste writes everything eagerly.**
+- **The card promises "pixel-perfect pastes",** and no test covers any of it.
+
+**Proposed, not built** (the report's §6, by value):
+- **A.** A short list of small semantic formats, kept in both modes.
+- **B.** Editor markers recorded and given back with `SetClipboardData(id, NULL)`. By name only: `FileContents` also
+  reads as no data, and a marker in its place would break pastes.
+- **C.** Read less, and earlier:
+  - pause and ignored apps decided before opening the clipboard;
+  - no forced picture of copied text: Ditto's "Ignore CF_DIB when a clip is detected as text content", recommended
+    there for excel.exe, onenote.exe and powerpnt.exe (the owner's call);
+  - a time budget;
+  - one format per open.
+- **D.** No bookkeeping or duplicates; *Record images* for every picture.
+- **E.** The switch: one, per app, or per size (the owner's call).
+- **F.** Big formats rendered at paste.
+- **G.** Virtual files, through OLE.
+- **H.** The EMF.
+- **I.** Honest words, and tests.
+
+**Found on the way:**
+- A marker and an OLE stream format read the same: listed, and `GetClipboardData` answers 0.
+- Windows keeps rendered data for every later reader.
+- Edge under Playwright refuses `file:` pages.
+- LibreOffice locks a saved document and reuses window titles.
+- The running BetterClipboard records every replay.
+- PowerShell eats a bare `@name` (quote it).
+
 ---
 
 ## 3. Build · run · test
@@ -11925,6 +12031,8 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
 
 | Feature | How | Result |
 |---|---|---|
+| **Preserve app-specific formats, measured** (2026-12-05, §2.80, `docs/app-formats.md`; the owner: "Preserve app-specific formats, learn all about it. and all around and whats missing and how could it be perfect"). A claude-desktops Windows 11 desktop on the worker (`bc-appfmt`, Tiny11 25H2 26200, 1600×900; deleted afterwards with its persist folder, the worker's gateway checked up), BetterClipboard `0.2.14-dev.86.g25f1bf8` with every integration off and the command line on, Notepad++ 8.9.9.1, VS Code 1.149.0, LibreOffice 26.8.3.1, Edge, File Explorer; BC-TEST documents only (the web page served on localhost: Edge under Playwright refuses `file:`). The probe published self-contained (SHA-256 `eb9c380f…6073e1e`). **Describes** of 11 copies: Notepad++ column (6 formats; the 1-byte Borland block type and the `MSDEVColumnSelect` marker) and line (the `MSDEVLineSelect` marker and Visual Studio's line tag, both listed with no data), VS Code line (8; Chromium's custom data 340 B with `isFromEmptySelection`; the source URL 165 B with the install path and user name), Calc 3×3 (24, held 131 ms; portable 5 formats 45,046 B, preserve 17 formats 100,601 B; the EMF 4,904 B never kept), Calc 20,000×10 (held 71,221 ms; portable 79.1 MB in 43.9 s of rendering, preserve 163.3 MB in 70.8 s; PNG 19.9 s, `CF_DIB` 20.8 s, `Windows Bitmap` 20.5 s), Writer (13; 8,761 → 26,178 B), Draw (14; 258,885 → 561,676 B; a second describe rendered nothing), Edge custom data (8; 244 → 403 B) and async web format (8; 28 → 147 B), an Explorer file (13; 100 → 1,825 B) and a file inside a zip (6; portable 0 formats). **Replays** pasted into the app that copied: Notepad++ column off → lines, on → a rectangle, text plus the marker held → a rectangle; line off and on → mid-line, with both markers held → a whole line; VS Code off → mid-line, on (also without the metadata) → a whole line; Calc off → **a picture of the cells**, on → the formula, merged cell, comment and styles (also without the OLE bookkeeping or with the stale `DataObject`; the cells landed 506–514 ms after Ctrl+V); Writer off → everything but the heading's outline level and the quote style used directly (read from the saved `.odt`'s `content.xml`), on → all; Draw off → a picture, on → editable shapes, and 4 formats (265,788 B) suffice; Edge off → no custom type, on without the metadata → the page's own data back; an Explorer file → the file either way. **Through BetterClipboard itself** (`bclip list --json`): with the switch on, the Notepad++ column pasted a rectangle, the line (entry 9, `CF_UNICODETEXT` only) mid-line, the VS Code line a whole line, the Calc range (entry 10) its cells; the zip copy was not recorded in either mode; *Record images* off with the switch on, the same Calc range copied again kept `Windows Bitmap`, `GDIMetaFile` and the SVG (58,329 B). **The large Calc copy** with a watcher sampling the clipboard's holder every 20 ms and pinging Calc: switch on, BetterClipboard held it 1.571–73.027 s and stored 60,569,178 B in 14 formats, `CF_DIB`, `Windows Bitmap` and `Richtext Format` rendered and then refused; switch off, 1.485–45.080 s, 32,528,848 B (PNG, HTML, text, RTF), the DIB rendered and refused; Calc answered every ping during both holds; a Notepad++ paste during the first pasted nothing; the off entry's paste into Notepad logged "formats 505 ms" and landed | claude-desktops MCP tools (`run_command`, `press_keys`, `type_text`, `window`, screenshots, the browser's Playwright tools); `probe_app_formats.cs` `--describe`, `--save`, `--replay`, `--markers --hold`; guest scripts `lockwatch.ps1`, `paste-time.ps1`, `odtcheck.ps1`, `serve.ps1` (gone with the desktop) | ✅ Not run: Word, Excel, PowerPoint, Outlook (§2.80; the report's §9 has the owner's check), Firefox, Visual Studio, a real GPU |
+| Preserve app-specific formats, the rest (2026-12-05, §2.80): **the code** read at `9782359` (`ClipboardReader` both passes, `ClipboardMonitor` read and `WriteCore`, `CaptureOptions`, `ContentClassifier`, `ReplayFormats`, `ClipHistoryService.StoreAsync`, the settings and the card's strings; `git grep` finds no test that turns `PreserveAllFormats` on); **the owner's history** through `bclip list --json`, counts, sizes and format names only: 4,431 entries (text 3,140, rich text 789, link 329, image 159, files 14), no format beyond the portable ones, the 11 Microsoft Excel entries each `HTML Format`, `CF_UNICODETEXT`, `Rich Text Format` and `CF_DIB` (103.9 MB, the only text entries with a picture); **Ditto's** "Ignore CF_DIB when a clip is detected as text content" read in `refs/Ditto` (`a80fd35`); the probe: the documentation checker 0 gaps, no private-use, format or control character in it or the report, LF line endings | `history_formats.py`, `doc_gaps_file.py` (session a419ebb3's scratchpad) | ✅ |
 | **FUZZ: closer in length is closer to exact, and the label 2 px lower, live** (2026-12-05, §2.78; the owner: "FUZZ is supposed to also match closer by length so that we evaluate strings closer by length to matching exactly match better.", and "Also the fuzz word needs to move 2px down"). A claude-desktops Windows 11 desktop on the worker (`bc-length`, 1600×900; deleted afterwards with its persist folder, the worker's gateway and another session's desktop checked up), a package of `241de2d` plus the change (`0.2.14-qa.length1`) run as an isolated instance, Cascadia Mono installed in the guest. **The toggle,** found through UI Automation with its three neighbors and copied from the screen in its three states (`grabrow.ps1`), measured from the pixels (`measure_row.py`): at 100 % the label's ink rows 9–16 (7–14 before, the centering row below), 3 and 3 clear pixels a side, the ↑ 5 × 5 px at rows 18–22 (the difference between the ↑ state and FUZZ), one clear row between them; at 125 % rows 11–20 (9–18 before), the ↑ at rows 22–28, one clear row; Aa and W at rows 8–15 (10–19 at 125 %), .* at 9–15 (11–19). Enlarged pictures looked at. **The order:** the owner's eight example cards put with `bclip` in the approved order, so the best match oldest, a second apart (no BC-TEST prefix: "bc-test" holds "test" as a whole word); the panel opened, "test" typed (`order.ps1`): FUZZ listed test, "Run the unit test suite …", tests, test suite, contest, testament, testing, "The testament of …" (steps 50, 48, 48, 48, 47, 47, 47, 46, newest first within a step); Alt+F, FUZZ ↑: test, test suite, tests, "Run the unit test suite …", testing, testament, contest, "The testament of …", the owner's approved order. The qualities from the same code: 1.0000, 0.9790, 0.9750, 0.9666, 0.9579, 0.9483, 0.9479, 0.9344. The instance's log over seven starts: 174 lines, 0 WRN/ERR | claude-desktops (`run_command`); guest scripts `setup.ps1`, `grabrow.ps1`, `scale.ps1` (the display scale through Settings' UI Automation), `order.ps1`; scratch `measure_row.py`, `qualities/qualities.cs` (session 8eba37ed's scratchpad, `fz/`) | ✅ Not run: a real GPU, the owner's PC, their history with the length rule (the probe of the row below ran before it) |
 | FUZZ's length rule, tests and cost (2026-12-05, §2.78): `FuzzyMatcherTests` +5 and `SearchRankingTests` +2; the existing FUZZ tests that assert qualities now compute them by the rule (`FuzzyExpect`). Mutations (`mutate_length.py`, each built, the five FUZZ classes run, the file written back byte for byte and touched): 13 of 13 caught — no word term (4 failed), no text term (4), no widening to the whole word (13), as typed weighing only the first occurrence (2), close spellings stopping at the first anchor (1), typos taking the first end (1), the text's length untrimmed (1), the query's length without its spaces (2), the key without the step (3), the step below the time (3), steps without the billionth (1), the pin below the step (1), steps without the clamp (1). A NaN guard in `StepOf` survived its mutation and was removed: .NET 10 casts NaN to 0 (checked: `(int)double.NaN` is 0), and the test keeps NaN at step 0. The whole suite on `525b6fc` plus the change: 3,756 = 3,747 passed + 9 opt-in skipped, 0 failed (Core 3,040, Windows 716). The matcher over 15,000 synthetic texts, before (`525b6fc`) and after, two alternating rounds: 37–97 ms a search either way, the same items matched. The documentation checker 0 findings in the six changed code files; no raw invisible character in the XAML. The 0.2.14 notes' FUZZ bullet and its Chinese: `release_notes.py check` "zh-Hans: translated from these notes"; the Store's What's new 1,329 characters (bullets are not in it) | the test executables, `dotnet test --solution`, `mutate_length.py`, `perf/matcher_before.cs` and `matcher_after.cs`, `doc_gaps.py`, `whatsnew.ps1` (session 8eba37ed's scratchpad, `fz/`) | ✅ |
 | **Text font, live** (2026-12-05, §2.79; the owner: "i want font pickable in settings … also register to win message about font update/sync"). A claude-desktops Windows 11 desktop on the worker (`bc-fonts`, 1920×1080; deleted afterwards with its persist folder, the gateway and another session's desktop checked up), packages of a private worktree of `release/0.2.14` at `7241628` plus the change installed with their own `install.ps1 -Package`, BC-TEST copies through `bclip`, Settings read and driven through UI Automation (`fontui.ps1`), fonts installed and removed with `AddFontResource`/`RemoveFontResource` and the `WM_FONTCHANGE` broadcast (`fontfile.ps1`). **First round** (`0.2.14-qa.fonts1`): "Fonts: 81 font families installed (read at the start)." and Cascadia Mono drawn (Windows Terminal's shared font, §2.79); the list found the symbol fonts, "Courier New (monospace)" and Georgia; Segoe UI (original) picked; *Font per place* with six lists at *Same as the text font*; each place picked in turn (Georgia, Courier New, Lucida Console, Comic Sans MS, Consolas, Cascadia Code), one log line each naming the six fonts; the peek measured "Comic Sans MS advances 0.6059 em". Fira Code installed while the app ran: listed within a second ("found: Fira Code (monospace)"), picked, the log said it was drawn, **and the cards fell back to Segoe UI**: WinUI's font collection is read once per process (§2.79). Removed: "Fira Code (missing)", the log's "is not installed" lines for the text font and for Peek; installed again: picked again by name. Settings' search: "monospace" and "typeface" found the card, "Wingdings" nothing. **The fix** (`fonts2`, then `fonts3` with the log fix below): Fira Code installed while the app ran: "Fira Code (after restart)", no *Restart now* until picked; picked: the box "Fira Code — after restart" in the interface font, *Restart now* under the list, the cards still Cascadia Mono ("=>" and "++" as plain characters in a crop), "The text font Fira Code was installed after BetterClipboard started: copied text is drawn in Cascadia Mono until BetterClipboard restarts."; *Restart now*: a new process, Settings open, "Copied text is drawn in every place in Fira Code.", "Fira Code advances 0.6154 em", the list "Fira Code (monospace)" without a button, and the cards in Fira Code (the "=>" ligature; the wider advance wrapped "++count; }" onto a third line). Removed while running: "Fira Code (missing)", Cascadia Mono drawn; installed again in the same process: "after restart" and *Restart now* again. **Found:** after that reinstall `fonts2` logged no reason (the last word stayed "not installed"); `fonts3` logs a reason that changed: "… was installed after BetterClipboard started …". Settings closed with the font pending: the silent restart (§2.46) drew Fira Code in the new process. `fonts3`'s log: 0 WRN/ERR | claude-desktops (`run_command`, `press_keys`, screenshots, `scroll`); guest scripts `fontui.ps1` (state, expand, pick, items, find, search, restart-button, restart), `fontfile.ps1`, `prep2.ps1`, `prep3.ps1`, `close-settings.ps1` (session 7deffe32's scratchpad, `qa-fonts/guest/`) | ✅ Not run: fonts installed for one user only, Narrator, a right-to-left interface's lists, a real GPU, the owner's PC |
@@ -12233,6 +12341,22 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
 
 ## 6. Roadmap / known gaps
 
+- **Preserve app-specific formats** (researched 2026-12-05, §2.80, [`docs/app-formats.md`](docs/app-formats.md); nothing
+  built), the owner's call on what comes first. In the report's order of value:
+  - **A.** Keep small semantic formats in both modes: Borland's block type, Chromium's web custom data, the async
+    clipboard's web formats.
+  - **B.** Record Notepad++'s and Visual Studio's markers and give them back with a NULL handle, so a copied line pastes
+    as a line.
+  - **C.** Decide pause and ignored apps before reading. Leave out pictures of copied text (the owner's call: Excel,
+    Calc, OneNote, PowerPoint). Add a time budget, and read pass 2 one format per open.
+  - **D.** Drop OLE and shell bookkeeping and browser metadata, store duplicates once, and make *Record images* cover
+    every picture.
+  - **E.** Choose the switch's future: one switch, per app, or per size (the owner's call).
+  - **F.** Render big formats at paste, then **G.** virtual files, **H.** the EMF.
+  - **I.** New words on the card (no "pixel-perfect"), and tests of pass 2.
+  - Measure Office on the owner's PC (`probe_app_formats.cs --describe` after small copies; the report's §9), Excel's
+    `Embed Source` above all.
+  - The README, if the owner wants the card explained: the Settings list's **Capture** line.
 - **Text font** (2026-12-05, §2.79), next steps:
   - the README, when the owner asks: a *Features* bullet (copied text in a font of your choice, one for all or one per
     place), the Settings list's **Panel** line (*Text font*, *Font per place*) and *Text previews* (the viewer's two views
