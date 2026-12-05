@@ -554,11 +554,14 @@
                 accent outline); the ↑ alone tells the second, as the owner asked ("have fuzz with a uparrow at bottop-right
                 corner of FUZZ"). A copy of the template, not BasedOn: a template cannot be extended, and the stock
                 ToggleButton's Indeterminate states would draw it as a filled accent button.
-                32 DIPs wide for its four letters at 11 px (some 26 DIPs in Cascadia Mono, 3 a side). The ↑, a Segoe Fluent
-                Icons arrow at 7 px, sits in the bottom-right corner, and the label is set 1.5 DIPs left and 1 DIP up in every
-                state, so the arrow's tip stays below the last letter's foot and nothing moves when the toggle cycles (the
-                live check of 2026-12-04 saw a centered label's last Z touched by an 8-px arrow). Every DIP of the toggle
-                comes out of the search text's room (the five placeholders' descriptions in en.json say how much is left).
+                32 DIPs wide for its four letters at 11 px (some 26 DIPs in Cascadia Mono, 3 a side). The label is centered
+                across the toggle and set 1 DIP up in every state, so nothing moves when the toggle cycles; centering its box
+                centers its ink too (Cascadia Mono's F starts 0.9 px into its box and its Z ends 0.7 px before its end, at 11
+                px). The ↑, a Segoe Fluent Icons arrow at 7 px, sits in the bottom-right corner on its own, below the last
+                letter's foot: the lift keeps them apart (the live check of 2026-12-04 saw a label neither lifted nor shifted
+                touched by an 8-px arrow; until 2026-12-05 the label also sat 1.5 DIPs left, which the owner asked to center
+                with the arrow left where it is). Every DIP of the toggle comes out of the search text's room (the five
+                placeholders' descriptions in en.json say how much is left).
             -->
             <Style x:Key="FuzzyToggleStyle" TargetType="ToggleButton">
                 <Setter Property="Width" Value="32" />
@@ -666,7 +669,7 @@
                                     CornerRadius="{TemplateBinding CornerRadius}">
                                     <ContentPresenter
                                         x:Name="Label"
-                                        Margin="0,0,3,2"
+                                        Margin="0,0,0,2"
                                         HorizontalAlignment="Center"
                                         VerticalAlignment="Center"
                                         AutomationProperties.AccessibilityView="Raw"
