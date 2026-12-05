@@ -4,14 +4,62 @@ using BetterClipboard.Core.Storage;
 namespace BetterClipboard.Core.Tests;
 
 /// <summary>
-/// Tests for FUZZ's matcher (CLAUDE.md §2.78; issue #11): folding, the levels a word reaches and their qualities, whole word,
-/// several words, and the wrong-layout alternates — each example the owner was shown when choosing the feature among them.
+/// The qualities FUZZ is expected to give (CLAUDE.md §2.78; the matcher's remarks, "Closer in length is closer to exact"):
+/// a level less the word's length term for the word it matched, then less the text's length term for the whole text. Built
+/// from the matcher's own formula pieces, so a test states only what it is about — the level a word reached and the word it
+/// landed in — and the arithmetic comes out bit for bit as the matcher's.
+/// </summary>
+internal static class FuzzyExpect
+{
+    /// <summary>A word's quality at a level, for the word it matched.</summary>
+    /// <param name="level">The level reached (<see cref="FuzzyMatcher.WholeWordQuality"/>, …).</param>
+    /// <param name="word">The search word as typed (folded here).</param>
+    /// <param name="matched">
+    /// The text's word or words the match lies in, as written (folded here): for a whole word the word itself, for "log" in
+    /// "login" the whole "login", for a camel-hump abbreviation the whole identifier.
+    /// </param>
+    /// <returns>The word's quality.</returns>
+    public static double Word(double level, string word, string matched) =>
+        FuzzyMatcher.WordQuality(level, FuzzyMatcher.Closeness(FuzzyFold.Fold(word).Length, FuzzyFold.Fold(matched).Length));
+
+    /// <summary>A text's quality from its words' (the weakest counts), for its length against the whole search's.</summary>
+    /// <param name="search">The whole search as typed.</param>
+    /// <param name="text">The text matched, as written.</param>
+    /// <param name="words">Each word's quality (<see cref="Word"/>, or a level for a whole word, which loses nothing).</param>
+    /// <returns>The text's quality.</returns>
+    /// <exception cref="InvalidOperationException">No word quality was given.</exception>
+    public static double Text(string search, string text, params double[] words)
+    {
+        // The search's length as the matcher measures it: its folded, de-duplicated words and one space between each two.
+        var folded = FuzzyMatcher.Create(search, wholeWord: false, null)!.Words;
+        int query = folded.Sum(w => w.Length) + folded.Count - 1;
+        return FuzzyMatcher.TextQuality(words.Min(), FuzzyMatcher.Closeness(query, FuzzyFold.Fold(text).Trim().Length));
+    }
+
+    /// <summary>A one-word search's quality in a text, its word having reached a level in the word or words matched.</summary>
+    /// <param name="level">The level reached.</param>
+    /// <param name="search">The one-word search as typed.</param>
+    /// <param name="text">The text matched, as written.</param>
+    /// <param name="matched">The word or words the match lies in, as written (see <see cref="Word"/>).</param>
+    /// <returns>The text's quality.</returns>
+    public static double Of(double level, string search, string text, string matched) => Text(search, text, Word(level, search, matched));
+
+    /// <summary>A text found by a wrong-layout reading of the search: the reading's own quality moved under every level.</summary>
+    /// <param name="reading">The reading's quality in the text (<see cref="Text"/> of the reading).</param>
+    /// <returns>The text's quality.</returns>
+    public static double Alternate(double reading) => FuzzyMatcher.AlternateBase + (FuzzyMatcher.AlternateSpan * reading);
+}
+
+/// <summary>
+/// Tests for FUZZ's matcher (CLAUDE.md §2.78; issue #11): folding, the levels a word reaches and their qualities, the length
+/// terms (closer in length is closer to exact), whole word, several words, and the wrong-layout alternates — each example the
+/// owner was shown when choosing the feature among them.
 /// </summary>
 public sealed class FuzzyMatcherTests
 {
     /// <summary>Case, accents, ligatures, full-width letters, look-alike punctuation and the two slashes fold away, both ways.</summary>
     /// <param name="search">What is typed.</param>
-    /// <param name="text">The text it must find as a whole word.</param>
+    /// <param name="text">The text it must find as a whole word (which loses only the text's length term).</param>
     [Theory]
     [InlineData("cafe", "Coffee at the Café")]
     [InlineData("café", "a cafe nearby")]
@@ -30,7 +78,7 @@ public sealed class FuzzyMatcherTests
     [InlineData("ёлка", "Елка")]
     public void Fold_BothSides(string search, string text)
     {
-        Assert.Equal(FuzzyMatcher.WholeWordQuality, Quality(search, text));
+        Assert.Equal(FuzzyExpect.Text(search, text, FuzzyMatcher.WholeWordQuality), Quality(search, text));
     }
 
     /// <summary>
@@ -40,42 +88,46 @@ public sealed class FuzzyMatcherTests
     [Fact]
     public void Fold_HebrewFinalLetters()
     {
-        Assert.Equal(FuzzyMatcher.WordStartQuality, Quality("שלום", "שלומית כהן"));
-        Assert.Equal(FuzzyMatcher.WholeWordQuality, Quality("שלום", "שלום עולם"));
+        Assert.Equal(FuzzyExpect.Of(FuzzyMatcher.WordStartQuality, "שלום", "שלומית כהן", "שלומית"), Quality("שלום", "שלומית כהן"));
+        Assert.Equal(FuzzyExpect.Text("שלום", "שלום עולם", FuzzyMatcher.WholeWordQuality), Quality("שלום", "שלום עולם"));
     }
 
-    /// <summary>An as-typed match is 1 as a whole word, 0.99 at a word's or hump's start, 0.98 inside a word.</summary>
+    /// <summary>
+    /// An as-typed match is 1 as a whole word, 0.99 at a word's or hump's start, 0.98 inside a word, each less the length
+    /// of the word it lies in (a camel hump lies in its whole identifier) and of the text.
+    /// </summary>
     [Fact]
     public void AsTyped_Levels()
     {
-        Assert.Equal(FuzzyMatcher.WholeWordQuality, Quality("log", "the log file"));
-        Assert.Equal(FuzzyMatcher.WordStartQuality, Quality("log", "login form"));
-        Assert.Equal(FuzzyMatcher.WordStartQuality, Quality("user", "getUserById"));
-        Assert.Equal(FuzzyMatcher.InsideQuality, Quality("log", "catalog"));
+        Assert.Equal(FuzzyExpect.Text("log", "the log file", FuzzyMatcher.WholeWordQuality), Quality("log", "the log file"));
+        Assert.Equal(FuzzyExpect.Of(FuzzyMatcher.WordStartQuality, "log", "login form", "login"), Quality("log", "login form"));
+        Assert.Equal(FuzzyExpect.Of(FuzzyMatcher.WordStartQuality, "user", "getUserById", "getUserById"), Quality("user", "getUserById"));
+        Assert.Equal(FuzzyExpect.Of(FuzzyMatcher.InsideQuality, "log", "catalog", "catalog"), Quality("log", "catalog"));
 
         // The best occurrence counts, wherever it is.
-        Assert.Equal(FuzzyMatcher.WholeWordQuality, Quality("log", "catalog and a log"));
+        Assert.Equal(FuzzyExpect.Text("log", "catalog and a log", FuzzyMatcher.WholeWordQuality), Quality("log", "catalog and a log"));
     }
 
     /// <summary>
     /// Typos: one from 5 letters, two from 8, a swap of two neighbors counting as one; British and American spellings meet,
-    /// also at the start of a longer word ("colour" in "colorful").
+    /// also at the start of a longer word ("colour" in "colorful", whose length counts).
     /// </summary>
     /// <param name="search">What is typed.</param>
     /// <param name="text">The text.</param>
-    /// <param name="expected">The quality.</param>
+    /// <param name="level">The level reached.</param>
+    /// <param name="matched">The word the typo landed in.</param>
     [Theory]
-    [InlineData("colour", "the color red", FuzzyMatcher.OneTypoQuality)]
-    [InlineData("color", "the colour red", FuzzyMatcher.OneTypoQuality)]
-    [InlineData("centre", "center of town", FuzzyMatcher.OneTypoQuality)]
-    [InlineData("organise", "organize it", FuzzyMatcher.OneTypoQuality)]
-    [InlineData("recieve", "receive mail", FuzzyMatcher.OneTypoQuality)]
-    [InlineData("acomodate", "accommodate", FuzzyMatcher.TwoTyposQuality)]
-    [InlineData("clipbaord", "clipboard manager", FuzzyMatcher.OneTypoQuality)]
-    [InlineData("colour", "colorful", FuzzyMatcher.OneTypoQuality)]
-    public void Typos_ForgivenByLength(string search, string text, double expected)
+    [InlineData("colour", "the color red", FuzzyMatcher.OneTypoQuality, "color")]
+    [InlineData("color", "the colour red", FuzzyMatcher.OneTypoQuality, "colour")]
+    [InlineData("centre", "center of town", FuzzyMatcher.OneTypoQuality, "center")]
+    [InlineData("organise", "organize it", FuzzyMatcher.OneTypoQuality, "organize")]
+    [InlineData("recieve", "receive mail", FuzzyMatcher.OneTypoQuality, "receive")]
+    [InlineData("acomodate", "accommodate", FuzzyMatcher.TwoTyposQuality, "accommodate")]
+    [InlineData("clipbaord", "clipboard manager", FuzzyMatcher.OneTypoQuality, "clipboard")]
+    [InlineData("colour", "colorful", FuzzyMatcher.OneTypoQuality, "colorful")]
+    public void Typos_ForgivenByLength(string search, string text, double level, string matched)
     {
-        Assert.Equal(expected, Quality(search, text));
+        Assert.Equal(FuzzyExpect.Of(level, search, text, matched), Quality(search, text));
     }
 
     /// <summary>
@@ -98,23 +150,24 @@ public sealed class FuzzyMatcherTests
     /// </summary>
     /// <param name="search">What is typed.</param>
     /// <param name="text">The text.</param>
-    /// <param name="expected">The quality.</param>
+    /// <param name="level">The level reached.</param>
+    /// <param name="matched">The word or words the match lies in (a joined match its whole span, separators included).</param>
     [Theory]
-    [InlineData("foobar", "call foo_bar()", FuzzyMatcher.JoinedQuality)]
-    [InlineData("foobar", "the foo-bar thing", FuzzyMatcher.JoinedQuality)]
-    [InlineData("foobar", "foo bar", FuzzyMatcher.JoinedQuality)]
-    [InlineData("foo_bar", "fooBar", FuzzyMatcher.JoinedQuality)]
-    [InlineData("e-mail", "email me", FuzzyMatcher.JoinedQuality)]
-    [InlineData("foobar", "fooBar()", FuzzyMatcher.WholeWordQuality)]
-    [InlineData("gubi", "GetUserById(42)", FuzzyMatcher.HumpsQuality)]
-    [InlineData("gubi", "get_user_by_id", FuzzyMatcher.HumpsQuality)]
-    [InlineData("bcl", "BetterClipboard", FuzzyMatcher.HumpsQuality)]
-    [InlineData("xpar", "XMLParser", FuzzyMatcher.HumpsQuality)]
-    [InlineData("clpbrd", "my clipboard", FuzzyMatcher.InOrderQuality)]
-    [InlineData("cnfg", "config.json", FuzzyMatcher.InOrderQuality)]
-    public void Abbreviations(string search, string text, double expected)
+    [InlineData("foobar", "call foo_bar()", FuzzyMatcher.JoinedQuality, "foo_bar")]
+    [InlineData("foobar", "the foo-bar thing", FuzzyMatcher.JoinedQuality, "foo-bar")]
+    [InlineData("foobar", "foo bar", FuzzyMatcher.JoinedQuality, "foo bar")]
+    [InlineData("foo_bar", "fooBar", FuzzyMatcher.JoinedQuality, "fooBar")]
+    [InlineData("e-mail", "email me", FuzzyMatcher.JoinedQuality, "email")]
+    [InlineData("foobar", "fooBar()", FuzzyMatcher.WholeWordQuality, "fooBar")]
+    [InlineData("gubi", "GetUserById(42)", FuzzyMatcher.HumpsQuality, "GetUserById")]
+    [InlineData("gubi", "get_user_by_id", FuzzyMatcher.HumpsQuality, "get_user_by_id")]
+    [InlineData("bcl", "BetterClipboard", FuzzyMatcher.HumpsQuality, "BetterClipboard")]
+    [InlineData("xpar", "XMLParser", FuzzyMatcher.HumpsQuality, "XMLParser")]
+    [InlineData("clpbrd", "my clipboard", FuzzyMatcher.InOrderQuality, "clipboard")]
+    [InlineData("cnfg", "config.json", FuzzyMatcher.InOrderQuality, "config")]
+    public void Abbreviations(string search, string text, double level, string matched)
     {
-        Assert.Equal(expected, Quality(search, text));
+        Assert.Equal(FuzzyExpect.Of(level, search, text, matched), Quality(search, text));
     }
 
     /// <summary>
@@ -136,14 +189,15 @@ public sealed class FuzzyMatcherTests
     /// </summary>
     /// <param name="search">What is typed.</param>
     /// <param name="text">The text.</param>
+    /// <param name="matched">The whole word that sounds alike.</param>
     [Theory]
-    [InlineData("kathryn", "Catherine Zeta")]
-    [InlineData("filip", "Philip")]
-    [InlineData("fotograf", "a photograph")]
-    public void SoundsAlike(string search, string text)
+    [InlineData("kathryn", "Catherine Zeta", "Catherine")]
+    [InlineData("filip", "Philip", "Philip")]
+    [InlineData("fotograf", "a photograph", "photograph")]
+    public void SoundsAlike(string search, string text, string matched)
     {
-        Assert.Equal(FuzzyMatcher.SoundsAlikeQuality, Quality(search, text));
-        Assert.Equal(FuzzyMatcher.OneTypoQuality, Quality("smyth", "John Smith"));
+        Assert.Equal(FuzzyExpect.Of(FuzzyMatcher.SoundsAlikeQuality, search, text, matched), Quality(search, text));
+        Assert.Equal(FuzzyExpect.Of(FuzzyMatcher.OneTypoQuality, "smyth", "John Smith", "Smith"), Quality("smyth", "John Smith"));
     }
 
     /// <summary>
@@ -157,14 +211,24 @@ public sealed class FuzzyMatcherTests
         Assert.Equal(0, Quality("nite", "good night"));
     }
 
-    /// <summary>Every word must be found; the text's quality is its weakest word's.</summary>
+    /// <summary>Every word must be found; the text's quality is its weakest word's, less the text's length term.</summary>
     [Fact]
     public void SeveralWords_WeakestCounts()
     {
-        Assert.Equal(FuzzyMatcher.WholeWordQuality, Quality("john colour", "John's colour"));
-        Assert.Equal(FuzzyMatcher.OneTypoQuality, Quality("john colour", "John's color"));
-        Assert.Equal(FuzzyMatcher.SoundsAlikeQuality, Quality("kathryn colour", "Catherine's color"));
+        var colour = FuzzyExpect.Word(FuzzyMatcher.OneTypoQuality, "colour", "color");
+        Assert.Equal(
+            FuzzyExpect.Text("john colour", "John's colour", FuzzyMatcher.WholeWordQuality, FuzzyMatcher.WholeWordQuality),
+            Quality("john colour", "John's colour"));
+        Assert.Equal(
+            FuzzyExpect.Text("john colour", "John's color", FuzzyMatcher.WholeWordQuality, colour),
+            Quality("john colour", "John's color"));
+        Assert.Equal(
+            FuzzyExpect.Text("kathryn colour", "Catherine's color", FuzzyExpect.Word(FuzzyMatcher.SoundsAlikeQuality, "kathryn", "Catherine"), colour),
+            Quality("kathryn colour", "Catherine's color"));
         Assert.Equal(0, Quality("john paul", "John's colour"));
+
+        // A search of several words is as long as its words and the spaces between them: a card that is exactly it loses nothing.
+        Assert.Equal(FuzzyMatcher.WholeWordQuality, Quality("unit test", "Unit Test"));
     }
 
     /// <summary>"W" keeps only matches that stand alone, at every level.</summary>
@@ -172,9 +236,9 @@ public sealed class FuzzyMatcherTests
     public void WholeWord_AtEveryLevel()
     {
         Assert.Equal(0, Quality("log", "login form", wholeWord: true));
-        Assert.Equal(FuzzyMatcher.WholeWordQuality, Quality("log", "a log", wholeWord: true));
+        Assert.Equal(FuzzyExpect.Text("log", "a log", FuzzyMatcher.WholeWordQuality), Quality("log", "a log", wholeWord: true));
         Assert.Equal(0, Quality("colour", "colorful", wholeWord: true));
-        Assert.Equal(FuzzyMatcher.OneTypoQuality, Quality("colour", "a color", wholeWord: true));
+        Assert.Equal(FuzzyExpect.Of(FuzzyMatcher.OneTypoQuality, "colour", "a color", "color"), Quality("colour", "a color", wholeWord: true));
         Assert.Equal(0, Quality("log", "my_log", wholeWord: true));
     }
 
@@ -186,12 +250,21 @@ public sealed class FuzzyMatcherTests
     public void Alternates_WrongLayout()
     {
         var hebrew = FuzzyMatcher.Create("akuo", wholeWord: false, ["שלום"])!;
-        Assert.Equal(FuzzyMatcher.AlternateBase + FuzzyMatcher.AlternateSpan, hebrew.Quality("שלום לכולם"));
-        Assert.Equal(FuzzyMatcher.WholeWordQuality, hebrew.Quality("akuo is a word here"));
+        Assert.Equal(
+            FuzzyExpect.Alternate(FuzzyExpect.Text("שלום", "שלום לכולם", FuzzyMatcher.WholeWordQuality)),
+            hebrew.Quality("שלום לכולם"));
+        Assert.Equal(
+            FuzzyExpect.Text("akuo", "akuo is a word here", FuzzyMatcher.WholeWordQuality),
+            hebrew.Quality("akuo is a word here"));
         Assert.Equal(0, hebrew.Quality("nothing"));
 
+        // A reading that is the whole text loses nothing to length: the most an alternate gets.
+        Assert.Equal(FuzzyExpect.Alternate(FuzzyMatcher.WholeWordQuality), hebrew.Quality("שלום"));
+
         var russian = FuzzyMatcher.Create("ghbdtn vbh", wholeWord: false, ["привет мир"])!;
-        Assert.Equal(FuzzyMatcher.AlternateBase + FuzzyMatcher.AlternateSpan, russian.Quality("Привет, мир!"));
+        Assert.Equal(
+            FuzzyExpect.Alternate(FuzzyExpect.Text("привет мир", "Привет, мир!", FuzzyMatcher.WholeWordQuality, FuzzyMatcher.WholeWordQuality)),
+            russian.Quality("Привет, мир!"));
 
         // An alternate found at a word's start, not as a whole word, ranks a little lower, still above sounds alike.
         double start = hebrew.Quality("שלומי");
@@ -224,8 +297,102 @@ public sealed class FuzzyMatcherTests
     [Fact]
     public void Punctuation_AsTyped()
     {
-        Assert.Equal(FuzzyMatcher.WholeWordQuality, Quality("->", "a -> b"));
+        Assert.Equal(FuzzyExpect.Text("->", "a -> b", FuzzyMatcher.WholeWordQuality), Quality("->", "a -> b"));
         Assert.Equal(0, Quality("=>", "a -> b"));
+    }
+
+    /// <summary>
+    /// The owner's example of 2026-12-05 ("FUZZ is supposed to also match closer by length"; the order they approved), for
+    /// "test": the card that is the search, a short card with the word, the word one letter longer, a long text with the word,
+    /// the longer words that start with it, the word at the end of another, a long text with it only inside a word — and every
+    /// one still found as typed (length reorders within a part, never across).
+    /// </summary>
+    [Fact]
+    public void Length_CloserIsBetter_TheOwnersExample()
+    {
+        string[] best =
+        [
+            "test",
+            "test suite",
+            "tests",
+            "Run the unit test suite before every release, then tag the build and publish the notes.",
+            "testing",
+            "testament",
+            "contest",
+            "The testament of the last release notes was long, and every reader skipped most of it.",
+        ];
+
+        var qualities = best.Select(text => Quality("test", text)).ToArray();
+        Assert.Equal(FuzzyMatcher.WholeWordQuality, qualities[0]);
+        for (int i = 1; i < best.Length; i++)
+        {
+            Assert.True(qualities[i] < qualities[i - 1], $"\"{best[i]}\" ({qualities[i]}) must come after \"{best[i - 1]}\" ({qualities[i - 1]})");
+            Assert.Equal(2, SearchRanking.PartOf(qualities[i]));
+        }
+    }
+
+    /// <summary>
+    /// The word's length term: of every occurrence, the one in the word closest in length counts, also across levels ("log"
+    /// inside "blog" beats its start in "logarithmically"); a close spelling takes the anchor whose word is closest; and of a
+    /// typo's ends with as few typos, the one closest in length ("colours" against "colour s": "colour", "colour " and
+    /// "colour s" are each one typo away, and "colour " is exactly as long, so the word loses nothing).
+    /// </summary>
+    [Fact]
+    public void Length_TheClosestWordCounts()
+    {
+        Assert.Equal(FuzzyExpect.Of(FuzzyMatcher.InsideQuality, "log", "logarithmically blog", "blog"), Quality("log", "logarithmically blog"));
+        Assert.Equal(FuzzyExpect.Of(FuzzyMatcher.InsideQuality, "log", "catalogue and catalog", "catalog"), Quality("log", "catalogue and catalog"));
+        Assert.Equal(
+            FuzzyExpect.Of(FuzzyMatcher.InOrderQuality, "clpbrd", "clipboardmanager clipboard", "clipboard"),
+            Quality("clpbrd", "clipboardmanager clipboard"));
+        Assert.Equal(FuzzyExpect.Text("colours", "colour s", FuzzyMatcher.OneTypoQuality), Quality("colours", "colour s"));
+    }
+
+    /// <summary>
+    /// The text's length term: the same whole word ranks a shorter card above a longer one; a card that is the search (white
+    /// space at either end aside) loses nothing.
+    /// </summary>
+    [Fact]
+    public void Length_TheShorterCardCounts()
+    {
+        Assert.Equal(FuzzyMatcher.WholeWordQuality, Quality("test", "  test \n"));
+        Assert.Equal(FuzzyExpect.Text("test", "a test", FuzzyMatcher.WholeWordQuality), Quality("test", "a test"));
+        Assert.True(Quality("test", "a test") > Quality("test", "a test here"));
+    }
+
+    /// <summary>
+    /// The length terms never move a match out of its part (the ranking's floors), never lift an alternate reading to a close
+    /// spelling nor drop it to a sound, and never let two typos beat one in the same word; also at the extremes (two letters
+    /// inside a word of 10,002 characters, letters in order in a run of 5,009).
+    /// </summary>
+    [Fact]
+    public void Length_StaysWithinItsPart()
+    {
+        double rooms = FuzzyMatcher.WordLengthRoom + FuzzyMatcher.TextLengthRoom;
+        double lowestClose = FuzzyMatcher.InOrderQuality - rooms;
+        Assert.True(FuzzyMatcher.InsideQuality - rooms >= SearchRanking.AsTypedFloor);
+        Assert.True(lowestClose >= SearchRanking.CloseFloor);
+        Assert.True(FuzzyExpect.Alternate(lowestClose) > FuzzyMatcher.SoundsAlikeQuality);
+        Assert.True(FuzzyExpect.Alternate(FuzzyMatcher.WholeWordQuality) < SearchRanking.CloseFloor);
+        Assert.True(FuzzyMatcher.WordQuality(FuzzyMatcher.OneTypoQuality, closeness: 0) > FuzzyMatcher.TwoTyposQuality);
+
+        string huge = new('x', 5000);
+        Assert.InRange(Quality("ab", huge + "ab" + huge), SearchRanking.AsTypedFloor, FuzzyMatcher.InsideQuality);
+        Assert.InRange(Quality("clpbrd", "clipboard" + huge), SearchRanking.CloseFloor, FuzzyMatcher.InOrderQuality);
+    }
+
+    /// <summary>How close two lengths are: the shorter over the longer, 1 when equal, 0 for a length that is not positive; a level at closeness 1 keeps its value exactly.</summary>
+    [Fact]
+    public void Length_Closeness()
+    {
+        Assert.Equal(1, FuzzyMatcher.Closeness(4, 4));
+        Assert.Equal(0.5, FuzzyMatcher.Closeness(3, 6));
+        Assert.Equal(0.5, FuzzyMatcher.Closeness(6, 3));
+        Assert.Equal(0, FuzzyMatcher.Closeness(0, 5));
+        Assert.Equal(0, FuzzyMatcher.Closeness(5, 0));
+        Assert.Equal(FuzzyMatcher.WordStartQuality, FuzzyMatcher.WordQuality(FuzzyMatcher.WordStartQuality, 1));
+        Assert.Equal(FuzzyMatcher.InOrderQuality, FuzzyMatcher.TextQuality(FuzzyMatcher.InOrderQuality, 1));
+        Assert.Equal(FuzzyMatcher.InsideQuality - FuzzyMatcher.WordLengthRoom, FuzzyMatcher.WordQuality(FuzzyMatcher.InsideQuality, 0));
     }
 
     /// <summary>
@@ -291,30 +458,90 @@ public sealed class FuzzyMatcherTests
 }
 
 /// <summary>
-/// Tests for FUZZ's two orders (<see cref="SearchRanking"/>): the parts, the pins within them, and the one score's promise —
-/// a close spelling from today before an exact hit from last month, never before an exact hit from today.
+/// Tests for FUZZ's two orders (<see cref="SearchRanking"/>): the parts, the pins within them, the steps of quality (closer in
+/// length first) with the newest first within a step, and the one score's promise — a close spelling from today before an
+/// exact hit from last month, never before an exact hit from today.
 /// </summary>
 public sealed class SearchRankingTests
 {
-    /// <summary>Best matches first: the part first, then the pin (only while pins go first), then the time.</summary>
+    /// <summary>
+    /// Best matches first: the part first, then the pin (only while pins go first), then the quality's step, then the time —
+    /// within a step the newest first (the owner's "Both orders", 2026-12-05).
+    /// </summary>
     [Fact]
-    public void Parts_ThenPins_ThenTime()
+    public void Parts_ThenPins_ThenSteps_ThenTime()
     {
         var now = TestData.Now;
         var ranking = new SearchRanking(blend: false, pinnedFirst: true, now);
-        long exactOld = ranking.Key(1.0, false, now.AddDays(-300));
-        long exactNew = ranking.Key(0.98, false, now);
-        long closePinned = ranking.Key(0.85, true, now.AddDays(-400));
-        long closeNew = ranking.Key(0.78, false, now);
-        long sound = ranking.Key(0.5, true, now);
+        long[] order =
+        [
+            ranking.Key(0.91, true, now.AddDays(-400)), // part 2, pinned: before every unpinned match found as typed
+            ranking.Key(1.0, false, now.AddDays(-300)), // step 50: the card that is the search, whatever its age
+            ranking.Key(0.99, false, now), // step 49
+            ranking.Key(0.98, false, now.AddDays(-1)), // step 49 too: after the newer one
+            ranking.Key(0.95, false, now), // step 47
+            ranking.Key(0.85, true, now.AddDays(-400)), // part 1, pinned
+            ranking.Key(0.78, false, now),
+            ranking.Key(0.5, true, now), // part 0
+        ];
 
-        Assert.True(exactNew > exactOld);
-        Assert.True(exactOld > closePinned);
-        Assert.True(closePinned > closeNew);
-        Assert.True(closeNew > sound);
+        for (int i = 1; i < order.Length; i++)
+        {
+            Assert.True(order[i - 1] > order[i], $"rank {i}");
+        }
 
         var noPins = new SearchRanking(blend: false, pinnedFirst: false, now);
         Assert.True(noPins.Key(0.85, false, now) > noPins.Key(0.85, true, now.AddDays(-1)));
+        Assert.True(noPins.Key(1.0, false, now.AddDays(-300)) > noPins.Key(0.91, true, now));
+    }
+
+    /// <summary>
+    /// Each level's own quality falls in its own step, also where a double rounds under a step's boundary (0.58 × 50 is a hair
+    /// under 29); steps are clamped, and a quality that is no number is step 0, never a negative key.
+    /// </summary>
+    [Fact]
+    public void StepOf_TheLevels()
+    {
+        Assert.Equal(50, SearchRanking.StepOf(FuzzyMatcher.WholeWordQuality));
+        Assert.Equal(49, SearchRanking.StepOf(FuzzyMatcher.WordStartQuality));
+        Assert.Equal(49, SearchRanking.StepOf(FuzzyMatcher.InsideQuality));
+        Assert.Equal(42, SearchRanking.StepOf(FuzzyMatcher.OneTypoQuality));
+        Assert.Equal(40, SearchRanking.StepOf(FuzzyMatcher.TwoTyposQuality));
+        Assert.Equal(39, SearchRanking.StepOf(FuzzyMatcher.InOrderQuality));
+        Assert.Equal(25, SearchRanking.StepOf(FuzzyMatcher.SoundsAlikeQuality));
+        Assert.Equal(29, SearchRanking.StepOf(0.58));
+        for (int k = 0; k <= SearchRanking.StepsPerUnit; k++)
+        {
+            Assert.Equal(k, SearchRanking.StepOf(k / (double)SearchRanking.StepsPerUnit));
+        }
+
+        Assert.Equal(0, SearchRanking.StepOf(-1));
+        Assert.Equal(SearchRanking.StepsPerUnit, SearchRanking.StepOf(2));
+        Assert.Equal(0, SearchRanking.StepOf(double.NaN));
+        Assert.True(new SearchRanking(blend: false, pinnedFirst: true, TestData.Now).Key(double.NaN, true, TestData.Now) >= 0);
+    }
+
+    /// <summary>
+    /// Both of the owner's orders weigh the length, on cards of the length example
+    /// (<see cref="FuzzyMatcherTests.Length_CloserIsBetter_TheOwnersExample"/>): best matches first puts the card that is the
+    /// search first whatever its age, then each step newest first; one score from both, all cards of one age, follows the
+    /// qualities themselves.
+    /// </summary>
+    [Fact]
+    public void BothOrders_WeighTheLength()
+    {
+        var now = TestData.Now;
+        var matcher = FuzzyMatcher.Create("test", wholeWord: false, null)!;
+        (string Text, double Days)[] cards = [("test", 30), ("test suite", 3), ("tests", 1), ("testing", 0.5), ("testament", 2)];
+
+        // The cards in a ranking's order: each at its own age, or every one a day old.
+        string[] Order(SearchRanking ranking, bool sameAge) => cards
+            .OrderByDescending(c => ranking.Key(matcher.Quality(c.Text), pinned: false, now.AddDays(sameAge ? -1 : -c.Days)))
+            .Select(c => c.Text)
+            .ToArray();
+
+        Assert.Equal(["test", "tests", "test suite", "testing", "testament"], Order(new SearchRanking(blend: false, pinnedFirst: true, now), sameAge: false));
+        Assert.Equal(["test", "test suite", "tests", "testing", "testament"], Order(new SearchRanking(blend: true, pinnedFirst: true, now), sameAge: true));
     }
 
     /// <summary>The parts' floors.</summary>

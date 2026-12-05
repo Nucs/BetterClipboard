@@ -555,13 +555,15 @@
                 corner of FUZZ"). A copy of the template, not BasedOn: a template cannot be extended, and the stock
                 ToggleButton's Indeterminate states would draw it as a filled accent button.
                 32 DIPs wide for its four letters at 11 px (some 26 DIPs in Cascadia Mono, 3 a side). The label is centered
-                across the toggle and set 1 DIP up in every state, so nothing moves when the toggle cycles; centering its box
-                centers its ink too (Cascadia Mono's F starts 0.9 px into its box and its Z ends 0.7 px before its end, at 11
-                px). The ↑, a Segoe Fluent Icons arrow at 7 px, sits in the bottom-right corner on its own, below the last
-                letter's foot: the lift keeps them apart (the live check of 2026-12-04 saw a label neither lifted nor shifted
-                touched by an 8-px arrow; until 2026-12-05 the label also sat 1.5 DIPs left, which the owner asked to center
-                with the arrow left where it is). Every DIP of the toggle comes out of the search text's room (the five
-                placeholders' descriptions in en.json say how much is left).
+                across the toggle and set 1 DIP below the middle in every state, so nothing moves when the toggle cycles;
+                centering its box centers its ink too (Cascadia Mono's F starts 0.9 px into its box and its Z ends 0.7 px
+                before its end, at 11 px). The ↑, a Segoe Fluent Icons arrow at 5 px, sits in the bottom-right corner on its
+                own, one clear pixel row below the last letter's foot at 100 %. History: the live check of 2026-12-04 saw an
+                8-px arrow touch a label neither lifted nor shifted, so the label went 1 DIP up and 1.5 DIPs left and the
+                arrow to 7 px; on 2026-12-05 the owner had the label centered across ("arrow exactly the same place"), then
+                moved 2 px down ("the fuzz word needs to move 2px down"), which put the Z's foot on the 7-px arrow's tip, and
+                chose a 5-px arrow in the same corner over the two touching. Every DIP of the toggle comes out of the search
+                text's room (the five placeholders' descriptions in en.json say how much is left).
             -->
             <Style x:Key="FuzzyToggleStyle" TargetType="ToggleButton">
                 <Setter Property="Width" Value="32" />
@@ -669,7 +671,7 @@
                                     CornerRadius="{TemplateBinding CornerRadius}">
                                     <ContentPresenter
                                         x:Name="Label"
-                                        Margin="0,0,0,2"
+                                        Margin="0,2,0,0"
                                         HorizontalAlignment="Center"
                                         VerticalAlignment="Center"
                                         AutomationProperties.AccessibilityView="Raw"
@@ -687,7 +689,7 @@
                                     VerticalAlignment="Bottom"
                                     AutomationProperties.AccessibilityView="Raw"
                                     FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                                    FontSize="7"
+                                    FontSize="5"
                                     Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                     Glyph="&#xE74A;"
                                     IsHitTestVisible="False"

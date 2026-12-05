@@ -80,15 +80,17 @@ public sealed class WrongLayoutTests
     }
 
     /// <summary>
-    /// Through the matcher: a reading's match ranks below every other level (here a perfect one, 0.40 + 0.20), and the search
-    /// as typed wins when it matches too.
+    /// Through the matcher: a reading's match ranks below every other level (here a whole word: 0.40 + 0.20 × its own quality,
+    /// which loses only the text's length term), and the search as typed wins when it matches too.
     /// </summary>
     [Fact]
     public void Matcher_RanksAReadingLast()
     {
         var matcher = FuzzyMatcher.Create("akuo", wholeWord: false, WrongLayout.Alternates("akuo", [English, Hebrew]))!;
-        Assert.Equal(FuzzyMatcher.AlternateBase + FuzzyMatcher.AlternateSpan, matcher.Quality("BC-TEST שלום עולם"), 3);
-        Assert.Equal(FuzzyMatcher.WholeWordQuality, matcher.Quality("BC-TEST akuo שלום"));
+        Assert.Equal(
+            FuzzyExpect.Alternate(FuzzyExpect.Text("שלום", "BC-TEST שלום עולם", FuzzyMatcher.WholeWordQuality)),
+            matcher.Quality("BC-TEST שלום עולם"));
+        Assert.Equal(FuzzyExpect.Text("akuo", "BC-TEST akuo שלום", FuzzyMatcher.WholeWordQuality), matcher.Quality("BC-TEST akuo שלום"));
         Assert.Equal(0, matcher.Quality("BC-TEST nothing"));
     }
 

@@ -3,9 +3,10 @@ using System.Globalization;
 namespace BetterClipboard.Core.Search;
 
 /// <summary>
-/// The search box's FUZZ toggle (CLAUDE.md §2.78; issue #11): how well one text matches a search, from 1 (every word found
-/// as typed, as a whole word) down to 0 (no match). Every word of the search must be found, each at the best level it reaches;
-/// the text's quality is its weakest word's, and the panel lists the best matches first (<see cref="SearchRanking"/>).
+/// The search box's FUZZ toggle (CLAUDE.md §2.78; issue #11): how well one text matches a search, from 1 (the text is the
+/// search: every word found as typed, as a whole word, and nothing else) down to 0 (no match). Every word of the search must
+/// be found, each at the best level it reaches; the text's quality is its weakest word's, less how far the text's length is
+/// from the search's, and the panel lists the best matches first (<see cref="SearchRanking"/>).
 /// </summary>
 /// <remarks>
 /// <para><b>Folding</b> (<see cref="FuzzyFold"/>): case, accents, look-alike punctuation and <c>\</c> vs <c>/</c> never
@@ -30,6 +31,28 @@ namespace BetterClipboard.Core.Search;
 /// "Smith", "kathryn" ↔ "Catherine"): <see cref="SoundsAlikeQuality"/>. Only for words of <see cref="MinSoundLength"/>
 /// letters or more whose key has <see cref="MinSoundKeyLength"/> sounds or more: a shorter key would match half a text.</item>
 /// </list>
+/// <para>
+/// <b>Closer in length is closer to exact</b> (the owner's request of 2026-12-05: "FUZZ is supposed to also match closer
+/// by length so that we evaluate strings closer by length to matching exactly match better"; asked, they chose "the word and
+/// the card"). Two lengths are compared, each as the shorter over the longer (<see cref="Closeness"/>, 1 when equal):
+/// </para>
+/// <list type="bullet">
+/// <item><b>The word.</b> The search word's length against the text it matched, widened to the whole word or words it lies
+/// in (by the whole-word rule's word characters, <see cref="IsEdgeWordChar"/>): "test" in "tests" is 4 of 5, in "testament" 4
+/// of 9, in "contest" 4 of 7. A whole word is exactly as long, so a whole word never loses anything. A level's quality
+/// drops by up to <see cref="WordLengthRoom"/> × (1 − closeness) (<see cref="WordQuality"/>), and each word takes the
+/// occurrence and the level whose quality is then best.</item>
+/// <item><b>The text.</b> The whole search's length (its folded words and the single spaces between them) against the text's
+/// (folded, without white space at either end): the card "test" is exactly the search, "test suite" 4 of 10, a long prompt
+/// nearly nothing. The weakest word's quality drops by up to <see cref="TextLengthRoom"/> × (1 − closeness)
+/// (<see cref="TextQuality"/>).</item>
+/// </list>
+/// <para>
+/// Both rooms together keep every level above its part's floor (<see cref="SearchRanking.AsTypedFloor"/>,
+/// <see cref="SearchRanking.CloseFloor"/>), the search's own matches above every wrong-layout alternate's, and alternates above
+/// sounds alike: length reorders matches within a part, never across. For "test", best first: the card "test" (1), "test
+/// suite", "tests", a long text with the word "test", "testing", "testament", "contest", a long text with only "testament".
+/// </para>
 /// <para>
 /// <b>Wrong keyboard layout.</b> The caller may pass the search as it reads typed through the PC's other keyboard layouts
 /// ("akuo" on an English layout is "שלום" on the Hebrew one). Each such alternate is matched as typed and by close spellings
@@ -82,6 +105,19 @@ internal sealed class FuzzyMatcher
 
     /// <summary>The span of a wrong-layout alternate's quality above <see cref="AlternateBase"/>.</summary>
     public const double AlternateSpan = 0.20;
+
+    /// <summary>
+    /// The most a word's quality drops for the length of the word it matched (see the class remarks): a word matched inside
+    /// a word ten times its length loses nearly all of it, one a letter longer a fifth or less.
+    /// </summary>
+    public const double WordLengthRoom = 0.04;
+
+    /// <summary>
+    /// The most a text's quality drops for its own length (see the class remarks): a long text loses nearly all of it, a
+    /// card that is the search nothing. With <see cref="WordLengthRoom"/> it stays below the gap between the lowest level of a
+    /// part and the part's floor (0.98 − 0.075 = 0.905 ≥ 0.9, 0.78 − 0.075 = 0.705 ≥ 0.7).
+    /// </summary>
+    public const double TextLengthRoom = 0.035;
 
     /// <summary>Letters a word needs before one typo is forgiven.</summary>
     public const int OneTypoLength = 5;
@@ -179,7 +215,10 @@ internal sealed class FuzzyMatcher
     /// How well a text matches (see the class remarks).
     /// </summary>
     /// <param name="text">The text (an entry's indexed text, a title, a prompt, a command); <see langword="null"/> or empty never matches.</param>
-    /// <returns>0 when some word is not found at any level; otherwise the weakest word's quality, in (0, 1].</returns>
+    /// <returns>
+    /// 0 when some word is not found at any level; otherwise the weakest word's quality less the text's length term (see the
+    /// class remarks), in (0, 1].
+    /// </returns>
     public double Quality(string? text)
     {
         if (string.IsNullOrEmpty(text))
@@ -193,7 +232,10 @@ internal sealed class FuzzyMatcher
             return 0;
         }
 
-        double best = QueryQuality(words, folded, sounds: true);
+        // The text's length for the length term, once for the search and every alternate: white space at either end is no
+        // part of what a card shows.
+        int textLength = TrimmedLength(folded);
+        double best = QueryQuality(words, folded, textLength, sounds: true);
 
         // An alternate can never reach what the search as typed found, unless the search found nothing better than an
         // alternate's best: only then are they worth a look.
@@ -204,7 +246,7 @@ internal sealed class FuzzyMatcher
 
         foreach (var alternate in alternates)
         {
-            double quality = QueryQuality(alternate, folded, sounds: false);
+            double quality = QueryQuality(alternate, folded, textLength, sounds: false);
             if (quality > 0)
             {
                 best = Math.Max(best, AlternateBase + (AlternateSpan * quality));
@@ -213,6 +255,32 @@ internal sealed class FuzzyMatcher
 
         return best;
     }
+
+    /// <summary>
+    /// How close two lengths are (see the class remarks): the shorter over the longer, 1 when they are equal, near 0 when one
+    /// is many times the other.
+    /// </summary>
+    /// <param name="search">The search's length (a word's, or the whole search's).</param>
+    /// <param name="found">The length it is compared with (the text a word matched, widened to its words; or the text's).</param>
+    /// <returns>The closeness, in (0, 1]; 0 when either length is not positive.</returns>
+    internal static double Closeness(int search, int found) =>
+        search <= 0 || found <= 0 ? 0 : (double)Math.Min(search, found) / Math.Max(search, found);
+
+    /// <summary>
+    /// A word's quality at a level for the length of the word it matched (see the class remarks).
+    /// </summary>
+    /// <param name="level">The level's quality (<see cref="WholeWordQuality"/>, …, <see cref="SoundsAlikeQuality"/>).</param>
+    /// <param name="closeness">How close the matched word's length is to the search word's (<see cref="Closeness"/>).</param>
+    /// <returns>The level less up to <see cref="WordLengthRoom"/>.</returns>
+    internal static double WordQuality(double level, double closeness) => level - (WordLengthRoom * (1 - closeness));
+
+    /// <summary>
+    /// A text's quality from its weakest word's, for the text's length (see the class remarks).
+    /// </summary>
+    /// <param name="weakest">The weakest word's quality (<see cref="WordQuality"/>).</param>
+    /// <param name="closeness">How close the text's length is to the whole search's (<see cref="Closeness"/>).</param>
+    /// <returns>The weakest word's quality less up to <see cref="TextLengthRoom"/>.</returns>
+    internal static double TextQuality(double weakest, double closeness) => weakest - (TextLengthRoom * (1 - closeness));
 
     /// <summary>
     /// Whether a folded character counts as a word character at a whole word's edges: a letter, a digit, a mark or connector
@@ -270,12 +338,16 @@ internal sealed class FuzzyMatcher
     /// <returns>The words joined by spaces.</returns>
     private static string Signature(Word[] words) => string.Join(' ', words.Select(w => w.Text));
 
-    /// <summary>A search's quality in a text: its weakest word's, or 0 when a word is not found.</summary>
+    /// <summary>
+    /// A search's quality in a text: its weakest word's, less the text's length term (see the class remarks), or 0 when a
+    /// word is not found.
+    /// </summary>
     /// <param name="query">The search's words.</param>
     /// <param name="text">The folded text.</param>
+    /// <param name="textLength">The folded text's length without white space at either end (<see cref="TrimmedLength"/>).</param>
     /// <param name="sounds">Whether words may match by sound (the search as typed).</param>
     /// <returns>The quality, or 0.</returns>
-    private double QueryQuality(Word[] query, FuzzyText text, bool sounds)
+    private double QueryQuality(Word[] query, FuzzyText text, int textLength, bool sounds)
     {
         // A word that cannot reach any level in this text (its letters are missing and it has no sound to fall back on)
         // rules the text out before any scan: the usual answer for most entries of a large history.
@@ -314,13 +386,95 @@ internal sealed class FuzzyMatcher
             weakest = Math.Min(weakest, quality);
         }
 
-        return weakest;
+        return TextQuality(weakest, Closeness(QueryLength(query), textLength));
     }
 
-    /// <summary>The best as-typed (folded) occurrence of a word (see the class remarks).</summary>
+    /// <summary>The whole search's length: its folded words and one space between each two (see the class remarks).</summary>
+    /// <param name="query">The search's words.</param>
+    /// <returns>The length.</returns>
+    private static int QueryLength(Word[] query)
+    {
+        int length = query.Length - 1;
+        foreach (var word in query)
+        {
+            length += word.Text.Length;
+        }
+
+        return length;
+    }
+
+    /// <summary>A folded text's length without the white space at either end.</summary>
+    /// <param name="text">The folded text.</param>
+    /// <returns>The length; 0 for a text of white space alone.</returns>
+    private static int TrimmedLength(FuzzyText text)
+    {
+        var chars = text.Chars;
+        int start = 0;
+        int end = chars.Length;
+        while (start < end && char.IsWhiteSpace(chars[start]))
+        {
+            start++;
+        }
+
+        while (end > start && char.IsWhiteSpace(chars[end - 1]))
+        {
+            end--;
+        }
+
+        return end - start;
+    }
+
+    /// <summary>
+    /// The length of a match widened to the whole word or words it lies in (see the class remarks): a side that ends in a
+    /// word character grows over the word characters beyond it, by the whole-word rule's set (<see cref="IsEdgeWordChar"/>),
+    /// so a whole word keeps its own length and "test" in "testament" counts as the nine letters it lies in.
+    /// </summary>
+    /// <param name="text">The folded text.</param>
+    /// <param name="start">The match's first character.</param>
+    /// <param name="end">One past the match's last character (more than <paramref name="start"/>).</param>
+    /// <returns>The widened length.</returns>
+    private static int WidenedLength(FuzzyText text, int start, int end)
+    {
+        // Mirrors IsEdgeStart and IsEdgeEnd: a match whose edge character is no word character already ends at an edge.
+        if (start < text.Length && IsEdgeWordChar(text[start]))
+        {
+            while (start > 0 && IsEdgeWordChar(text[start - 1]))
+            {
+                start--;
+            }
+        }
+
+        if (end > 0 && IsEdgeWordChar(text[end - 1]))
+        {
+            while (end < text.Length && IsEdgeWordChar(text[end]))
+            {
+                end++;
+            }
+        }
+
+        return end - start;
+    }
+
+    /// <summary>A word's quality at a level for the match <c>[start, end)</c> (<see cref="WordQuality"/> of its widened length).</summary>
+    /// <param name="level">The level's quality.</param>
+    /// <param name="word">The search word.</param>
+    /// <param name="text">The folded text.</param>
+    /// <param name="start">The match's first character.</param>
+    /// <param name="end">One past its last character.</param>
+    /// <returns>The level less the word's length term.</returns>
+    private static double MatchQuality(double level, Word word, FuzzyText text, int start, int end) =>
+        WordQuality(level, Closeness(word.Text.Length, WidenedLength(text, start, end)));
+
+    /// <summary>
+    /// The best as-typed (folded) occurrence of a word (see the class remarks): the occurrence whose level, less the length
+    /// of the word it lies in, is best.
+    /// </summary>
     /// <param name="word">The word.</param>
     /// <param name="text">The folded text.</param>
-    /// <returns><see cref="WholeWordQuality"/>, <see cref="WordStartQuality"/>, <see cref="InsideQuality"/>, or 0.</returns>
+    /// <returns>
+    /// <see cref="WholeWordQuality"/> for a whole word; <see cref="WordStartQuality"/> or <see cref="InsideQuality"/> less the
+    /// word's length term (<see cref="WordQuality"/>); or 0.
+    /// </returns>
     private double AsTyped(Word word, FuzzyText text)
     {
         if ((word.Mask & text.Mask) != word.Mask || word.Text.Length > text.Length)
@@ -333,7 +487,8 @@ internal sealed class FuzzyMatcher
         double best = 0;
 
         // Every occurrence until one stands alone; each search resumes one character further, so overlaps count and the cost
-        // stays about one pass over the text.
+        // stays about one pass over the text. A whole word is exactly as long as the word, so nothing beats it: the scan stops
+        // there; any other occurrence may lie in a shorter word than the ones before it, so they are all weighed.
         for (int from = 0; from <= chars.Length - needle.Length;)
         {
             int at = chars[from..].IndexOf(needle);
@@ -345,13 +500,13 @@ internal sealed class FuzzyMatcher
             at += from;
             bool start = IsEdgeStart(text, at);
             bool end = IsEdgeEnd(text, at + needle.Length);
-            double quality = start && end ? WholeWordQuality
+            double level = start && end ? WholeWordQuality
                 : wholeWord ? 0
                 : start || text.IsHumpStart(at) ? WordStartQuality
                 : InsideQuality;
-            if (quality > best)
+            if (level > best)
             {
-                best = quality;
+                best = Math.Max(best, MatchQuality(level, word, text, at, at + needle.Length));
                 if (best >= WholeWordQuality)
                 {
                     break;
@@ -364,10 +519,13 @@ internal sealed class FuzzyMatcher
         return best;
     }
 
-    /// <summary>The best close spelling of a word (see the class remarks).</summary>
+    /// <summary>
+    /// The best close spelling of a word (see the class remarks): of every shape at every anchor, the one whose level, less
+    /// the length of the text it matched widened to its words, is best.
+    /// </summary>
     /// <param name="word">The word.</param>
     /// <param name="text">The folded text.</param>
-    /// <returns>One of the close-spelling qualities, or 0.</returns>
+    /// <returns>One of the close-spelling qualities less the word's length term (<see cref="WordQuality"/>), or 0.</returns>
     private double Close(Word word, FuzzyText text)
     {
         if (word.Letters.Length < 2 || word.Text.Length > MaxCloseWordLength)
@@ -396,36 +554,39 @@ internal sealed class FuzzyMatcher
                 continue;
             }
 
+            // A shape is only tried while its level is above the best so far: the length term only ever lowers a level, so a
+            // shape whose level is no better cannot win.
             if (shapes && c == firstLetter)
             {
-                if (best < JoinedQuality && Joined(word, text, a))
+                int end;
+                if (best < JoinedQuality && (end = Joined(word, text, a)) > a)
                 {
-                    best = JoinedQuality;
+                    best = Math.Max(best, MatchQuality(JoinedQuality, word, text, a, end));
                 }
 
-                if (best < HumpsQuality && word.Letters.Length >= MinAbbreviationLength && Humps(word.Letters, text, a))
+                if (best < HumpsQuality && word.Letters.Length >= MinAbbreviationLength && (end = Humps(word.Letters, text, a)) > a)
                 {
-                    best = HumpsQuality;
+                    best = Math.Max(best, MatchQuality(HumpsQuality, word, text, a, end));
                 }
 
-                if (best < InOrderQuality && word.Letters.Length >= MinAbbreviationLength && InOrder(word.Letters, text, a))
+                if (best < InOrderQuality && word.Letters.Length >= MinAbbreviationLength && (end = InOrder(word.Letters, text, a)) > a)
                 {
-                    best = InOrderQuality;
+                    best = Math.Max(best, MatchQuality(InOrderQuality, word, text, a, end));
                 }
             }
 
             if (typos && best < OneTypoQuality && c == firstChar)
             {
-                int distance = Typos(word.Text, word.MaxTypos, text, a);
+                int distance = Typos(word.Text, word.MaxTypos, text, a, out int matched);
                 if (distance >= 0)
                 {
-                    best = Math.Max(best, distance <= 1 ? OneTypoQuality : TwoTyposQuality);
+                    best = Math.Max(best, MatchQuality(distance <= 1 ? OneTypoQuality : TwoTyposQuality, word, text, a, a + matched));
                 }
             }
 
             if (best >= OneTypoQuality)
             {
-                break; // no close spelling is better
+                break; // the best a close spelling can be: the top level, exactly as long as the word
             }
         }
 
@@ -466,8 +627,8 @@ internal sealed class FuzzyMatcher
     /// <param name="word">The word.</param>
     /// <param name="text">The folded text.</param>
     /// <param name="start">Where the first letter is.</param>
-    /// <returns><see langword="true"/> on a match.</returns>
-    private bool Joined(Word word, FuzzyText text, int start)
+    /// <returns>One past the last letter matched, or -1 when there is no match.</returns>
+    private int Joined(Word word, FuzzyText text, int start)
     {
         var letters = word.Letters;
         int j = start;
@@ -476,7 +637,7 @@ internal sealed class FuzzyMatcher
         {
             if (j >= text.Length)
             {
-                return false;
+                return -1;
             }
 
             char t = text[j];
@@ -495,7 +656,7 @@ internal sealed class FuzzyMatcher
                 {
                     if (++run > MaxSeparatorRun)
                     {
-                        return false;
+                        return -1;
                     }
 
                     j++;
@@ -505,11 +666,11 @@ internal sealed class FuzzyMatcher
                 continue;
             }
 
-            return false;
+            return -1;
         }
 
         bool queryHadSeparators = letters.Length != word.Text.Length;
-        return (skipped || queryHadSeparators) && (!wholeWord || IsEdgeEnd(text, j));
+        return (skipped || queryHadSeparators) && (!wholeWord || IsEdgeEnd(text, j)) ? j : -1;
     }
 
     /// <summary>
@@ -522,8 +683,8 @@ internal sealed class FuzzyMatcher
     /// <param name="letters">The word's letters.</param>
     /// <param name="text">The folded text.</param>
     /// <param name="start">Where the first letter is (a hump start).</param>
-    /// <returns><see langword="true"/> on a match.</returns>
-    private bool Humps(string letters, FuzzyText text, int start)
+    /// <returns>One past the last letter matched (by the first way found), or -1 when there is no match.</returns>
+    private int Humps(string letters, FuzzyText text, int start)
     {
         var anchors = text.Anchors;
 
@@ -539,15 +700,23 @@ internal sealed class FuzzyMatcher
         }
 
         int budget = HumpBudget;
-        return Step(1, start, jumped: false);
+        int matchedEnd = -1;
+        return Step(1, start, jumped: false) ? matchedEnd : -1;
 
         // Depth-first: continuing the hump first, then each later hump in order, within the step budget. Continuing into the
-        // next character when that starts a hump of its own ("xml" + "P" in "XMLParser") counts as a jump.
+        // next character when that starts a hump of its own ("xml" + "P" in "XMLParser") counts as a jump. The first way
+        // found ends the search, and its last letter is where the match ends.
         bool Step(int i, int previous, bool jumped)
         {
             if (i == letters.Length)
             {
-                return jumped && (!wholeWord || IsEdgeEnd(text, previous + 1));
+                if (jumped && (!wholeWord || IsEdgeEnd(text, previous + 1)))
+                {
+                    matchedEnd = previous + 1;
+                    return true;
+                }
+
+                return false;
             }
 
             if (--budget < 0)
@@ -584,8 +753,8 @@ internal sealed class FuzzyMatcher
     /// <param name="letters">The word's letters.</param>
     /// <param name="text">The folded text.</param>
     /// <param name="start">Where the first letter is.</param>
-    /// <returns><see langword="true"/> on a match.</returns>
-    private bool InOrder(string letters, FuzzyText text, int start)
+    /// <returns>One past the last letter matched, or -1 when there is no match.</returns>
+    private int InOrder(string letters, FuzzyText text, int start)
     {
         int window = Math.Max(2 * letters.Length, letters.Length + 3);
         int j = start + 1;
@@ -595,13 +764,13 @@ internal sealed class FuzzyMatcher
             {
                 if (j >= text.Length || j - start >= window)
                 {
-                    return false;
+                    return -1;
                 }
 
                 char t = text[j++];
                 if (char.IsWhiteSpace(t))
                 {
-                    return false;
+                    return -1;
                 }
 
                 if (t == letters[i])
@@ -611,7 +780,7 @@ internal sealed class FuzzyMatcher
             }
         }
 
-        return !wholeWord || IsEdgeEnd(text, j);
+        return !wholeWord || IsEdgeEnd(text, j) ? j : -1;
     }
 
     /// <summary>
@@ -627,10 +796,15 @@ internal sealed class FuzzyMatcher
     /// <param name="maxTypos">The typos allowed (1 or 2).</param>
     /// <param name="text">The folded text.</param>
     /// <param name="start">Where the match starts.</param>
+    /// <param name="matched">
+    /// How many characters of the text the match takes: of the ends with the fewest typos, the one whose widened length
+    /// (<see cref="WidenedLength"/>) is closest to the word's; 0 when there is no match.
+    /// </param>
     /// <returns>The distance, or -1 when it exceeds <paramref name="maxTypos"/>.</returns>
-    private int Typos(string word, int maxTypos, FuzzyText text, int start)
+    private int Typos(string word, int maxTypos, FuzzyText text, int start, out int matched)
     {
         const int Infinity = 1 << 20;
+        matched = 0;
         int n = word.Length;
         int m = Math.Min(n + maxTypos, text.Length - start);
         if (m < n - maxTypos)
@@ -684,22 +858,37 @@ internal sealed class FuzzyMatcher
             current = spare;
         }
 
+        // The fewest typos decide (one typo always beats two, whatever the lengths: the length term is smaller than the gap
+        // between their levels); among ends with as few, the one that leaves the matched word closest to the word's length.
         int best = Infinity;
+        double bestCloseness = -1;
         for (int j = Math.Max(1, n - maxTypos); j <= Math.Min(m, n + maxTypos); j++)
         {
-            if (previous[j] < best && (!wholeWord || IsEdgeEnd(text, start + j)))
+            int distance = previous[j];
+            if (distance > maxTypos || distance > best || (wholeWord && !IsEdgeEnd(text, start + j)))
             {
-                best = previous[j];
+                continue;
+            }
+
+            double closeness = Closeness(n, WidenedLength(text, start, start + j));
+            if (distance < best || closeness > bestCloseness)
+            {
+                best = distance;
+                bestCloseness = closeness;
+                matched = j;
             }
         }
 
         return best <= maxTypos ? best : -1;
     }
 
-    /// <summary>Whether some whole word of the text (a run of ASCII letters) sounds like the word (see the class remarks).</summary>
+    /// <summary>
+    /// Whether some whole word of the text (a run of ASCII letters) sounds like the word (see the class remarks), and of
+    /// those the one closest to the word's length.
+    /// </summary>
     /// <param name="word">The word (with its <see cref="Word.Sound"/>).</param>
     /// <param name="text">The folded text.</param>
-    /// <returns><see cref="SoundsAlikeQuality"/>, or 0.</returns>
+    /// <returns><see cref="SoundsAlikeQuality"/> less the word's length term (<see cref="WordQuality"/>), or 0.</returns>
     private static double SoundsAlike(Word word, FuzzyText text)
     {
         if (word.Sound is not { } sound)
@@ -711,6 +900,7 @@ internal sealed class FuzzyMatcher
         int shortest = Math.Max(2, word.Letters.Length - 3);
         int longest = word.Letters.Length + 3;
         var chars = text.Chars;
+        double best = 0;
         for (int i = 0; i < chars.Length;)
         {
             if (!IsAsciiLetter(chars[i]))
@@ -730,13 +920,18 @@ internal sealed class FuzzyMatcher
             int length = end - i;
             if (whole && length >= shortest && length <= longest && Metaphone.Matches(chars[i..end], sound))
             {
-                return SoundsAlikeQuality;
+                // A word that sounds alike and is as long as the search's is the best this level gives: the scan stops.
+                best = Math.Max(best, MatchQuality(SoundsAlikeQuality, word, text, i, end));
+                if (best >= SoundsAlikeQuality)
+                {
+                    break;
+                }
             }
 
             i = end;
         }
 
-        return 0;
+        return best;
     }
 
     /// <summary>Whether a folded character is a lower-case ASCII letter.</summary>

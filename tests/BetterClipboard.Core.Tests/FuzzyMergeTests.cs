@@ -15,8 +15,8 @@ public sealed class FuzzyMergeTests
     private static readonly DateTimeOffset Now = TestData.Now;
 
     /// <summary>
-    /// Best matches first: as typed, then close spellings, then the rest; within each part a pinned entry first, then entries
-    /// and items newest first, interleaved.
+    /// Best matches first: as typed, then close spellings, then the rest; within each part a pinned entry first, then the
+    /// better step of quality (one per part here), then entries and items newest first, interleaved.
     /// </summary>
     [Fact]
     public void BestMatchesFirst_EntriesAndItemsInterleaved()
@@ -60,8 +60,8 @@ public sealed class FuzzyMergeTests
     }
 
     /// <summary>
-    /// Items without times (PowerShell's) are keyed at the newest command's time: within a part they keep the file's order,
-    /// an entry used after the newest command leads its part, and one used before it follows the part's items.
+    /// Items without times (PowerShell's) are keyed at the newest command's time: within a step of quality (one per part
+    /// here) they keep the file's order, an entry used after the newest command leads it, and one used before it follows.
     /// </summary>
     [Fact]
     public void UntimedItems_KeepTheirOrderWithinAPart()
@@ -119,7 +119,7 @@ public sealed class FuzzyMergeTests
     }
 
     /// <summary>
-    /// The shell tabs pass the ranking on: commands sorted by quality (newest first within a part), hidden and forgotten ones
+    /// The shell tabs pass the ranking on: commands sorted by quality (newest first within a step), hidden and forgotten ones
     /// still left out.
     /// </summary>
     [Fact]

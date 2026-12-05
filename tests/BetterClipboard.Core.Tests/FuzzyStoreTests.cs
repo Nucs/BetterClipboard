@@ -42,20 +42,23 @@ public sealed class FuzzyStoreTests : IDisposable
         Assert.Empty(store.Query(new ClipQuery { SearchText = "munchen" }, TestContext.Current.CancellationToken));
         Assert.Empty(store.Query(new ClipQuery { SearchText = "color" }, TestContext.Current.CancellationToken));
 
-        AssertSingle(munich, FuzzyMatcher.WholeWordQuality, Fuzzy("munchen"));
-        AssertSingle(munich, FuzzyMatcher.WholeWordQuality, Fuzzy("grusse"));
-        AssertSingle(colour, FuzzyMatcher.OneTypoQuality, Fuzzy("color"));
-        AssertSingle(user, FuzzyMatcher.HumpsQuality, Fuzzy("gubi"));
-        AssertSingle(foo, FuzzyMatcher.JoinedQuality, Fuzzy("foobar"));
+        const string Munich = "BC-TEST Grüße aus München";
+        AssertSingle(munich, FuzzyExpect.Text("munchen", Munich, FuzzyMatcher.WholeWordQuality), Fuzzy("munchen"));
+        AssertSingle(munich, FuzzyExpect.Text("grusse", Munich, FuzzyMatcher.WholeWordQuality), Fuzzy("grusse"));
+        AssertSingle(colour, FuzzyExpect.Of(FuzzyMatcher.OneTypoQuality, "color", "BC-TEST colour palette", "colour"), Fuzzy("color"));
+        AssertSingle(user, FuzzyExpect.Of(FuzzyMatcher.HumpsQuality, "gubi", "BC-TEST GetUserById(id)", "GetUserById"), Fuzzy("gubi"));
+        AssertSingle(foo, FuzzyExpect.Of(FuzzyMatcher.JoinedQuality, "foobar", "BC-TEST foo_bar baz", "foo_bar"), Fuzzy("foobar"));
     }
 
     /// <summary>
     /// Best matches first: found as typed, then close spellings; within each part the pinned first (when asked), then the
+    /// better step of quality (the card closest in length to the search: here the shortest, although the oldest), then the
     /// newest.
     /// </summary>
     [Fact]
     public void Query_BestMatchesFirst_ThenPins_ThenNewest()
     {
+        long exactShortOldest = Add("BC-TEST invoice", TimeSpan.FromMinutes(-200));
         long exactOld = Add("BC-TEST invoice March", TimeSpan.FromMinutes(-60));
         long prefixNew = Add("BC-TEST invoices April", TimeSpan.FromMinutes(-10));
         long typoNew = Add("BC-TEST invoce sent", TimeSpan.FromMinutes(-1));
@@ -63,13 +66,14 @@ public sealed class FuzzyStoreTests : IDisposable
         Add("BC-TEST nothing here", TimeSpan.Zero);
         store.SetPinned(typoPinned, true, TestData.Now);
 
-        Assert.Equal([prefixNew, exactOld, typoPinned, typoNew], Ids(Fuzzy("invoice", pinnedFirst: true)));
-        Assert.Equal([prefixNew, exactOld, typoNew, typoPinned], Ids(Fuzzy("invoice", pinnedFirst: false)));
+        Assert.Equal([exactShortOldest, prefixNew, exactOld, typoPinned, typoNew], Ids(Fuzzy("invoice", pinnedFirst: true)));
+        Assert.Equal([exactShortOldest, prefixNew, exactOld, typoNew, typoPinned], Ids(Fuzzy("invoice", pinnedFirst: false)));
 
         var qualities = Fuzzy("invoice").ToDictionary(e => e.Id, e => e.SearchQuality);
-        Assert.Equal(FuzzyMatcher.WholeWordQuality, qualities[exactOld]);
-        Assert.Equal(FuzzyMatcher.WordStartQuality, qualities[prefixNew]);
-        Assert.Equal(FuzzyMatcher.OneTypoQuality, qualities[typoNew]);
+        Assert.Equal(FuzzyExpect.Text("invoice", "BC-TEST invoice", FuzzyMatcher.WholeWordQuality), qualities[exactShortOldest]);
+        Assert.Equal(FuzzyExpect.Text("invoice", "BC-TEST invoice March", FuzzyMatcher.WholeWordQuality), qualities[exactOld]);
+        Assert.Equal(FuzzyExpect.Of(FuzzyMatcher.WordStartQuality, "invoice", "BC-TEST invoices April", "invoices"), qualities[prefixNew]);
+        Assert.Equal(FuzzyExpect.Of(FuzzyMatcher.OneTypoQuality, "invoice", "BC-TEST invoce sent", "invoce"), qualities[typoNew]);
     }
 
     /// <summary>
@@ -101,7 +105,12 @@ public sealed class FuzzyStoreTests : IDisposable
         store.SetTitle(zebra, new CardTitle("Invoice for ACME", TitlePlace.Start, HidesSource: false));
         var found = Fuzzy("invoce");
         Assert.Equal([zebra, invoice], Ids(found));
-        Assert.All(found, e => Assert.Equal(FuzzyMatcher.OneTypoQuality, e.SearchQuality));
+        Assert.Equal(
+            [
+                FuzzyExpect.Of(FuzzyMatcher.OneTypoQuality, "invoce", "Invoice for ACME", "Invoice"),
+                FuzzyExpect.Of(FuzzyMatcher.OneTypoQuality, "invoce", "BC-TEST invoice", "invoice"),
+            ],
+            found.Select(e => e.SearchQuality));
 
         store.SetTitle(zebra, null);
         Assert.Equal([invoice], Ids(Fuzzy("invoce")));
@@ -178,7 +187,12 @@ public sealed class FuzzyStoreTests : IDisposable
         var query = new PromptQuery { SearchText = "invoice", SearchOptions = SearchOptions.Fuzzy, RankedAt = TestData.Now };
         var distinct = store.QueryPrompts(query, includeText: false, CancellationToken.None);
         Assert.Equal(["BC-TEST fix the invoice export", "BC-TEST fix the invoce typo"], distinct.Select(p => p.Preview));
-        Assert.Equal([FuzzyMatcher.WholeWordQuality, FuzzyMatcher.OneTypoQuality], distinct.Select(p => p.SearchQuality));
+        Assert.Equal(
+            [
+                FuzzyExpect.Text("invoice", "BC-TEST fix the invoice export", FuzzyMatcher.WholeWordQuality),
+                FuzzyExpect.Of(FuzzyMatcher.OneTypoQuality, "invoice", "BC-TEST fix the invoce typo", "invoce"),
+            ],
+            distinct.Select(p => p.SearchQuality));
         Assert.Equal(2, distinct[0].Sends);
 
         var every = store.QueryPrompts(query with { Distinct = false }, includeText: false, CancellationToken.None);

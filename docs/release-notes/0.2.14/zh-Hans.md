@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.14) / **简体中文**
 
-<!-- source sha256:40de8bf808add955760ce29f290721071b516238f904b83a52a562f86eb855d4 -->
+<!-- source sha256:8b8e162f66be293aaa84d4c57793a115812abf8f990b75a0a28c8ef2b8accd8f -->
 
 BetterClipboard 0.2.14
 
@@ -29,7 +29,7 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 - 重音、大小写和拼写错误都不影响：`cafe` 能找到“café”，`colour` 能找到“color”，`invoce` 能找到“invoice”。
 - 缩写和读音也算数：`clpbrd` 能找到“clipboard”，`gubi` 能找到 `GetUserById`，`kathryn` 能找到“Catherine”。
 - 用错了键盘布局输入的搜索也能找到你想要的内容：如果你还装有俄语布局，`ghbdtn` 能找到“привет”。
-- 最佳匹配在前。再单击一次，会出现一个小小的 ↑，同时考虑每个项目有多新，因此今天复制的相近匹配会排在上个月的完全匹配之前。
+- 最佳匹配在前，长度与你输入的内容越接近，匹配就越好：搜索 `test` 时，“test”排在“test suite”、“testing”和“contest”之前。再单击一次，会出现一个小小的 ↑，同时考虑每个项目有多新，因此今天复制的相近匹配会排在上个月的完全匹配之前。
 - 它在 Pwsh、Cmd、Claude 和 Codex 标签页中同样可用，并会一直保持打开，直到你关闭它。
 
 **悬停速览。** 现在，只有把鼠标停在图片本身上才会打开它的速览，停在图片周围的灰色区域则不会。*设置 › 面板 › 悬停速览* 可以分别打开或关闭图片和长文本的速览，设置鼠标需要先停留多久（0.1 到 2 秒），还可以要求同时按住 `Shift`：这时只有在按住 `Shift` 时，或者在鼠标仍停在原处时按下 `Shift`，才会打开速览。
