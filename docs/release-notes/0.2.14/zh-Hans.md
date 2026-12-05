@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.14) / **简体中文**
 
-<!-- source sha256:8b8e162f66be293aaa84d4c57793a115812abf8f990b75a0a28c8ef2b8accd8f -->
+<!-- source sha256:f19e0e7fbb8a925a021c4688b78ee2ab2486897587e244e1e19810b494652f83 -->
 
 BetterClipboard 0.2.14
 
@@ -51,8 +51,4 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 | [`SHA256SUMS.txt`](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.14/SHA256SUMS.txt) | 每个 zip 和 .7z 的 SHA-256；安装程序和更新按钮会校验它 |
 | [Chocolatey 包](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.14/betterclipboard.0.2.14.nupkg) | 内含 .7z 压缩包；尚未发布到 Chocolatey 源 |
 
-- 尚未进行代码签名：用浏览器下载的 zip 可能触发 SmartScreen；PowerShell 安装程序、更新按钮和 Microsoft Store 版不受影响。
-
----
-
-**代码签名政策：** 本版本是否已签名、签名了什么以及由谁批准，请参阅 [README](https://github.com/Nucs/BetterClipboard/blob/main/docs/translations/README.zh-CN.md#code-signing-policy)。
+- 未经代码签名：用浏览器下载的 zip 可能触发 SmartScreen；PowerShell 安装程序、更新按钮和 Microsoft Store 版不受影响。请用 `SHA256SUMS.txt` 核对下载的文件。

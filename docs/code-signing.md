@@ -7,13 +7,18 @@ User request (2026-12-01): "I want to continue to get a signpath signing. do we 
 publish to microsoft store, can we get signed from microsoft/microsoft store?" Asked, the owner chose to apply now,
 and to have the form filled in and sent for them.
 
+**Declined, and paused** (2026-12-05). The owner reported on 2026-12-05 that the SignPath Foundation declined the
+application. This page does not record when the answer came or why. Signing is paused: every release is built
+unsigned, the release notes' footer that linked the README's *Code signing policy* section is gone, and the owner
+decided that the section goes too. The wiring stays, so that signing can resume (§5).
+
 This page has six parts:
-- what the SignPath Foundation requires, condition by condition, and where BetterClipboard stands;
+- what the SignPath Foundation requires, condition by condition, and where BetterClipboard stood;
 - why to sign at all, now that the Microsoft Store signs the Store edition (§1.1);
 - the application form, with every answer that was sent, and the reputation evidence;
-- the README section in its three states;
-- how the release signs once the application is accepted, wired on 2026-12-01 and idle until then;
-- what to do if it is declined.
+- the README section in its states, and its removal (§3);
+- how the release signs, wired on 2026-12-01 and paused since 2026-12-05 (§4);
+- the decline, what was paused, how to resume, and the other ways to sign (§5).
 
 ## TL;DR
 
@@ -23,9 +28,9 @@ This page has six parts:
 | What Windows shows | Publisher **SignPath Foundation**. Neither Eli Belash nor BetterClipboard appears, because "the code signing certificate is issued to SignPath Foundation". The v4 form added: "A short URL including this Handle is part of your certificate (sig.fo/Handle)". |
 | What it costs | Money: nothing. In practice, every release is approved by hand in SignPath, and only binaries built by GitHub Actions from this repository can be signed. |
 | Why sign at all | The Microsoft Store already signs the Store edition, for free. It signs nothing else: the GitHub zips, and the installer's, Chocolatey's and the update button's copies (all made from those zips), stay unsigned. A browser download of them meets SmartScreen's "Windows protected your PC", and Smart App Control can refuse them outright (§1.1). |
-| The repository | Prepared and pushed 2026-10-02 (`543d2fd`): the README's [Privacy](../README.md#privacy) and [Code signing policy](../README.md#code-signing-policy), the policy link on every release page (the five published pages corrected the same day), and the policy link in the Chocolatey description. The product metadata was already consistent. Since 2026-12-01 the release workflow is wired to sign, idle until SignPath's settings exist (§4). |
-| The application | **Submitted on 2026-12-01**, on the owner's word, through the live form (§2), as **Nucs BetterClipboard**. The form answered "Form submitted … Thank you, we'll be in touch soon." The Foundation answers by mail. |
-| The deciding question | **Reputation.** The terms say "we cannot sign binaries based on source code that nobody knows. For executable programs that may be downloaded and executed based on our signature, we require a certain verifiable reputation." On 2026-10-02 the repository was 7 days old, with 0 stars and 1–4 downloads per release file. On 2026-12-01: the Store edition (certified on 2026-11-15), 576 downloads over 14 releases, 13 stars and a fork, and issues and a translation from people outside the project (§2.1). Whether that is enough is the Foundation's call. |
+| The repository | Prepared and pushed 2026-10-02 (`543d2fd`): the README's [Privacy](../README.md#privacy) section and a *Code signing policy* section, a footer linking that policy on every release page (the five published pages corrected the same day), and the policy link in the Chocolatey description. The product metadata was already consistent. Since 2026-12-01 the release workflow is wired to sign (§4). Since 2026-12-05 signing is paused: the policy section, the footer and the Chocolatey link are gone, and the rest of the wiring stays (§5). |
+| The application | **Submitted on 2026-12-01**, on the owner's word, through the live form (§2), as **Nucs BetterClipboard**. The form answered "Form submitted … Thank you, we'll be in touch soon." **Declined:** the owner reported the Foundation's answer on 2026-12-05 (§5). |
+| The deciding question | **Reputation**, as the terms put it: "we cannot sign binaries based on source code that nobody knows. For executable programs that may be downloaded and executed based on our signature, we require a certain verifiable reputation." On 2026-10-02 the repository was 7 days old, with 0 stars and 1–4 downloads per release file. On 2026-12-01: the Store edition (certified on 2026-11-15), 576 downloads over 14 releases, 13 stars and a fork, and issues and a translation from people outside the project (§2.1). The application was declined (§5); this page records no reason. |
 | The name | "Better Clipboard" is also a commercial Mac app (betterclipboard.com), a Minecraft mod and an Electron library. The form wants a name a search finds first, and asks to qualify generic ones. The application went in under the qualified name. |
 
 ## 1. The conditions
@@ -47,11 +52,11 @@ It is still marked as a draft, and has no date or version.
 | **Announce system changes** | `install.ps1` documents its Start menu shortcut, startup entry and Installed-apps entry (`-NoStartup`, `-NoShortcut`). Releasing Win+V (`DisabledHotkeys` plus an Explorer restart) is opt-in, and Settings warns about it | ✅ |
 | **Provide uninstallation** | Installed apps, `install.ps1 -Uninstall`, `choco uninstall` | ✅ |
 | **MFA** "for both SignPath and source code repository access" | GitHub: on (confirmed by the user, 2026-10-02). SignPath: turn it on when invited | ✅ GitHub; SignPath at onboarding |
-| **Team roles**: authors, reviewers, approvers | README › Code signing policy (one maintainer holds all three) | ✅ |
-| **"Code signing policy"** on the home page and on the download/release pages: the SignPath sentence, the roles, a privacy policy | README section. Every new release page gets a footer from `release.yml`, and the Chocolatey description links it too | ✅ (the sentence in its "not yet" form, §3) |
+| **Team roles**: authors, reviewers, approvers | README › Code signing policy (one maintainer held all three) | ✅ until 2026-12-05; removed with the section (§5) |
+| **"Code signing policy"** on the home page and on the download/release pages: the SignPath sentence, the roles, a privacy policy | The README section, a footer on every new release page from `release.yml`, and a link in the Chocolatey description, until 2026-12-05 | ✅ until 2026-12-05 (the sentence in its "not yet" form, §3); all three removed when signing was paused, to bring back on resuming (§5) |
 | **Metadata**: product name and version set on every signed binary, enforced by metadata restrictions | All six files: `ProductName` BetterClipboard, `ProductVersion` `X.Y.Z+<commit>`, `FileVersion` X.Y.Z.0 | ✅ |
 | **Don't fight the system**: built from source verifiably, manual approval for each release | GitHub-hosted `windows-latest` runner. Approval is part of the plan (§4) | ✅ |
-| **A certain verifiable reputation** (the terms' "Common misunderstandings") | §2.1: the evidence sent on 2026-12-01 | ⚠️ the Foundation decides |
+| **A certain verifiable reputation** (the terms' "Common misunderstandings") | §2.1: the evidence sent on 2026-12-01 | ⚠️ the Foundation decided: the application was declined (§5), and this page records no reason |
 
 **Proprietary components: the argument.** Our own code is MIT. Most of what the release bundles is open source:
 - the .NET runtime and CommunityToolkit.Mvvm (MIT);
@@ -90,8 +95,8 @@ lightweight. `gh release create --notes-from-tag` then falls back to the commit'
 ([actions/checkout#2356](https://github.com/actions/checkout/pull/2356)).
 
 `release.yml` now fetches the tag object itself and refuses a tag that is not annotated. The five existing pages were
-corrected on 2026-10-02 (§4, "Re-publishing the old notes"): each now shows its annotation plus the footer, which is
-the same text the workflow builds today.
+corrected on 2026-10-02 (§4, "Re-publishing the old notes"): each now shows its annotation plus the footer, the text
+the workflow built until 2026-12-05. Since then it writes no footer (§5), and the published pages keep theirs.
 
 ### 1.1 Why sign, when the Microsoft Store signs already
 
@@ -153,7 +158,7 @@ reCAPTCHA. On 2026-12-01 it no longer matched SignPath's published
 | Project Name `*` | `Nucs BetterClipboard` (the user's choice, 2026-10-02; see below) | v4: "a Google search for that name should present your project … at the top"; generic names "must be qualified" |
 | Repository URL `*` | `https://github.com/Nucs/BetterClipboard` | v4: "must be the same URL as you're using in your CI system. It will be verified for every build" |
 | Homepage URL `*` | `https://github.com/Nucs/BetterClipboard` | the repository is allowed if it introduces the project to users (the README does) |
-| Download URL | `https://github.com/Nucs/BetterClipboard#install` | must mention that the project uses the SignPath Foundation: the README's [Code signing policy](../README.md#code-signing-policy) does, on the same page |
+| Download URL | `https://github.com/Nucs/BetterClipboard#install` | must mention that the project uses the SignPath Foundation: the README's *Code signing policy* section did, on the same page (removed on 2026-12-05, §5) |
 | Privacy Policy URL | `https://github.com/Nucs/BetterClipboard#privacy` | required when the program transfers user data. The update check sends none, but it is a request the user did not make, so the URL is given and the section describes it |
 | Wikipedia URL | — | |
 | Tagline `*` | `Persistent, searchable, encrypted clipboard history for Windows that takes over Win+V.` | shown as "Name – Tagline" |
@@ -265,10 +270,10 @@ order:
 
 Each listing or post is a link for a follow-up message to the Foundation, with the numbers it brought.
 
-## 3. The README section in its three states
+## 3. The README section: its states, and its removal
 
 The terms ask for the sentence "Free code signing provided by SignPath.io, certificate by SignPath Foundation". It is
-only true once the certificate is granted, so the section changes twice:
+only true once the certificate is granted, so the section was to change twice. It was removed instead (state 4):
 
 1. **Now** (this commit): "**Not signed yet.** … Signing is planned through the SignPath Foundation … Once it is
    granted, this paragraph will read: *Free code signing provided by SignPath.io, certificate by SignPath
@@ -280,12 +285,22 @@ only true once the certificate is granted, so the section changes twice:
    state 1, which names SignPath too.
 3. **Once granted:** lead with "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate
    by [SignPath Foundation](https://signpath.org)". Name the first signed release, and drop "Not signed yet".
+4. **Removed** (2026-12-05, the owner's decision after the decline): the section is gone from the README, and with it
+   the release notes' footer and the Chocolatey description's link that pointed to it (§5). Until then the README held
+   state 1, and so did its four translations. To bring it back, take it from `git show v0.2.13:README.md`
+   ("## Code signing policy"), and a translation that lost it from
+   `git show v0.2.13:docs/translations/README.<language>.md` (under `<a id="code-signing-policy"></a>`). Then word it
+   for the state that is true at that moment.
 
-The roles, the list of signed files and the privacy paragraph stay the same in all three. Since 2026-10-09 that
+The roles, the list of signed files and the privacy paragraph were the same in states 1 to 3. Since 2026-10-09 that
 paragraph is no longer SignPath's bare sentence: it links the README's *Privacy* section, names the update check and
 its two switches, and gives the sentence for everything apart from the check.
 
 ## 4. After acceptance: signing in the release
+
+**Paused since 2026-12-05.** Everything below is wired and stays, but `release.yml`'s `SIGNPATH_PAUSED: 'true'` makes
+the *Code signing settings* step answer "do not sign" whatever settings exist, so every release is built unsigned.
+§5 says how to resume.
 
 **In SignPath** (the Foundation creates the organization and invites the maintainer):
 1. Turn on MFA.
@@ -298,7 +313,7 @@ its two switches, and gives the sentence for everything apart from the check.
 
 **In GitHub:** the secret `SIGNPATH_API_TOKEN` and the variables `SIGNPATH_ORGANIZATION_ID`,
 `SIGNPATH_PROJECT_SLUG` (`betterclipboard`) and `SIGNPATH_SIGNING_POLICY_SLUG` (`release-signing`). The release
-workflow signs only while all four exist (below).
+workflow signs only while all four exist and `SIGNPATH_PAUSED` is not `'true'` (below).
 
 **The artifact configuration** (draft; validate it in SignPath's editor, which has the XSD). The workflow uploads only
 our six files per architecture, under `release-win-x64` and `release-win-arm64`, and SignPath holds each to the product
@@ -338,8 +353,12 @@ Restrictions left off on purpose:
 - `company-name` and `copyright`: they add nothing here.
 
 **The release workflow** ([`release.yml`](../.github/workflows/release.yml), wired on 2026-12-01) publishes, signs,
-then archives. Every signing step runs only while all four settings exist:
+then archives. Every signing step runs only while all four settings exist and signing is not paused:
 1. *Code signing settings*, right after the release notes and before the long steps:
+   - `SIGNPATH_PAUSED` (a workflow-level `env` value, added on 2026-12-05) is read first. `'true'` (any letter case,
+     blanks around it ignored): a notice that names the pause and counts the settings that exist, and the release is
+     built unsigned, even with all four. `'false'` or no value: the cases below decide. Any other value stops the run,
+     so that a typo can neither sign nor skip signing unnoticed;
    - no setting: a notice, and the release is built unsigned, as before;
    - some but not all: the run stops, naming the missing ones;
    - all four: it signs, with the product version `<X.Y.Z>+<the tag's commit>` (`.<commit>` after a version that
@@ -369,7 +388,8 @@ from 75 to 150 minutes for the approval's hour. Every step before the request ru
 SignPath checks for OSS projects. SignPath allows "policy evaluation for up to 3 re-runs of a build".
 
 CI ([`ci.yml`](../.github/workflows/ci.yml)) runs the same three stages on every push, product-version check included,
-so a change that would break signing shows long before a release.
+so a change that would break signing shows long before a release. It keeps doing so while signing is paused, so that
+resuming needs no repair.
 
 **The first signed release:** set `SIGNPATH_SIGNING_POLICY_SLUG` to `test-signing` and push a pre-release tag such as
 `vX.Y.Z-rc.1` (pre-releases skip Chocolatey and the Store). Its release page then carries test-signed files: delete
@@ -387,15 +407,64 @@ where a signature does nothing, so it is not worth an approval.
 
 Run gh without `GH_TOKEN`/`GITHUB_TOKEN` in this shell: those tokens are invalid here.
 
-## 5. If the answer is no
+## 5. Declined: signing paused, and how to resume
+
+**The answer.** The owner reported on 2026-12-05 that the SignPath Foundation declined the application of 2026-12-01.
+This page does not record when the answer came, how it was worded, or why.
+
+**What was paused** (2026-12-05, on the release branch of 0.2.14):
+- **The release workflow.** `release.yml` has a workflow-level `env` value, `SIGNPATH_PAUSED: 'true'`, which the *Code
+  signing settings* step reads before anything else (§4). While it is `'true'` the step writes a notice and answers
+  "do not sign", even when all four SignPath settings exist. Every signing step is then skipped, and the release is
+  built unsigned, as every release so far was. A value other than `'true'`, `'false'` or none stops the run.
+- **The release notes' footer.** `tools/release/release_notes.py` no longer ends a release body with the
+  "**Code signing policy:** see the README …" paragraph under a rule, and a translation file no longer needs a footer
+  that links the policy. A release body is now the language line, the notes and the hidden translation blocks.
+- **The Chocolatey description's link** to the policy. Its last line links the README's *Privacy* section only.
+- **The README's *Code signing policy* section**, removed on the owner's word (§3, state 4).
+
+**Kept on purpose**, so that resuming needs no repair:
+- the signing steps in `release.yml`, its `actions: read` permission and its 150-minute time limit;
+- `package.ps1`'s stages, `-RequireSignature`, and its list of the six files;
+- CI's run of the three stages, with the product-version check (§4);
+- the artifact configuration (§4).
+
+**Left as they are:**
+- The published pages of v0.1.0 to v0.2.13 still end with the footer. Its link,
+  `https://github.com/Nucs/BetterClipboard#code-signing-policy`, finds no section any more, so it opens the top of the
+  README. Changing published pages is the owner's call. §4's "Re-publishing the old notes" is the way, without the
+  footer.
+- `docs/release-notes/0.2.12/zh-Hans.md` and `docs/release-notes/0.2.13/zh-Hans.md` keep their footers. Their link
+  into the Chinese README's section breaks the same way once that section goes. Those versions are never composed
+  again, and `test-release-notes.py` reads both as they are: an old file still reads, its footer kept as part of its
+  notes.
+
+**To resume:**
+1. A signing service accepts the project. For SignPath, §4's steps in SignPath, and the four settings in GitHub.
+   Another service needs signing steps of its own in `release.yml`: §4's wiring is SignPath's.
+2. Bring back the README's *Code signing policy* section, and the translations' where they lost it, worded for the
+   state that is true then (§3, state 4 says where they are in git).
+3. Bring back the release notes' footer: `FOOTER` and the translations' footer check in
+   `tools/release/release_notes.py`, with their tests in `tools/release/test-release-notes.py`. Neither file changed
+   between `v0.2.13` and the pause, so `git show v0.2.13:tools/release/release_notes.py` and
+   `git show v0.2.13:tools/release/test-release-notes.py` hold them. Each translation file then ends with its own
+   footer again, as `docs/release-notes/0.2.13/zh-Hans.md` does.
+4. Bring back the Chocolatey description's link: the last line of
+   `git show v0.2.13:packaging/chocolatey/betterclipboard.nuspec`.
+5. Set `SIGNPATH_PAUSED` to `'false'` in `release.yml`, or delete the line (no value means not paused), and keep its
+   comment true.
+6. Sign the first release as §4 says: `test-signing` on a pre-release tag first.
+7. Update this page and [CLAUDE.md](../CLAUDE.md) §3.3.
+
+**Other ways to sign.** Each of them needs signing steps of its own in `release.yml`, in place of SignPath's.
 
 | Option | Publisher shown | Cost | Notes |
 |---|---|---|---|
-| Re-apply later | SignPath Foundation | free | after §2.1's evidence exists |
+| Apply to SignPath again | SignPath Foundation | free | this page records no reason for the decline, so nothing here says what would change the answer |
 | [Certum Open Source Code Signing](https://shop.certum.eu/open-source-code-signing.html) | the maintainer's name | from €69 (the shop, 2026-10-02) | identity check, cloud HSM (SimplySign); validity at most 459 days from 2026-02-27 |
 | [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/) (formerly Trusted Signing) | the maintainer's name | ~$9.99 a month | individual developers in the US and Canada only; organizations in the US, Canada, the EU, the UK, Australia, New Zealand, Japan, South Korea, Singapore, Switzerland, Norway and Israel (quickstart, updated 2026-11-20; this row said "individuals in the US, Canada, the EU and the UK" until then, which was wrong for individuals) |
 | An OV certificate from a certificate authority | the maintainer's name | $150–300 a year | worldwide; SmartScreen reputation builds over time, as for every new certificate (an EV one, $400 or more, no longer skips that since 2024) |
-| Stay unsigned | — | — | what releases do today: SHA-256 checked by the installer, `SHA256SUMS.txt` for manual downloads |
+| Stay unsigned | — | — | what every release has done: SHA-256 checked by the installer, `SHA256SUMS.txt` for manual downloads |
 
 ## 6. Verified on 2026-10-02
 
@@ -446,8 +515,34 @@ Run gh without `GH_TOKEN`/`GITHUB_TOKEN` in this shell: those tokens are invalid
   pwsh with none, two or all four values set, answered unsigned with a notice, stopped naming the two missing ones,
   and gave `0.2.14+<sha>` (`0.2.14+build.5.<sha>` for a version with build metadata). The SignPath action's inputs and
   defaults were read from its `action.yml` at tag v3 (commit `a2c5b60`, 2026-11-20).
-- **Not run:** the signing steps themselves on GitHub. They wait for the four settings, which only an accepted
-  application brings.
+- **Not run:** the signing steps themselves on GitHub. They waited for the four settings, which only an accepted
+  application brings. The application was declined, and since 2026-12-05 the pause keeps them from running even with
+  the settings (§5).
+
+## 8. Verified on 2026-12-05 (the pause)
+
+- **The switch:** the *Code signing settings* step's script, taken from `release.yml` and run in pwsh the way GitHub
+  runs a step (`$ErrorActionPreference = 'stop'` first, a temporary `GITHUB_OUTPUT`), with no setting value printed:
+  - `SIGNPATH_PAUSED` `'true'` with none, two or all four settings, written `'True'`, and with blanks around it: the
+    pause's notice and `sign=false` (with two settings, no halfway stop);
+  - absent or `'false'`: unsigned with the old notice when nothing is set, the halfway stop with two settings, and
+    `sign=true` with `0.2.14+<the commit>` with all four;
+  - `'yes'` and `'ture'`: the run stops;
+  - 12 of 12 as expected. With the pause check taken out of a copy, the 5 paused cases failed.
+- **The workflows:** actionlint 1.7.12 found nothing in `release.yml` or `ci.yml`.
+- **The release notes:**
+  - `tools/release/test-release-notes.py`: 92 checks. The files of 0.2.12 and 0.2.13 still read, each footer kept as
+    part of its notes;
+  - four mutations of the composer, each failing those tests: the English footer back, a translation's notes cut at its
+    last rule again, the footer link required again, and the blocks without the blank line before them;
+  - `release_notes.py check --version 0.2.14` on the reworded notes: the Chinese translated from them (3,655
+    characters), the body 10,316 of GitHub's 125,000 characters, no footer and no link to the policy in it;
+  - `tools/probes/probe_release_notes.py --github` on that body: the Chinese block hidden in the update dialogs of
+    v0.2.6 to v0.2.13 and HEAD (three distinct parsers, 29 blocks drawn, as without it) and on GitHub.
+- **The Store:** the "What's new" that `submit-store.ps1`'s `ConvertTo-StoreNotes` makes of the 0.2.14 notes is the same
+  before and after: 1,329 characters in English and 546 in Chinese. `tools/release/test-submit-store.ps1`: 70 checks.
+- **The scripts:** `package.ps1` parses in pwsh and in Windows PowerShell 5.1, ASCII only.
+- **Not run:** a release on GitHub with the pause. The next tag's run shows its notice.
 
 ## Sources
 

@@ -64,9 +64,10 @@
 
 .PARAMETER RequireSignature
     Archive stage only: before anything is archived, refuse to go on unless each of the project's own six files (the
-    README's Code signing policy) in every publish folder carries an Authenticode signature that matches its bytes. The
-    release workflow passes it after the signing step, so a signing request that returned unsigned files can never be
-    published as if it had signed them. A signature whose root this machine does not trust (SignPath's test
+    list in docs/code-signing.md section 4) in every publish folder carries an Authenticode signature that matches its
+    bytes. The release workflow passes it after the signing step, so a signing request that returned unsigned files
+    can never be published as if it had signed them (a release does not sign while signing is paused, release.yml's
+    SIGNPATH_PAUSED, and then never passes it). A signature whose root this machine does not trust (SignPath's test
     certificate) passes with a warning; an unsigned or altered file stops the script. Not for -Stage All: the files it
     publishes were never signed, so the check could only fail.
 
@@ -136,9 +137,10 @@ $publishRoot = Join-Path $root 'artifacts\publish'
 # configuration in docs/code-signing.md describes exactly this layout (its <directory> names): change both together.
 $signingRequestRoot = Join-Path $root 'artifacts\signing-request'
 
-# The project's own files, the only ones a code signing certificate of this project may sign (the README's Code
-# signing policy; SignPath Foundation signs only a project's own binaries). The artifact configuration in
-# docs/code-signing.md lists the same six names: change both together.
+# The project's own files, the only ones a code signing certificate of this project may sign (SignPath Foundation signs
+# only a project's own binaries). The artifact configuration in docs/code-signing.md section 4 lists the same six
+# names: change both together. Kept while signing is paused, so CI's check of their product version (ci.yml) holds the
+# contract for the day signing resumes.
 $ownFiles = @('BetterClipboard.exe', 'BetterClipboard.dll', 'BetterClipboard.Core.dll', 'BetterClipboard.Windows.dll',
     'bclip.exe', 'bclip.dll')
 

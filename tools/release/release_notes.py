@@ -6,15 +6,18 @@ The release page on GitHub and the app's update dialog show the same body (CLAUD
 
     <the annotated tag's message: the English notes>
 
-    ---
-
-    **Code signing policy:** see [the README](...#code-signing-policy) ...
-
     <!-- release-notes zh-Hans
-    <the translation as its page shows it: its language line, its notes, its footer>
+    <the translation as its page shows it: its language line and its notes>
     -->
 
-A release without translation files gets exactly the body it always had: the notes, a rule and the footer.
+A release without translation files gets the notes alone, the tag's message as it is.
+
+No footer since 2026-12-05. Until then a rule and a "Code signing policy" footer followed the English notes and each
+translation's notes, because SignPath Foundation's terms ask every release page to name the README's code signing
+policy. The Foundation declined the application, signing was paused, and the README's section went, so a footer would
+link nothing (docs/code-signing.md section 5 says how to bring it back with signing). The translation files of 0.2.12
+and 0.2.13 keep their footers as released; nothing here reads them for a release again (each release composes only its
+own folder, and store.yml runs a released tag's own copy of this script).
 
 Where translations come from: one file per language and release, docs/release-notes/<version>/<tag>.md, <tag> one of
 the app's catalog tags (zh-Hans, ru, es, he). GitHub shows each file as a page, which the English's first row links
@@ -30,9 +33,7 @@ for a reader of that language, and switch with the first row's links. Each file 
     BetterClipboard <version>                                                               the notes, translated
     ...
 
-    ---
-
-    **代码签名政策：** ... (a link to the README's #code-signing-policy)                        the footer, translated
+Everything under the stamp is the translated notes: a "---" line in them is part of the notes, as in the English.
 
 The stamp is the SHA-256 of the English the file was translated from, normalized as `git tag --cleanup=whitespace`
 leaves a tag's message. The notes change many times before a tag (each commit carries a new draft), so the composer
@@ -41,8 +42,8 @@ notes a translator works from; `check` runs every test the release job runs, bef
 
 The block must stay a comment for every reader, so a file may hold no "-->", no "--!>" (GitHub ends a comment there too)
 and no "<!--". A right-to-left language (Hebrew) is refused until the dialog draws right-to-left notes. The English
-itself must close every code fence and HTML comment it opens: the footer and the blocks follow it, and an open fence
-would draw them as code for every reader.
+itself must close every code fence and HTML comment it opens: the blocks follow it, an open fence would draw them as
+code for every reader, and an open comment would hide the rest of the notes.
 
 Usage:
     python tools/release/release_notes.py stamp NOTES.md
@@ -51,9 +52,9 @@ Usage:
         [--store-dir DIR]
 
 NOTES.md is the English notes: the draft that becomes the tag's message, or the message itself (the release job).
-compose writes the release page's body (--body), the English notes with the footer that the Store's English listing
-reads (--english, the file the release job always wrote), and with --store-dir one file per translation, <tag>.md, of
-its notes alone for the Store's listing in that language.
+compose writes the release page's body (--body), the English notes that the Store's English listing reads (--english,
+the file the release job always wrote), and with --store-dir one file per translation, <tag>.md, of its notes alone
+for the Store's listing in that language.
 
 Exit codes: 0 done; 1 a translation is stale or malformed, the English leaves a fence or a comment open, or the body is
 over GitHub's limit (each problem is printed with what to do); 2 bad arguments or a file that cannot be read.
@@ -79,13 +80,6 @@ REPOSITORY = "Nucs/BetterClipboard"
 
 # The English's label on every language line, as the README's own line writes it.
 ENGLISH_LABEL = "ENG"
-
-# The footer every release page carries: SignPath Foundation's terms ask each download and release page to name the
-# code signing policy (docs/code-signing.md). The release job wrote it itself until 0.2.12; it is here now, once.
-FOOTER = (
-    "**Code signing policy:** see [the README](https://github.com/Nucs/BetterClipboard#code-signing-policy) for whether "
-    "this release is signed, what is signed, and who approves it."
-)
 
 # The order of the languages on a language line: the README's own line, then any other alphabetically.
 LINE_ORDER = ["zh-Hans", "ru", "es", "he"]
@@ -113,9 +107,9 @@ class Translation:
 
     Attributes:
         tag: The catalog tag (zh-Hans), as the file is named.
-        block: The text of its hidden block: the file without its stamp (its language line, notes and footer).
-        notes: Its notes alone, without the language line, the stamp, the rule and the footer: what the Store's listing
-            in that language gets (shortened there to its "What's new").
+        block: The text of its hidden block: the file without its stamp (its language line and its notes).
+        notes: Its notes alone, without the language line and the stamp: what the Store's listing in that language gets
+            (shortened there to its "What's new").
     """
 
     tag: str
@@ -297,7 +291,7 @@ def read_translation(path, tag, version, tags, english=None, catalogs=None):
 
     Raises:
         NotesError: Anything that keeps it from shipping: an unreadable file, another language line, a missing or stale
-            stamp, no notes or no footer, a "-->", "--!>" or "<!--" in it, a right-to-left language.
+            stamp, no notes, a "-->", "--!>" or "<!--" in it, a right-to-left language.
     """
     try:
         text = Path(path).read_text(encoding="utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
@@ -333,20 +327,11 @@ def read_translation(path, tag, version, tags, english=None, catalogs=None):
             raise NotesError(f"{path}: holds \"{sequence}\", which would end the hidden block early (or open another) for "
                              f"some reader; write an arrow as →.")
 
-    # The footer follows the last rule ("---" alone on its line), as in the English body.
-    content_lines = content.split("\n")
-    rules = [index for index, line in enumerate(content_lines) if line.strip() == "---"]
-    if not rules:
-        raise NotesError(f"{path}: has no \"---\" line before its footer (the translated code signing policy line).")
-    notes = "\n".join(content_lines[:rules[-1]]).strip()
-    footer = "\n".join(content_lines[rules[-1] + 1:]).strip()
-    if not notes:
-        raise NotesError(f"{path}: has no notes before its \"---\" line.")
-    if "#code-signing-policy" not in footer:
-        raise NotesError(f"{path}: its footer must link the README's code signing policy (#code-signing-policy): "
-                         f"SignPath Foundation's terms ask every release page to name it.")
-
-    return Translation(tag=tag, block=f"{expected_line}\n\n{content}", notes=notes)
+    # Everything under the stamp is the notes (the "rows" check above makes sure there are some). Until 2026-12-05 the
+    # notes ended at the last "---" line, and a translated code signing footer had to follow it; the footer went with
+    # the README's section when signing was paused (the module's docstring), so nothing is cut here any more: a rule
+    # in the notes stays part of them, for the Store as in the English.
+    return Translation(tag=tag, block=f"{expected_line}\n\n{content}", notes=content)
 
 
 def read_translations(version, english=None, translations_root=None, catalogs=None):
@@ -379,7 +364,9 @@ def read_translations(version, english=None, translations_root=None, catalogs=No
 
 
 def english_notes(english):
-    """The English notes with the footer: the release page's body without translations, and the Store's English input.
+    """The English notes as the release shows them: its body without translations, and the Store's English input.
+
+    The tag's message as it is, trimmed: no footer follows it since 2026-12-05 (the module's docstring).
 
     Args:
         english: The English notes (the tag's message).
@@ -387,7 +374,7 @@ def english_notes(english):
     Returns:
         The text, ending with a line end.
     """
-    return f"{english.strip()}\n\n---\n\n{FOOTER}\n"
+    return f"{english.strip()}\n"
 
 
 def fence_of(trimmed):
@@ -426,17 +413,18 @@ def closes_fence(trimmed, fence):
 def check_english(english):
     """Refuses English notes that would draw what must stay hidden, or hide what must show, once composed.
 
-    The footer and the hidden blocks follow the English, so the English must end with every code fence and every HTML
-    comment it opens closed. Read as the update dialog's parser reads it (fences first; a line that starts with
-    "<!--" hides everything to the first line holding "-->"); GitHub's renderer reads both the same way.
+    The hidden blocks follow the English, so the English must end with every code fence and every HTML comment it
+    opens closed. Read as the update dialog's parser reads it (fences first; a line that starts with "<!--" hides
+    everything to the first line holding "-->"); GitHub's renderer reads both the same way. Refused with or without
+    translations: an unclosed fence draws the rest of the notes as code, and an unclosed comment hides them.
 
     Args:
         english: The English notes (the tag's message).
 
     Raises:
-        NotesError: A fence left open, which would draw the footer and every translation after it as code in every
-            update dialog since 0.2.6 and on the release page; or a comment left open, which would hide the footer and
-            swallow the first translation's block.
+        NotesError: A fence left open, which would draw the rest of the notes and every translation after them as code
+            in every update dialog since 0.2.6 and on the release page; or a comment left open, which would hide the
+            rest of the notes and swallow the first translation's block.
     """
     lines = english.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     fence, fence_line, index = None, 0, 0
@@ -453,12 +441,14 @@ def check_english(english):
                 end = next((row for row in range(index, len(lines)) if "-->" in lines[row]), None)
                 if end is None:
                     raise NotesError(f"The English notes' line {index + 1} opens an HTML comment that never closes: it "
-                                     f"would hide the footer and the translations. Close it with -->, or remove it.")
+                                     f"would hide the rest of the notes and the translations. Close it with -->, or "
+                                     f"remove it.")
                 index = end
         index += 1
     if fence is not None:
         raise NotesError(f"The English notes' line {fence_line} opens a code fence that never closes: every update "
-                         f"dialog and the release page would show the footer and the translations as code. Close it.")
+                         f"dialog and the release page would show the rest of the notes and the translations as code. "
+                         f"Close it.")
 
 
 def compose(english, version, translations, catalogs=None):
@@ -473,7 +463,7 @@ def compose(english, version, translations, catalogs=None):
 
     Returns:
         The body: without translations exactly english_notes(english); with them, the English's language line first and
-        one hidden block per translation after the footer.
+        one hidden block per translation after the notes.
 
     Raises:
         NotesError: The English leaves a fence or a comment open (check_english), or the body is over GitHub's limit.

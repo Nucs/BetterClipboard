@@ -35,7 +35,8 @@ jobs:
 
       # In the release's stages (tools/release/package.ps1): publish; collect the six files SignPath would sign, which
       # checks that each reports the product version a signing request names ("<version>+<commit>", docs/code-signing.md
-      # section 4), so a change that breaks it shows here and not in a release; then archive the unsigned files.
+      # section 4), so a change that breaks it shows here and not in a release; then archive the unsigned files. Kept
+      # while signing is paused (release.yml's SIGNPATH_PAUSED, since 2026-12-05): resuming then needs no repair.
       - name: Package smoke test (x64)
         shell: pwsh
         run: |

@@ -7969,38 +7969,39 @@ The design is an earlier study's, never acted on until now (2026-11-16, another 
 
 <the annotated tag's message: the English notes>
 
----
-
-**Code signing policy:** … (the footer; the composer writes it now, release.yml did until 0.2.12)
-
 <!-- release-notes zh-Hans
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.12) / **简体中文**
 
-<the Chinese notes, a "---" line and the Chinese footer>
+<the Chinese notes>
 -->
 ```
+
+Until 2026-12-05 a `---` line and a "**Code signing policy:** …" footer followed the English notes, and each
+translation ended with its own `---` line and footer. Both went when code signing was paused (§3.3).
 
 - **Why a hidden block [verified]:** every update dialog since 0.2.6 draws the whole body of each newer release, HTML as
   text, and its parser skips from a line that starts with `<!--` to the first line holding `-->`; GitHub's page drops
   such a block too. [`probe_release_notes.py`](tools/probes/probe_release_notes.py) (the study's) builds each released
   version's own `Markdown.cs`, asks GitHub's renderer, and compares a body with and without its blocks.
-- **A release without translation files** gets exactly the body it always had: the notes, a rule, the footer.
+- **A release without translation files** gets the notes alone (until 2026-12-05 a rule and the footer followed them).
 
 **A translation file** (`docs/release-notes/<version>/<tag>.md`, `<tag>` a catalog's: `zh-Hans`, `ru`, `es`, `he`):
 - its first row is its language line, its second its stamp, `<!-- source sha256:<hex> -->` (hidden on GitHub): the
   SHA-256 of the English it was translated from, normalized as `git tag --cleanup=whitespace` leaves a tag's message;
-- then the notes, a `---` line and the translated footer (it must link the README's `#code-signing-policy`);
+- then the notes. Until 2026-12-05 a `---` line and a translated footer that linked the README's `#code-signing-policy`
+  followed them; the files of 0.2.12 and 0.2.13 keep theirs, and the composer still reads them (§3.3);
 - one line per paragraph and per list item: GitHub's file pages join wrapped lines with a space, which Chinese text must
   not get (the English stays wrapped at 117 columns, §3.1);
 - links to the Chinese README's sections (`docs/translations/README.zh-CN.md#<the English anchor>`), and the app's own
   Chinese words for its labels (`zh-Hans.json`: 面板, 采集, 更新说明, 速览, 大小上限, …).
 
 **The composer refuses** (exit 1, saying what to do; nothing written): a stale stamp (the notes changed after the
-translation, as each commit's new draft does); another language line; `-->`, `--!>` or `<!--` in a file; no `---` line, no
-footer link, no notes; a right-to-left language (the dialog does not draw right-to-left notes yet); a file of no catalog's
-name; English notes that leave a code fence or an HTML comment open (found while testing: an open fence would show the
-footer and every hidden block as code to every reader, every installed dialog included); a body over GitHub's 125,000
-characters. `stamp` prints a file's stamp line for a draft; `check` runs everything the release job runs.
+translation, as each commit's new draft does); another language line; `-->`, `--!>` or `<!--` in a file; no notes (until
+2026-12-05 also no `---` line or no footer link); a right-to-left language (the dialog does not draw right-to-left notes
+yet); a file of no catalog's name; English notes that leave a code fence or an HTML comment open (found while testing:
+an open fence would show what follows it, every hidden block included, as code to every reader, every installed dialog
+included); a body over GitHub's 125,000 characters. `stamp` prints a file's stamp line for a draft; `check` runs
+everything the release job runs.
 
 **The app** (`Core/Updates/ReleaseNotesLanguages`, pure; `Views/UpdateView.xaml.cs`):
 - **`Split`** finds a block exactly where the parser hides a comment: fences first (`MarkdownParser.TryReadFence` and
@@ -9568,12 +9569,13 @@ Snipping tab (2026-10-01), with a copy of the dev build:
 - **Release:** push an **annotated** tag `vX.Y.Z` whose message is the release notes (`git tag -a vX.Y.Z -F
   notes.md`) → [`.github/workflows/release.yml`](.github/workflows/release.yml):
   1. builds the notes first ("Release notes from the tag"): `tools/release/release_notes.py compose` writes the body
-     from the tag's message, a "Code signing policy" footer (§3.3) and, since 0.2.12, each translation in
-     `docs/release-notes/X.Y.Z/` as a hidden block under an "ENG / 简体中文" line (§2.67); a translation of other notes
-     than the tag's message stops the run here;
+     from the tag's message and, since 0.2.12, each translation in `docs/release-notes/X.Y.Z/` as a hidden block under
+     an "ENG / 简体中文" line (§2.67); a translation of other notes than the tag's message stops the run here. Until
+     2026-12-05 a "Code signing policy" footer followed the notes (§3.3);
   2. tests and packages, then updates to the x64 zip once with the app's own command line
-     (`tools/release/test-update.ps1`, §2.29). Since 2026-12-01 packaging is publish, then (only while the four
-     `SIGNPATH_*` settings exist: none yet) the project's own files signed through SignPath, then archive (§3.3);
+     (`tools/release/test-update.ps1`, §2.29). Since 2026-12-01 packaging is publish, then the project's own files
+     signed through SignPath, then archive (§3.3). Signing is paused since 2026-12-05 (`SIGNPATH_PAUSED: 'true'` in
+     `release.yml`): every release skips it and is built unsigned, whatever `SIGNPATH_*` settings exist;
   3. builds and tests the Chocolatey package (stable tags only, §3.2);
   4. `gh release create --notes-file` with the zips, the `.7z` archives, `SHA256SUMS.txt`, `install.ps1` and
      `betterclipboard.X.Y.Z.nupkg`;
@@ -9612,7 +9614,8 @@ Snipping tab (2026-10-01), with a copy of the dev build:
     5. `git tag -a vX.Y.Z --cleanup=whitespace -F notes.md <the CI-tested sha>`. Check that it is annotated
        (`git cat-file -t`) and that `%(contents)` equals the file, then `git push origin refs/tags/vX.Y.Z`.
     6. Poll the Release run (~5.5 min for 0.2.5). Read the page back through `gh api …/releases/tags/vX.Y.Z`: the body
-       is the notes plus the footer, and every `SHA256SUMS.txt` line matches its asset's GitHub `digest`.
+       is the notes plus the footer (the composed body since 0.2.12, without a footer since 2026-12-05), and every
+       `SHA256SUMS.txt` line matches its asset's GitHub `digest`.
     - The `install.ps1` asset has CRLF line endings: the Windows runner checks it out with `core.autocrlf`. The blob
       and `irm | iex` (raw.githubusercontent.com) have LF. The content is identical, and both run.
   - **Through a merge request** (0.2.10, 2026-11-10; the earlier releases pushed `main` straight):
@@ -10057,18 +10060,40 @@ verification, sources) is [`docs/chocolatey.md`](docs/chocolatey.md). The packag
 7. Replace the v0.2.5 page's `install.ps1` asset with `main`'s after pushing (`gh release upload v0.2.5 install.ps1
    --clobber`), and release 0.2.6 soon: only an update replaces the installed copies' uninstaller (§2.25).
 
-### 3.3 Code signing: SignPath Foundation (prepared 2026-10-02; applied for 2026-12-01; the release wired, idle until accepted)
+### 3.3 Code signing: SignPath Foundation (prepared 2026-10-02; applied for 2026-12-01; declined, reported 2026-12-05; signing paused)
 
 User request (2026-10-02): "I want you to go ahead and submit to get SignPath Foundation's signing for this project.
 Let me know if we need to do some changes in order to pass their minimum requirements". The full packet is
 [`docs/code-signing.md`](docs/code-signing.md): the conditions with their status, why sign at all next to the Store,
-every form field with the answer sent, reputation, the README section's three states, the artifact configuration and
-the release wiring, the alternatives, what was verified, and the sources.
+every form field with the answer sent, reputation, the README section's states and its removal, the artifact
+configuration and the release wiring, the decline and how to resume, the alternatives, what was verified, and the
+sources.
 
 User request (2026-12-01): "I want to continue to get a signpath signing. do we even need it in your opinion? we do
 publish to microsoft store, can we get signed from microsoft/microsoft store?" Asked (`AskUserQuestion`), the owner
 chose "SignPath, apply now (Recommended)", and for the form "You do it all, use <an address of theirs>": the form was
 filled in and sent in their Chrome (the address stays out of the repository and the catalog).
+
+**Declined, and paused (2026-12-05).** The owner reported on 2026-12-05 that the SignPath Foundation declined the
+application; when the answer came and why is not recorded. The owner decided that the README's *Code signing policy*
+section goes. Signing is paused, with the wiring kept so that it can resume (`docs/code-signing.md` §5):
+- `release.yml` has a workflow-level `env` value, `SIGNPATH_PAUSED: 'true'`, which the *Code signing settings* step
+  reads first. While it is `'true'` (any letter case, blanks ignored) the step writes a notice and answers `sign=false`,
+  even with all four `SIGNPATH_*` settings, so every release is built unsigned. `'false'` or no value lets the settings
+  decide, as below; any other value stops the run in seconds, so a typo can neither sign nor skip signing unnoticed.
+- The release body's footer is gone: `release_notes.py` has no `FOOTER`, and a translation file needs no footer link
+  (§2.67). So is the Chocolatey description's link to the policy; its last line links *Privacy* only.
+- Kept: the signing steps, `actions: read`, the 150-minute limit, `package.ps1`'s stages and `-RequireSignature`, and
+  CI's run of the stages with the product-version check.
+- Left as they are: the published pages of v0.1.0–v0.2.13 still end with the footer, whose link
+  (`…/BetterClipboard#code-signing-policy`) opens the top of the README once the section is gone (changing published
+  pages is the owner's call), and the translation files of 0.2.12 and 0.2.13 keep theirs (never composed again; the
+  composer's test reads them as they are).
+- **To resume** (`docs/code-signing.md` §5 has the steps): a service that accepts the project; the README section and
+  any translation that lost it, from `v0.2.13`; `FOOTER`, the translations' footer check and their tests, from
+  `v0.2.13`'s `release_notes.py` and `test-release-notes.py` (neither changed between `v0.2.13` and the pause); the
+  nuspec's link; the four settings; then `SIGNPATH_PAUSED: 'false'` (or the line deleted), and a test-signed
+  pre-release first.
 
 **What it is.**
 - Free Authenticode signing for open-source projects. The certificate belongs to the SignPath Foundation, so Windows
@@ -10118,8 +10143,8 @@ but the Store:
   - **What was sent instead, on 2026-12-01** (none of the posts or listings were made): the Store edition, certified
     and published on 2026-11-15; 576 downloads over 14 releases (GitHub's counters); 13 stars and a fork; 47 unique
     visitors in 14 days (Insights); issues #3, #8, #10, #11 and #14 from outside users and the Simplified Chinese
-    translation of pull request #1; the docs site; the maintainer's record. Whether that is enough is the Foundation's
-    call; the posts and listings remain the way to more, as follow-up evidence.
+    translation of pull request #1; the docs site; the maintainer's record. The Foundation declined (above); no reason
+    is recorded here. The posts and listings, never made, are still the way to more evidence for a new application.
 - **The name.** "Better Clipboard" is also betterclipboard.com's Mac app, a Minecraft mod and an Electron library. The
   form asks to qualify such names. Decided: "Nucs BetterClipboard" for the application only; the binaries keep their
   product name.
@@ -10146,7 +10171,7 @@ but the Store:
     (*Settings › Updates* switches it later).
   - Until 2026-10-09 `src/` had no HTTP client at all, and the sentence stood alone.
 
-**Changed for it** (this commit):
+**Changed for it** (2026-10-02):
 - README › *Privacy*: the sentence, plus a table of every local source with its default and switch. The Claude Code
   and Codex prompts, the shell histories and the Win+R list were not in the README before.
 - README › *Code signing policy*: the status ("Not signed yet", signing planned), the six files, other makers' files
@@ -10154,13 +10179,15 @@ but the Store:
 - Every release page gets a "Code signing policy" footer (`release.yml`). The five published pages were corrected by
   hand (§3.1's lesson).
 - The Chocolatey description links Privacy and the policy.
+- Since 2026-12-05 the policy section, the footer and the Chocolatey link are gone; *Privacy* and its table stay
+  (above).
 - Pushed on 2026-10-02 (`543d2fd`, 34 commits incl. other sessions' work, scanned for secrets first), so the README
   that reviewers will read is live.
 
-**The release wiring (2026-12-01), idle until accepted.** `release.yml` signs only while the secret
-`SIGNPATH_API_TOKEN` and the variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` and
-`SIGNPATH_SIGNING_POLICY_SLUG` all exist: none → a notice and an unsigned release, as before; some → the run stops
-before the long steps. Signing, the release goes:
+**The release wiring (2026-12-01), paused since 2026-12-05.** `release.yml` signs only while `SIGNPATH_PAUSED` is not
+`'true'` (above) and the secret `SIGNPATH_API_TOKEN` and the variables `SIGNPATH_ORGANIZATION_ID`,
+`SIGNPATH_PROJECT_SLUG` and `SIGNPATH_SIGNING_POLICY_SLUG` all exist: none → a notice and an unsigned release, as
+before; some → the run stops before the long steps. Signing, the release goes:
 1. *Publish the binaries*: [`package.ps1`](tools/release/package.ps1) `-Stage Publish` → `artifacts/publish/release-win-<arch>`.
 2. *Files to sign*: `-Stage SigningRequest -ProductVersion <X.Y.Z>+<the tag's commit>` checks that each of the six own
    files reports product name `BetterClipboard` and exactly that version (SignPath's metadata restriction; the SDK
@@ -10177,7 +10204,7 @@ before the long steps. Signing, the release goes:
 - The workflow gained `actions: read` (the action downloads the artifact with the run's token, its docs ask for it),
   and the job's limit went from 75 to 150 minutes for the approval's hour.
 - CI's package smoke test runs Publish → SigningRequest (with `0.0.0-ci+<github.sha>`) → Archive on every push, so
-  the product-version contract breaks there, not in a release.
+  the product-version contract breaks there, not in a release. It keeps doing so while signing is paused.
 - **`package.ps1`'s stages** (`-Stage All` stays the default, so `publish-dev.ps1`, the README's command and every
   older commit's caller build as before): `Publish`, `SigningRequest` (needs `-ProductVersion`), `Archive`
   (`-SignedDirectory`, `-RequireSignature`); a combination that cannot work is refused in about a second. The six
@@ -10186,16 +10213,16 @@ before the long steps. Signing, the release goes:
   Store), delete that pre-release, then `release-signing` for the real tag.
 
 **Open.**
-- The Foundation's answer, by mail to the maintainer. On acceptance: the onboarding steps of `docs/code-signing.md` §4
-  (MFA, the GitHub App, the project, the two policies, the CI user), the four GitHub settings, a test-signed
-  pre-release.
-- The README's code signing paragraph stays as it is until the Foundation answers. Asked on 2026-12-01, the owner
-  chose "Leave it until they answer" over the "applied for" state of docs/code-signing.md §3. It then changes once,
-  in all five READMEs: the final line on acceptance, or the next plan on a refusal.
-- The wiring (`8453883`) reaches GitHub with the next release's pull request, together with the other unreleased
-  work. The owner chose that on 2026-12-01 over pushing it alone, which GitHub's `main` would have taken as a
-  fast-forward. That pull request's CI is the first run of the packaging stages on GitHub.
-- MFA: GitHub 2FA is on (confirmed by the user, 2026-10-02). SignPath's own MFA is set up at onboarding.
+- Whether to sign at all, and with what: `docs/code-signing.md` §5 lists the other ways (SignPath again, Certum,
+  Azure Artifact Signing, an OV certificate) and the steps to resume. Nothing is planned; the owner's call.
+- The README's code signing paragraph stayed in its "Not signed yet" state until the answer: asked on 2026-12-01, the
+  owner chose "Leave it until they answer" over the "applied for" state of docs/code-signing.md §3. After the decline
+  the owner decided that the section goes (§3, state 4 of that page).
+- The published release pages of v0.1.0–v0.2.13 keep the footer, whose link opens the top of the README once the
+  section is gone: rewriting them is the owner's call (docs/code-signing.md §4, "Re-publishing the old notes").
+- The wiring reached `release/0.2.14` (draft PR #15) as `c2b4024`, the same change as `main`'s `8453883`, and the
+  pause with it. That pull request's CI is the first run of the packaging stages on GitHub.
+- MFA: GitHub 2FA is on (confirmed by the user, 2026-10-02). SignPath's own MFA would be set up at onboarding.
 
 ### 3.4 README photos (made 2026-10-03, retaken 2026-10-09; the hero animation and the gallery 2026-11-15)
 
@@ -11257,8 +11284,9 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
     package smoke test's `-Stage SigningRequest` refuses a file whose name or version differs from what a signing
     request would name.
   - A new shipped assembly (a new `.exe` or `.dll` of ours) must also join the list of signed files: `$ownFiles` in
-    `tools/release/package.ps1`, the artifact configuration in `docs/code-signing.md` §4, and the README's *Code
-    signing policy*.
+    `tools/release/package.ps1` and the artifact configuration in `docs/code-signing.md` §4. Both stay while signing
+    is paused (§3.3), so that resuming needs no repair; the README's *Code signing policy*, which listed them too, is
+    to be brought back with signing.
 - **Releases are precompiled (ReadyToRun), dev builds are not** (§2.53). `PublishReadyToRun` is set in the App and `bclip`
   projects and applies to `dotnet publish` only (`package.ps1`, `publish-dev.ps1`, the Store build), so a time measured
   on a `dotnet build` copy (`launch_dev.py`, `bin\x64\Debug`) includes the JIT: Settings opened twice as slowly. Measure
@@ -11295,8 +11323,9 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
   - a new `bclip` command or filter: the *Command line* table;
   - a new Settings section: the Settings list under *Use*.
 
-  Keep the anchors other files link to: `#privacy` and `#code-signing-policy` (release.yml's footer, the nuspec,
-  `docs/code-signing.md`) and `#readme`. README.md's pictures: the hero animation `docs/images/hero.gif` and the
+  Keep the anchors other files link to: `#privacy` (the nuspec, `docs/code-signing.md`) and `#readme`. Until 2026-12-05
+  `#code-signing-policy` was one too (release.yml's footer, the nuspec, `docs/code-signing.md`); none of them links it
+  since signing was paused (§3.3). README.md's pictures: the hero animation `docs/images/hero.gif` and the
   gallery under *Features* (`docs/images/gallery/`), both of 0.2.11 with the owner's screened demo data (2026-11-15,
   §3.4), and three photos of `7d7df8d` with invented demo data (2026-10-09): `prompts.png`, `settings.png` and
   `update.png`. The translations show the same pictures (since 2026-11-20). All come from claude-desktops Windows
@@ -12031,6 +12060,7 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
 
 | Feature | How | Result |
 |---|---|---|
+| **Code signing paused after the SignPath Foundation declined** (2026-12-05, §3.3; the owner reported the decline, and decided that the README's *Code signing policy* section goes). **The switch:** `release.yml`'s "Code signing settings" step, taken from the workflow and run as GitHub runs a pwsh step (`$ErrorActionPreference = 'stop'`, a temporary `GITHUB_OUTPUT`), 12 of 12 cases: `'true'` with none, two or all four `SIGNPATH_*` settings, written `'True'`, and with blanks around it → `sign=false` and the pause's notice (two settings: no halfway stop); absent or `'false'` with none → `sign=false` and the old notice, with two → the halfway stop, with four → `sign=true` and `0.2.14+<sha>`; `'yes'` and `'ture'` → the run stops. A copy without the pause check failed the 5 paused cases. actionlint 1.7.12 on `release.yml` and `ci.yml`: nothing found. **The composer:** `test-release-notes.py` 92 checks, the files of 0.2.12 and 0.2.13 still read with their footers; 4 mutations each caught (the English footer back, a translation's notes cut at its last rule again, the footer link required again, the blocks without the blank line before them); `release_notes.py check --version 0.2.14` on the reworded draft: "zh-Hans: translated from these notes; 3,655 characters", the body 10,316 of GitHub's 125,000, no footer and no link to the policy in it; `probe_release_notes.py --github` on that body: the Chinese block hidden in the dialogs of v0.2.6–v0.2.13 and HEAD (three parsers, 29 blocks drawn, as without it) and on GitHub. **The Store:** "What's new" from `ConvertTo-StoreNotes` identical before and after (1,329 characters in English, 546 in Chinese); `test-submit-store.ps1` 70 checks. `package.ps1` parses in pwsh and in Windows PowerShell 5.1, ASCII only | `test_settings_step.py`, `mutate_composer.py`, `whatsnew.ps1` (session ed376b2c's scratchpad, `signpath-pause/`), the repository's tests and probe | ✅ |
 | **Preserve app-specific formats, measured** (2026-12-05, §2.80, `docs/app-formats.md`; the owner: "Preserve app-specific formats, learn all about it. and all around and whats missing and how could it be perfect"). A claude-desktops Windows 11 desktop on the worker (`bc-appfmt`, Tiny11 25H2 26200, 1600×900; deleted afterwards with its persist folder, the worker's gateway checked up), BetterClipboard `0.2.14-dev.86.g25f1bf8` with every integration off and the command line on, Notepad++ 8.9.9.1, VS Code 1.149.0, LibreOffice 26.8.3.1, Edge, File Explorer; BC-TEST documents only (the web page served on localhost: Edge under Playwright refuses `file:`). The probe published self-contained (SHA-256 `eb9c380f…6073e1e`). **Describes** of 11 copies: Notepad++ column (6 formats; the 1-byte Borland block type and the `MSDEVColumnSelect` marker) and line (the `MSDEVLineSelect` marker and Visual Studio's line tag, both listed with no data), VS Code line (8; Chromium's custom data 340 B with `isFromEmptySelection`; the source URL 165 B with the install path and user name), Calc 3×3 (24, held 131 ms; portable 5 formats 45,046 B, preserve 17 formats 100,601 B; the EMF 4,904 B never kept), Calc 20,000×10 (held 71,221 ms; portable 79.1 MB in 43.9 s of rendering, preserve 163.3 MB in 70.8 s; PNG 19.9 s, `CF_DIB` 20.8 s, `Windows Bitmap` 20.5 s), Writer (13; 8,761 → 26,178 B), Draw (14; 258,885 → 561,676 B; a second describe rendered nothing), Edge custom data (8; 244 → 403 B) and async web format (8; 28 → 147 B), an Explorer file (13; 100 → 1,825 B) and a file inside a zip (6; portable 0 formats). **Replays** pasted into the app that copied: Notepad++ column off → lines, on → a rectangle, text plus the marker held → a rectangle; line off and on → mid-line, with both markers held → a whole line; VS Code off → mid-line, on (also without the metadata) → a whole line; Calc off → **a picture of the cells**, on → the formula, merged cell, comment and styles (also without the OLE bookkeeping or with the stale `DataObject`; the cells landed 506–514 ms after Ctrl+V); Writer off → everything but the heading's outline level and the quote style used directly (read from the saved `.odt`'s `content.xml`), on → all; Draw off → a picture, on → editable shapes, and 4 formats (265,788 B) suffice; Edge off → no custom type, on without the metadata → the page's own data back; an Explorer file → the file either way. **Through BetterClipboard itself** (`bclip list --json`): with the switch on, the Notepad++ column pasted a rectangle, the line (entry 9, `CF_UNICODETEXT` only) mid-line, the VS Code line a whole line, the Calc range (entry 10) its cells; the zip copy was not recorded in either mode; *Record images* off with the switch on, the same Calc range copied again kept `Windows Bitmap`, `GDIMetaFile` and the SVG (58,329 B). **The large Calc copy** with a watcher sampling the clipboard's holder every 20 ms and pinging Calc: switch on, BetterClipboard held it 1.571–73.027 s and stored 60,569,178 B in 14 formats, `CF_DIB`, `Windows Bitmap` and `Richtext Format` rendered and then refused; switch off, 1.485–45.080 s, 32,528,848 B (PNG, HTML, text, RTF), the DIB rendered and refused; Calc answered every ping during both holds; a Notepad++ paste during the first pasted nothing; the off entry's paste into Notepad logged "formats 505 ms" and landed | claude-desktops MCP tools (`run_command`, `press_keys`, `type_text`, `window`, screenshots, the browser's Playwright tools); `probe_app_formats.cs` `--describe`, `--save`, `--replay`, `--markers --hold`; guest scripts `lockwatch.ps1`, `paste-time.ps1`, `odtcheck.ps1`, `serve.ps1` (gone with the desktop) | ✅ Not run: Word, Excel, PowerPoint, Outlook (§2.80; the report's §9 has the owner's check), Firefox, Visual Studio, a real GPU |
 | Preserve app-specific formats, the rest (2026-12-05, §2.80): **the code** read at `9782359` (`ClipboardReader` both passes, `ClipboardMonitor` read and `WriteCore`, `CaptureOptions`, `ContentClassifier`, `ReplayFormats`, `ClipHistoryService.StoreAsync`, the settings and the card's strings; `git grep` finds no test that turns `PreserveAllFormats` on); **the owner's history** through `bclip list --json`, counts, sizes and format names only: 4,431 entries (text 3,140, rich text 789, link 329, image 159, files 14), no format beyond the portable ones, the 11 Microsoft Excel entries each `HTML Format`, `CF_UNICODETEXT`, `Rich Text Format` and `CF_DIB` (103.9 MB, the only text entries with a picture); **Ditto's** "Ignore CF_DIB when a clip is detected as text content" read in `refs/Ditto` (`a80fd35`); the probe: the documentation checker 0 gaps, no private-use, format or control character in it or the report, LF line endings | `history_formats.py`, `doc_gaps_file.py` (session a419ebb3's scratchpad) | ✅ |
 | **FUZZ: closer in length is closer to exact, and the label 2 px lower, live** (2026-12-05, §2.78; the owner: "FUZZ is supposed to also match closer by length so that we evaluate strings closer by length to matching exactly match better.", and "Also the fuzz word needs to move 2px down"). A claude-desktops Windows 11 desktop on the worker (`bc-length`, 1600×900; deleted afterwards with its persist folder, the worker's gateway and another session's desktop checked up), a package of `241de2d` plus the change (`0.2.14-qa.length1`) run as an isolated instance, Cascadia Mono installed in the guest. **The toggle,** found through UI Automation with its three neighbors and copied from the screen in its three states (`grabrow.ps1`), measured from the pixels (`measure_row.py`): at 100 % the label's ink rows 9–16 (7–14 before, the centering row below), 3 and 3 clear pixels a side, the ↑ 5 × 5 px at rows 18–22 (the difference between the ↑ state and FUZZ), one clear row between them; at 125 % rows 11–20 (9–18 before), the ↑ at rows 22–28, one clear row; Aa and W at rows 8–15 (10–19 at 125 %), .* at 9–15 (11–19). Enlarged pictures looked at. **The order:** the owner's eight example cards put with `bclip` in the approved order, so the best match oldest, a second apart (no BC-TEST prefix: "bc-test" holds "test" as a whole word); the panel opened, "test" typed (`order.ps1`): FUZZ listed test, "Run the unit test suite …", tests, test suite, contest, testament, testing, "The testament of …" (steps 50, 48, 48, 48, 47, 47, 47, 46, newest first within a step); Alt+F, FUZZ ↑: test, test suite, tests, "Run the unit test suite …", testing, testament, contest, "The testament of …", the owner's approved order. The qualities from the same code: 1.0000, 0.9790, 0.9750, 0.9666, 0.9579, 0.9483, 0.9479, 0.9344. The instance's log over seven starts: 174 lines, 0 WRN/ERR | claude-desktops (`run_command`); guest scripts `setup.ps1`, `grabrow.ps1`, `scale.ps1` (the display scale through Settings' UI Automation), `order.ps1`; scratch `measure_row.py`, `qualities/qualities.cs` (session 8eba37ed's scratchpad, `fz/`) | ✅ Not run: a real GPU, the owner's PC, their history with the length rule (the probe of the row below ran before it) |
@@ -12904,16 +12934,22 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
   - the Settings remove button could offer a released Win+letter key back (today only a stray Win+V is offered);
   - an interactive shortcut picker in the installer when `-NoTakeOverWinV` comes without `-Hotkey` (today: Alt+Win+V).
 - Export/backup with a user password (re-seal the DEK; the database itself need not be re-encrypted).
-- Code signing through the SignPath Foundation (§3.3, [`docs/code-signing.md`](docs/code-signing.md)). Applied for
-  on 2026-12-01; `release.yml` is wired and idle until the four `SIGNPATH_*` settings exist. Next:
-  - the Foundation's answer; on acceptance, its onboarding (§4 of the doc) and a test-signed pre-release first;
+- Code signing (§3.3, [`docs/code-signing.md`](docs/code-signing.md)). The SignPath Foundation declined the
+  application of 2026-12-01 (reported by the owner on 2026-12-05), and signing is paused: `release.yml`'s
+  `SIGNPATH_PAUSED: 'true'` builds every release unsigned, whatever `SIGNPATH_*` settings exist, and the wiring stays.
+  Next, if the owner wants signing again:
+  - a signing service that accepts the project (the doc's §5 lists SignPath again, Certum, Azure Artifact Signing and
+    an OV certificate), then the doc's §5 steps to resume: the README section, the release footer and the nuspec link
+    from `v0.2.13`, the settings, the switch, and a test-signed pre-release first;
   - **Smart App Control:** test on a claude-desktops Windows desktop with it on whether it blocks the unsigned release
     today, and whether a signed `BetterClipboard.exe` still trips on the unsigned SQLite3MC, SQLitePCLRaw and
     ZstdSharp files it loads (unknown: Microsoft's FAQ speaks only of "apps");
   - **`-UIAccess` with a signed release** (§2.63): the installer rewrites the manifest and signs the program with a
-    certificate of each PC's own, which would replace SignPath's signature. A second, signed copy of the program that
+    certificate of each PC's own, which would replace a public signature. A second, signed copy of the program that
     asks for UI access, shipped in the release, would let a copy in Program Files keep a public signature;
-  - the posts and directory listings of the doc's §2.1, if the Foundation asks for more evidence.
+  - the posts and directory listings of the doc's §2.1, for a new application to SignPath;
+  - the published release pages of v0.1.0–v0.2.13 keep the footer that links the README's removed section: rewriting
+    them is the owner's call.
 - winget manifest for the installer's copy. (The Store edition installs through winget already:
   `winget install 9PHL574X9BF9 --source msstore`, which the README's *Install* names; winget's msstore source listed
   "BetterClipboard 9PHL574X9BF9" by Nucs on 2026-11-16. The in-app update check against GitHub releases is built:

@@ -3,14 +3,15 @@
 What a release page and every update dialog show comes out of this composer, so it is run here the way the release job
 runs it, against small releases in a temporary folder and against the repository's own translation files:
 
-    a release without translations gets exactly the body every release had (notes, rule, footer);
+    a release without translations gets the notes alone, with no footer (the code signing footer went on 2026-12-05,
+    when signing was paused: docs/code-signing.md section 5);
     with a translation, the English's language line comes first and the translation follows in a hidden block that
-    holds the file without its stamp, and the Store gets each translation's notes alone;
-    a stale stamp, another language line, a "-->", "--!>" or "<!--", a missing footer link or rule, a right-to-left
-    language, a file of no catalog's name, English that leaves a code fence or an HTML comment open, and a body over
-    GitHub's limit are refused, with exit code 1 and nothing written; a stamp survives the whitespace git's
+    holds the file without its stamp, and the Store gets each translation's notes alone, a "---" line in them included;
+    a stale stamp, another language line, a file without notes, a "-->", "--!>" or "<!--", a right-to-left language, a
+    file of no catalog's name, English that leaves a code fence or an HTML comment open, and a body over GitHub's
+    limit are refused, with exit code 1 and nothing written; a stamp survives the whitespace git's
     --cleanup=whitespace changes;
-    every translation file in docs/release-notes is well formed.
+    every translation file in docs/release-notes is well formed, the released ones with their old footers included.
 
 No network and nothing outside a temporary folder. Usage:  python tools/release/test-release-notes.py
 Exit code 0 when every check passes, 1 otherwise (each failed check is printed with what was found).
@@ -43,7 +44,7 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 **Fixed**
 - A thing that was broken."""
 
-# The Chinese notes and footer of the sample, as the translator writes them under the language line and the stamp.
+# The Chinese notes of the sample, as the translator writes them under the language line and the stamp.
 CHINESE_CONTENT = """BetterClipboard 9.9.9
 
 ```powershell
@@ -54,7 +55,11 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 - 一个细节。
 
 **修复**
-- 修好了一处问题。
+- 修好了一处问题。"""
+
+# What a translation file of 0.2.12 and 0.2.13 ended with (the composer asked for it until 2026-12-05): a rule and a
+# translated code signing footer. Those files stay as released, and the repository's test reads them.
+OLD_CHINESE_FOOTER = """
 
 ---
 
@@ -83,7 +88,7 @@ def chinese_file(english=ENGLISH, content=CHINESE_CONTENT, line=None, stamp=None
 
     Args:
         english: The English it claims to be translated from (its stamp).
-        content: Its notes and footer.
+        content: Its notes.
         line: Its language line; None for the right one.
         stamp: Its stamp line; None for the one of english.
 
@@ -164,32 +169,54 @@ def test_language_lines():
 
 
 def test_compose():
-    """The body without translations is the old one; with one, the line, the English, the footer and the hidden block."""
+    """The body without translations is the notes alone; with one, the line, the English and the hidden block.
+
+    No footer in either since 2026-12-05 (signing paused, the README's code signing policy gone): a body that still
+    carried one would link a section that no longer exists.
+    """
     with tempfile.TemporaryDirectory() as folder:
         code, printed, outputs = run(folder, {})
-        expected = f"{ENGLISH}\n\n---\n\n{release_notes.FOOTER}\n"
+        expected = f"{ENGLISH}\n"
         check("no translations: exit code 0", code == 0, printed)
-        check("no translations: the body every release had", outputs["body"] == expected, outputs["body"])
+        check("no translations: the body is the notes alone", outputs["body"] == expected, outputs["body"])
         check("no translations: the English file is the same text", outputs["english"] == expected, outputs["english"])
+        check("no translations: no code signing footer and no rule", "code-signing" not in (outputs["body"] or "")
+              and "\n---\n" not in (outputs["body"] or ""), outputs["body"])
 
     with tempfile.TemporaryDirectory() as folder:
         code, printed, outputs = run(folder, {"zh-Hans.md": chinese_file()})
         body = outputs["body"] or ""
         chinese_line = release_notes.language_line(VERSION, "zh-Hans", ["zh-Hans"])
-        expected = (f"{release_notes.language_line(VERSION, 'en', ['zh-Hans'])}\n\n{ENGLISH}\n\n---\n\n{release_notes.FOOTER}\n"
+        expected = (f"{release_notes.language_line(VERSION, 'en', ['zh-Hans'])}\n\n{ENGLISH}\n"
                     f"\n<!-- release-notes zh-Hans\n{chinese_line}\n\n{CHINESE_CONTENT}\n-->\n")
         check("a translation: exit code 0", code == 0, printed)
-        check("a translation: the line, the English, the footer, then the hidden block", body == expected, body)
+        check("a translation: the line, the English, then the hidden block", body == expected, body)
         check("the block holds no stamp", "sha256" not in body, body)
-        check("the Store's English is the English with its footer, without the line", outputs["english"] == f"{ENGLISH}\n\n---\n\n{release_notes.FOOTER}\n",
+        check("a translation: no code signing footer anywhere in the body", "code-signing" not in body, body)
+        check("the Store's English is the English, without the line", outputs["english"] == f"{ENGLISH}\n",
               outputs["english"])
-        store_notes = CHINESE_CONTENT.split("\n---\n")[0].strip() + "\n"
-        check("the Store's Chinese is the notes alone", outputs["zh-Hans"] == store_notes, outputs["zh-Hans"])
+        check("the Store's Chinese is the notes alone", outputs["zh-Hans"] == CHINESE_CONTENT + "\n", outputs["zh-Hans"])
         check("the summary names the translation", "zh-Hans" in printed, printed)
 
     with tempfile.TemporaryDirectory() as folder:
         code, printed, outputs = run(folder, {"zh-Hans.md": chinese_file().replace("\n", "\r\n")})
         check("a file with Windows line ends composes the same block", code == 0 and "\r" not in (outputs["body"] or "\r"), printed)
+
+    # A "---" line no longer ends a translation's notes (it did while a footer followed it): whatever comes after it is
+    # notes too, in the block and for the Store, as in the English.
+    with_rule = CHINESE_CONTENT + "\n\n---\n\n**还有一件事。** 规则之后的段落。"
+    with tempfile.TemporaryDirectory() as folder:
+        code, printed, outputs = run(folder, {"zh-Hans.md": chinese_file(content=with_rule)})
+        check("a rule in a translation: exit code 0", code == 0, printed)
+        check("a rule in a translation: what follows it reaches the Store too", outputs["zh-Hans"] == with_rule + "\n",
+              outputs["zh-Hans"])
+        check("a rule in a translation: the block holds the notes whole", with_rule in (outputs["body"] or ""), outputs["body"])
+
+    # A file as 0.2.12's and 0.2.13's were written still reads (the repository's own test reads them): its old footer
+    # is simply part of its notes. Nothing composes such a file for a release again.
+    with tempfile.TemporaryDirectory() as folder:
+        code, printed, outputs = run(folder, {"zh-Hans.md": chinese_file(content=CHINESE_CONTENT + OLD_CHINESE_FOOTER)})
+        check("a file with the old footer still reads", code == 0, printed)
 
 
 def test_refusals():
@@ -202,9 +229,9 @@ def test_refusals():
         "a comment's end in the notes": ({"zh-Hans.md": chinese_file(content=CHINESE_CONTENT.replace("一个细节", "a --> b"))}, "-->"),
         "GitHub's other comment end": ({"zh-Hans.md": chinese_file(content=CHINESE_CONTENT.replace("一个细节", "a --!> b"))}, "--!>"),
         "a comment inside": ({"zh-Hans.md": chinese_file(content=CHINESE_CONTENT.replace("一个细节", "<!-- x"))}, "<!--"),
-        "no footer link": ({"zh-Hans.md": chinese_file(content=CHINESE_CONTENT.replace("#code-signing-policy", "#license"))}, "code-signing-policy"),
-        "no rule before the footer": ({"zh-Hans.md": chinese_file(content=CHINESE_CONTENT.replace("\n---\n", "\n"))}, "---"),
-        "no notes": ({"zh-Hans.md": chinese_file(content="---\n\n**代码签名政策：** [README](https://x/#code-signing-policy)")}, "no notes"),
+        # Only the language line and the stamp: since the footer went (2026-12-05) there is no rule to look for, and
+        # "no notes" is a file with nothing under its stamp.
+        "no notes": ({"zh-Hans.md": chinese_file(content="")}, "its notes"),
         "a right-to-left language": ({"he.md": chinese_file()}, "right-to-left"),
         "a name that is no catalog tag": ({"zh_Hans.md": chinese_file()}, "not a translation's name"),
         "a language without a catalog": ({"xx.md": chinese_file()}, "no catalog"),
@@ -282,7 +309,11 @@ def test_commands():
 
 
 def test_repository_files():
-    """Every translation file in the repository is well formed (its stamp is checked by the release job against the tag)."""
+    """Every translation file in the repository is well formed (its stamp is checked by the release job against the tag).
+
+    The released ones of 0.2.12 and 0.2.13 keep the code signing footer they shipped with: it reads as part of their
+    notes now, and they are never composed for a release again.
+    """
     root = release_notes.TRANSLATIONS_ROOT
     folders = sorted(path for path in root.iterdir() if path.is_dir()) if root.is_dir() else []
     for folder in folders:
