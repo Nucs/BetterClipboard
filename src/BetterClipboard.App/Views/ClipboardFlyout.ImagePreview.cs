@@ -240,7 +240,10 @@ public sealed partial class ClipboardFlyout
         drag is null && draggedClipIds is null && openPopups == 0 && hoverCard is { Kind: ClipKind.Image } &&
         PeekOn(HoverPeekKind.Picture);
 
-    /// <summary>(Re)starts the rest timer so the peek opens one hover delay (<see cref="PeekDelay"/>) after the mouse last moved.</summary>
+    /// <summary>
+    /// (Re)starts the rest timer so the peek opens one picture delay (<see cref="PeekDelay(HoverPeekKind)"/>, the slider next to
+    /// <i>Pictures</i>) after the mouse last moved.
+    /// </summary>
     /// <param name="replayed">
     /// Whether the pointer event behind the call was one of WinUI's replays (<see cref="PointerRoutedEventArgs.IsGenerated"/>):
     /// such an event may start a countdown, never restart one that runs or end a wait for Shift (a replay is not a move;
@@ -282,7 +285,7 @@ public sealed partial class ClipboardFlyout
         pictureRestSpot = ScreenPointer.Cursor();
         StopShiftWait(HoverPeekKind.Picture);
         hoverTimer.Stop();
-        hoverTimer.Interval = PeekDelay;
+        hoverTimer.Interval = PeekDelay(HoverPeekKind.Picture);
         hoverTimer.Start();
     }
 
@@ -307,7 +310,7 @@ public sealed partial class ClipboardFlyout
     /// <returns>The timer.</returns>
     private DispatcherTimer CreateHoverTimer()
     {
-        var timer = new DispatcherTimer { Interval = PeekDelay };
+        var timer = new DispatcherTimer { Interval = PeekDelay(HoverPeekKind.Picture) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();

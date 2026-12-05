@@ -542,20 +542,56 @@ public sealed record AppSettings
 
     /// <summary>
     /// Whether resting the mouse on the text of a card that shows less than its text shows all of it in the middle of the
-    /// panel until the mouse moves (Settings › Panel › Peek on hover › <i>Long texts</i>; on by default). Off, the card's eye
-    /// and F3 still open the text viewer, and hovering a card no longer reads its whole text ahead.
+    /// panel until the mouse moves (Settings › Panel › Peek on hover › <i>Long texts</i>; off by default, the owner's choice).
+    /// Off, the card's eye and F3 still open the text viewer, and hovering a card no longer reads its whole text ahead.
     /// </summary>
-    /// <remarks>Footgun: a version from before this member drops it when it saves the file, and the peek opens again.</remarks>
-    public bool PeekTextsOnHover { get; init; } = true;
+    /// <remarks>
+    /// <para>
+    /// The owner's request of 2026-12-05 (CLAUDE.md §2.77): "The time it take to hover text and for it to appear should be
+    /// separate in settings and should be disabled by default and be 2s by default". Its delay is
+    /// <see cref="LongTextPeekDelayMs"/>, 2 s until the user picks another. The text peek had opened by itself after 450 ms
+    /// since it came (2026-11-13, §2.50).
+    /// </para>
+    /// <para>
+    /// <b>Renamed with its new default.</b> It was <c>PeekTextsOnHover</c>, on by default, in the development builds of
+    /// 2026-12-04 and 2026-12-05, which wrote that default into every settings file they saved. Under that name a file's
+    /// stored <c>true</c> (the old default, not a choice) would have kept the text peek on after the update; under the new
+    /// one it is ignored when the file is read and dropped at the next save, so the default applies there too. No release
+    /// had the old name.
+    /// </para>
+    /// <para>
+    /// Footgun: a version from before this member drops it when it saves the file, and a newer version then reads the text
+    /// peek as off again (its default).
+    /// </para>
+    /// </remarks>
+    public bool PeekLongTextsOnHover { get; init; }
 
     /// <summary>
-    /// How long the mouse must rest on a picture or a long text before its peek opens, in milliseconds (Settings › Panel ›
-    /// Peek on hover's slider): <see cref="Presentation.HoverPeek.MinDelayMs"/> to <see cref="Presentation.HoverPeek.MaxDelayMs"/>
-    /// in steps of <see cref="Presentation.HoverPeek.DelayStepMs"/>, <see cref="Presentation.HoverPeek.DefaultDelayMs"/> until
-    /// the user picks another. One delay for both peeks, also with <see cref="PeekOnlyWithShift"/> on (the rest comes first).
+    /// How long the mouse must rest on a picture before its peek opens, in milliseconds (Settings › Panel › Peek on hover, the
+    /// slider next to <i>Pictures</i>): <see cref="Presentation.HoverPeek.MinDelayMs"/> to
+    /// <see cref="Presentation.HoverPeek.MaxDelayMs"/> in steps of <see cref="Presentation.HoverPeek.DelayStepMs"/>,
+    /// <see cref="Presentation.HoverPeek.DefaultPictureDelayMs"/> until the user picks another. Also with
+    /// <see cref="PeekOnlyWithShift"/> on (the rest comes first).
     /// </summary>
-    /// <remarks>Footgun: a version from before this member drops it when it saves the file, and the delay is 450 ms again.</remarks>
-    public int HoverPeekDelayMs { get; init; } = Presentation.HoverPeek.DefaultDelayMs;
+    /// <remarks>
+    /// It was <c>HoverPeekDelayMs</c>, one delay for both peeks, in the development builds of 2026-12-04 and 2026-12-05;
+    /// renamed when the long texts got a delay of their own (<see cref="LongTextPeekDelayMs"/>). Footgun: a version from before
+    /// this member drops it when it saves the file, and the delay is 450 ms again.
+    /// </remarks>
+    public int PicturePeekDelayMs { get; init; } = Presentation.HoverPeek.DefaultPictureDelayMs;
+
+    /// <summary>
+    /// How long the mouse must rest on a long text before its peek opens, in milliseconds (Settings › Panel › Peek on hover,
+    /// the slider next to <i>Long texts</i>): the range and steps of <see cref="PicturePeekDelayMs"/>,
+    /// <see cref="Presentation.HoverPeek.DefaultLongTextDelayMs"/> (2 s) until the user picks another. It applies once
+    /// <see cref="PeekLongTextsOnHover"/> is on.
+    /// </summary>
+    /// <remarks>
+    /// The owner's "should be separate in settings … and be 2s by default" (2026-12-05, CLAUDE.md §2.77): a text is read
+    /// and a picture glanced at, so the two waits differ. Footgun: a version from before this member drops it when it saves
+    /// the file, and the delay is 2 s again.
+    /// </remarks>
+    public int LongTextPeekDelayMs { get; init; } = Presentation.HoverPeek.DefaultLongTextDelayMs;
 
     /// <summary>
     /// Whether a hover peek opens only when Shift is held (Settings › Panel › Peek on hover › <i>Only when Shift is held</i>;
@@ -1534,9 +1570,10 @@ public sealed record AppSettings
             // A hand-edited 0 would hide every card's text, and 1,000 lines more than any preview holds.
             LinesPerCard = Math.Clamp(LinesPerCard, MinLinesPerCard, MaxLinesPerCard),
 
-            // On one of the slider's steps, so Settings shows what applies; a hand-edited 0 would open a peek at every
+            // On one of their sliders' steps, so Settings shows what applies; a hand-edited 0 would open a peek at every
             // twitch of the mouse, and a minute would make it no hover at all.
-            HoverPeekDelayMs = Presentation.HoverPeek.NormalizeDelay(HoverPeekDelayMs),
+            PicturePeekDelayMs = Presentation.HoverPeek.NormalizeDelay(PicturePeekDelayMs),
+            LongTextPeekDelayMs = Presentation.HoverPeek.NormalizeDelay(LongTextPeekDelayMs),
 
             // The viewer's text size within what its zoom allows; a hand-edited NaN or infinity is 100 %.
             TextViewerTextSize = double.IsFinite(TextViewerTextSize) ? Math.Clamp(TextViewerTextSize, TextView.TextViewStyle.MinScale, TextView.TextViewStyle.MaxScale) : 1,

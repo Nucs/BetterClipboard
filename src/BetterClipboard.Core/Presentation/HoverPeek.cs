@@ -1,5 +1,6 @@
 using System.Globalization;
 using BetterClipboard.Core.Localization;
+using BetterClipboard.Core.Settings;
 
 namespace BetterClipboard.Core.Presentation;
 
@@ -34,16 +35,23 @@ public enum HoverPeekStep
 
 /// <summary>
 /// The rules of Settings › Panel › Peek on hover (CLAUDE.md §2.77): which hover peeks open by themselves, how long the
-/// mouse must rest first, and whether Shift must be held for one to open. The owner's request of 2026-12-04, "add ability to
-/// disable auto-preview, have for images, for text", and of the extras offered, the hover delay and the Shift key, "(The
-/// shift part, off by default)".
+/// mouse must rest on each kind first, and whether Shift must be held for one to open. The owner's request of 2026-12-04,
+/// "add ability to disable auto-preview, have for images, for text", and of the extras offered, the hover delay and the Shift
+/// key, "(The shift part, off by default)"; and of 2026-12-05, "The time it take to hover text and for it to appear should be
+/// separate in settings and should be disabled by default and be 2s by default".
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>The rest.</b> A peek's countdown starts when the mouse enters a card's picture or its text and starts again at every
-/// real move (ClipboardFlyout.ImagePreview.cs, .TextPreview.cs); it ends once the mouse stayed still for the delay. That is
-/// the rest, with or without Shift: the delay is also what keeps a mouse swept across the list with Shift held from opening a
-/// peek on every card it crosses.
+/// real move (ClipboardFlyout.ImagePreview.cs, .TextPreview.cs); it ends once the mouse stayed still for that kind's delay
+/// (<see cref="DelayMs"/>). That is the rest, with or without Shift: the delay is also what keeps a mouse swept across the
+/// list with Shift held from opening a peek on every card it crosses.
+/// </para>
+/// <para>
+/// <b>Each kind its own delay</b> (since 2026-12-05): a picture is taken in at a glance, so its peek keeps the 450 ms it has
+/// had since 2026-10-02; a long text is read, so its peek waits 2 s by default and is off until the user turns it on (the
+/// owner's request above). A mouse that merely passes over a card's text, or stops there for a moment on its way to a click,
+/// no longer covers the panel with that text.
 /// </para>
 /// <para>
 /// <b>Shift.</b> With <i>Only when Shift is held</i> on, a peek opens at the end of the rest when Shift is down, or as soon as
@@ -57,10 +65,17 @@ public enum HoverPeekStep
 public static class HoverPeek
 {
     /// <summary>
-    /// How long the mouse rests before a peek opens until the user picks another delay: 450 ms, what both peeks waited from
-    /// their start (2026-10-02 and 2026-11-13) until the delay became a setting.
+    /// How long the mouse rests on a picture before its peek opens until the user picks another delay: 450 ms, what both
+    /// peeks waited from their start (2026-10-02 and 2026-11-13) until the delay became a setting.
     /// </summary>
-    public const int DefaultDelayMs = 450;
+    public const int DefaultPictureDelayMs = 450;
+
+    /// <summary>
+    /// How long the mouse rests on a long text before its peek opens until the user picks another delay: 2 s, the owner's
+    /// "be 2s by default" (2026-12-05). The text peek is off by default as well, so this is the wait that switching it on
+    /// starts from: long enough that a mouse resting on the list while its cards are read does not cover them with a peek.
+    /// </summary>
+    public const int DefaultLongTextDelayMs = 2000;
 
     /// <summary>
     /// The shortest delay Settings offers: 100 ms. Shorter, a peek would open while the hand is still slowing down over a
@@ -68,8 +83,12 @@ public static class HoverPeek
     /// </summary>
     public const int MinDelayMs = 100;
 
-    /// <summary>The longest delay Settings offers: 2 s. Longer is no hover any more; the eye and F3 open the viewers at once.</summary>
-    public const int MaxDelayMs = 2000;
+    /// <summary>
+    /// The longest delay Settings offers: 5 s. Longer is no hover any more; the eye and F3 open the viewers at once. It was
+    /// 2 s until the long texts got a delay of their own whose default is 2 s (2026-12-05): that default would have sat at
+    /// the slider's end, with no longer wait to pick.
+    /// </summary>
+    public const int MaxDelayMs = 5000;
 
     /// <summary>The slider's step: 50 ms. A stored delay is kept on a step (<see cref="NormalizeDelay"/>).</summary>
     public const int DelayStepMs = 50;
@@ -98,6 +117,45 @@ public static class HoverPeek
         int clamped = Math.Clamp(delayMs, MinDelayMs, MaxDelayMs);
         int steps = (int)Math.Round((clamped - MinDelayMs) / (double)DelayStepMs, MidpointRounding.AwayFromZero);
         return Math.Min(MaxDelayMs, MinDelayMs + (steps * DelayStepMs));
+    }
+
+    /// <summary>
+    /// The delay a kind of peek waits until the user picks another: <see cref="DefaultPictureDelayMs"/> for pictures,
+    /// <see cref="DefaultLongTextDelayMs"/> for long texts.
+    /// </summary>
+    /// <param name="kind">The peek; a value that is no <see cref="HoverPeekKind"/> counts as <see cref="HoverPeekKind.Text"/>.</param>
+    /// <returns>The default delay in milliseconds.</returns>
+    public static int DefaultDelayMs(HoverPeekKind kind) => kind == HoverPeekKind.Picture ? DefaultPictureDelayMs : DefaultLongTextDelayMs;
+
+    /// <summary>
+    /// Whether a kind of peek may open by hovering in these settings: Settings › Panel › Peek on hover's <i>Pictures</i>
+    /// (<see cref="AppSettings.PeekPicturesOnHover"/>, on by default) or <i>Long texts</i>
+    /// (<see cref="AppSettings.PeekLongTextsOnHover"/>, off by default).
+    /// </summary>
+    /// <param name="settings">The settings, as the panel reads them at each hover.</param>
+    /// <param name="kind">The peek; a value that is no <see cref="HoverPeekKind"/> counts as <see cref="HoverPeekKind.Text"/>.</param>
+    /// <returns><see langword="true"/> when that peek is on.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="settings"/> is <see langword="null"/>.</exception>
+    public static bool IsOn(AppSettings settings, HoverPeekKind kind)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return kind == HoverPeekKind.Picture ? settings.PeekPicturesOnHover : settings.PeekLongTextsOnHover;
+    }
+
+    /// <summary>
+    /// How long the mouse must rest before a kind of peek opens in these settings, as Settings keeps it
+    /// (<see cref="NormalizeDelay"/>, so a hand-edited value applies as the slider shows it): pictures wait
+    /// <see cref="AppSettings.PicturePeekDelayMs"/>, long texts <see cref="AppSettings.LongTextPeekDelayMs"/>. Each kind's
+    /// slider changes only its own.
+    /// </summary>
+    /// <param name="settings">The settings, as the panel reads them at each countdown's start.</param>
+    /// <param name="kind">The peek; a value that is no <see cref="HoverPeekKind"/> counts as <see cref="HoverPeekKind.Text"/>.</param>
+    /// <returns>The delay in milliseconds, within <see cref="MinDelayMs"/>..<see cref="MaxDelayMs"/> on a step.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="settings"/> is <see langword="null"/>.</exception>
+    public static int DelayMs(AppSettings settings, HoverPeekKind kind)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return NormalizeDelay(kind == HoverPeekKind.Picture ? settings.PicturePeekDelayMs : settings.LongTextPeekDelayMs);
     }
 
     /// <summary>
@@ -149,7 +207,7 @@ public static class HoverPeek
         : HoverPeekStep.WaitForShift;
 
     /// <summary>
-    /// The delay in words for Settings, under its slider and as the slider's help text for screen readers: "After 0.45 s", in
+    /// A delay in words for Settings, next to its slider and as the slider's help text for screen readers: "After 0.45 s", in
     /// the interface language, with the number in the user's own format (a comma in "0,45" where Windows' region writes one).
     /// </summary>
     /// <param name="delayMs">The delay in milliseconds (normalized first, as Settings keeps it).</param>
@@ -161,16 +219,30 @@ public static class HoverPeek
     }
 
     /// <summary>
-    /// The settings for the log, in English (logs stay English, CLAUDE.md §2.37): "pictures on, long texts off, after 450 ms,
-    /// only with Shift held".
+    /// The settings for the log, in English (logs stay English, CLAUDE.md §2.37): "pictures on (after 450 ms), long texts off
+    /// (after 2000 ms), without Shift". A peek that is off still names its delay: switching it on is what applies it.
     /// </summary>
     /// <param name="pictures">Whether the picture peek is on.</param>
-    /// <param name="texts">Whether the text peek is on.</param>
-    /// <param name="delayMs">The delay in milliseconds (normalized first).</param>
+    /// <param name="pictureDelayMs">The picture peek's delay in milliseconds (normalized first).</param>
+    /// <param name="longTexts">Whether the text peek is on.</param>
+    /// <param name="longTextDelayMs">The text peek's delay in milliseconds (normalized first).</param>
     /// <param name="onlyWithShift">Whether Shift must be held.</param>
     /// <returns>The description, without a final period.</returns>
-    public static string DescribeForLog(bool pictures, bool texts, int delayMs, bool onlyWithShift) =>
+    public static string DescribeForLog(bool pictures, int pictureDelayMs, bool longTexts, int longTextDelayMs, bool onlyWithShift) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"pictures {(pictures ? "on" : "off")}, long texts {(texts ? "on" : "off")}, after {NormalizeDelay(delayMs)} ms, {(onlyWithShift ? "only with Shift held" : "without Shift")}");
+            $"pictures {(pictures ? "on" : "off")} (after {NormalizeDelay(pictureDelayMs)} ms), long texts {(longTexts ? "on" : "off")} (after {NormalizeDelay(longTextDelayMs)} ms), {(onlyWithShift ? "only with Shift held" : "without Shift")}");
+
+    /// <summary>
+    /// These settings' peeks for the log (<see cref="DescribeForLog(bool, int, bool, int, bool)"/>): the panel logs them when
+    /// they change, and at a start only when they differ from the defaults (<c>DescribeForLog(new AppSettings())</c>).
+    /// </summary>
+    /// <param name="settings">The settings.</param>
+    /// <returns>The description, without a final period.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="settings"/> is <see langword="null"/>.</exception>
+    public static string DescribeForLog(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return DescribeForLog(settings.PeekPicturesOnHover, settings.PicturePeekDelayMs, settings.PeekLongTextsOnHover, settings.LongTextPeekDelayMs, settings.PeekOnlyWithShift);
+    }
 }

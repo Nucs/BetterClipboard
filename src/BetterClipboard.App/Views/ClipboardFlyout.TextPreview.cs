@@ -764,18 +764,19 @@ public sealed partial class ClipboardFlyout
         textRestSpot = ScreenPointer.Cursor();
         StopShiftWait(HoverPeekKind.Text);
         textHoverTimer.Stop();
-        textHoverTimer.Interval = PeekDelay;
+        textHoverTimer.Interval = PeekDelay(HoverPeekKind.Text);
         textHoverTimer.Start();
     }
 
     /// <summary>
-    /// Creates the one-shot rest timer of the text peek (the image peek's delay): it ends the rest, and the peek opens then or
-    /// waits for Shift (<see cref="PeekRested"/>, ClipboardFlyout.HoverPeek.cs).
+    /// Creates the one-shot rest timer of the text peek, with the long texts' own delay (2 s by default, the slider next to
+    /// <i>Long texts</i>; until 2026-12-05 the picture's): it ends the rest, and the peek opens then or waits for Shift
+    /// (<see cref="PeekRested"/>, ClipboardFlyout.HoverPeek.cs).
     /// </summary>
     /// <returns>The timer.</returns>
     private DispatcherTimer CreateTextHoverTimer()
     {
-        var timer = new DispatcherTimer { Interval = PeekDelay };
+        var timer = new DispatcherTimer { Interval = PeekDelay(HoverPeekKind.Text) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();

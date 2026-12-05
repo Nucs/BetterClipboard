@@ -2,6 +2,7 @@ using System.Diagnostics;
 using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Presentation;
+using BetterClipboard.Core.Settings;
 using BetterClipboard.Windows.Input;
 using Microsoft.UI.Xaml;
 using Windows.System;
@@ -10,18 +11,20 @@ namespace BetterClipboard.App.Views;
 
 /// <summary>
 /// Settings › Panel › Peek on hover for the panel's two hover peeks (the picture peek, ClipboardFlyout.ImagePreview.cs, and the
-/// text peek, ClipboardFlyout.TextPreview.cs): whether each opens at all, how long the mouse rests first, and whether a peek
-/// waits for Shift (CLAUDE.md §2.77). The rules are <see cref="HoverPeek"/>'s; this part keeps the wait for Shift.
+/// text peek, ClipboardFlyout.TextPreview.cs): whether each opens at all, how long the mouse rests on each first, and whether
+/// a peek waits for Shift (CLAUDE.md §2.77). The rules are <see cref="HoverPeek"/>'s; this part keeps the wait for Shift.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The owner's request of 2026-12-04: "Have the hover automatically show only when user hovers/points on the image, not when
 /// user hovers on the entire panel row" (the picture's hit area, in the card template), and "add ability to disable
 /// auto-preview, have for images, for text and suggest others"; of the extras offered, they chose the hover delay and "Hold
-/// a key to peek", with "(The shift part, off by default)".
+/// a key to peek", with "(The shift part, off by default)". And of 2026-12-05: "The time it take to hover text and for it to
+/// appear should be separate in settings and should be disabled by default and be 2s by default": each kind of peek has its
+/// own delay (<see cref="PeekDelay(HoverPeekKind)"/>), and the text peek is off until the user switches it on.
 /// </para>
 /// <para>
-/// <b>Read when used.</b> The switches and the delay are read from the settings each time a hover asks (every pointer event
+/// <b>Read when used.</b> The switches and the delays are read from the settings each time a hover asks (every pointer event
 /// over a card, every countdown's start), so a change in Settings applies from the next rest, also while the panel shows;
 /// <see cref="ApplyHoverPeekSettings"/> only ends what a change switched off, and logs it.
 /// </para>
@@ -53,9 +56,16 @@ public sealed partial class ClipboardFlyout
     private const uint VirtualKeyShift = 0x10;
 
     /// <summary>
-    /// The settings as last logged (<see cref="HoverPeek.DescribeForLog"/>), or <see langword="null"/> before the first
-    /// <see cref="ApplyHoverPeekSettings"/>: a line is written only when they change, and at the start only when they are not
-    /// the defaults.
+    /// The default settings' peeks as the log words them (<see cref="HoverPeek.DescribeForLog(AppSettings)"/> of
+    /// a new <see cref="AppSettings"/>): a start with them writes no line. Read from the settings' own defaults,
+    /// so a later change of a default needs no second place changed here.
+    /// </summary>
+    private static readonly string DefaultHoverPeekSettings = HoverPeek.DescribeForLog(new AppSettings());
+
+    /// <summary>
+    /// The settings as last logged (<see cref="HoverPeek.DescribeForLog(AppSettings)"/>), or
+    /// <see langword="null"/> before the first <see cref="ApplyHoverPeekSettings"/>: a line is written only when they change,
+    /// and at the start only when they are not the defaults (<see cref="DefaultHoverPeekSettings"/>).
     /// </summary>
     private string? loggedHoverPeekSettings;
 
@@ -78,21 +88,30 @@ public sealed partial class ClipboardFlyout
     /// <summary>Where the cursor was when the text peek's countdown last started (<see cref="pictureRestSpot"/>'s twin).</summary>
     private ScreenPoint? textRestSpot;
 
-    /// <summary>How long the mouse rests before a peek opens: Settings › Panel › Peek on hover's delay, read at every countdown's start.</summary>
-    private TimeSpan PeekDelay => TimeSpan.FromMilliseconds(HoverPeek.NormalizeDelay(controller.Settings.Current.HoverPeekDelayMs));
+    /// <summary>
+    /// How long the mouse rests before a kind of peek opens: the delay of Settings › Panel › Peek on hover's slider next to
+    /// <i>Pictures</i> or <i>Long texts</i> (<see cref="HoverPeek.DelayMs"/>), read at every countdown's start.
+    /// </summary>
+    /// <param name="kind">The peek whose countdown starts.</param>
+    /// <returns>Its delay.</returns>
+    private TimeSpan PeekDelay(HoverPeekKind kind) => TimeSpan.FromMilliseconds(HoverPeek.DelayMs(controller.Settings.Current, kind));
 
     /// <summary>
     /// Follows a settings change for the peeks (called by the controller after every change, and once when the panel is made):
     /// a peek switched off stops its countdown and forgets its card at once, a wait for Shift no longer asked for ends, and the
     /// settings are logged when they changed (at the start only when they are not the defaults). Idempotent and cheap.
     /// </summary>
+    /// <remarks>
+    /// A changed delay needs nothing here: a countdown under way keeps the delay it started with, and the next rest reads the
+    /// new one (<see cref="PeekDelay(HoverPeekKind)"/>).
+    /// </remarks>
     public void ApplyHoverPeekSettings()
     {
         var settings = controller.Settings.Current;
-        string described = HoverPeek.DescribeForLog(settings.PeekPicturesOnHover, settings.PeekTextsOnHover, settings.HoverPeekDelayMs, settings.PeekOnlyWithShift);
+        string described = HoverPeek.DescribeForLog(settings);
         bool first = loggedHoverPeekSettings is null;
-        string defaults = HoverPeek.DescribeForLog(true, true, HoverPeek.DefaultDelayMs, false);
-        if (!string.Equals(described, loggedHoverPeekSettings, StringComparison.Ordinal) && (!first || described != defaults))
+        if (!string.Equals(described, loggedHoverPeekSettings, StringComparison.Ordinal) &&
+            (!first || !string.Equals(described, DefaultHoverPeekSettings, StringComparison.Ordinal)))
         {
             AppLog.Info($"Peek on hover: {described}.");
         }
@@ -107,7 +126,7 @@ public sealed partial class ClipboardFlyout
             ForgetHover();
         }
 
-        if (!settings.PeekTextsOnHover)
+        if (!settings.PeekLongTextsOnHover)
         {
             textHoverTimer?.Stop();
             ForgetTextHover();
@@ -120,14 +139,13 @@ public sealed partial class ClipboardFlyout
         }
     }
 
-    /// <summary>Whether a kind of hover peek is on in Settings › Panel › Peek on hover (<i>Pictures</i>, <i>Long texts</i>).</summary>
+    /// <summary>
+    /// Whether a kind of hover peek is on in Settings › Panel › Peek on hover (<i>Pictures</i>, on by default; <i>Long
+    /// texts</i>, off by default): <see cref="HoverPeek.IsOn"/>.
+    /// </summary>
     /// <param name="kind">The peek.</param>
     /// <returns><see langword="true"/> when it may open by hovering.</returns>
-    private bool PeekOn(HoverPeekKind kind)
-    {
-        var settings = controller.Settings.Current;
-        return kind == HoverPeekKind.Picture ? settings.PeekPicturesOnHover : settings.PeekTextsOnHover;
-    }
+    private bool PeekOn(HoverPeekKind kind) => HoverPeek.IsOn(controller.Settings.Current, kind);
 
     /// <summary>
     /// Whether a key is Shift while Settings asks for Shift to open a peek: then it is left alone by the panel's key model, so

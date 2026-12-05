@@ -550,49 +550,94 @@
                 <!--
                   The hover peeks (CLAUDE.md §2.77): the owner's request of 2026-12-04, "add ability to disable auto-preview, have
                   for images, for text", with the hover delay and "Hold a key to peek" of the extras offered ("(The shift part, off
-                  by default)"). Pictures and Long texts switch each peek; the slider is how long the mouse rests first (0.1 to
-                  2 s in steps of 0.05 s, 0.45 s by default), its words under it and as its help text for screen readers (the
-                  thumb's own tooltip would show bare milliseconds); Only when Shift is held makes a peek wait for Shift. The
-                  slider and the Shift box are off while both peeks are. Next to Lines per card: both are about what a card
-                  shows. Saved like the other sliders once the slider rests (SettingsViewModel.HoverPeek.cs); the panel reads
-                  it at the next rest (ClipboardFlyout.HoverPeek.cs). The range is written here as plain numbers (HoverPeek's
-                  MinDelayMs, MaxDelayMs and DelayStepMs): applied while the XAML loads, before the bound value, which a
-                  slider still at its default maximum of 100 would cut to 100 and write back. E890 = an eye (View, checked
-                  by rendering).
+                  by default)"); and of 2026-12-05, "The time it take to hover text and for it to appear should be separate in
+                  settings and should be disabled by default and be 2s by default". So each peek has a row: its box (Pictures on
+                  by default, Long texts off), its own slider for how long the mouse rests first (0.1 to 5 s in steps of 0.05 s;
+                  0.45 s for pictures, 2 s for long texts), and the slider's value in words next to it, also the slider's help
+                  text for screen readers (the thumb's own tooltip would show bare milliseconds). A slider is off while its box
+                  is unticked; Only when Shift is held makes a peek wait for Shift, and is off while both boxes are. The rows are
+                  a grid, so both sliders start at the same place whatever the labels' lengths in a language; each slider keeps
+                  the 220 DIPs the card's single slider had. Next to Lines per card: both are about what a card shows. Saved like
+                  the other sliders once a slider rests (SettingsViewModel.HoverPeek.cs); the panel reads the delays at the next
+                  rest (ClipboardFlyout.HoverPeek.cs). The range is written here as plain numbers (HoverPeek's MinDelayMs,
+                  MaxDelayMs and DelayStepMs): applied while the XAML loads, before the bound value, which a slider still at its
+                  default maximum of 100 would cut to 100 and write back. E890 = an eye (View, checked by rendering).
                 -->
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Rest the mouse on a picture, or on a text longer than its card, to see all of it until the mouse moves. Choose which ones open, how long the mouse must rest first, and whether Shift must be held too.'}"
                     Glyph="&#xE890;"
                     Header="{loc:Tr Text='Peek on hover'}"
                     Keywords="{loc:Tr Text='preview, peek, hover, tooltip, popup, pop-up, mouse, rest, delay, wait, Shift, picture, image, screenshot, text, automatic'}">
-                    <StackPanel Width="220" Spacing="2">
-                        <Slider
-                            AutomationProperties.HelpText="{x:Bind ViewModel.HoverPeekDelayText, Mode=OneWay}"
-                            AutomationProperties.Name="{loc:Tr Text='Hover delay'}"
-                            IsEnabled="{x:Bind ViewModel.AnyHoverPeekOn, Mode=OneWay}"
-                            IsThumbToolTipEnabled="False"
-                            LargeChange="250"
-                            Maximum="2000"
-                            Minimum="100"
-                            SmallChange="50"
-                            StepFrequency="50"
-                            Value="{x:Bind ViewModel.HoverPeekDelay, Mode=TwoWay}" />
-                        <TextBlock
-                            HorizontalAlignment="Center"
-                            AutomationProperties.LiveSetting="Polite"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="{x:Bind ViewModel.HoverPeekDelayText, Mode=OneWay}" />
-                    </StackPanel>
                     <controls:SettingsCard.Footer>
-                        <StackPanel Spacing="2">
-                            <CheckBox Content="{loc:Tr Text='Pictures'}" IsChecked="{x:Bind ViewModel.PeekPicturesOnHover, Mode=TwoWay}" />
-                            <CheckBox Content="{loc:Tr Text='Long texts'}" IsChecked="{x:Bind ViewModel.PeekTextsOnHover, Mode=TwoWay}" />
+                        <Grid ColumnSpacing="12" RowSpacing="2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="220" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
                             <CheckBox
+                                VerticalAlignment="Center"
+                                Content="{loc:Tr Text='Pictures'}"
+                                IsChecked="{x:Bind ViewModel.PeekPicturesOnHover, Mode=TwoWay}" />
+                            <Slider
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                AutomationProperties.HelpText="{x:Bind ViewModel.PicturePeekDelayText, Mode=OneWay}"
+                                AutomationProperties.Name="{loc:Tr Text='Hover delay for pictures'}"
+                                IsEnabled="{x:Bind ViewModel.PeekPicturesOnHover, Mode=OneWay}"
+                                IsThumbToolTipEnabled="False"
+                                LargeChange="250"
+                                Maximum="5000"
+                                Minimum="100"
+                                SmallChange="50"
+                                StepFrequency="50"
+                                Value="{x:Bind ViewModel.PicturePeekDelay, Mode=TwoWay}" />
+                            <TextBlock
+                                Grid.Column="2"
+                                VerticalAlignment="Center"
+                                AutomationProperties.LiveSetting="Polite"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.PicturePeekDelayText, Mode=OneWay}" />
+                            <CheckBox
+                                Grid.Row="1"
+                                VerticalAlignment="Center"
+                                Content="{loc:Tr Text='Long texts'}"
+                                IsChecked="{x:Bind ViewModel.PeekLongTextsOnHover, Mode=TwoWay}" />
+                            <Slider
+                                Grid.Row="1"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                AutomationProperties.HelpText="{x:Bind ViewModel.LongTextPeekDelayText, Mode=OneWay}"
+                                AutomationProperties.Name="{loc:Tr Text='Hover delay for long texts'}"
+                                IsEnabled="{x:Bind ViewModel.PeekLongTextsOnHover, Mode=OneWay}"
+                                IsThumbToolTipEnabled="False"
+                                LargeChange="250"
+                                Maximum="5000"
+                                Minimum="100"
+                                SmallChange="50"
+                                StepFrequency="50"
+                                Value="{x:Bind ViewModel.LongTextPeekDelay, Mode=TwoWay}" />
+                            <TextBlock
+                                Grid.Row="1"
+                                Grid.Column="2"
+                                VerticalAlignment="Center"
+                                AutomationProperties.LiveSetting="Polite"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.LongTextPeekDelayText, Mode=OneWay}" />
+                            <CheckBox
+                                Grid.Row="2"
+                                Grid.ColumnSpan="3"
                                 Content="{loc:Tr Text='Only when Shift is held'}"
                                 IsChecked="{x:Bind ViewModel.PeekOnlyWithShift, Mode=TwoWay}"
                                 IsEnabled="{x:Bind ViewModel.AnyHoverPeekOn, Mode=OneWay}" />
-                        </StackPanel>
+                        </Grid>
                     </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <!--
