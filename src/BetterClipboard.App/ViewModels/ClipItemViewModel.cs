@@ -26,7 +26,7 @@ namespace BetterClipboard.App.ViewModels;
 /// </remarks>
 public sealed partial class ClipItemViewModel : ObservableObject
 {
-    private static readonly FontFamily MonoFont = new("Cascadia Mono, Cascadia Code, Consolas");
+    /// <summary>The interface's own font: links and Everything picks are drawn in it, whatever font copied text is drawn in.</summary>
     private static readonly FontFamily UiFont = FontFamily.XamlAutoFontFamily;
 
     private readonly Func<long, Task<byte[]?>> thumbnailLoader;
@@ -210,19 +210,22 @@ public sealed partial class ClipItemViewModel : ObservableObject
     public Brush? ColorBrush { get; }
 
     /// <summary>
-    /// The card text's font. Every text card is monospace — plain and formatted text, archived prompts, Notepad++ tabs,
-    /// shell commands — so a table's columns line up in its lines as they do in the text viewer. A link stays in the
-    /// UI font, and so does a pick, whose preview is a file name over its folder; any other kind (a file list) is
-    /// monospace only when it looks like code or is nothing but paths, as before.
+    /// The card text's font: the cards' font (<see cref="CardFontFamily"/>, Settings › Panel › Text font, CLAUDE.md §2.79) for
+    /// every text card — plain and formatted text, archived prompts, Notepad++ tabs, shell commands — so a table's columns
+    /// line up in its lines as they do in the text viewer while that font is monospace (the default is). A link stays in
+    /// the UI font, and so does a pick, whose preview is a file name over its folder; any other kind (a file list) is
+    /// drawn in the cards' font only when it looks like code or is nothing but paths, as before.
     /// </summary>
     /// <remarks>
     /// The owner's choice (2026-11-16, one HTML question with the panel drawn three ways: "All text cards mono", over
     /// "Mono for tables" and "Leave the cards"), after the viewer's Formatted view moved to the code font: until then a
     /// text card was monospace only when <see cref="CodeHeuristics.LooksLikeCode"/> said so, which a box-drawn, PowerShell
     /// or kubectl table never passes, so its card showed it misaligned. Prose cards now read like a terminal too, and fit
-    /// fewer characters on a line.
+    /// fewer characters on a line. Since 2026-12-05 the font is the user's to pick, the monospace default and the original
+    /// interface font first in the list; the card raises a change of this property when it gets another
+    /// (<see cref="ApplyCardFont"/>), and the template binds it one way.
     /// </remarks>
-    public FontFamily BodyFontFamily => Pick is null && (IsShellCommandCard || Kind is ClipKind.Text or ClipKind.RichText || (Kind != ClipKind.Link && (Entry.IsPathText || CodeHeuristics.LooksLikeCode(Preview)))) ? MonoFont : UiFont;
+    public FontFamily BodyFontFamily => Pick is null && (IsShellCommandCard || Kind is ClipKind.Text or ClipKind.RichText || (Kind != ClipKind.Link && (Entry.IsPathText || CodeHeuristics.LooksLikeCode(Preview)))) ? cardFont : UiFont;
 
     /// <summary>
     /// Accessible name for screen readers: the card's title when it has one (CLAUDE.md §2.73), the kind, then the preview,

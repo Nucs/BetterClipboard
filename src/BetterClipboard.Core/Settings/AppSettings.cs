@@ -775,6 +775,33 @@ public sealed record AppSettings
     /// </summary>
     public bool TextViewerLineNumbers { get; init; } = true;
 
+    /// <summary>
+    /// The font copied text is drawn in (Settings › Panel › <i>Text font</i>, CLAUDE.md §2.79): the panel's cards, the text
+    /// viewer's Formatted and As copied views, the hover peek and the editor, unless a place has a font of its own
+    /// (<see cref="TextFontsByPlace"/>). <see langword="null"/>, the default, is the code font: Cascadia Mono where Windows
+    /// has it, else Consolas (<see cref="Presentation.TextFonts.DefaultFamily"/>).
+    /// </summary>
+    /// <remarks>
+    /// A family name as DirectWrite lists it (its English name), kept as it is while Windows does not have the font: the
+    /// default shows meanwhile, and the font again once it is installed. Kept usable by <see cref="Normalize"/>
+    /// (<see cref="Presentation.TextFonts.NormalizeName"/>). Footgun: a version from before this member drops it when it saves
+    /// the file, and the default font returns.
+    /// </remarks>
+    public string? TextFont { get; init; }
+
+    /// <summary>
+    /// Fonts of their own for some of the places copied text is drawn in (Settings › Panel › Text font › <i>Font per
+    /// place</i>): <see cref="Presentation.TextFontPlace"/> names mapped to family names. A place missing from it follows
+    /// <see cref="TextFont"/> (the owner's "default is one for all"). Empty by default.
+    /// </summary>
+    /// <remarks>
+    /// Place names, read leniently and kept canonical by <see cref="Normalize"/>
+    /// (<see cref="Presentation.TextFonts.NormalizePlaces"/>), never an enum written by name: a place a later version adds
+    /// must not make an older version set the whole file aside. Footgun: a version from before this member drops it when it
+    /// saves the file, and every place follows the text font again.
+    /// </remarks>
+    public IReadOnlyDictionary<string, string> TextFontsByPlace { get; init; } = new Dictionary<string, string>();
+
     /// <summary>Import Windows' current Win+V history (including its pinned items) at every startup.</summary>
     public bool ImportWindowsHistoryOnStartup { get; init; } = true;
 
@@ -1513,6 +1540,12 @@ public sealed record AppSettings
 
             // The viewer's text size within what its zoom allows; a hand-edited NaN or infinity is 100 %.
             TextViewerTextSize = double.IsFinite(TextViewerTextSize) ? Math.Clamp(TextViewerTextSize, TextView.TextViewStyle.MinScale, TextView.TextViewStyle.MaxScale) : 1,
+
+            // A font name only when a font can have it (a hand-edited blank or "a, b" is the default); each place by its
+            // canonical name, once, a typo dropped. Whether Windows has the font is the reader's question
+            // (TextFonts.Resolve): an uninstalled font stays picked.
+            TextFont = Presentation.TextFonts.NormalizeName(TextFont),
+            TextFontsByPlace = Presentation.TextFonts.NormalizePlaces(TextFontsByPlace),
             IgnoredApps = withCatalog,
             SeededIgnoredApps = seen,
 

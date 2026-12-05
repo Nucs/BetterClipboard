@@ -97,7 +97,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
 
     /// <summary>
     /// Creates the view model, with the search toggles as the user last left them and its cards showing the lines the
-    /// settings ask for.
+    /// settings ask for, in the font they ask for.
     /// </summary>
     /// <param name="controller">App controller (history access, settings).</param>
     public FlyoutViewModel(AppController controller)
@@ -106,6 +106,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
         ApplySavedSearchOptions();
         ApplyLinesPerCard(controller.Settings.Current.LinesPerCard);
         ApplyCardTitles(controller.Settings.Current.BoldCardTitles);
+        ApplyTextFonts(controller.CopiedTextFonts);
     }
 
     /// <summary>
@@ -162,6 +163,23 @@ public sealed partial class FlyoutViewModel : ObservableObject
         foreach (var item in Items)
         {
             item.ApplyTitlesBold(bold);
+        }
+    }
+
+    /// <summary>
+    /// Draws every card's text in the cards' font (Settings › Panel › Text font, CLAUDE.md §2.79): the cards made from now on
+    /// (<see cref="ClipItemViewModel.DefaultCardFont"/>) and the ones listed now, in place. UI thread only. Idempotent: fonts
+    /// that leave the cards' font as it was raise nothing, so the settings change that calls this for an unrelated setting
+    /// costs one pass over the listed cards.
+    /// </summary>
+    /// <param name="fonts">The fonts in use (<see cref="AppController.CopiedTextFonts"/>).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="fonts"/> is <see langword="null"/>.</exception>
+    public void ApplyTextFonts(Core.Presentation.TextFontSet fonts)
+    {
+        var font = ClipItemViewModel.UseCardFont(fonts);
+        foreach (var item in Items)
+        {
+            item.ApplyCardFont(font);
         }
     }
 

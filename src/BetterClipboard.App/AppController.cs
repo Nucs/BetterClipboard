@@ -401,6 +401,10 @@ public sealed partial class AppController
         appliedListLimits = ListLimitsOf(settings.Current);
         settings.Changed += OnSettingsChanged;
 
+        // The fonts copied text is drawn in (Settings › Panel › Text font): resolved at once, then checked against the fonts
+        // Windows has, read on the pool and again at every font change Windows broadcasts (AppController.Fonts.cs).
+        StartFonts();
+
         var store = preopened is null ? OpenMachineBoundStore() : NoteStoreOpened(preopened);
         history = new ClipHistoryService(store, new WinRtImageAnalyzer(), () => rules);
         history.Changed += (_, e) => ui.TryEnqueue(() => HistoryChanged?.Invoke(this, e));
@@ -796,6 +800,9 @@ public sealed partial class AppController
 
         // Same for Notepad++: a copy installed or started meanwhile shows in its cards at once.
         RefreshNotepadPlusPlus();
+
+        // Same for the fonts: one installed by a program that did not tell Windows' windows shows in the font lists now.
+        _ = ReadInstalledFontsAsync("Settings opened");
     }
 
     /// <summary>
@@ -1206,9 +1213,10 @@ public sealed partial class AppController
 
     /// <summary>
     /// Restarts BetterClipboard: Settings' <em>Restart now</em>, after the interface language changed (XAML words a window
-    /// once, when it is built, so a new language needs new windows). Starts a new process that waits for this one
+    /// once, when it is built, so a new language needs new windows), or after a pick of a font Windows installed while the
+    /// app ran (WinUI reads Windows' fonts once per process, CLAUDE.md §2.79). Starts a new process that waits for this one
     /// (<see cref="StartupOptions.RestartSwitch"/>), then exits this one the usual way, queued captures drained. The new
-    /// process opens Settings, in the new language.
+    /// process opens Settings, in the new language and with the new fonts.
     /// </summary>
     /// <returns>
     /// Whether the new process started. When it did not, this one keeps running and the failure is logged: a restart that
@@ -1307,6 +1315,9 @@ public sealed partial class AppController
         // Its reply window lives on its own thread; nothing it holds needs the history.
         everything?.Dispose();
         everything = null;
+
+        // The font watcher's window and thread too (AppController.Fonts.cs).
+        DisposeFonts();
         tray?.Dispose();
         monitor?.Dispose();
         if (history is not null)
@@ -1702,8 +1713,9 @@ public sealed partial class AppController
             // Settings › Lines per card asks for, and draw their titles bold or not as Settings › Card titles says, also while
             // the panel shows (ClipboardFlyout.TextPreview.cs). Always open in All, turned on while the panel is closed, sends
             // it back to All at once (ClipboardFlyout.Navigation.cs). A peek switched off in Settings › Panel › Peek on hover
-            // stops waiting at once, and the change is logged (ClipboardFlyout.HoverPeek.cs). A panel not built yet reads them
-            // all when it is.
+            // stops waiting at once, and the change is logged (ClipboardFlyout.HoverPeek.cs). The fonts copied text is drawn in
+            // follow Settings › Panel › Text font: the cards at once, the viewers at their next text (AppController.Fonts.cs).
+            // A panel not built yet reads them all when it is.
             if (!exiting)
             {
                 flyout?.ApplyHeaderButtons();
@@ -1711,6 +1723,7 @@ public sealed partial class AppController
                 flyout?.ApplyCardTitles();
                 flyout?.ApplyAlwaysOpenInAll();
                 flyout?.ApplyHoverPeekSettings();
+                ApplyTextFonts();
             }
         });
     }

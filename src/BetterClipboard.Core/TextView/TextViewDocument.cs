@@ -177,7 +177,7 @@ public sealed class TextViewSource
 /// <b>A document reads like its source</b> (the owner's request, 2026-11-16: "we need mono font so we will see ascii tables
 /// formatted by default just because of the font"). Since a text no language is recognized in is Markdown, a table copied
 /// from a terminal opens as a document. So it is drawn in the code font, the font as copied uses
-/// (<see cref="TextViewStyle.Default"/>), and its lines keep their layout (<see cref="MarkdownParseOptions.KeepLayout"/>):
+/// (<see cref="TextViewStyle.Default(string)"/>), and its lines keep their layout (<see cref="MarkdownParseOptions.KeepLayout"/>):
 /// indentation, tabs, and dashed lines that touch text. A table that holds no Markdown then shows exactly as copied, while
 /// headings, lists, emphasis, links, code blocks and tables are still drawn.
 /// </para>

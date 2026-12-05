@@ -807,7 +807,7 @@
                             </Grid.RowDefinitions>
                             <TextBlock
                                 DataContextChanged="CardText_DataContextChanged"
-                                FontFamily="{x:Bind BodyFontFamily}"
+                                FontFamily="{x:Bind BodyFontFamily, Mode=OneWay}"
                                 FontSize="13.5"
                                 IsTextTrimmedChanged="CardText_IsTextTrimmedChanged"
                                 MaxLines="{x:Bind CardLines, Mode=OneWay}"
@@ -889,9 +889,10 @@
                                 BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                                 BorderThickness="1"
                                 CornerRadius="16" />
+                            <!--  The color's code, in the cards' font (Settings › Panel › Text font): it is text the user copied.  -->
                             <TextBlock
                                 VerticalAlignment="Center"
-                                FontFamily="{StaticResource MonoFontFamily}"
+                                FontFamily="{x:Bind CardFontFamily, Mode=OneWay}"
                                 FontSize="14"
                                 IsTextSelectionEnabled="False"
                                 Text="{x:Bind Preview}" />

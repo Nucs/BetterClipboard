@@ -329,7 +329,9 @@ public sealed partial class ClipboardFlyout
         {
             AcceptsReturn = true,
             TextWrapping = state.Wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
-            FontFamily = new FontFamily(CodeFontName.Value),
+
+            // The editor's font (Settings › Panel › Text font, its own when Font per place gives it one; CLAUDE.md §2.79).
+            FontFamily = new FontFamily(controller.CopiedTextFonts.Editor),
             FontSize = CurrentTextStyle(state.TextSize).CodeSize,
             MaxLength = ClipEdits.MaxChars,
 
@@ -574,7 +576,7 @@ public sealed partial class ClipboardFlyout
     /// <summary>Applies the viewer's text size to the editor's text box and its label (Ctrl+wheel, Ctrl+=, Ctrl+-, the buttons).</summary>
     /// <param name="state">The viewer, its size changed.</param>
     /// <param name="edit">The editor.</param>
-    private static void ApplyEditorTextSize(TextViewerState state, EditSession edit)
+    private void ApplyEditorTextSize(TextViewerState state, EditSession edit)
     {
         edit.Box.FontSize = CurrentTextStyle(state.TextSize).CodeSize;
         edit.SizeLabel.Text = $"{state.TextSize * 100:0} %";

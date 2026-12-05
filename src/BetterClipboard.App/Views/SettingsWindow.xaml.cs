@@ -89,6 +89,7 @@ public sealed partial class SettingsWindow : Window
         controller.PromptsStatusChanged += OnPromptsStatusChanged;
         controller.ForgottenChanged += OnForgottenChanged;
         controller.UpdateStatusChanged += OnUpdateStatusChanged;
+        controller.FontsChanged += OnFontsChanged;
         controller.Settings.Changed += OnSettingsChanged;
         Closed += OnClosed;
         Activated += OnActivated;
@@ -234,6 +235,7 @@ public sealed partial class SettingsWindow : Window
         controller.PromptsStatusChanged -= OnPromptsStatusChanged;
         controller.ForgottenChanged -= OnForgottenChanged;
         controller.UpdateStatusChanged -= OnUpdateStatusChanged;
+        controller.FontsChanged -= OnFontsChanged;
         controller.Settings.Changed -= OnSettingsChanged;
         Activated -= OnActivated;
         CloseSearch();
@@ -437,6 +439,29 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
+    /// <summary>
+    /// "Restart now" under the text font's list: restarts BetterClipboard so a picked font Windows installed while it ran is
+    /// drawn (WinUI reads Windows' fonts once per process, CLAUDE.md §2.79). No confirmation, as for the language: the button
+    /// only shows after such a pick, and a restart loses nothing (the new process opens Settings again).
+    /// </summary>
+    /// <param name="sender">Button.</param>
+    /// <param name="e">Click data.</param>
+    private async void RestartForFonts_Click(object sender, RoutedEventArgs e)
+    {
+        // A second click while the old process drains its queue must not start a second new process.
+        if (sender is Button button)
+        {
+            button.IsEnabled = false;
+        }
+
+        await ViewModel.RestartForFontsAsync();
+        if (sender is Button again)
+        {
+            // Reached only when the restart did not happen (otherwise this process is exiting): let the user try again.
+            again.IsEnabled = true;
+        }
+    }
+
     /// <summary>"Allow all again", after confirmation.</summary>
     /// <param name="sender">Button.</param>
     /// <param name="e">Click data.</param>
@@ -455,6 +480,14 @@ public sealed partial class SettingsWindow : Window
     /// <param name="sender">Controller.</param>
     /// <param name="e">Event data.</param>
     private void OnShareXStatusChanged(object? sender, EventArgs e) => ViewModel.RefreshShareXStatus();
+
+    /// <summary>
+    /// A font was installed or removed while Settings is open (Windows' font-change broadcast, CLAUDE.md §2.79): build the
+    /// Text font card's lists again. Raised on the UI thread, only when the list of fonts changed.
+    /// </summary>
+    /// <param name="sender">Controller.</param>
+    /// <param name="e">Unused.</param>
+    private void OnFontsChanged(object? sender, EventArgs e) => ViewModel.RefreshTextFonts();
 
     /// <summary>The Screenshots folder watch started or stopped, the folder or Snipping Tool changed, or a screenshot came in: refresh its card.</summary>
     /// <param name="sender">Controller.</param>

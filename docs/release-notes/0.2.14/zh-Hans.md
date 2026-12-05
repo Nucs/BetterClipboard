@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.14) / **简体中文**
 
-<!-- source sha256:61a80d45678b9f63b86748b2924d96821d1f8c7220df2cb74c61c642eb430e2d -->
+<!-- source sha256:40de8bf808add955760ce29f290721071b516238f904b83a52a562f86eb855d4 -->
 
 BetterClipboard 0.2.14
 
@@ -33,6 +33,8 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 - 它在 Pwsh、Cmd、Claude 和 Codex 标签页中同样可用，并会一直保持打开，直到你关闭它。
 
 **悬停速览。** 现在，只有把鼠标停在图片本身上才会打开它的速览，停在图片周围的灰色区域则不会。*设置 › 面板 › 悬停速览* 可以分别打开或关闭图片和长文本的速览，设置鼠标需要先停留多久（0.1 到 2 秒），还可以要求同时按住 `Shift`：这时只有在按住 `Shift` 时，或者在鼠标仍停在原处时按下 `Shift`，才会打开速览。
+
+**自选字体。** *设置 › 面板 › 文本字体* 用于设置复制的文本所用的字体：卡片、文本查看器、悬停速览和编辑器。默认字体 Cascadia Mono（Windows 中没有它时为 Consolas）和面板自身的字体 Segoe UI 排在最前，后面是 Windows 中安装的所有字体，每个名称都以它自己的字体显示。*按位置设置字体* 可以为其中某处单独设置字体。BetterClipboard 运行时安装或删除的字体会立即出现在列表中，或从列表中消失；运行期间新安装的字体要在 BetterClipboard 重启后才会使用，列表下方的 *立即重启* 可以替你完成。
 
 **请求评分。** 粘贴 100 次并使用两周后，Microsoft Store 版会在面板顶部的横幅中询问你是否愿意在商店中为 BetterClipboard 评分。*去评分* 会打开 Windows 自带的评分对话框，*下次再说* 会在再粘贴 100 次后再次询问，*不了，谢谢* 则不会再问。
 

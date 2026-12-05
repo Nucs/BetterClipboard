@@ -561,6 +561,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             PlacementIndex = PlacementIndexOf(settings);
             RefreshPanelButtonRows(settings);
             LinesPerCard = settings.LinesPerCard;
+            LoadTextFonts(settings);
             LoadHoverPeek(settings);
             ThemeIndex = (int)settings.Theme;
 

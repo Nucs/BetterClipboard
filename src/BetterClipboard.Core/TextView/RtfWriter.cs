@@ -10,7 +10,8 @@ namespace BetterClipboard.Core.TextView;
 /// </summary>
 /// <param name="ProseFont">
 /// The font of a Markdown document's text: its paragraphs, headings, lists, quotes and rules. The code font in
-/// <see cref="Default"/>, which says why.
+/// <see cref="Default(string)"/>, which says why; the font the user picked for the Formatted view in
+/// <see cref="Default(string, string)"/>.
 /// </param>
 /// <param name="CodeFont">The font of code and plain text, and of a document's code blocks, inline code and tables (a monospace font the PC has).</param>
 /// <param name="ProseSize">A Markdown document's body text, in DIPs (headings are larger by their level).</param>
@@ -38,6 +39,21 @@ public sealed record TextViewStyle(string ProseFont, string CodeFont, double Pro
     /// a separate prose font, so a proportional one is a change of this line.
     /// </remarks>
     public static TextViewStyle Default(string codeFont) => new(codeFont, codeFont, DefaultSize, DefaultSize);
+
+    /// <summary>
+    /// The style at 100 % with fonts the user picked (Settings › Panel › Text font, CLAUDE.md §2.79): a document's own text
+    /// in <paramref name="proseFont"/>, code and tables in <paramref name="codeFont"/>, both at <see cref="DefaultSize"/>.
+    /// </summary>
+    /// <param name="proseFont">A document's text: the Formatted view's font (the place's or the text font).</param>
+    /// <param name="codeFont">Code, tables and plain text: the code's font in the Formatted view, the As copied view's font in that view.</param>
+    /// <returns>The style.</returns>
+    /// <remarks>
+    /// The same size for both, as <see cref="Default(string)"/> has since 2026-11-16: a font picked for one place must not
+    /// change how large the text is. A proportional font picked for code no longer lines up columns of blanks (Settings'
+    /// lists mark the fonts that do, "monospace"); the writer's tables still stand at tab stops measured in that font
+    /// (<see cref="CodeAdvanceEm"/>).
+    /// </remarks>
+    public static TextViewStyle Default(string proseFont, string codeFont) => new(proseFont, codeFont, DefaultSize, DefaultSize);
 
     /// <summary>
     /// The width the text is laid out in, in DIPs (the text box less its padding), or 0 (the default) for no limit. A
@@ -112,7 +128,7 @@ public static class RtfWriter
 
     /// <summary>
     /// The advance of one character of a document's fonts, in ems: a little over Cascadia Mono's (0.586) and Consolas'
-    /// (0.55), the monospace fonts documents are drawn in (<see cref="TextViewStyle.Default"/>); a proportional font's
+    /// (0.55), the monospace fonts documents are drawn in (<see cref="TextViewStyle.Default(string)"/>); a proportional font's
     /// digits are narrower. So the estimate errs on the side of room: a numbered marker's column and a table fitted with it
     /// are never too narrow for their text.
     /// </summary>
@@ -410,7 +426,7 @@ public static class RtfWriter
     /// </para>
     /// <para>
     /// RichEdit's own tables were not used: they draw borders and cell padding, out of the document's monospace look, in
-    /// which a table copied from a terminal is drawn too (<see cref="TextViewStyle.Default"/>).
+    /// which a table copied from a terminal is drawn too (<see cref="TextViewStyle.Default(string)"/>).
     /// </para>
     /// </remarks>
     private static void WriteTable(RtfBuilder rtf, MarkdownTable table, SyntaxPalette palette, TextViewStyle style, int gap, int offset, bool quoted)

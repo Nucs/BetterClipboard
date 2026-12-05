@@ -68,6 +68,32 @@
                     </HyperlinkButton>
                 </Grid>
             </DataTemplate>
+            <!--
+              One font in Text font's lists (FontOptionViewModel, CLAUDE.md §2.79): its name drawn in that font, trimmed with an
+              ellipsis when long, and its hint at the right in the secondary color (default, original, monospace, missing),
+              so a long name never pushes the hint out. A combo box draws its closed box with its items' template, so the picked
+              font shows in itself there too. The name's text is the row's own; the hint's words come from the catalogs.
+            -->
+            <DataTemplate x:Key="FontOptionTemplate" x:DataType="vm:FontOptionViewModel">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontFamily="{x:Bind Font}"
+                        Text="{x:Bind Label}"
+                        TextTrimming="CharacterEllipsis" />
+                    <TextBlock
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind Hint}"
+                        Visibility="{x:Bind HintVisibility}" />
+                </Grid>
+            </DataTemplate>
         </Grid.Resources>
         <!--
           No title bar of our own: Windows draws it (icon, title, buttons), in the app's theme (SettingsWindow.ApplyCaptionTheme).
@@ -449,6 +475,77 @@
                         SmallChange="1"
                         SpinButtonPlacementMode="Compact"
                         Value="{x:Bind ViewModel.LinesPerCard, Mode=TwoWay}" />
+                </controls:SettingsCard>
+                <!--
+                  The font copied text is drawn in (AppSettings.TextFont and TextFontsByPlace, CLAUDE.md §2.79): the owner's request
+                  of 2026-12-05, "i want font pickable in settings. have our original font and current font (which is default)
+                  proposed at the top of the fonts dropdown and then the fonts are the ones in the operation system (also register
+                  to win message about font update/sync)", with "also allow picking per place while default is one for all". The
+                  list: the default font (Cascadia Mono, Consolas where it is missing) and the original one (Segoe UI) first, then
+                  every font Windows has, each name in its own font (TextFontList, FontOptionViewModel). Font per place gives each
+                  place a list of its own that starts with "Same as the text font" (TextFontPlaceRowViewModel); the expander keeps
+                  the six lists out of the way, and its accessible name is what Settings' search reads of it (an expander's header
+                  is not gathered). The lists follow Windows' fonts while Settings is open (AppController.FontsChanged, from
+                  WM_FONTCHANGE). ItemsSource comes before SelectedIndex, so an index never meets an empty list. Next to Lines per
+                  card: both are how a card's text looks. E8D2 = Font (checked by rendering).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text='The font of copied text: the cards, the text viewer, the hover peek and the editor. Font per place picks another font for one of them.'}"
+                    Glyph="&#xE8D2;"
+                    Header="{loc:Tr Text='Text font'}"
+                    Keywords="{loc:Tr Text='font, typeface, monospace, fixed width, code font, Cascadia Mono, Consolas, Segoe UI'}">
+                    <ComboBox
+                        Width="240"
+                        AutomationProperties.Name="{loc:Tr Text='Text font'}"
+                        ItemTemplate="{StaticResource FontOptionTemplate}"
+                        ItemsSource="{x:Bind ViewModel.TextFontOptions, Mode=OneWay}"
+                        SelectedIndex="{x:Bind ViewModel.TextFontIndex, Mode=TwoWay}" />
+                    <controls:SettingsCard.Footer>
+                        <!--
+                          "Restart now" shows while a picked font (the text font's or a place's) is one Windows installed after
+                          BetterClipboard started, marked "after restart" in the lists: WinUI reads Windows' fonts once per
+                          process, so it is drawn only once the app restarts (SettingsViewModel.IsTextFontRestartPending). Under
+                          the list rather than beside it, as on the Language card: beside a 240-pixel list, Hebrew's "Restart now"
+                          would need 385 of the card's 380 pixels, and the list would be cut.
+                        -->
+                        <StackPanel Spacing="8">
+                            <Button
+                                HorizontalAlignment="Right"
+                                Click="RestartForFonts_Click"
+                                Content="{loc:Tr Text='Restart now'}"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Visibility="{x:Bind ViewModel.IsTextFontRestartPending, Mode=OneWay}" />
+                            <Expander
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                AutomationProperties.Name="{loc:Tr Text='Font per place'}"
+                                Header="{loc:Tr Text='Font per place'}">
+                                <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ViewModel.TextFontPlaceRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:TextFontPlaceRowViewModel">
+                                            <Grid Padding="0,3,0,3" ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock
+                                                    VerticalAlignment="Center"
+                                                    Text="{x:Bind Label}"
+                                                    TextWrapping="Wrap" />
+                                                <ComboBox
+                                                    Grid.Column="1"
+                                                    Width="240"
+                                                    AutomationProperties.Name="{x:Bind Label}"
+                                                    ItemTemplate="{StaticResource FontOptionTemplate}"
+                                                    ItemsSource="{x:Bind Options, Mode=OneWay}"
+                                                    SelectedIndex="{x:Bind SelectedIndex, Mode=TwoWay}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Expander>
+                        </StackPanel>
+                    </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <!--
                   The hover peeks (CLAUDE.md §2.77): the owner's request of 2026-12-04, "add ability to disable auto-preview, have
