@@ -193,4 +193,17 @@ public sealed record ClipQuery
     /// here leaves nothing out (it is never hidden). Only the panel sets this: the command line lists everything.
     /// </remarks>
     public IReadOnlyList<ClipFilter>? HiddenRows { get; init; }
+
+    /// <summary>
+    /// The search as it reads typed through the PC's other keyboard layouts ("akuo" on an English layout is "שלום" on the
+    /// Hebrew one), for FUZZ's "wrong layout" level (<see cref="SearchOptions.Fuzzy"/>; CLAUDE.md §2.78). The Windows layer
+    /// works them out from the installed layouts; <see langword="null"/> or empty = none. Ignored without FUZZ.
+    /// </summary>
+    public IReadOnlyList<string>? SearchAlternates { get; init; }
+
+    /// <summary>
+    /// The moment a FUZZ search's ages are measured from (<see cref="Search.SearchRanking.RankedAt"/>), fixed for every page of
+    /// one load so the pages agree; <see langword="null"/> = now. Ignored without FUZZ.
+    /// </summary>
+    public DateTimeOffset? RankedAt { get; init; }
 }

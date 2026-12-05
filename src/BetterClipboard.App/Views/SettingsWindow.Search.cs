@@ -29,9 +29,26 @@ namespace BetterClipboard.App.Views;
 /// left out: "on" would find every card. The matching itself is Core's <see cref="SettingsSearch"/>.
 /// </para>
 /// <para>
+/// <b>When the page follows the box:</b> 0.4 s after the text's last typed change, every change starting the wait again
+/// (<see cref="SearchDelay.AfterTyping"/>, the panel's own wait; the owner's request, 2026-12-04: "wait 0.4s with no input to
+/// activate", asked for the panel and Settings both; CLAUDE.md §2.76), so the page stays as it is while the user types.
+/// Esc, the box's × and a notification's way to a card end the search at once (<see cref="ClearSearchNow"/>): they do not
+/// type, and a caller may scroll right after (<see cref="ShowHistoryBudget"/>).
+/// </para>
+/// <para>
+/// <b>Why the box's text property and not its <c>TextChanged</c>:</b> WinUI's <see cref="AutoSuggestBox"/> raises
+/// <c>TextChanged</c> from a timer of its own, 150 ms after the inner text box's last change, so keys typed less than
+/// 150 ms apart come as one event; its <see cref="AutoSuggestBox.Text"/> follows every change at once (microsoft-ui-xaml,
+/// <c>AutoSuggestBox_Partial.cpp</c>: <c>s_textChangedEventTimerDuration</c>, <c>OnTextBoxTextChanged</c>). Measured
+/// 2026-12-04 in the test desktop with a first version that waited from <c>TextChanged</c>: keys 150 ms apart made the
+/// events 300 to 450 ms apart, the wait ran out between two of them, and the page followed the box 160 ms after the last
+/// key (2 runs of 3). A callback on the text property (<see cref="SearchBox_TextPropertyChanged"/>) restarts the wait at
+/// every change instead.
+/// </para>
+/// <para>
 /// <b>When the texts are read:</b> once, then again after a status, a list or a setting changed (the view model's change
 /// events mark the documents stale). While a search shows, a change searches again after a quarter second, keeping the
-/// scroll position; a new query scrolls to the top.
+/// scroll position — for the query the page shows, never for one still being typed; a new query scrolls to the top.
 /// </para>
 /// <para>
 /// <b>The page's structure is the index:</b> in the page's panel, section titles are the only <see cref="TextBlock"/>
@@ -56,6 +73,45 @@ public sealed partial class SettingsWindow
     /// <summary>Searches again a quarter second after the last change of a status or setting while a search shows.</summary>
     private DispatcherQueueTimer? searchRefresh;
 
+    /// <summary>
+    /// Filters the page by the box's text once it stayed unchanged for <see cref="SearchDelay.AfterTyping"/> after a typed
+    /// change; every typed change starts it again (CLAUDE.md §2.76).
+    /// </summary>
+    private DispatcherQueueTimer? searchTyping;
+
+    /// <summary>
+    /// The text the page is filtered by: the box's text once its wait ended, or empty at once when the search was ended
+    /// (<see cref="ClearSearchNow"/>). Empty: the whole page. While the user types, it is the query before, which a status
+    /// refresh keeps applying.
+    /// </summary>
+    private string appliedSearchText = string.Empty;
+
+    /// <summary>
+    /// The token of <see cref="SearchBox_TextPropertyChanged"/> on the box's <see cref="AutoSuggestBox.TextProperty"/>, to
+    /// take the callback off when the window closes (<see cref="CloseSearch"/>).
+    /// </summary>
+    private long searchTextCallback;
+
+    /// <summary>
+    /// The × button of the box's text box (<c>DeleteButton</c> in its template) once found and hooked
+    /// (<see cref="HookSearchClearButton"/>); <see langword="null"/> before the template is applied.
+    /// </summary>
+    private Button? searchClearButton;
+
+    /// <summary>
+    /// Set when the window closes (<see cref="CloseSearch"/>): from then on every handler of the search returns at once, and
+    /// the timers are gone.
+    /// </summary>
+    /// <remarks>
+    /// Found 2026-12-04 in the test desktop: the × was clicked and the window closed right after it. The box's own text
+    /// change (then still its <c>TextChanged</c>, raised 150 ms late) arrived after <see cref="OnClosed"/>, and <c>Stop</c> on
+    /// the typing timer threw <see cref="ObjectDisposedException"/> ("Unhandled UI exception" in the log): the timer's WinRT
+    /// reference had already been released. Most likely the closed window's managed objects were finalized while the box still
+    /// had its change queued, since the window can be collected once it closes (CLAUDE.md §2.45) <b>[inferred]</b>. So
+    /// <see cref="CloseSearch"/> also takes the box's text callback off, and this flag covers anything raised anyway.
+    /// </remarks>
+    private bool searchClosed;
+
     /// <summary>The highlight's background (the accent, translucent), made once.</summary>
     private Brush? highlightBrush;
 
@@ -69,27 +125,63 @@ public sealed partial class SettingsWindow
         searchRefresh.Interval = TimeSpan.FromMilliseconds(250);
         searchRefresh.IsRepeating = false;
         searchRefresh.Tick += SearchRefresh_Tick;
+        searchTyping = DispatcherQueue.CreateTimer();
+        searchTyping.Interval = SearchDelay.AfterTyping;
+        searchTyping.IsRepeating = false;
+        searchTyping.Tick += SearchTyping_Tick;
+
+        // Every change of the box's text, as it happens: the box's own TextChanged comes 150 ms late and folds quick keys into
+        // one event (see the class remarks).
+        searchTextCallback = SearchBox.RegisterPropertyChangedCallback(AutoSuggestBox.TextProperty, SearchBox_TextPropertyChanged);
+
+        // The × belongs to the text box's template: looked for when the box loads (SearchBox_Loaded) and, should the template
+        // come later, when it first takes the keyboard (the only time the × shows).
+        SearchBox.GotFocus += SearchBox_GotFocus;
         ViewModel.PropertyChanged += OnViewModelChangedForSearch;
         ViewModel.Hotkeys.CollectionChanged += OnListChangedForSearch;
         ViewModel.Forgotten.CollectionChanged += OnListChangedForSearch;
     }
 
     /// <summary>
-    /// Stops the search's timer and unsubscribes (window closing), the timer's <c>Tick</c> included.
+    /// Stops the search's timers and unsubscribes (window closing), the timers' <c>Tick</c> and the box's text callback
+    /// included; afterwards the search's handlers do nothing (<see cref="searchClosed"/>).
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The <c>Tick</c> must go, not only the timer stop: a <see cref="DispatcherQueueTimer"/> is a plain WinRT object that
     /// WinUI's reference tracking does not see through, so its handler (which holds this window) and this window's
     /// reference to the timer form a cycle across the native boundary that no garbage collection can break. Measured
     /// 2026-11-12: every Settings window ever closed stayed in memory with its whole XAML tree, 17 to 22 MB each
     /// (<see cref="OnClosed"/>).
+    /// </para>
+    /// <para>
+    /// The box's text callback goes too, and the timers are dropped: a text change the box still had queued when the window
+    /// closed reached a released timer (<see cref="searchClosed"/>).
+    /// </para>
     /// </remarks>
     private void CloseSearch()
     {
+        searchClosed = true;
+        SearchBox.UnregisterPropertyChangedCallback(AutoSuggestBox.TextProperty, searchTextCallback);
         if (searchRefresh is { } timer)
         {
             timer.Stop();
             timer.Tick -= SearchRefresh_Tick;
+            searchRefresh = null;
+        }
+
+        if (searchTyping is { } typing)
+        {
+            typing.Stop();
+            typing.Tick -= SearchTyping_Tick;
+            searchTyping = null;
+        }
+
+        SearchBox.GotFocus -= SearchBox_GotFocus;
+        if (searchClearButton is { } clear)
+        {
+            clear.Click -= SearchClear_Click;
+            searchClearButton = null;
         }
 
         ViewModel.PropertyChanged -= OnViewModelChangedForSearch;
@@ -97,10 +189,36 @@ public sealed partial class SettingsWindow
         ViewModel.Forgotten.CollectionChanged -= OnListChangedForSearch;
     }
 
-    /// <summary>The quarter second after the last change passed while a search shows: search again, keeping the position.</summary>
+    /// <summary>
+    /// The quarter second after the last change passed while a search shows: search again, keeping the position (nothing once
+    /// the window closed).
+    /// </summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Nothing.</param>
-    private void SearchRefresh_Tick(DispatcherQueueTimer sender, object args) => ApplySearch(scrollToTop: false);
+    private void SearchRefresh_Tick(DispatcherQueueTimer sender, object args)
+    {
+        if (!searchClosed)
+        {
+            ApplySearch(scrollToTop: false);
+        }
+    }
+
+    /// <summary>
+    /// The box's text stayed unchanged for <see cref="SearchDelay.AfterTyping"/> after the user typed: the page follows it now
+    /// (a new query: from the top). Nothing once the window closed.
+    /// </summary>
+    /// <param name="sender">The timer.</param>
+    /// <param name="args">Nothing.</param>
+    private void SearchTyping_Tick(DispatcherQueueTimer sender, object args)
+    {
+        if (searchClosed)
+        {
+            return;
+        }
+
+        appliedSearchText = SearchBox.Text;
+        ApplySearch(scrollToTop: true);
+    }
 
     /// <summary>A status or setting changed: its card's texts may have; search again soon if a search shows.</summary>
     /// <param name="sender">The view model.</param>
@@ -112,11 +230,14 @@ public sealed partial class SettingsWindow
     /// <param name="e">The change.</param>
     private void OnListChangedForSearch(object? sender, NotifyCollectionChangedEventArgs e) => MarkSearchStale();
 
-    /// <summary>Drops the read texts and, while a search shows, searches again after a quarter second (changes come in bursts).</summary>
+    /// <summary>
+    /// Drops the read texts and, while a search shows, searches again after a quarter second (changes come in bursts) — for
+    /// the query the page shows, not for a text still being typed (<see cref="appliedSearchText"/>).
+    /// </summary>
     private void MarkSearchStale()
     {
         searchIndex = null;
-        if (!SettingsSearchQuery.Parse(SearchBox.Text).IsEmpty)
+        if (!searchClosed && !SettingsSearchQuery.Parse(appliedSearchText).IsEmpty)
         {
             searchRefresh?.Stop();
             searchRefresh?.Start();
@@ -138,6 +259,103 @@ public sealed partial class SettingsWindow
             box.IsSpellCheckEnabled = false;
             box.IsTextPredictionEnabled = false;
         }
+
+        HookSearchClearButton();
+    }
+
+    /// <summary>The box took the keyboard: the × shows from now on, so its button exists if it did not at the box's load.</summary>
+    /// <param name="sender">The search box.</param>
+    /// <param name="e">Unused.</param>
+    private void SearchBox_GotFocus(object sender, RoutedEventArgs e)
+    {
+        if (searchClearButton is null)
+        {
+            HookSearchClearButton();
+        }
+    }
+
+    /// <summary>
+    /// Finds the box's × button and makes its click clear the search at once (<see cref="SearchClear_Click"/>); a button
+    /// found before is let go first. Does nothing while the template is not applied yet, and once the window closed (a late
+    /// <c>Loaded</c> must not hook a button <see cref="CloseSearch"/> already let go of).
+    /// </summary>
+    private void HookSearchClearButton()
+    {
+        if (searchClosed
+            || FindNamedDescendant<Button>(SearchBox, "DeleteButton") is not { } button
+            || ReferenceEquals(button, searchClearButton))
+        {
+            return;
+        }
+
+        if (searchClearButton is not null)
+        {
+            searchClearButton.Click -= SearchClear_Click;
+        }
+
+        searchClearButton = button;
+        button.Click += SearchClear_Click;
+    }
+
+    /// <summary>
+    /// The box's ×: the box empties its own text too, a change that would otherwise wait out
+    /// <see cref="SearchDelay.AfterTyping"/> like typing. Ending the search is no typing, so the whole page comes back at once
+    /// (<see cref="ClearSearchNow"/>); the box's change that follows then finds the page showing its text.
+    /// </summary>
+    /// <param name="sender">The × button.</param>
+    /// <param name="e">Unused.</param>
+    private void SearchClear_Click(object sender, RoutedEventArgs e) => ClearSearchNow();
+
+    /// <summary>
+    /// Ends the search at once: nothing waits any more, the whole page comes back where it was before the search
+    /// (<see cref="EndSearch"/>), and the box empties. Esc, the × and <see cref="ShowHistoryBudget"/> come here; nothing once
+    /// the window closed.
+    /// </summary>
+    /// <remarks>
+    /// The page is restored before the box is emptied: the box's change then finds the page showing its (empty) text and
+    /// starts no wait (<see cref="SearchBox_TextPropertyChanged"/>). It also ends a search that only waits: text erased by
+    /// typing, whose wait has not run out yet, while the page still shows the query before.
+    /// </remarks>
+    private void ClearSearchNow()
+    {
+        if (searchClosed)
+        {
+            return;
+        }
+
+        searchTyping?.Stop();
+        appliedSearchText = string.Empty;
+        ApplySearch(scrollToTop: true);
+        if (!string.IsNullOrEmpty(SearchBox.Text))
+        {
+            SearchBox.Text = string.Empty;
+        }
+    }
+
+    /// <summary>Depth-first search of the visual tree for an element of a type and a name (a template part).</summary>
+    /// <typeparam name="T">Element type.</typeparam>
+    /// <param name="root">Where to start.</param>
+    /// <param name="name">The element's <see cref="FrameworkElement.Name"/>.</param>
+    /// <returns>The first such descendant, or <see langword="null"/>.</returns>
+    private static T? FindNamedDescendant<T>(DependencyObject root, string name)
+        where T : FrameworkElement
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match && string.Equals(match.Name, name, StringComparison.Ordinal))
+            {
+                return match;
+            }
+
+            if (FindNamedDescendant<T>(child, name) is { } nested)
+            {
+                return nested;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Depth-first search of the visual tree.</summary>
@@ -165,14 +383,56 @@ public sealed partial class SettingsWindow
         return null;
     }
 
-    /// <summary>The box's text changed (typing, the clear button, Esc): filter the page.</summary>
+    /// <summary>
+    /// The box's text changed (every change, as it happens): the page follows once the text stayed unchanged for
+    /// <see cref="SearchDelay.AfterTyping"/>, every change starting the wait again (CLAUDE.md §2.76); back to the text the page
+    /// shows, nothing waits any more.
+    /// </summary>
     /// <param name="sender">The search box.</param>
-    /// <param name="args">Why it changed (every reason filters).</param>
-    private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => ApplySearch(scrollToTop: true);
+    /// <param name="dp">The box's <see cref="AutoSuggestBox.TextProperty"/>.</param>
+    /// <remarks>
+    /// <para>
+    /// Only typing (and the × the box empties itself with) reaches the wait: code that ends the search restores the page
+    /// first (<see cref="ClearSearchNow"/>), so its change finds the page showing the box's text. That matters to
+    /// <see cref="ShowHistoryBudget"/>, which scrolls to a card right after: a page restored 0.4 s later would scroll back to
+    /// where the search started and undo it.
+    /// </para>
+    /// <para>
+    /// A change that arrives after the window closed is ignored (<see cref="searchClosed"/>).
+    /// </para>
+    /// </remarks>
+    private void SearchBox_TextPropertyChanged(DependencyObject sender, DependencyProperty dp)
+    {
+        if (searchClosed)
+        {
+            return;
+        }
+
+        if (string.Equals(SearchBox.Text, appliedSearchText, StringComparison.Ordinal))
+        {
+            // Back to what the page shows (a letter typed and erased within the wait, or a search ended at once): nothing
+            // waits any more.
+            searchTyping?.Stop();
+            return;
+        }
+
+        if (searchTyping is { } typing)
+        {
+            typing.Stop();
+            typing.Start();
+        }
+        else
+        {
+            // Without its timer (it is made with the window, so never while the window is open) the page must still follow.
+            appliedSearchText = SearchBox.Text;
+            ApplySearch(scrollToTop: true);
+        }
+    }
 
     /// <summary>
-    /// Esc in the box clears the search (the whole page comes back where it was); with the box already empty it hands the
-    /// keyboard back to the page. Handled before the box's own Esc, which only closes a suggestion list it never has.
+    /// Esc in the box ends the search at once (the whole page comes back where it was, <see cref="ClearSearchNow"/>); with
+    /// the box already empty it hands the keyboard back to the page. Handled before the box's own Esc, which only closes a
+    /// suggestion list it never has.
     /// </summary>
     /// <param name="sender">The search box.</param>
     /// <param name="e">The key.</param>
@@ -184,9 +444,9 @@ public sealed partial class SettingsWindow
         }
 
         e.Handled = true;
-        if (!string.IsNullOrEmpty(SearchBox.Text))
+        if (!string.IsNullOrEmpty(SearchBox.Text) || !string.IsNullOrEmpty(appliedSearchText))
         {
-            SearchBox.Text = string.Empty;
+            ClearSearchNow();
         }
         else
         {
@@ -204,13 +464,13 @@ public sealed partial class SettingsWindow
     }
 
     /// <summary>
-    /// Filters the page to the query in the box: matching settings stay (highlighted), the others and empty sections go,
-    /// the hero hides, and the count shows. An empty query brings everything back.
+    /// Filters the page to the query it follows (<see cref="appliedSearchText"/>): matching settings stay (highlighted), the
+    /// others and empty sections go, the hero hides, and the count shows. An empty query brings everything back.
     /// </summary>
     /// <param name="scrollToTop">Whether the results start at the top (a new query) or keep the position (a refresh).</param>
     private void ApplySearch(bool scrollToTop)
     {
-        var query = SettingsSearchQuery.Parse(SearchBox.Text);
+        var query = SettingsSearchQuery.Parse(appliedSearchText);
         if (query.IsEmpty)
         {
             EndSearch();
@@ -253,7 +513,7 @@ public sealed partial class SettingsWindow
 
         Hero.Visibility = Visibility.Collapsed;
         NoMatches.Visibility = matches == 0 ? Visibility.Visible : Visibility.Collapsed;
-        NoMatchesText.Text = UiText.Format($"No setting matches “{SearchBox.Text.Trim()}”.");
+        NoMatchesText.Text = UiText.Format($"No setting matches “{appliedSearchText.Trim()}”.");
         Announce(matches == 0
             ? UiText.Translate("No matches")
             : UiText.Plural(matches, $"{matches:N0} setting matches", $"{matches:N0} settings match"));
@@ -267,6 +527,7 @@ public sealed partial class SettingsWindow
     private void EndSearch()
     {
         searchRefresh?.Stop();
+        searchTyping?.Stop();
         foreach (var child in SettingsPage.Children)
         {
             if (child is SettingsCard card)

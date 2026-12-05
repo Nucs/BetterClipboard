@@ -8,6 +8,7 @@ file from the kit, so what the Store shows is what the repository says, in every
     Feature1 .. Feature20              the kit's features in order; the rows after the last one are emptied
     SearchTerm1 .. SearchTerm7         likewise
     CopyrightTrademarkInformation      the "default" column, which serves every language whose own cell is empty
+    DevStudio                          likewise: the kit's "Developed by" line, or nothing when it names nobody
     DesktopScreenshotCaption1 .. n     with --screenshots n: each picture's caption (below); the rows after are emptied
 
 Everything else stays exactly as exported: the first three columns (Partner Center refuses a file whose Field, ID
@@ -61,7 +62,7 @@ import store_listing  # noqa: E402  (after the path line above, on purpose)
 # The rows this script writes, with the number Partner Center gives each (its "ID" column). The numbers are checked
 # against the template: a template whose numbers differ is not the file this script knows, and filling it blind
 # could put a text into the wrong field.
-SINGLE_ROWS = {"Description": 2, "ShortDescription": 8, "CopyrightTrademarkInformation": 12}
+SINGLE_ROWS = {"Description": 2, "ShortDescription": 8, "DevStudio": 9, "CopyrightTrademarkInformation": 12}
 NUMBERED_ROWS = {"Feature": 700, "SearchTerm": 900, "DesktopScreenshotCaption": 150, "DesktopScreenshot": 100}
 
 # Picture rows --copy-pictures-from copies: the desktop screenshots and the Store's logo images. Not the pictures of
@@ -414,6 +415,15 @@ def fill(rows, kit, screenshots=0, copy_pictures_from=None, in_order=None):
         copyright_row[column] = ""
     report.append(f"default: copyright line ({len(kit.copyright)} characters)")
 
+    # "Developed by" the same way. A kit that names nobody empties the field: the kit is the source, and a name left
+    # from an earlier import would stay on the page with nothing in the repository saying so.
+    developer_row = template.row_of("DevStudio", SINGLE_ROWS["DevStudio"])
+    developer_row[DEFAULT_COLUMN] = kit.developed_by
+    for column in columns.values():
+        developer_row[column] = ""
+    report.append(f"default: developed by ({len(kit.developed_by)} characters)" if kit.developed_by
+                  else "default: developed by (none: the field is emptied)")
+
     for code, order in positions.items():
         if order != list(range(len(order))):
             report.append(
@@ -469,6 +479,10 @@ def check(rows, kit, screenshots=0):
         copyright_row = template.row_of("CopyrightTrademarkInformation", SINGLE_ROWS["CopyrightTrademarkInformation"])
         if (copyright_row[column].strip() or copyright_row[DEFAULT_COLUMN].strip()) != kit.copyright:
             problems.append(f"{code}: the copyright line is not the kit's")
+        # A language's own cell wins over the default column, as for the copyright line.
+        developer_row = template.row_of("DevStudio", SINGLE_ROWS["DevStudio"])
+        if (developer_row[column].strip() or developer_row[DEFAULT_COLUMN].strip()) != kit.developed_by:
+            problems.append(f"{code}: \"Developed by\" is not the kit's")
 
     if screenshots > 0:
         picture_rows, caption_rows = template.screenshot_rows(screenshots)

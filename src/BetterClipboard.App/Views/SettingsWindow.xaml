@@ -68,6 +68,32 @@
                     </HyperlinkButton>
                 </Grid>
             </DataTemplate>
+            <!--
+              One font in Text font's lists (FontOptionViewModel, CLAUDE.md §2.79): its name drawn in that font, trimmed with an
+              ellipsis when long, and its hint at the right in the secondary color (default, original, monospace, missing),
+              so a long name never pushes the hint out. A combo box draws its closed box with its items' template, so the picked
+              font shows in itself there too. The name's text is the row's own; the hint's words come from the catalogs.
+            -->
+            <DataTemplate x:Key="FontOptionTemplate" x:DataType="vm:FontOptionViewModel">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontFamily="{x:Bind Font}"
+                        Text="{x:Bind Label}"
+                        TextTrimming="CharacterEllipsis" />
+                    <TextBlock
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind Hint}"
+                        Visibility="{x:Bind HintVisibility}" />
+                </Grid>
+            </DataTemplate>
         </Grid.Resources>
         <!--
           No title bar of our own: Windows draws it (icon, title, buttons), in the app's theme (SettingsWindow.ApplyCaptionTheme).
@@ -98,8 +124,7 @@
                 Loaded="SearchBox_Loaded"
                 PlaceholderText="{loc:Tr Text='Search settings'}"
                 PreviewKeyDown="SearchBox_PreviewKeyDown"
-                QueryIcon="Find"
-                TextChanged="SearchBox_TextChanged" />
+                QueryIcon="Find" />
             <TextBlock
                 x:Name="SearchCount"
                 Grid.Column="1"
@@ -343,8 +368,8 @@
 
                 <!--
                   Panel (the owner's regroup of 2026-11-21, CLAUDE.md §2.65): how the panel opens (where, and whether it
-                  takes the keyboard), what it lists first, and how it looks (lines per card, the header's buttons, the
-                  theme, the glass). From Shortcut, Pasting (Show pinned items first) and App (Theme, Background
+                  takes the keyboard), what it lists first and which tab it opens in, and how it looks (lines per card, the
+                  header's buttons, the theme, the glass). From Shortcut, Pasting (Show pinned items first) and App (Theme, Background
                   transparency). The theme also colors Settings and the other windows; it stands here with the panel's
                   other looks.
                 -->
@@ -391,6 +416,47 @@
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.PinnedOnTop, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <!--
+                  Whether every Win+V opens the panel in All (AppSettings.AlwaysOpenInAll, CLAUDE.md §2.70; off by default):
+                  the owner's request of 2026-11-27, "reset the tabs selection to All after pasting", and then "anything that
+                  closes the panel", Esc included. A pinned panel keeps its tab until it closes (ClipboardFlyout.Navigation.cs).
+                  Next to Show pinned items first: both are what the panel shows when it opens. E80F = a house, "start here"
+                  (Home, checked by rendering).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text='Every time the panel closes, it goes back to the All tab, so Win+V always opens it there. A pinned panel keeps its tab until you close it. Off: it opens in the tab you last chose.'}"
+                    Glyph="&#xE80F;"
+                    Header="{loc:Tr Text='Always open in All'}"
+                    Keywords="{loc:Tr Text='tab, tabs, start, reset, default tab, last tab, remember, home'}">
+                    <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.AlwaysOpenInAll, Mode=TwoWay}" />
+                </controls:SettingsCard>
+                <!--
+                  Titles users give cards (CLAUDE.md §2.73; the card menu's Title…, or Ctrl+T): the owner's "Titles are bold
+                  (checkable in config among other things such as the defaults offered)". The list and the second check box are
+                  what the title dialog starts with for a card's first title; a card that has one opens with its own. The start of
+                  the row is the default (the owner, 2026-11-27). E8AC = a text field with a caret, the menu item's own (Rename,
+                  checked by rendering).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text=&quot;A title you give a card (its menu's Title…, or Ctrl+T) shows in its first row or on a line of its own. The title dialog starts a new title at the place picked here.&quot;}"
+                    Glyph="&#xE8AC;"
+                    Header="{loc:Tr Text='Card titles'}"
+                    Keywords="{loc:Tr Text='title, name, label, heading, bold, rename, caption'}">
+                    <ComboBox
+                        MinWidth="200"
+                        AutomationProperties.Name="{loc:Tr Text='Where a new title goes'}"
+                        SelectedIndex="{x:Bind ViewModel.CardTitlePlaceIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="{loc:Tr Text='At the start of the first row'}" />
+                        <ComboBoxItem Content="{loc:Tr Text='At the end of the first row'}" />
+                        <ComboBoxItem Content="{loc:Tr Text='On a second line'}" />
+                    </ComboBox>
+                    <controls:SettingsCard.Footer>
+                        <StackPanel Spacing="2">
+                            <CheckBox Content="{loc:Tr Text='Bold titles'}" IsChecked="{x:Bind ViewModel.BoldCardTitles, Mode=TwoWay}" />
+                            <CheckBox Content="{loc:Tr Text='New titles show instead of the app the copy came from'}" IsChecked="{x:Bind ViewModel.CardTitleHidesSource, Mode=TwoWay}" />
+                        </StackPanel>
+                    </controls:SettingsCard.Footer>
+                </controls:SettingsCard>
+                <!--
                   How many lines of its text each card shows (AppSettings.LinesPerCard, CLAUDE.md §2.57): the owner's request of
                   2026-11-20, "make the number of lines per card configurable 1-40". Applied to the panel at once, also while it
                   shows. Next to the header's buttons: both are how the panel looks. E8E4 = three lines of text (AlignLeft,
@@ -409,6 +475,170 @@
                         SmallChange="1"
                         SpinButtonPlacementMode="Compact"
                         Value="{x:Bind ViewModel.LinesPerCard, Mode=TwoWay}" />
+                </controls:SettingsCard>
+                <!--
+                  The font copied text is drawn in (AppSettings.TextFont and TextFontsByPlace, CLAUDE.md §2.79): the owner's request
+                  of 2026-12-05, "i want font pickable in settings. have our original font and current font (which is default)
+                  proposed at the top of the fonts dropdown and then the fonts are the ones in the operation system (also register
+                  to win message about font update/sync)", with "also allow picking per place while default is one for all". The
+                  list: the default font (Cascadia Mono, Consolas where it is missing) and the original one (Segoe UI) first, then
+                  every font Windows has, each name in its own font (TextFontList, FontOptionViewModel). Font per place gives each
+                  place a list of its own that starts with "Same as the text font" (TextFontPlaceRowViewModel); the expander keeps
+                  the six lists out of the way, and its accessible name is what Settings' search reads of it (an expander's header
+                  is not gathered). The lists follow Windows' fonts while Settings is open (AppController.FontsChanged, from
+                  WM_FONTCHANGE). ItemsSource comes before SelectedIndex, so an index never meets an empty list. Next to Lines per
+                  card: both are how a card's text looks. E8D2 = Font (checked by rendering).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text='The font of copied text: the cards, the text viewer, the hover peek and the editor. Font per place picks another font for one of them.'}"
+                    Glyph="&#xE8D2;"
+                    Header="{loc:Tr Text='Text font'}"
+                    Keywords="{loc:Tr Text='font, typeface, monospace, fixed width, code font, Cascadia Mono, Consolas, Segoe UI'}">
+                    <ComboBox
+                        Width="240"
+                        AutomationProperties.Name="{loc:Tr Text='Text font'}"
+                        ItemTemplate="{StaticResource FontOptionTemplate}"
+                        ItemsSource="{x:Bind ViewModel.TextFontOptions, Mode=OneWay}"
+                        SelectedIndex="{x:Bind ViewModel.TextFontIndex, Mode=TwoWay}" />
+                    <controls:SettingsCard.Footer>
+                        <!--
+                          "Restart now" shows while a picked font (the text font's or a place's) is one Windows installed after
+                          BetterClipboard started, marked "after restart" in the lists: WinUI reads Windows' fonts once per
+                          process, so it is drawn only once the app restarts (SettingsViewModel.IsTextFontRestartPending). Under
+                          the list rather than beside it, as on the Language card: beside a 240-pixel list, Hebrew's "Restart now"
+                          would need 385 of the card's 380 pixels, and the list would be cut.
+                        -->
+                        <StackPanel Spacing="8">
+                            <Button
+                                HorizontalAlignment="Right"
+                                Click="RestartForFonts_Click"
+                                Content="{loc:Tr Text='Restart now'}"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Visibility="{x:Bind ViewModel.IsTextFontRestartPending, Mode=OneWay}" />
+                            <Expander
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                AutomationProperties.Name="{loc:Tr Text='Font per place'}"
+                                Header="{loc:Tr Text='Font per place'}">
+                                <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ViewModel.TextFontPlaceRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:TextFontPlaceRowViewModel">
+                                            <Grid Padding="0,3,0,3" ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock
+                                                    VerticalAlignment="Center"
+                                                    Text="{x:Bind Label}"
+                                                    TextWrapping="Wrap" />
+                                                <ComboBox
+                                                    Grid.Column="1"
+                                                    Width="240"
+                                                    AutomationProperties.Name="{x:Bind Label}"
+                                                    ItemTemplate="{StaticResource FontOptionTemplate}"
+                                                    ItemsSource="{x:Bind Options, Mode=OneWay}"
+                                                    SelectedIndex="{x:Bind SelectedIndex, Mode=TwoWay}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Expander>
+                        </StackPanel>
+                    </controls:SettingsCard.Footer>
+                </controls:SettingsCard>
+                <!--
+                  The hover peeks (CLAUDE.md §2.77): the owner's request of 2026-12-04, "add ability to disable auto-preview, have
+                  for images, for text", with the hover delay and "Hold a key to peek" of the extras offered ("(The shift part, off
+                  by default)"); and of 2026-12-05, "The time it take to hover text and for it to appear should be separate in
+                  settings and should be disabled by default and be 2s by default". So each peek has a row: its box (Pictures on
+                  by default, Long texts off), its own slider for how long the mouse rests first (0.1 to 5 s in steps of 0.05 s;
+                  0.45 s for pictures, 2 s for long texts), and the slider's value in words next to it, also the slider's help
+                  text for screen readers (the thumb's own tooltip would show bare milliseconds). A slider is off while its box
+                  is unticked; Only when Shift is held makes a peek wait for Shift, and is off while both boxes are. The rows are
+                  a grid, so both sliders start at the same place whatever the labels' lengths in a language; each slider keeps
+                  the 220 DIPs the card's single slider had. Next to Lines per card: both are about what a card shows. Saved like
+                  the other sliders once a slider rests (SettingsViewModel.HoverPeek.cs); the panel reads the delays at the next
+                  rest (ClipboardFlyout.HoverPeek.cs). The range is written here as plain numbers (HoverPeek's MinDelayMs,
+                  MaxDelayMs and DelayStepMs): applied while the XAML loads, before the bound value, which a slider still at its
+                  default maximum of 100 would cut to 100 and write back. E890 = an eye (View, checked by rendering).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text='Rest the mouse on a picture, or on a text longer than its card, to see all of it until the mouse moves. Choose which ones open, how long the mouse must rest first, and whether Shift must be held too.'}"
+                    Glyph="&#xE890;"
+                    Header="{loc:Tr Text='Peek on hover'}"
+                    Keywords="{loc:Tr Text='preview, peek, hover, tooltip, popup, pop-up, mouse, rest, delay, wait, Shift, picture, image, screenshot, text, automatic'}">
+                    <controls:SettingsCard.Footer>
+                        <Grid ColumnSpacing="12" RowSpacing="2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="220" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <CheckBox
+                                VerticalAlignment="Center"
+                                Content="{loc:Tr Text='Pictures'}"
+                                IsChecked="{x:Bind ViewModel.PeekPicturesOnHover, Mode=TwoWay}" />
+                            <Slider
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                AutomationProperties.HelpText="{x:Bind ViewModel.PicturePeekDelayText, Mode=OneWay}"
+                                AutomationProperties.Name="{loc:Tr Text='Hover delay for pictures'}"
+                                IsEnabled="{x:Bind ViewModel.PeekPicturesOnHover, Mode=OneWay}"
+                                IsThumbToolTipEnabled="False"
+                                LargeChange="250"
+                                Maximum="5000"
+                                Minimum="100"
+                                SmallChange="50"
+                                StepFrequency="50"
+                                Value="{x:Bind ViewModel.PicturePeekDelay, Mode=TwoWay}" />
+                            <TextBlock
+                                Grid.Column="2"
+                                VerticalAlignment="Center"
+                                AutomationProperties.LiveSetting="Polite"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.PicturePeekDelayText, Mode=OneWay}" />
+                            <CheckBox
+                                Grid.Row="1"
+                                VerticalAlignment="Center"
+                                Content="{loc:Tr Text='Long texts'}"
+                                IsChecked="{x:Bind ViewModel.PeekLongTextsOnHover, Mode=TwoWay}" />
+                            <Slider
+                                Grid.Row="1"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                AutomationProperties.HelpText="{x:Bind ViewModel.LongTextPeekDelayText, Mode=OneWay}"
+                                AutomationProperties.Name="{loc:Tr Text='Hover delay for long texts'}"
+                                IsEnabled="{x:Bind ViewModel.PeekLongTextsOnHover, Mode=OneWay}"
+                                IsThumbToolTipEnabled="False"
+                                LargeChange="250"
+                                Maximum="5000"
+                                Minimum="100"
+                                SmallChange="50"
+                                StepFrequency="50"
+                                Value="{x:Bind ViewModel.LongTextPeekDelay, Mode=TwoWay}" />
+                            <TextBlock
+                                Grid.Row="1"
+                                Grid.Column="2"
+                                VerticalAlignment="Center"
+                                AutomationProperties.LiveSetting="Polite"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.LongTextPeekDelayText, Mode=OneWay}" />
+                            <CheckBox
+                                Grid.Row="2"
+                                Grid.ColumnSpan="3"
+                                Content="{loc:Tr Text='Only when Shift is held'}"
+                                IsChecked="{x:Bind ViewModel.PeekOnlyWithShift, Mode=TwoWay}"
+                                IsEnabled="{x:Bind ViewModel.AnyHoverPeekOn, Mode=OneWay}" />
+                        </Grid>
+                    </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <!--
                   The panel header's buttons (AppSettings.HiddenPanelButtons and PanelButtonOrder, CLAUDE.md §2.55, §2.58): one

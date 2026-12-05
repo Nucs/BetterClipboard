@@ -43,6 +43,18 @@ public sealed record TrayMenuItem(string Text, Action? Invoke, bool IsChecked = 
 /// new icon visibly first showed two icons for about 60 ms; removing the old one first would leave a gap. Explorer
 /// accepts the reveal from the old process although the icon's window belongs to the new one.
 /// </para>
+/// <para>
+/// <b>Windows asking the app to close.</b> The host window is BetterClipboard's one hidden top-level window that exists
+/// for the app's whole run, so it is where Windows' request to close the app arrives: <c>WM_QUERYENDSESSION</c>, then
+/// <c>WM_ENDSESSION</c>, both with <c>ENDSESSION_CLOSEAPP</c>, before a package update or removal [verified on Windows 11
+/// 26200: the request came as these two, and the app was gone half a second later] and from an installer through the
+/// Restart Manager. A process that stays is ended by Windows about 30 s later, and the Microsoft Store files that as a hang
+/// [verified: the running 1.2.13.0 was ended 35.8 s into an update, event "Application Hang" 1002]. A <c>WM_CLOSE</c> sent
+/// to this window counts as the same request: another publisher reports Windows sending one to an app that does not exit
+/// (WindowsAppSDK issue 6797), and a program that closes every window of a process sends one. <c>taskkill</c> without
+/// <c>/F</c> closes only visible windows, which here is the panel, and the panel takes that like Alt+F4 [verified: the app
+/// stayed]. <see cref="CloseRequested"/> tells the app to exit; the icon itself only reports.
+/// </para>
 /// </remarks>
 public sealed class TrayIcon : IDisposable
 {
@@ -120,6 +132,12 @@ public sealed class TrayIcon : IDisposable
     private (string Title, string Text, string? Tag)? pendingNotification;
 
     /// <summary>
+    /// The first close request Windows sent (<see cref="CloseRequested"/>'s argument), or <see langword="null"/> while none
+    /// came. Written once on the tray thread, read from any thread (<see cref="CloseRequest"/>).
+    /// </summary>
+    private volatile string? closeRequest;
+
+    /// <summary>
     /// Creates the tray icon: visible immediately, or registered but hidden (<paramref name="startHidden"/>) for a silent
     /// restart's new process, whose icon the old process reveals when it lets go of its own (<see cref="HandOverTo"/>).
     /// </summary>
@@ -170,6 +188,25 @@ public sealed class TrayIcon : IDisposable
     /// that tag: the history budget's warning opens Settings this way. Marshal to the UI thread inside the handler.
     /// </summary>
     public event EventHandler<string>? NotificationClicked;
+
+    /// <summary>
+    /// Raised on the tray thread when Windows asks BetterClipboard to close, with what it sent, for the log:
+    /// <c>WM_ENDSESSION</c> for this app alone (<c>ENDSESSION_CLOSEAPP</c>: a package update or removal, an installer
+    /// through the Restart Manager), or <c>WM_CLOSE</c> to the icon's hidden window (a program that closes every window of
+    /// the process). Windows ends a process that stays about 30 s later. Raised once per icon.
+    /// </summary>
+    /// <remarks>
+    /// Footgun: queue the exit to the UI thread and return at once. The exit disposes this icon, which waits for this thread,
+    /// so a handler that waited for the exit would wait for itself. A request that came before anyone listened (to a silent
+    /// restart's icon, CLAUDE.md §2.46) was raised to nobody: read <see cref="CloseRequest"/> right after subscribing.
+    /// </remarks>
+    public event EventHandler<string>? CloseRequested;
+
+    /// <summary>
+    /// What Windows' close request was (<see cref="CloseRequested"/>'s argument), or <see langword="null"/> while none came:
+    /// the subscriber's check for a request that came before it listened.
+    /// </summary>
+    public string? CloseRequest => closeRequest;
 
     /// <summary>The icon's host window (internal: tests post Explorer's callback messages to it).</summary>
     internal nint HostWindow => window.Handle;
@@ -321,7 +358,10 @@ public sealed class TrayIcon : IDisposable
     /// <param name="msg">Message.</param>
     /// <param name="wParam">Parameter.</param>
     /// <param name="lParam">Parameter.</param>
-    /// <returns>0 when handled, otherwise <see langword="null"/>.</returns>
+    /// <returns>
+    /// The message's answer when handled (1 for <c>WM_QUERYENDSESSION</c>: BetterClipboard may close; 0 otherwise),
+    /// otherwise <see langword="null"/>.
+    /// </returns>
     private nint? OnMessage(uint msg, nint wParam, nint lParam)
     {
         if (msg == taskbarCreatedMessage && taskbarCreatedMessage != 0)
@@ -329,6 +369,40 @@ public sealed class TrayIcon : IDisposable
             // Explorer restarted: the old icon is gone, add it again.
             added = false;
             Add();
+            return 0;
+        }
+
+        if (msg == WM_QUERYENDSESSION)
+        {
+            // Agreed, and nothing closes yet: another app's answer can still call the end of a session off, and when only this
+            // app is to close (ENDSESSION_CLOSEAPP), WM_ENDSESSION follows. The question is logged for that case alone, so a
+            // package update's sequence can be read afterwards without a line at every sign-out.
+            if ((lParam & ENDSESSION_CLOSEAPP) != 0)
+            {
+                AppLog.Info("Windows asks whether BetterClipboard may close (WM_QUERYENDSESSION for this app alone: a package update or removal, or an installer): yes.");
+            }
+
+            return 1;
+        }
+
+        if (msg == WM_ENDSESSION)
+        {
+            // wParam 0: the end was called off after all. Without ENDSESSION_CLOSEAPP the whole session ends (sign-out,
+            // shutdown) and Windows ends every process itself once the handlers have answered: an exit started now would
+            // not finish, so that case stays as it always was.
+            if (wParam != 0 && (lParam & ENDSESSION_CLOSEAPP) != 0)
+            {
+                RaiseCloseRequested("WM_ENDSESSION for this app alone");
+            }
+
+            return 0;
+        }
+
+        if (msg == WM_CLOSE)
+        {
+            // Answered here, never by DefWindowProc, which would destroy the icon's window under a running app
+            // (MessageWindowThread swallows it too, for windows without a handler).
+            RaiseCloseRequested("WM_CLOSE");
             return 0;
         }
 
@@ -378,6 +452,34 @@ public sealed class TrayIcon : IDisposable
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// Records Windows' first close request and raises <see cref="CloseRequested"/> with it; a later one (WM_CLOSE after
+    /// WM_ENDSESSION) changes nothing. Tray thread.
+    /// </summary>
+    /// <param name="reason">What Windows sent, for the log (content-free).</param>
+    private void RaiseCloseRequested(string reason)
+    {
+        if (closeRequest is not null)
+        {
+            return;
+        }
+
+        // Recorded before it is raised, so no request falls between the two: a subscriber already there gets the event, one
+        // that arrives later reads CloseRequest, and one that arrives in between may see both (it must take the request
+        // once, as AppController does).
+        closeRequest = reason;
+        AppLog.Info($"Windows asked BetterClipboard to close ({reason}).");
+        try
+        {
+            CloseRequested?.Invoke(this, reason);
+        }
+        catch (Exception ex)
+        {
+            // A handler's failure must not reach the window procedure; the exit it was to start is then up to Windows.
+            AppLog.Error("Handling Windows' request to close BetterClipboard failed.", ex);
+        }
     }
 
     /// <summary>Shows a notification now; the icon is in place and visible (tray thread).</summary>

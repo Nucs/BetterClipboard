@@ -115,6 +115,8 @@ public sealed partial class ClipboardFlyout
         menu.Items.Add(MenuItem(UiText.Translate("Paste"), "\uE77F", "Enter", () => _ = PasteItemAsync(item, plainText: false)));
         menu.Items.Add(MenuItem(UiText.Translate("Copy only"), "\uE8C8", null, () => _ = PasteItemAsync(item, plainText: false, paste: false)));
         AddViewItem(menu, item);
+        AddTitleItem(menu, item);
+        AddEditItem(menu, item);
         menu.Items.Add(MenuItem(UiText.Translate("Pin (keep in history)"), "\uE718", "Ctrl+P", () => _ = TogglePinAsync(item)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(BuildGroupsSubMenu(item));

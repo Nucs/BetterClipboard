@@ -179,6 +179,7 @@ public sealed class CliCommandProcessor
                 ClipOrigin.WindowsScreenshot => "screenshot",
                 ClipOrigin.NotepadPlusPlusTab => "notepad++-tab",
                 ClipOrigin.NotepadPlusPlusFile => "notepad++-file",
+                ClipOrigin.Edited => "edited",
                 _ => "copied",
             },
             FirstCopied = entry.CreatedUtc,
@@ -192,6 +193,7 @@ public sealed class CliCommandProcessor
             LastRun = entry.LastRunUtc,
             SourceTitle = entry.SourceTitle,
             Edited = entry.EditedUtc,
+            Title = entry.Title?.Text,
             File = entry.File is { } file
                 ? new CliFile
                 {

@@ -1,7 +1,7 @@
 namespace BetterClipboard.Core.Storage;
 
 /// <summary>
-/// How <see cref="ClipQuery.SearchText"/> matches: the toggles inside the panel's search box ("Aa", "W", ".*").
+/// How <see cref="ClipQuery.SearchText"/> matches: the toggles inside the panel's search box ("Aa", "W", ".*", "FUZZ").
 /// Flags, so they combine like an IDE's find box (e.g. a case-sensitive regular expression).
 /// </summary>
 /// <remarks>
@@ -35,4 +35,23 @@ public enum SearchOptions
     /// <see cref="SearchPatternException"/> instead of matching nothing.
     /// </summary>
     Regex = 4,
+
+    /// <summary>
+    /// "FUZZ" (CLAUDE.md §2.78; issue #11): words found however they are spelled — case, accents and look-alike punctuation
+    /// never matter, and typos, abbreviations, words that sound alike and words typed in another keyboard layout still match
+    /// (<see cref="Search.FuzzyMatcher"/>) — and the list ordered by how well each entry matched
+    /// (<see cref="Search.SearchRanking"/>): as typed first, then close spellings, then the rest, pinned and newest first
+    /// within each part. Overrides <see cref="MatchCase"/> and <see cref="Regex"/>; <see cref="WholeWord"/> still applies.
+    /// </summary>
+    /// <remarks>
+    /// The trigram index cannot narrow a search that forgives spelling, so every entry of the slice is matched (the store
+    /// remembers the qualities while the same search is paged: <see cref="Search.FuzzyMemo"/>).
+    /// </remarks>
+    Fuzzy = 8,
+
+    /// <summary>
+    /// FUZZ's second state (its ↑): one score from match quality and recency together instead of the parts
+    /// (<see cref="Search.SearchRanking.Blend"/>). Means nothing without <see cref="Fuzzy"/>.
+    /// </summary>
+    FuzzyBlend = 16,
 }

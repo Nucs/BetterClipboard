@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.ExceptionServices;
 using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Prompts;
+using BetterClipboard.Core.Search;
 using Microsoft.Data.Sqlite;
 
 namespace BetterClipboard.Core.Storage;
@@ -113,10 +114,16 @@ public sealed partial class ClipStore
     /// <summary>
     /// Lists one page of the archive (see <see cref="PromptQuery"/>), searched like the history (<see cref="Query(ClipQuery, CancellationToken)"/>).
     /// </summary>
+    /// <remarks>
+    /// A FUZZ search (<see cref="SearchOptions.Fuzzy"/>; CLAUDE.md §2.78) matches every prompt of the slice (no index can
+    /// narrow it; each text once, through the archive's memo) and orders the rows by how well they matched
+    /// (<see cref="SearchRanking"/>, by each text's newest send), each row carrying its quality
+    /// (<see cref="PromptSummary.SearchQuality"/>).
+    /// </remarks>
     /// <param name="query">Agent, search, paging, mode.</param>
     /// <param name="includeText">Also load each row's full text (the command line's <c>--full</c>).</param>
     /// <param name="cancellationToken">Stops a toggled search at the next prompt it would test.</param>
-    /// <returns>The rows, newest send first.</returns>
+    /// <returns>The rows, newest send first (best match first for FUZZ).</returns>
     /// <exception cref="ArgumentNullException"><paramref name="query"/> is <see langword="null"/>.</exception>
     /// <exception cref="SearchPatternException">The search is a regular expression that does not parse.</exception>
     /// <exception cref="SearchTooSlowException">The regular expression ran out of time on a prompt.</exception>
@@ -127,7 +134,16 @@ public sealed partial class ClipStore
         ArgumentNullException.ThrowIfNull(query);
 
         // Compiled before the connection opens, like the history's search: a broken pattern fails before any work.
-        var matcher = query.SearchOptions == SearchOptions.None ? null : SearchMatcher.Create(query.SearchText, query.SearchOptions);
+        var matcher = query.SearchOptions == SearchOptions.None
+            ? null
+            : SearchMatcher.Create(query.SearchText, query.SearchOptions, query.SearchAlternates);
+
+        // FUZZ: no index (it forgives spelling), its own order, and the qualities remembered while the search is paged.
+        bool fuzzy = matcher is { IsFuzzy: true };
+        var ranking = fuzzy
+            ? new SearchRanking(query.SearchOptions.HasFlag(SearchOptions.FuzzyBlend), pinnedFirst: false, query.RankedAt ?? DateTimeOffset.UtcNow)
+            : null;
+        var memo = fuzzy ? PromptMemoFor(FuzzySearchKey(query.SearchText, query.SearchOptions, query.SearchAlternates)) : null;
         using var connection = Open();
         using var command = connection.CreateCommand();
         var predicates = new List<string>();
@@ -137,9 +153,11 @@ public sealed partial class ClipStore
             command.Parameters.AddWithValue("$agent", (int)agent);
         }
 
-        var (fts, likes) = matcher is null
-            ? SearchQueryBuilder.Build(query.SearchText)
-            : SearchQueryBuilder.BuildPrefilter(query.SearchText, query.SearchOptions);
+        var (fts, likes) = fuzzy
+            ? (null, [])
+            : matcher is null
+                ? SearchQueryBuilder.Build(query.SearchText)
+                : SearchQueryBuilder.BuildPrefilter(query.SearchText, query.SearchOptions);
         if (fts is not null)
         {
             predicates.Add("p.id IN (SELECT rowid FROM prompts_fts WHERE prompts_fts MATCH $fts)");
@@ -172,7 +190,12 @@ public sealed partial class ClipStore
         }
 
         Exception? matchFailure = null;
-        if (matcher is not null)
+        if (fuzzy)
+        {
+            RegisterPromptFuzzyFunctions(connection, matcher!, ranking!, memo!, cancellationToken, ex => matchFailure = ex);
+            predicates.Add(PromptFuzzyPredicate);
+        }
+        else if (matcher is not null)
         {
             connection.CreateFunction<string?, bool>(SearchMatchFunction, text =>
             {
@@ -192,25 +215,34 @@ public sealed partial class ClipStore
 
         var where = predicates.Count > 0 ? " WHERE " + string.Join(" AND ", predicates) : string.Empty;
         var text = includeText ? ", p.text" : ", NULL";
+
+        // FUZZ orders the groups (or rows) by their rank first: each text's quality with its newest send. The rank is a
+        // column of the paged groups, so the outer query keeps their order.
+        var rankColumn = fuzzy ? $", {FuzzyRankFunction}(p.text_hash, max(p.sent_utc)) AS rank" : string.Empty;
+        var groupOrder = fuzzy ? "rank DESC, last_sent DESC, last_id DESC" : "last_sent DESC, last_id DESC";
+        var pageOrder = fuzzy ? "g.rank DESC, g.last_sent DESC, g.last_id DESC" : "g.last_sent DESC, g.last_id DESC";
+        var rowOrder = fuzzy
+            ? $"{FuzzyRankFunction}(p.text_hash, p.sent_utc) DESC, p.sent_utc DESC, p.id DESC"
+            : "p.sent_utc DESC, p.id DESC";
         command.CommandText = query.Distinct
             // Group first (each text once, with its newest and oldest send and count), page the groups, then fetch the
             // newest send's row per group through ix_prompts_text — never sort every row of a 17,000-prompt archive by hand.
             ? $"""
                SELECT {PromptSummaryColumns}{text}, g.last_sent, g.first_sent, g.sends
                FROM (SELECT p.agent AS agent, p.text_hash AS text_hash, max(p.sent_utc) AS last_sent,
-                            min(p.sent_utc) AS first_sent, count(*) AS sends, max(p.id) AS last_id
+                            min(p.sent_utc) AS first_sent, count(*) AS sends, max(p.id) AS last_id{rankColumn}
                      FROM prompts p{where}
                      GROUP BY p.agent, p.text_hash
-                     ORDER BY last_sent DESC, last_id DESC
+                     ORDER BY {groupOrder}
                      LIMIT $limit OFFSET $offset) g
                JOIN prompts p ON p.id = (SELECT q.id FROM prompts q WHERE q.agent = g.agent AND q.text_hash = g.text_hash
                                           ORDER BY q.sent_utc DESC, q.id DESC LIMIT 1)
-               ORDER BY g.last_sent DESC, g.last_id DESC;
+               ORDER BY {pageOrder};
                """
             : $"""
                SELECT {PromptSummaryColumns}{text}, p.sent_utc, p.sent_utc, 1
                FROM prompts p{where}
-               ORDER BY p.sent_utc DESC, p.id DESC
+               ORDER BY {rowOrder}
                LIMIT $limit OFFSET $offset;
                """;
         command.Parameters.AddWithValue("$limit", Math.Clamp(query.Limit, 1, 1000));
@@ -222,7 +254,8 @@ public sealed partial class ClipStore
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
-                result.Add(ReadPromptSummary(reader));
+                var summary = ReadPromptSummary(reader);
+                result.Add(memo is null ? summary : summary with { SearchQuality = memo.QualityOf(FuzzyMemo.KeyOf(summary.TextHash)) });
             }
         }
         catch (SqliteException) when (matchFailure is not null)

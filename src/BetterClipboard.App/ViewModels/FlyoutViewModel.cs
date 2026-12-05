@@ -6,6 +6,7 @@ using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.Services;
 using BetterClipboard.Core.Storage;
+using BetterClipboard.Windows.Input;
 using BetterClipboard.Windows.Integrations;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -38,10 +39,26 @@ public sealed partial class FlyoutViewModel : ObservableObject
     private Task currentReload = Task.CompletedTask;
 
     /// <summary>
-    /// The search text the shown list was loaded for, or <see langword="null"/> before the first load: when it differs from
-    /// <see cref="SearchText"/>, a typed search is still waiting for its debounce.
+    /// The search text whose results the list shows — or whose search problem it shows (an invalid or too slow regular
+    /// expression) — or <see langword="null"/> before the first load: when it differs from <see cref="SearchText"/>, a typed
+    /// search is still waiting or loading (<see cref="IsSearchPending"/>). Set by <see cref="RaiseReloaded"/>, right before
+    /// the list's subscribers hear of the new list, so they already know what it shows.
     /// </summary>
     private string? loadedSearchText;
+
+    /// <summary>
+    /// Whether the latest load still waits out <see cref="SearchDelay.AfterTyping"/> after a typed change (CLAUDE.md §2.76):
+    /// set by every load as it starts (to whether it waits), cleared when its wait is over. A load that a newer one cancels
+    /// never touches it again.
+    /// </summary>
+    private bool waitingForTyping;
+
+    /// <summary>
+    /// The search text the latest load searches, set once its wait is over (at once for a load that does not wait) and kept
+    /// after it finished; <see langword="null"/> while it waits. What a key that needs the results compares with the box, so
+    /// it awaits a load already searching that text instead of starting a second one (<see cref="SettleSearchAsync"/>).
+    /// </summary>
+    private string? searchingText;
     private int loaded;
     private bool hasMore;
     private bool loadingMore;
@@ -80,7 +97,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
 
     /// <summary>
     /// Creates the view model, with the search toggles as the user last left them and its cards showing the lines the
-    /// settings ask for.
+    /// settings ask for, in the font they ask for.
     /// </summary>
     /// <param name="controller">App controller (history access, settings).</param>
     public FlyoutViewModel(AppController controller)
@@ -88,13 +105,23 @@ public sealed partial class FlyoutViewModel : ObservableObject
         this.controller = controller;
         ApplySavedSearchOptions();
         ApplyLinesPerCard(controller.Settings.Current.LinesPerCard);
+        ApplyCardTitles(controller.Settings.Current.BoldCardTitles);
+        ApplyTextFonts(controller.CopiedTextFonts);
     }
 
     /// <summary>
     /// Raised after <see cref="ReloadAsync"/> replaced the list (UI thread), so the view can restore a
-    /// selection — a reload clears it, and Enter must always have an item to paste.
+    /// selection — a reload clears it, and Enter must always have an item to paste. Raised before the load's task completes,
+    /// so a key that awaits the load (<see cref="SettleSearchAsync"/>) acts on what the handlers left selected.
     /// </summary>
     public event EventHandler? Reloaded;
+
+    /// <summary>
+    /// The search text whose results — or whose search problem — the list shows; <see langword="null"/> before the first
+    /// load. Inside a <see cref="Reloaded"/> handler: the text the list just loaded, which the arrow keys pressed while it
+    /// waited were pressed for (CLAUDE.md §2.76).
+    /// </summary>
+    public string? ShownSearchText => loadedSearchText;
 
     /// <summary>The visible cards.</summary>
     public ObservableCollection<ClipItemViewModel> Items { get; } = [];
@@ -123,9 +150,61 @@ public sealed partial class FlyoutViewModel : ObservableObject
         }
     }
 
-    /// <summary>Search box text; changes reload (debounced).</summary>
+    /// <summary>
+    /// Draws every card's title bold or not (Settings › Panel › Card titles, CLAUDE.md §2.73): the cards made from now on
+    /// (<see cref="ClipItemViewModel.DefaultTitlesBold"/>) and the ones listed now, in place. UI thread only. Idempotent: a card
+    /// already drawn that way raises nothing, so the settings change that calls this for an unrelated setting costs one pass
+    /// over the listed cards.
+    /// </summary>
+    /// <param name="bold">Whether titles are bold (<see cref="Core.Settings.AppSettings.BoldCardTitles"/>).</param>
+    public void ApplyCardTitles(bool bold)
+    {
+        ClipItemViewModel.DefaultTitlesBold = bold;
+        foreach (var item in Items)
+        {
+            item.ApplyTitlesBold(bold);
+        }
+    }
+
+    /// <summary>
+    /// Draws every card's text in the cards' font (Settings › Panel › Text font, CLAUDE.md §2.79): the cards made from now on
+    /// (<see cref="ClipItemViewModel.DefaultCardFont"/>) and the ones listed now, in place. UI thread only. Idempotent: fonts
+    /// that leave the cards' font as it was raise nothing, so the settings change that calls this for an unrelated setting
+    /// costs one pass over the listed cards.
+    /// </summary>
+    /// <param name="fonts">The fonts in use (<see cref="AppController.CopiedTextFonts"/>).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="fonts"/> is <see langword="null"/>.</exception>
+    public void ApplyTextFonts(Core.Presentation.TextFontSet fonts)
+    {
+        var font = ClipItemViewModel.UseCardFont(fonts);
+        foreach (var item in Items)
+        {
+            item.ApplyCardFont(font);
+        }
+    }
+
+    /// <summary>
+    /// Search box text. A change reloads the list once the text stayed unchanged for <see cref="SearchDelay.AfterTyping"/>
+    /// (0.4 s; each change starts the wait again), so the list does not change while the user types (CLAUDE.md §2.76).
+    /// Clear it with <see cref="ClearSearch"/> to show the whole list at once.
+    /// </summary>
     [ObservableProperty]
     public partial string SearchText { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Whether the list does not show the results of <see cref="SearchText"/> yet: a typed change waits out
+    /// <see cref="SearchDelay.AfterTyping"/>, or its search is still loading (or failed). Up, Down, Page Up and Page Down wait
+    /// for it then (<c>ClipboardFlyout.SearchDelay.cs</c>), and paging stops (<see cref="LoadMoreAsync"/>). Inside a
+    /// <see cref="Reloaded"/> handler it tells whether the list just loaded shows the box's text.
+    /// </summary>
+    public bool IsSearchPending => SearchDelay.IsPending(waitingForTyping, loadedSearchText, SearchText);
+
+    /// <summary>
+    /// Whether the latest load still waits out <see cref="SearchDelay.AfterTyping"/> after a typed change (CLAUDE.md §2.76).
+    /// A reload for another reason (a history change while the panel shows) waits as well then, so a copy landing mid-word
+    /// does not search the half-typed text at once.
+    /// </summary>
+    public bool IsWaitingForTyping => waitingForTyping;
 
     /// <summary>
     /// The search box's "Aa" toggle (<see cref="SearchOptions.MatchCase"/>). Changes are remembered in settings and
@@ -138,15 +217,88 @@ public sealed partial class FlyoutViewModel : ObservableObject
     [ObservableProperty]
     public partial bool WholeWord { get; set; }
 
-    /// <summary>The search box's ".*" toggle (<see cref="SearchOptions.Regex"/>); remembered like <see cref="MatchCase"/>.</summary>
+    /// <summary>
+    /// The search box's ".*" toggle (<see cref="SearchOptions.Regex"/>); remembered like <see cref="MatchCase"/>. Turning it on
+    /// turns FUZZ off (<see cref="FuzzyState"/>): a pattern is no spelling to forgive.
+    /// </summary>
     [ObservableProperty]
     public partial bool UseRegex { get; set; }
 
-    /// <summary>The three toggles as the store's <see cref="SearchOptions"/> (what <see cref="CreateQuery"/> sends).</summary>
-    public SearchOptions CurrentSearchOptions =>
-        (MatchCase ? SearchOptions.MatchCase : SearchOptions.None)
-        | (WholeWord ? SearchOptions.WholeWord : SearchOptions.None)
-        | (UseRegex ? SearchOptions.Regex : SearchOptions.None);
+    /// <summary>
+    /// The search box's "FUZZ" toggle, three states (CLAUDE.md §2.78; issue #11; the owner's design, 2026-12-04):
+    /// <see langword="false"/> off; <see langword="true"/> FUZZ — words found however they are spelled, best matches first
+    /// (<see cref="SearchOptions.Fuzzy"/>); <see langword="null"/> FUZZ with its ↑ — one order from how well each entry matched
+    /// and how recently it was used (<see cref="SearchOptions.FuzzyBlend"/>). Remembered like <see cref="MatchCase"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see langword="null"/> for the third state because that is how a three-state <c>ToggleButton</c> reports it
+    /// (<c>IsChecked</c> = indeterminate), and its own click cycle is the owner's: off → FUZZ → ↑ → off. Alt+F walks the same
+    /// cycle (<see cref="CycleFuzzy"/>).
+    /// </para>
+    /// <para>
+    /// FUZZ and ".*" exclude each other: turning either on turns the other off, in one change (one save, one reload). "Aa" is
+    /// kept but means nothing under FUZZ, which folds case (<see cref="MatchCaseEnabled"/> grays it out).
+    /// </para>
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Fuzzy), nameof(FuzzyBlend), nameof(MatchCaseEnabled), nameof(FuzzyToolTip), nameof(FuzzyStatus))]
+    public partial bool? FuzzyState { get; set; } = false;
+
+    /// <summary>Whether FUZZ is on, in either of its states (<see cref="FuzzyState"/> is not <see langword="false"/>).</summary>
+    public bool Fuzzy => FuzzyState != false;
+
+    /// <summary>Whether FUZZ is in its second state, the ↑: one order from match and recency (<see cref="FuzzyState"/> null).</summary>
+    public bool FuzzyBlend => FuzzyState is null;
+
+    /// <summary>Whether "Aa" can be used: not under FUZZ, which folds case anyway (the toggle is grayed out, its state kept).</summary>
+    public bool MatchCaseEnabled => !Fuzzy;
+
+    /// <summary>
+    /// FUZZ's tooltip for its current state: what it does, and what the next click (or Alt+F) does — the toggle has three
+    /// states, and only the tooltip says which comes next.
+    /// </summary>
+    public string FuzzyToolTip => FuzzyState switch
+    {
+        false => UiText.Translate("Fuzzy search (Alt+F): also finds words with other accents, typos, abbreviations, words that sound alike, and words typed in another keyboard layout."),
+        true => UiText.Translate("Fuzzy search: best matches first. Click again (Alt+F) to weigh in how recent each one is (↑)."),
+        null => UiText.Translate("Fuzzy search ↑: one order from how well each one matches and how recent it is. Click again (Alt+F) to turn it off."),
+    };
+
+    /// <summary>
+    /// FUZZ's state in words for screen readers (UI Automation's item status): a toggle's own state reads "on", "off" or
+    /// "mixed", and "mixed" would say nothing about the ↑.
+    /// </summary>
+    public string FuzzyStatus => FuzzyState switch
+    {
+        false => string.Empty,
+        true => UiText.Translate("Best matches first"),
+        null => UiText.Translate("Match and recency as one order"),
+    };
+
+    /// <summary>
+    /// The toggles as the store's <see cref="SearchOptions"/> (what <see cref="CreateQuery"/> sends). Under FUZZ only "W" goes
+    /// along ("Aa" and ".*" mean nothing there), so a change of "Aa" while FUZZ is on is no change of the view.
+    /// </summary>
+    public SearchOptions CurrentSearchOptions => Fuzzy
+        ? SearchOptions.Fuzzy
+          | (FuzzyBlend ? SearchOptions.FuzzyBlend : SearchOptions.None)
+          | (WholeWord ? SearchOptions.WholeWord : SearchOptions.None)
+        : (MatchCase ? SearchOptions.MatchCase : SearchOptions.None)
+          | (WholeWord ? SearchOptions.WholeWord : SearchOptions.None)
+          | (UseRegex ? SearchOptions.Regex : SearchOptions.None);
+
+    /// <summary>
+    /// The moment a FUZZ search's ages are measured from (<see cref="ClipQuery.RankedAt"/>): set when a load starts its search,
+    /// and kept for its pages (<see cref="LoadMoreAsync"/>), so the second page is ordered with the first one's clock.
+    /// </summary>
+    private DateTimeOffset rankedAt = DateTimeOffset.UtcNow;
+
+    /// <summary>The search text <see cref="searchAlternates"/> were read for (<see langword="null"/>: none yet).</summary>
+    private string? searchAlternatesText;
+
+    /// <summary>The search as typed in the PC's other keyboard layouts, for <see cref="searchAlternatesText"/>.</summary>
+    private IReadOnlyList<string> searchAlternates = [];
 
     /// <summary>
     /// Whether the regular expression in the search box is why the list is empty: it does not parse
@@ -471,25 +623,57 @@ public sealed partial class FlyoutViewModel : ObservableObject
     /// <summary>
     /// Loads the first page for the current search/filter, replacing the list.
     /// </summary>
-    /// <param name="debounce">Wait briefly first (typing) so only the last keystroke queries.</param>
+    /// <param name="debounce">
+    /// Wait out <see cref="SearchDelay.AfterTyping"/> first (a typed change), so only the last of a burst of keystrokes
+    /// queries: every newer load cancels this one, its wait included.
+    /// </param>
     /// <returns>A task completing when the list is updated (or the query was superseded); it never throws.</returns>
     public Task ReloadAsync(bool debounce = false) => currentReload = ReloadCoreAsync(debounce);
 
     /// <summary>
-    /// Makes the list match the search box before a paste with Enter: when the text typed last is still waiting for its
-    /// debounce (or was never loaded), the search runs now; when a load is already running, it is awaited.
+    /// Makes the list match the search box before a key acts on what was typed — Enter before it pastes, and Up, Down, Page
+    /// Up and Page Down before they move the selection (CLAUDE.md §2.76): when the text typed last still waits out
+    /// <see cref="SearchDelay.AfterTyping"/> (or was never searched), the search runs now; when a load is already running —
+    /// one that searches this very text, or any while the list shows it already — it is awaited, never started twice.
     /// </summary>
     /// <remarks>
     /// Found in the QA pass (2026-10-09): "delta" typed and Enter pressed at once pasted the newest item, because the search
-    /// runs 120 ms after the last key and Enter pasted whatever was selected before. A failed search (an invalid pattern)
-    /// leaves the list empty, so nothing is pasted then.
+    /// ran 120 ms after the last key and Enter pasted whatever was selected before. A failed search (an invalid pattern)
+    /// leaves the list empty, so nothing is pasted then. The rule is <see cref="SearchDelay.Settle"/>.
     /// </remarks>
     /// <returns>A task completing when the list shows the current search's results; it never throws.</returns>
     public Task SettleSearchAsync() =>
-        string.Equals(loadedSearchText, SearchText, StringComparison.Ordinal) ? currentReload : ReloadAsync();
+        SearchDelay.Settle(waitingForTyping, loadedSearchText, searchingText, !currentReload.IsCompleted, SearchText) == SearchSettle.AwaitLatestLoad
+            ? currentReload
+            : ReloadAsync();
+
+    /// <summary>
+    /// Empties the search box and shows the whole list at once: Esc, and the box's × button (CLAUDE.md §2.76). A command that
+    /// ends the search is no typing, so it does not wait out <see cref="SearchDelay.AfterTyping"/> — as a search toggle
+    /// re-runs the search at once. A typed search still waiting is cancelled by this load.
+    /// </summary>
+    /// <remarks>
+    /// Reloads also when the list shows the whole history already (a text typed and cleared within the wait): one cheap
+    /// load, where telling that case apart from a list loaded for another tab meanwhile would need the view's whole state.
+    /// </remarks>
+    public void ClearSearch()
+    {
+        // The change itself must not start the typed change's wait: the load below replaces it.
+        suppressReload = true;
+        try
+        {
+            SearchText = string.Empty;
+        }
+        finally
+        {
+            suppressReload = false;
+        }
+
+        _ = ReloadAsync();
+    }
 
     /// <summary>The body of <see cref="ReloadAsync"/>.</summary>
-    /// <param name="debounce">Wait briefly first (typing) so only the last keystroke queries.</param>
+    /// <param name="debounce">Wait out <see cref="SearchDelay.AfterTyping"/> first (a typed change).</param>
     /// <returns>A task completing when the list is updated (or the query was superseded); it never throws.</returns>
     private async Task ReloadCoreAsync(bool debounce)
     {
@@ -503,16 +687,35 @@ public sealed partial class FlyoutViewModel : ObservableObject
         }
 
         var cancellation = queryCancellation = new CancellationTokenSource();
+
+        // This is the latest load now (the one before was cancelled above): whether it waits, and — once that is over — the
+        // text it searches, are what a key that needs the results reads (SettleSearchAsync, IsSearchPending).
+        waitingForTyping = debounce;
+        searchingText = null;
         try
         {
             if (debounce)
             {
-                await Task.Delay(120, cancellation.Token);
+                await Task.Delay(SearchDelay.AfterTyping, cancellation.Token);
+
+                // The wait can end just as a newer load cancels this one: the delay completed first, and its continuation
+                // was queued before the cancellation. The newer load owns the state below now; this one stops.
+                if (cancellation.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                waitingForTyping = false;
             }
 
-            // The text this load searches for: what SettleSearchAsync compares with the box once the list is in. The view and
-            // the history version are taken at the same moment: a change reported after this point marks the result stale.
-            var search = SearchText;
+            // The text this load searches for: what SettleSearchAsync compares with the box while it runs, and what the list
+            // shows once it is in (RaiseReloaded). The view and the history version are taken at the same moment: a change
+            // reported after this point marks the result stale.
+            searchingText = SearchText;
+
+            // FUZZ's ages are measured from one moment per load (its pages included), so its order cannot shift between
+            // pages while the clock moves (ClipQuery.RankedAt).
+            rankedAt = DateTimeOffset.UtcNow;
             var view = CurrentViewKey;
             int version = historyVersion;
             if (IsShellView)
@@ -520,7 +723,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
                 // A shell tab: kept commands merged with the shell's live ones, every one, turned into cards a page at a time
                 // (FlyoutViewModel.Shells.cs).
                 await ReloadShellAsync(cancellation.Token);
-                MarkLoaded(search, cancellation, view, version);
+                MarkLoaded(cancellation, view, version);
                 return;
             }
 
@@ -529,7 +732,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
                 // A prompt tab: kept prompts and the archive merged newest first, one card per text, paged
                 // (FlyoutViewModel.Prompts.cs).
                 await ReloadPromptsAsync(cancellation.Token);
-                MarkLoaded(search, cancellation, view, version);
+                MarkLoaded(cancellation, view, version);
                 return;
             }
 
@@ -551,8 +754,8 @@ public sealed partial class FlyoutViewModel : ObservableObject
                 hasMore = everythingPages.HasMore;
                 HasPatternError = false;
                 UpdateEmptyState();
-                MarkLoaded(search, cancellation, view, version);
-                Reloaded?.Invoke(this, EventArgs.Empty);
+                MarkLoaded(cancellation, view, version);
+                RaiseReloaded();
                 await UpdateStatusAsync();
                 return;
             }
@@ -569,8 +772,8 @@ public sealed partial class FlyoutViewModel : ObservableObject
             hasMore = entries.Count == PageSize;
             HasPatternError = false;
             UpdateEmptyState();
-            MarkLoaded(search, cancellation, view, version);
-            Reloaded?.Invoke(this, EventArgs.Empty);
+            MarkLoaded(cancellation, view, version);
+            RaiseReloaded();
             await UpdateStatusAsync();
         }
         catch (OperationCanceledException)
@@ -608,7 +811,10 @@ public sealed partial class FlyoutViewModel : ObservableObject
     /// <returns>A task completing when appended.</returns>
     public async Task LoadMoreAsync()
     {
-        if (!hasMore || loadingMore)
+        // Not while the list does not show the box's text yet (a typed change waits out SearchDelay.AfterTyping, CLAUDE.md
+        // §2.76): the next page would be queried for the new text and appended to the old text's results. The load that
+        // follows replaces the list anyway, and scrolling to its end asks for its own next page.
+        if (!hasMore || loadingMore || IsSearchPending)
         {
             return;
         }
@@ -734,7 +940,9 @@ public sealed partial class FlyoutViewModel : ObservableObject
                     return false;
                 }
 
-                if (existing is not null && existing.IsPinned == updated.IsPinned)
+                // A kind that changed (an edit saved in place, CLAUDE.md §2.71; a Notepad++ tab that became a link) needs a new
+                // card: a card's glyph, label and font are bound once (ClipItemViewModel's remarks). The reload makes it.
+                if (existing is not null && existing.IsPinned == updated.IsPinned && existing.Kind == updated.Kind)
                 {
                     existing.Update(updated);
                     return false;
@@ -771,20 +979,36 @@ public sealed partial class FlyoutViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Records that the list now shows the results for <paramref name="search"/> in <paramref name="view"/> as of history
-    /// version <paramref name="version"/> — unless a newer load took over meanwhile, whose own result is the one that counts.
+    /// Records that the list now shows <paramref name="view"/> as of history version <paramref name="version"/> — unless a
+    /// newer load took over meanwhile, whose own result is the one that counts. The search text the list shows is recorded
+    /// earlier, as the list's subscribers hear of it (<see cref="RaiseReloaded"/>): the shell and prompt tabs get here only
+    /// after their status line was updated.
     /// </summary>
-    /// <param name="search">The search text the finished load used.</param>
     /// <param name="cancellation">That load's cancellation (set when a newer load superseded it).</param>
-    /// <param name="view">The view the load was made for.</param>
+    /// <param name="view">The view the load was made for (its search text included).</param>
     /// <param name="version">The history version when the load started (see <see cref="IsListCurrent"/>).</param>
-    private void MarkLoaded(string search, CancellationTokenSource cancellation, ViewKey view, int version)
+    private void MarkLoaded(CancellationTokenSource cancellation, ViewKey view, int version)
     {
         if (!cancellation.IsCancellationRequested)
         {
-            loadedSearchText = search;
             loadedState = (view, version);
         }
+    }
+
+    /// <summary>
+    /// Tells the list's subscribers that <see cref="ReloadAsync"/> replaced the list (<see cref="Reloaded"/>), after recording
+    /// that it shows the search text the latest load searched — so a subscriber already knows what the list shows
+    /// (<see cref="ShownSearchText"/>, <see cref="IsSearchPending"/>): the panel replays the arrow keys pressed while that
+    /// search waited (CLAUDE.md §2.76).
+    /// </summary>
+    /// <remarks>
+    /// Only the latest load calls this: every caller checks right before that no newer load cancelled it, with no await in
+    /// between, so <see cref="searchingText"/> is still that load's text (the UI thread runs nothing else meanwhile).
+    /// </remarks>
+    private void RaiseReloaded()
+    {
+        loadedSearchText = searchingText;
+        Reloaded?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -818,9 +1042,11 @@ public sealed partial class FlyoutViewModel : ObservableObject
         var wanted = new List<ClipItemViewModel>(entries.Count);
         foreach (var entry in entries)
         {
-            if (reusable.Remove(entry.Id, out var card))
+            // Same entry, maybe newer data (used again, pinned, regrouped); Update also recomputes the relative time. Not when
+            // its kind changed (an edit saved in place turned a text into a link): its glyph, label and font are bound once,
+            // so it gets a new card.
+            if (reusable.Remove(entry.Id, out var card) && card.Kind == entry.Kind)
             {
-                // Same entry, maybe newer data (used again, pinned, regrouped); Update also recomputes the relative time.
                 card.Update(entry);
                 wanted.Add(card);
             }
@@ -858,7 +1084,11 @@ public sealed partial class FlyoutViewModel : ObservableObject
     /// <exception cref="ArgumentException"><paramref name="cards"/> holds the same instance twice, or a <see langword="null"/>.</exception>
     private void ReplaceItems(IReadOnlyList<ClipItemViewModel> cards) => CollectionPatch.Apply(Items, cards);
 
-    /// <summary>Reloads when the search text changes (debounced).</summary>
+    /// <summary>
+    /// Reloads when the search text changes, once it stayed unchanged for <see cref="SearchDelay.AfterTyping"/> (0.4 s; every
+    /// change starts the wait again, CLAUDE.md §2.76). Changes made with the reload suppressed (a reset for a summon,
+    /// <see cref="ClearSearch"/>) are their caller's to load.
+    /// </summary>
     /// <param name="value">New text.</param>
     partial void OnSearchTextChanged(string value)
     {
@@ -929,12 +1159,60 @@ public sealed partial class FlyoutViewModel : ObservableObject
     /// <param name="value">New state.</param>
     partial void OnWholeWordChanged(bool value) => OnSearchOptionChanged();
 
-    /// <summary>The ".*" toggle changed (click, Alt+E).</summary>
+    /// <summary>The ".*" toggle changed (click, Alt+E): turned on, it turns FUZZ off first (they exclude each other).</summary>
     /// <param name="value">New state.</param>
-    partial void OnUseRegexChanged(bool value) => OnSearchOptionChanged();
+    partial void OnUseRegexChanged(bool value)
+    {
+        if (value && Fuzzy)
+        {
+            // Silently: the one save and reload below cover both toggles.
+            ChangeQuietly(() => FuzzyState = false);
+        }
+
+        OnSearchOptionChanged();
+    }
+
+    /// <summary>The "FUZZ" toggle changed (click, Alt+F): turned on, it turns ".*" off first (they exclude each other).</summary>
+    /// <param name="value">New state.</param>
+    partial void OnFuzzyStateChanged(bool? value)
+    {
+        if (value != false && UseRegex)
+        {
+            ChangeQuietly(() => UseRegex = false);
+        }
+
+        OnSearchOptionChanged();
+    }
+
+    /// <summary>FUZZ's next state, as a click on it gives it: off → FUZZ → ↑ → off (Alt+F, CLAUDE.md §2.78).</summary>
+    public void CycleFuzzy() => FuzzyState = FuzzyState switch
+    {
+        false => true,
+        true => null,
+        null => false,
+    };
 
     /// <summary>
-    /// A search toggle changed: remember all three, and re-run the search at once (no debounce: a click is one
+    /// Changes a toggle without its own save and reload (<see cref="OnSearchOptionChanged"/> returns at once while
+    /// <see cref="suppressReload"/> is set): for the toggle the other one turns off, whose change is saved and searched with it.
+    /// </summary>
+    /// <param name="change">The change.</param>
+    private void ChangeQuietly(Action change)
+    {
+        bool wasSuppressed = suppressReload;
+        suppressReload = true;
+        try
+        {
+            change();
+        }
+        finally
+        {
+            suppressReload = wasSuppressed;
+        }
+    }
+
+    /// <summary>
+    /// A search toggle changed: remember all four, and re-run the search at once (no debounce: a click is one
     /// deliberate change, not a burst of keystrokes).
     /// </summary>
     /// <remarks>
@@ -951,7 +1229,14 @@ public sealed partial class FlyoutViewModel : ObservableObject
 
         try
         {
-            controller.Settings.Update(s => s with { SearchMatchCase = MatchCase, SearchWholeWord = WholeWord, SearchUseRegex = UseRegex });
+            controller.Settings.Update(s => s with
+            {
+                SearchMatchCase = MatchCase,
+                SearchWholeWord = WholeWord,
+                SearchUseRegex = UseRegex,
+                SearchFuzzy = Fuzzy,
+                SearchFuzzyBlend = FuzzyBlend,
+            });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -965,16 +1250,45 @@ public sealed partial class FlyoutViewModel : ObservableObject
         }
     }
 
-    /// <summary>Sets the three toggles from settings without saving them back or reloading.</summary>
+    /// <summary>
+    /// Sets the four toggles from settings without saving them back or reloading. A file with both FUZZ and ".*" on (edited by
+    /// hand: the panel never saves both) shows FUZZ on and ".*" off, as <see cref="Core.Settings.AppSettings.SearchFuzzy"/> says.
+    /// </summary>
     private void ApplySavedSearchOptions()
     {
         var settings = controller.Settings.Current;
-        bool wasSuppressed = suppressReload;
-        suppressReload = true;
-        MatchCase = settings.SearchMatchCase;
-        WholeWord = settings.SearchWholeWord;
-        UseRegex = settings.SearchUseRegex;
-        suppressReload = wasSuppressed;
+        ChangeQuietly(() =>
+        {
+            MatchCase = settings.SearchMatchCase;
+            WholeWord = settings.SearchWholeWord;
+            UseRegex = settings.SearchUseRegex && !settings.SearchFuzzy;
+            FuzzyState = !settings.SearchFuzzy ? false : settings.SearchFuzzyBlend ? null : true;
+        });
+    }
+
+    /// <summary>
+    /// The search as typed in the PC's other keyboard layouts, for FUZZ's "wrong keyboard layout" level
+    /// (<see cref="ClipQuery.SearchAlternates"/>; <see cref="KeyboardLayouts.SearchAlternates"/>): read once per search text,
+    /// and only while FUZZ is on.
+    /// </summary>
+    /// <param name="text">The search text.</param>
+    /// <returns>The readings (often none), or <see langword="null"/> while FUZZ is off.</returns>
+    private IReadOnlyList<string>? SearchAlternatesFor(string text)
+    {
+        if (!Fuzzy)
+        {
+            return null;
+        }
+
+        if (!string.Equals(searchAlternatesText, text, StringComparison.Ordinal))
+        {
+            // A few user32 calls per character and pair of layouts (none with one layout); never throws (an unreadable
+            // layout means no readings, and the rest of FUZZ still works).
+            searchAlternates = KeyboardLayouts.SearchAlternates(text);
+            searchAlternatesText = text;
+        }
+
+        return searchAlternates;
     }
 
     /// <summary>
@@ -1081,6 +1395,8 @@ public sealed partial class FlyoutViewModel : ObservableObject
     {
         SearchText = SearchText,
         SearchOptions = CurrentSearchOptions,
+        SearchAlternates = SearchAlternatesFor(SearchText),
+        RankedAt = rankedAt,
         Filter = Filter,
         Offset = offset,
         Limit = PageSize,
@@ -1102,6 +1418,11 @@ public sealed partial class FlyoutViewModel : ObservableObject
     private string DescribeSearch()
     {
         var qualifiers = new List<string>(3);
+        if (Fuzzy)
+        {
+            qualifiers.Add(UiText.Translate("fuzzy"));
+        }
+
         if (UseRegex)
         {
             qualifiers.Add(UiText.Translate("regular expression"));
@@ -1112,7 +1433,8 @@ public sealed partial class FlyoutViewModel : ObservableObject
             qualifiers.Add(UseRegex ? UiText.Translate("whole words only") : UiText.Translate("whole words"));
         }
 
-        if (MatchCase)
+        // FUZZ folds case: "Aa" changes nothing then, so it is not named (it is grayed out meanwhile).
+        if (MatchCase && !Fuzzy)
         {
             qualifiers.Add(UiText.Translate("match case"));
         }
@@ -1148,7 +1470,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
 
         // Both callers are pattern problems (only a regular expression can fail to parse or time out).
         HasPatternError = true;
-        Reloaded?.Invoke(this, EventArgs.Empty);
+        RaiseReloaded();
         _ = UpdateStatusAsync();
     }
 

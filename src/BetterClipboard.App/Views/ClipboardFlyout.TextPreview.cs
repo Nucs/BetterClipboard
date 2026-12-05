@@ -2,6 +2,7 @@ using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Model;
+using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.TextView;
 using BetterClipboard.Windows.Input;
 using Microsoft.UI;
@@ -111,19 +112,13 @@ public sealed partial class ClipboardFlyout
     /// <summary>Segoe Fluent Icons RedEye (E7B3, checked by rendering): View, here and on the image cards.</summary>
     private const string ViewGlyph = "\uE7B3";
 
-    /// <summary>The code font, worked out once: Cascadia Mono where Windows has it (Windows 11), else Consolas.</summary>
-    private static readonly Lazy<string> CodeFontName = new(() =>
-    {
-        var fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-        var userFonts = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Windows", "Fonts");
-        return File.Exists(Path.Combine(fonts, "CascadiaMono.ttf")) || File.Exists(Path.Combine(userFonts, "CascadiaMono.ttf")) ? "Cascadia Mono" : "Consolas";
-    });
-
     /// <summary>
-    /// The code font's advance per em as drawn here (<see cref="MeasureCodeAdvance"/>), for a table's tab stops and its fit
-    /// (<see cref="TextViewStyle.CodeAdvanceEm"/>); 0 when it could not be measured. Measured on first use, on the UI thread.
+    /// Each font's advance per em as drawn here (<see cref="MeasureCodeAdvance"/>), by family name, for a table's tab stops
+    /// and its fit (<see cref="TextViewStyle.CodeAdvanceEm"/>); 0 for a font that could not be measured. Measured the first
+    /// time a font is drawn in, on the UI thread, and kept for the process: a font's advance does not change, and the fonts
+    /// copied text is drawn in are a handful (Settings › Panel › Text font, CLAUDE.md §2.79).
     /// </summary>
-    private static readonly Lazy<double> CodeAdvanceEm = new(MeasureCodeAdvance);
+    private static readonly Dictionary<string, double> CodeAdvances = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The card whose text the mouse rests on (drives the peek), or <see langword="null"/>.</summary>
     private ClipItemViewModel? textHoverCard;
@@ -178,14 +173,36 @@ public sealed partial class ClipboardFlyout
     private (string Key, string Text)? textCache;
 
     /// <summary>
-    /// A text prepared for showing: the source, its view, the page shown and that page's RTF (<see langword="null"/> to load
-    /// it as plain text).
+    /// A text prepared for showing: the source, its view, the page shown, that page's RTF (<see langword="null"/> to load
+    /// it as plain text), and the fonts and sizes it was prepared with, which the surface must show it with too.
     /// </summary>
     /// <param name="Source">The prepared text.</param>
     /// <param name="View">The view shown.</param>
     /// <param name="Page">The page of the view shown.</param>
     /// <param name="Rtf">The page's RTF, or <see langword="null"/> for the plain load.</param>
-    private sealed record PreparedText(TextViewSource Source, TextViewRendering View, TextViewPage Page, string? Rtf);
+    /// <param name="Style">The fonts and sizes chosen for this view (<see cref="TextStyleChoice.For"/>): the plain load's font, and the RTF's.</param>
+    private sealed record PreparedText(TextViewSource Source, TextViewRendering View, TextViewPage Page, string? Rtf, TextViewStyle Style);
+
+    /// <summary>
+    /// The sizes a text is drawn at, and the fonts it is drawn in once its view is known (CLAUDE.md §2.79): which fonts a view
+    /// takes depends on what it shows (<see cref="TextFonts.ForView"/>), and the view is made on the thread pool, where no font
+    /// can be measured. So every font the choice may pick is measured beforehand, on the UI thread.
+    /// </summary>
+    /// <param name="Sized">The sizes and the text width (<see cref="CurrentTextStyle"/>); its fonts are replaced.</param>
+    /// <param name="Fonts">The fonts in use (<see cref="AppController.CopiedTextFonts"/>).</param>
+    /// <param name="Peek">Whether the text is drawn in the hover peek rather than the text viewer.</param>
+    /// <param name="Advances">The advance per em of every font the choice may pick as the code font (<see cref="CodeAdvances"/>).</param>
+    private sealed record TextStyleChoice(TextViewStyle Sized, TextFontSet Fonts, bool Peek, IReadOnlyDictionary<string, double> Advances)
+    {
+        /// <summary>The fonts and sizes a view is drawn with. Thread-safe: it reads only what it holds.</summary>
+        /// <param name="view">The view about to be drawn.</param>
+        /// <returns>The style: <see cref="Sized"/> with the view's prose font, code font and that font's advance.</returns>
+        public TextViewStyle For(TextViewRendering view)
+        {
+            var (prose, code) = TextFonts.ForView(Fonts, view, Peek);
+            return Sized with { ProseFont = prose, CodeFont = code, CodeAdvanceEm = Advances.TryGetValue(code, out double em) ? em : 0 };
+        }
+    }
 
     /// <summary>Everything the open viewer holds: its card, its choices, what it shows, and its controls.</summary>
     private sealed class TextViewerState
@@ -273,6 +290,24 @@ public sealed partial class ClipboardFlyout
 
         /// <summary>The next page.</summary>
         public required Button NextPageButton { get; init; }
+
+        /// <summary>
+        /// The document's layout (header, toolbar, text, status in its four rows): the editor puts its own toolbar into the
+        /// toolbar's row (ClipboardFlyout.Edit.cs).
+        /// </summary>
+        public required Grid Layout { get; init; }
+
+        /// <summary>The viewer's toolbar, hidden while the editor shows.</summary>
+        public required FrameworkElement Toolbar { get; init; }
+
+        /// <summary>The viewer's Edit button (F2), shown only for a card the editor can open.</summary>
+        public required Button EditButton { get; init; }
+
+        /// <summary>
+        /// The editor, while this viewer shows the card's text for editing (Edit, F2; ClipboardFlyout.Edit.cs), else
+        /// <see langword="null"/>. One way only: the editor never goes back to viewing, it closes.
+        /// </summary>
+        public EditSession? Edit { get; set; }
     }
 
     /// <summary>
@@ -282,6 +317,21 @@ public sealed partial class ClipboardFlyout
     /// the number when the panel was made.
     /// </summary>
     public void ApplyCardLines() => ViewModel.ApplyLinesPerCard(controller.Settings.Current.LinesPerCard);
+
+    /// <summary>
+    /// Draws the cards' titles bold or not as Settings › Panel › Card titles says (CLAUDE.md §2.73), also while the panel
+    /// shows: called after every settings change; nothing changes for a card already drawn that way.
+    /// </summary>
+    public void ApplyCardTitles() => ViewModel.ApplyCardTitles(controller.Settings.Current.BoldCardTitles);
+
+    /// <summary>
+    /// Draws the cards' text in the cards' font (<see cref="AppController.CopiedTextFonts"/>, Settings › Panel › Text font,
+    /// CLAUDE.md §2.79), also while the panel shows. Called by the controller when the fonts in use changed (a settings
+    /// change, a font installed or removed). The text viewer, the peek and the editor need no call: they read the fonts each
+    /// time they draw a text. None of them is open while Settings has the keyboard (going to another window closes them,
+    /// §2.56); one open while a font is removed from Windows keeps its text as drawn until it draws again.
+    /// </summary>
+    public void ApplyTextFonts() => ViewModel.ApplyTextFonts(controller.CopiedTextFonts);
 
     /// <summary>
     /// The card's text block (its <c>MaxLines</c> is the card's line count) trimmed or stopped trimming its text: the card's
@@ -310,9 +360,15 @@ public sealed partial class ClipboardFlyout
     /// <summary>The mouse rests on a card's text: when the card is cut off, start reading its text and the peek's countdown.</summary>
     /// <param name="sender">The card's text area.</param>
     /// <param name="e">Pointer data.</param>
+    /// <remarks>
+    /// Nothing while Settings › Panel › Peek on hover › <i>Long texts</i> is off (ClipboardFlyout.HoverPeek.cs): no countdown,
+    /// and no text read ahead for a peek that cannot open (the eye and F3 read it when the viewer opens). The text area keeps
+    /// its whole width, the eye included (the owner's "keep the text area", 2026-12-04).
+    /// </remarks>
     private void TextCard_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
-        if (CardOf(sender) is not { CanViewText: true, IsCutOff: true } card || e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
+        if (CardOf(sender) is not { CanViewText: true, IsCutOff: true } card || e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse ||
+            !PeekOn(HoverPeekKind.Text))
         {
             return;
         }
@@ -362,6 +418,7 @@ public sealed partial class ClipboardFlyout
         if (textPeekPopup is null)
         {
             textHoverTimer?.Stop();
+            StopShiftWait(HoverPeekKind.Text);
             textHoverCard = null;
             textHoverElement = null;
         }
@@ -455,8 +512,8 @@ public sealed partial class ClipboardFlyout
                 try
                 {
                     var palette = CurrentTextPalette();
-                    var style = CurrentTextStyle(1);
                     var sample = TextViewRendering.Create(TextViewSource.Create("BetterClipboard"), TextLanguage.PlainText, formatted: true);
+                    var style = ChooseTextStyle(CurrentTextStyle(1), peek: true).For(sample);
                     presenter.Show(sample, sample.Pages[0], sample.ToRtf(sample.Pages[0], palette, style), style, palette, wrap: true, lineNumbers: false);
                     presenter.Clear();
                 }
@@ -488,10 +545,14 @@ public sealed partial class ClipboardFlyout
     /// <param name="element">The element.</param>
     private static void DetachFromParent(FrameworkElement element) => (element.Parent as Panel)?.Children.Remove(element);
 
-    /// <summary>Makes a text surface in the code font, with the theme's tertiary color for line numbers.</summary>
+    /// <summary>
+    /// Makes a text surface, with the theme's tertiary color for line numbers. The numbers are drawn in the default font
+    /// (Cascadia Mono, else Consolas), never a picked one: their gutter is sized for its digits, and a symbol font picked
+    /// for the text would draw them as pictures.
+    /// </summary>
     /// <returns>The surface.</returns>
-    private static TextPreviewPresenter CreateTextPresenter() =>
-        new(new FontFamily(CodeFontName.Value), OverlayStyle("OverlayTertiaryTextStyle"));
+    private TextPreviewPresenter CreateTextPresenter() =>
+        new(new FontFamily(controller.CopiedTextFonts.DefaultFamily), OverlayStyle("OverlayTertiaryTextStyle"));
 
     /// <summary>
     /// One of App.xaml's overlay styles. Overlays take their colors from these, never from a brush looked up here: a
@@ -507,62 +568,111 @@ public sealed partial class ClipboardFlyout
     /// <returns>The palette.</returns>
     private SyntaxPalette CurrentTextPalette() => Root.ActualTheme == ElementTheme.Light ? SyntaxPalette.Light : SyntaxPalette.Dark;
 
-    /// <summary>The fonts and sizes at a text size, and the width a document's tables are fitted into.</summary>
+    /// <summary>
+    /// The sizes at a text size, and the width a document's tables are fitted into. Its fonts are the default's: a text's
+    /// own come from <see cref="ChooseTextStyle"/> once its view is known; a caller that needs only a size reads it here.
+    /// </summary>
     /// <param name="textSize">The size factor (1 = 100 %).</param>
     /// <param name="textWidth">
     /// The width the text is laid out in, in DIPs (<see cref="TextWidthIn"/>), or 0 when lines do not wrap: tables then keep
     /// their columns' natural widths (<see cref="TextViewStyle.TextWidth"/>).
     /// </param>
     /// <returns>The style.</returns>
-    private static TextViewStyle CurrentTextStyle(double textSize, double textWidth = 0) =>
-        TextViewStyle.Default(CodeFontName.Value).Scaled(textSize) with { TextWidth = textWidth, CodeAdvanceEm = CodeAdvanceEm.Value };
+    private TextViewStyle CurrentTextStyle(double textSize, double textWidth = 0) =>
+        TextViewStyle.Default(controller.CopiedTextFonts.DefaultFamily).Scaled(textSize) with { TextWidth = textWidth };
 
     /// <summary>
-    /// Measures the code font's advance per em: a line of 200 digits at 100 DIPs laid out by XAML's own text stack, which
-    /// RichEdit draws with too. Windows' text size is left out (the block does not scale), as the text width divides by it.
+    /// The choice of fonts for a text about to be prepared (UI thread): the fonts in use now, and the advance of every font the
+    /// view may be drawn in as code, measured here first if it never was (<see cref="CodeAdvanceOf"/>).
     /// </summary>
-    /// <returns>The advance, or 0 when the measure failed or is not believable (outside 0.3–1.0 em).</returns>
-    /// <remarks>
-    /// Measured, not taken from a table of fonts: the font is whichever Windows has (Cascadia Mono, else Consolas), and a
-    /// font of another version or a substitute keeps its own advance. Logged once, without content.
-    /// </remarks>
-    private static double MeasureCodeAdvance()
+    /// <param name="sized">The sizes and the text width (<see cref="CurrentTextStyle"/>).</param>
+    /// <param name="peek">Whether the text is drawn in the hover peek (all of it in the peek's font).</param>
+    /// <returns>The choice, to hand to <see cref="PrepareTextAsync"/> or <see cref="PreparePageAsync"/>.</returns>
+    private TextStyleChoice ChooseTextStyle(TextViewStyle sized, bool peek)
     {
-        const int Count = 200;
+        var fonts = controller.CopiedTextFonts;
+        var advances = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+
+        // The code font of every view the text may take: code and tables in the Formatted view, all of the As copied view;
+        // or the peek's one font.
+        foreach (var family in peek ? new[] { fonts.Peek } : new[] { fonts.Code, fonts.AsCopied })
+        {
+            advances[family] = CodeAdvanceOf(family);
+        }
+
+        return new TextStyleChoice(sized, fonts, peek, advances);
+    }
+
+    /// <summary>A font's advance per em (<see cref="CodeAdvances"/>), measured now if it never was. UI thread only.</summary>
+    /// <param name="family">The font family.</param>
+    /// <returns>The advance, or 0 when it could not be measured (tables are then laid out at 0.6 em).</returns>
+    private static double CodeAdvanceOf(string family)
+    {
+        if (!CodeAdvances.TryGetValue(family, out double em))
+        {
+            em = MeasureCodeAdvance(family);
+            CodeAdvances[family] = em;
+        }
+
+        return em;
+    }
+
+    /// <summary>
+    /// Measures a font's advance per em: a line of every letter and digit, 50 times over, at 100 DIPs, laid out by XAML's
+    /// own text stack, which RichEdit draws with too. Windows' text size is left out (the block does not scale), as the text
+    /// width divides by it.
+    /// </summary>
+    /// <param name="family">The font family.</param>
+    /// <returns>The advance, or 0 when the measure failed or is not believable (outside 0.2–1.5 em).</returns>
+    /// <remarks>
+    /// Measured, not taken from a table of fonts: the font is whichever the user picked or Windows has (Cascadia Mono, else
+    /// Consolas), and a font of another version or a substitute keeps its own advance. Letters as well as digits: in a
+    /// monospace font every character is as wide as a digit, so its answer is the one 200 digits gave until 2026-12-05; in a
+    /// proportional one (picked for code since then) the average of the alphabet, capitals included, errs on the wide side
+    /// of running text, so a table's cells overflow their columns less often. Logged once per font, without content.
+    /// </remarks>
+    private static double MeasureCodeAdvance(string family)
+    {
+        const string Sample = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        const int Repeats = 50;
         const double Size = 100;
         try
         {
             var block = new TextBlock
             {
-                FontFamily = new FontFamily(CodeFontName.Value),
+                FontFamily = new FontFamily(family),
                 FontSize = Size,
-                Text = new string('0', Count),
+                Text = string.Concat(Enumerable.Repeat(Sample, Repeats)),
                 TextWrapping = TextWrapping.NoWrap,
                 IsTextScaleFactorEnabled = false,
             };
             block.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            double em = block.DesiredSize.Width / (Count * Size);
-            if (double.IsFinite(em) && em is > 0.3 and < 1.0)
+            double em = block.DesiredSize.Width / (Sample.Length * Repeats * Size);
+            if (double.IsFinite(em) && em is > 0.2 and < 1.5)
             {
-                AppLog.Info($"Text viewer: {CodeFontName.Value} advances {em.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture)} em a character.");
+                AppLog.Info($"Text viewer: {family} advances {em.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture)} em a character.");
                 return em;
             }
 
-            AppLog.Warn($"Text viewer: measuring {CodeFontName.Value} gave {em.ToString(System.Globalization.CultureInfo.InvariantCulture)} em a character; tables are laid out at 0.6.");
+            AppLog.Warn($"Text viewer: measuring {family} gave {em.ToString(System.Globalization.CultureInfo.InvariantCulture)} em a character; tables are laid out at 0.6.");
         }
         catch (Exception ex)
         {
             // Tables are then laid out at 0.6 em, a little wide: they fit, with some extra room between columns.
-            AppLog.Warn($"Measuring the text viewer's code font failed: {ex.Message}");
+            AppLog.Warn($"Measuring the text viewer's font {family} failed: {ex.Message}");
         }
 
         return 0;
     }
 
-    /// <summary>The viewer's fonts and sizes at its text size, with its text width while lines wrap and none while they do not.</summary>
+    /// <summary>
+    /// The viewer's sizes at its text size, with its text width while lines wrap and none while they do not, and the fonts
+    /// its views are drawn in (<see cref="ChooseTextStyle"/>).
+    /// </summary>
     /// <param name="state">The viewer.</param>
-    /// <returns>The style.</returns>
-    private static TextViewStyle ViewerTextStyle(TextViewerState state) => CurrentTextStyle(state.TextSize, state.Wrap ? state.TextWidth : 0);
+    /// <returns>The choice.</returns>
+    private TextStyleChoice ViewerTextStyle(TextViewerState state) =>
+        ChooseTextStyle(CurrentTextStyle(state.TextSize, state.Wrap ? state.TextWidth : 0), peek: false);
 
     /// <summary>The peek frame's width on a monitor: <see cref="TextPeekMaxFraction"/> of its work area, at most <see cref="TextPeekMaxWidthDip"/>.</summary>
     /// <param name="workAreaWidth">The width of the monitor's work area, in DIPs.</param>
@@ -614,7 +724,8 @@ public sealed partial class ClipboardFlyout
     /// <summary>Restarts the peek's rest timer (it opens the peek once the mouse has rested long enough).</summary>
     /// <param name="replayed">
     /// Whether the pointer event behind the call was one of WinUI's replays (<see cref="PointerRoutedEventArgs.IsGenerated"/>):
-    /// such an event may start a countdown, never restart one that runs.
+    /// such an event may start a countdown, never restart one that runs or end a wait for Shift. Nor may a real event while
+    /// the cursor is still where the rest started (<see cref="HoverPeek.StartsNewRest"/>).
     /// </param>
     /// <remarks>
     /// <para>
@@ -625,6 +736,14 @@ public sealed partial class ClipboardFlyout
     /// <para>
     /// A replay is not a move: while Settings was open, WinUI replayed the pointer to the card every half second, and each
     /// replay restarting the 450-ms countdown left it a race of a few dozen milliseconds to end in (ClipboardFlyout.Leaving.cs).
+    /// Nor does a replay end a rest that waits for Shift: restarted, the wait would lose a tap of Shift made during the new
+    /// countdown. A real move does end it (the mouse moved, so Shift is asked about again at the end of the new rest), and the
+    /// delay is read at every start, so Settings' slider applies from the next rest (ClipboardFlyout.HoverPeek.cs).
+    /// </para>
+    /// <para>
+    /// Nor is an event that WinUI does not mark as a replay a move while the cursor is still where the rest started: in the
+    /// live check of 2026-12-04 one came about a second into a rest with the mouse lying still, and this peek opened 266 ms
+    /// late (CLAUDE.md §2.77).
     /// </para>
     /// </remarks>
     private void RestartTextHoverTimer(bool replayed)
@@ -635,44 +754,56 @@ public sealed partial class ClipboardFlyout
         }
 
         textHoverTimer ??= CreateTextHoverTimer();
-        if (replayed && textHoverTimer.IsEnabled)
+        bool pending = textHoverTimer.IsEnabled || WaitsForShift(HoverPeekKind.Text);
+        if (!HoverPeek.StartsNewRest(pending, replayed, CursorStillAt(textRestSpot)))
         {
             return;
         }
 
+        // The spot this rest starts at: an event there later is no move.
+        textRestSpot = ScreenPointer.Cursor();
+        StopShiftWait(HoverPeekKind.Text);
         textHoverTimer.Stop();
+        textHoverTimer.Interval = PeekDelay(HoverPeekKind.Text);
         textHoverTimer.Start();
     }
 
-    /// <summary>Creates the one-shot rest timer of the text peek (the image peek's delay).</summary>
+    /// <summary>
+    /// Creates the one-shot rest timer of the text peek, with the long texts' own delay (2 s by default, the slider next to
+    /// <i>Long texts</i>; until 2026-12-05 the picture's): it ends the rest, and the peek opens then or waits for Shift
+    /// (<see cref="PeekRested"/>, ClipboardFlyout.HoverPeek.cs).
+    /// </summary>
     /// <returns>The timer.</returns>
     private DispatcherTimer CreateTextHoverTimer()
     {
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(HoverPeekDelayMs) };
+        var timer = new DispatcherTimer { Interval = PeekDelay(HoverPeekKind.Text) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            _ = ShowTextPeekAsync();
+            PeekRested(HoverPeekKind.Text);
         };
         return timer;
     }
 
     /// <summary>
     /// Whether a text peek may open now: the panel is up, nothing else is open over it (a menu, an overlay), nothing is being
-    /// dragged, the mouse rests on a cut-off card, and the panel does not stand beside Start or Search
-    /// (<see cref="besideSurface"/>: the peek is centered on the panel and up to 900 DIPs wide, so Start would hide part of it).
+    /// dragged, the mouse rests on a cut-off card, the panel does not stand beside Start or Search
+    /// (<see cref="besideSurface"/>: the peek is centered on the panel and up to 900 DIPs wide, so Start would hide part of it),
+    /// and Settings › Panel › Peek on hover › <i>Long texts</i> is on (<see cref="PeekOn"/>).
     /// </summary>
     /// <returns><see langword="true"/> when it may.</returns>
     private bool CanShowTextPeek() =>
         IsOpen && !besideSurface && textPeekPopup is null && textViewer is null && peekPopup is null && viewerPopup is null &&
-        drag is null && draggedClipIds is null && openPopups == 0 && textHoverCard is { IsCutOff: true };
+        drag is null && draggedClipIds is null && openPopups == 0 && textHoverCard is { IsCutOff: true } &&
+        PeekOn(HoverPeekKind.Text);
 
     /// <summary>
     /// Forgets the card the mouse rested on once its countdown ended with the mouse elsewhere: no peek of it opens until
-    /// the mouse comes back over a card, whose "pointer entered" starts a countdown again.
+    /// the mouse comes back over a card, whose "pointer entered" starts a countdown again. A wait for Shift ends with it.
     /// </summary>
     private void ForgetTextHover()
     {
+        StopShiftWait(HoverPeekKind.Text);
         textHoverCard = null;
         textHoverElement = null;
     }
@@ -735,12 +866,12 @@ public sealed partial class ClipboardFlyout
     /// <param name="language">The language to show it as, or <see langword="null"/> for the detected one.</param>
     /// <param name="formatted">Formatted rather than as copied.</param>
     /// <param name="palette">The theme's colors.</param>
-    /// <param name="style">Fonts and sizes.</param>
+    /// <param name="style">The sizes, and the fonts each kind of view is drawn in (<see cref="ChooseTextStyle"/>).</param>
     /// <param name="position">A position in the view's text whose page is prepared (0: the first page).</param>
     /// <param name="token">Cancels the work.</param>
     /// <returns>The prepared text.</returns>
     /// <exception cref="OperationCanceledException">The work was cancelled.</exception>
-    private static Task<PreparedText> PrepareTextAsync(string text, int maxChars, TextViewSource? source, TextLanguage? language, bool formatted, SyntaxPalette palette, TextViewStyle style, int position, CancellationToken token) =>
+    private static Task<PreparedText> PrepareTextAsync(string text, int maxChars, TextViewSource? source, TextLanguage? language, bool formatted, SyntaxPalette palette, TextStyleChoice style, int position, CancellationToken token) =>
         Task.Run(
             () =>
             {
@@ -755,11 +886,11 @@ public sealed partial class ClipboardFlyout
     /// <param name="view">Its view.</param>
     /// <param name="pageIndex">The page's index in <see cref="TextViewRendering.Pages"/>.</param>
     /// <param name="palette">The theme's colors.</param>
-    /// <param name="style">Fonts and sizes.</param>
+    /// <param name="style">The sizes, and the fonts each kind of view is drawn in (<see cref="ChooseTextStyle"/>).</param>
     /// <param name="token">Cancels the work.</param>
     /// <returns>The prepared page.</returns>
     /// <exception cref="OperationCanceledException">The work was cancelled.</exception>
-    private static Task<PreparedText> PreparePageAsync(TextViewSource source, TextViewRendering view, int pageIndex, SyntaxPalette palette, TextViewStyle style, CancellationToken token) =>
+    private static Task<PreparedText> PreparePageAsync(TextViewSource source, TextViewRendering view, int pageIndex, SyntaxPalette palette, TextStyleChoice style, CancellationToken token) =>
         Task.Run(() => PreparePage(source, view, pageIndex, palette, style, token), token);
 
     /// <summary>The RTF of one page, or none for a page of a code document without colors (its plain load is faster).</summary>
@@ -767,15 +898,16 @@ public sealed partial class ClipboardFlyout
     /// <param name="view">Its view.</param>
     /// <param name="pageIndex">The page's index (clamped to the view's pages).</param>
     /// <param name="palette">The theme's colors.</param>
-    /// <param name="style">Fonts and sizes.</param>
+    /// <param name="choice">The sizes, and the fonts each kind of view is drawn in: this view's are chosen here.</param>
     /// <param name="token">Cancels the work.</param>
     /// <returns>The prepared page.</returns>
     /// <exception cref="OperationCanceledException">The work was cancelled.</exception>
-    private static PreparedText PreparePage(TextViewSource source, TextViewRendering view, int pageIndex, SyntaxPalette palette, TextViewStyle style, CancellationToken token)
+    private static PreparedText PreparePage(TextViewSource source, TextViewRendering view, int pageIndex, SyntaxPalette palette, TextStyleChoice choice, CancellationToken token)
     {
         var page = view.Pages[Math.Clamp(pageIndex, 0, view.Pages.Count - 1)];
         bool plainLoad = !view.IsDocument && view.PageTokens(page).Count == 0;
-        return new PreparedText(source, view, page, plainLoad ? null : view.ToRtf(page, palette, style, token));
+        var style = choice.For(view);
+        return new PreparedText(source, view, page, plainLoad ? null : view.ToRtf(page, palette, style, token), style);
     }
 
     /// <summary>The name of a language for people: the product's own name, or "Plain text" in the interface language.</summary>
@@ -925,7 +1057,7 @@ public sealed partial class ClipboardFlyout
 
             // The tables are fitted into the frame the peek will open in (its width depends only on the monitor).
             double textWidth = settings.TextViewerWrap ? TextWidthIn(TextPeekWidth(MonitorOverlayGeometry().Width), TextPeekPadding) : 0;
-            var style = CurrentTextStyle(settings.TextViewerTextSize, textWidth);
+            var style = ChooseTextStyle(CurrentTextStyle(settings.TextViewerTextSize, textWidth), peek: true);
             var prepared = await PrepareTextAsync(text, PeekMaxChars, null, null, formatted: true, palette, style, position: 0, load.Token).ConfigureAwait(true);
 
             // The mouse may have moved to another card, or the panel gone, while the text was prepared.
@@ -942,7 +1074,7 @@ public sealed partial class ClipboardFlyout
                 return;
             }
 
-            ShowTextPeekPopup(card, prepared, style, palette, settings.TextViewerWrap, settings.TextViewerLineNumbers);
+            ShowTextPeekPopup(card, prepared, palette, settings.TextViewerWrap, settings.TextViewerLineNumbers);
         }
         catch (OperationCanceledException)
         {
@@ -957,12 +1089,11 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>Builds and opens the peek around a prepared text, centered on the panel.</summary>
     /// <param name="card">The card.</param>
-    /// <param name="prepared">Its prepared text.</param>
-    /// <param name="style">Fonts and sizes.</param>
+    /// <param name="prepared">Its prepared text, with the fonts and sizes it is shown with.</param>
     /// <param name="palette">The theme's colors.</param>
     /// <param name="wrap">Whether long lines wrap.</param>
     /// <param name="lineNumbers">Whether code gets line numbers.</param>
-    private void ShowTextPeekPopup(ClipItemViewModel card, PreparedText prepared, TextViewStyle style, SyntaxPalette palette, bool wrap, bool lineNumbers)
+    private void ShowTextPeekPopup(ClipItemViewModel card, PreparedText prepared, SyntaxPalette palette, bool wrap, bool lineNumbers)
     {
         var geometry = MonitorOverlayGeometry();
         var presenter = textPeekPresenter ??= CreateTextPresenter();
@@ -1073,7 +1204,7 @@ public sealed partial class ClipboardFlyout
         textPeekAnchor = ScreenPointer.Cursor();
         openPopups++;
         popup.IsOpen = true;
-        presenter.Show(prepared.View, prepared.Page, prepared.Rtf, style, palette, wrap, lineNumbers);
+        presenter.Show(prepared.View, prepared.Page, prepared.Rtf, prepared.Style, palette, wrap, lineNumbers);
     }
 
     /// <summary>
@@ -1314,10 +1445,15 @@ public sealed partial class ClipboardFlyout
         return ((dx * dx) + (dy * dy)) > (long)TextPeekMoveThresholdPx * TextPeekMoveThresholdPx;
     }
 
-    /// <summary>Closes the text peek, if any (safe to call when none is open).</summary>
+    /// <summary>
+    /// Closes the text peek, if any (safe to call when none is open), and ends a rest that waits for Shift, of either peek
+    /// (ClipboardFlyout.HoverPeek.cs): this runs at every key the panel takes (through <see cref="HidePeek"/>), at a summon and
+    /// when the panel goes away — each a sign the user is doing something else than peeking.
+    /// </summary>
     private void HideTextPeek()
     {
         textHoverTimer?.Stop();
+        StopShiftWait();
         textPeekLoad?.Cancel();
         if (textPeekPopup is not { } popup)
         {
@@ -1373,8 +1509,9 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
-    /// Gives the keyboard to a viewer that is open when a popup closes under it: the text viewer's text (or the viewer
-    /// itself while the text loads), the image viewer, or the text peek's text (its own menu closed).
+    /// Gives the keyboard to a viewer that is open when a popup closes under it: the editor's text box (ClipboardFlyout.Edit.cs:
+    /// a menu opened from it, or the menu whose Edit opened it, closed), the text viewer's text (or the viewer itself while
+    /// the text loads), the image viewer, or the text peek's text (its own menu closed).
     /// </summary>
     /// <returns>Whether a viewer or the peek took the keyboard (else the caller gives it to the search box).</returns>
     /// <remarks>
@@ -1389,7 +1526,9 @@ public sealed partial class ClipboardFlyout
     {
         if (textViewer is { } state)
         {
-            var target = state.View is not null && textViewerPresenter is { } presenter ? presenter.Editor : state.Popup.Child;
+            var target = state.Edit is { Loaded: true } edit ? edit.Box
+                : state.View is not null && textViewerPresenter is { } presenter ? presenter.Editor
+                : state.Popup.Child;
             target?.Focus(FocusState.Programmatic);
             return true;
         }
@@ -1450,7 +1589,7 @@ public sealed partial class ClipboardFlyout
                 return;
             }
 
-            ApplyTextViewerContent(state, prepared, style, palette, scrollTo: null);
+            ApplyTextViewerContent(state, prepared, palette, scrollTo: null);
         }
         catch (OperationCanceledException)
         {
@@ -1521,6 +1660,17 @@ public sealed partial class ClipboardFlyout
             Children = { previousPage, pageLabel, nextPage },
         };
 
+        // Edit (F2) at the toolbar's end, for a card the editor can open (ClipboardFlyout.Edit.cs): it turns this viewer into
+        // the editor in place, at the same size, over the same dimmed screen.
+        var editButton = new Button
+        {
+            Content = UiText.Translate("Edit"),
+            Padding = new Thickness(12, 4, 12, 5),
+            Style = OverlayStyle("AccentButtonStyle"),
+            Visibility = card.CanEdit ? Visibility.Visible : Visibility.Collapsed,
+        };
+        ToolTipService.SetToolTip(editButton, UiText.Translate("Edit this text (F2)"));
+
         var toolbar = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 8) };
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1528,16 +1678,19 @@ public sealed partial class ClipboardFlyout
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var sizePanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { sizeDown, sizeLabel, sizeUp } };
         Grid.SetColumn(wrapButton, 1);
         Grid.SetColumn(linesButton, 2);
         Grid.SetColumn(languageButton, 3);
         Grid.SetColumn(sizePanel, 5);
+        Grid.SetColumn(editButton, 6);
         toolbar.Children.Add(switchPanel);
         toolbar.Children.Add(wrapButton);
         toolbar.Children.Add(linesButton);
         toolbar.Children.Add(languageButton);
         toolbar.Children.Add(sizePanel);
+        toolbar.Children.Add(editButton);
         Grid.SetColumn(pagePanel, 4);
         toolbar.Children.Add(pagePanel);
 
@@ -1638,7 +1791,11 @@ public sealed partial class ClipboardFlyout
             PageLabel = pageLabel,
             PreviousPageButton = previousPage,
             NextPageButton = nextPage,
+            Layout = layout,
+            Toolbar = toolbar,
+            EditButton = editButton,
         };
+        editButton.Click += (_, _) => _ = EnterEditModeAsync(state);
         previousPage.Click += (_, _) => _ = GoToViewerPageAsync(state, state.Page - 1);
         nextPage.Click += (_, _) => _ = GoToViewerPageAsync(state, state.Page + 1);
         UpdateSizeLabel(state);
@@ -1727,14 +1884,13 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>Shows a prepared text in the viewer: its document, the toolbar's state, the header and the note.</summary>
     /// <param name="state">The viewer.</param>
-    /// <param name="prepared">The prepared text.</param>
-    /// <param name="style">Fonts and sizes.</param>
+    /// <param name="prepared">The prepared text, with the fonts and sizes it is shown with.</param>
     /// <param name="palette">The theme's colors.</param>
     /// <param name="scrollTo">
     /// A position in the view's text to bring to the top (a re-render at another size comes back to the same place), or
     /// <see langword="null"/> for the page's start.
     /// </param>
-    private void ApplyTextViewerContent(TextViewerState state, PreparedText prepared, TextViewStyle style, SyntaxPalette palette, int? scrollTo)
+    private void ApplyTextViewerContent(TextViewerState state, PreparedText prepared, SyntaxPalette palette, int? scrollTo)
     {
         if (textViewerPresenter is not { } presenter)
         {
@@ -1748,7 +1904,7 @@ public sealed partial class ClipboardFlyout
         state.Ring.Visibility = Visibility.Collapsed;
         presenter.View.Opacity = 1;
         presenter.View.IsHitTestVisible = true;
-        presenter.Show(prepared.View, prepared.Page, prepared.Rtf, style, palette, state.Wrap, state.LineNumbers, scrollTo);
+        presenter.Show(prepared.View, prepared.Page, prepared.Rtf, prepared.Style, palette, state.Wrap, state.LineNumbers, scrollTo);
         UpdatePageControls(state);
 
         state.SwitchPanel.Visibility = prepared.View.HasFormattedAlternative ? Visibility.Visible : Visibility.Collapsed;
@@ -1810,7 +1966,7 @@ public sealed partial class ClipboardFlyout
             var prepared = await PreparePageAsync(source, view, pageIndex, palette, style, token).ConfigureAwait(true);
             if (textViewer == state && !token.IsCancellationRequested)
             {
-                ApplyTextViewerContent(state, prepared, style, palette, scrollTo: null);
+                ApplyTextViewerContent(state, prepared, palette, scrollTo: null);
             }
         }
         catch (OperationCanceledException)
@@ -1874,7 +2030,15 @@ public sealed partial class ClipboardFlyout
 
         state.TextSize = size;
         UpdateSizeLabel(state);
-        _ = RerenderTextViewerAsync(state, keepPosition: true);
+        if (state.Edit is { } edit)
+        {
+            // The editor's text box takes the size at once: nothing is drawn again (ClipboardFlyout.Edit.cs).
+            ApplyEditorTextSize(state, edit);
+        }
+        else
+        {
+            _ = RerenderTextViewerAsync(state, keepPosition: true);
+        }
 
         // One settings write per burst of Ctrl+wheel notches, not one per notch (every write rewrites the file).
         if (state.SaveSize is null)
@@ -1922,7 +2086,7 @@ public sealed partial class ClipboardFlyout
             var prepared = await PrepareTextAsync(source.Text, int.MaxValue, source, state.Language, state.Formatted, palette, style, position ?? 0, token).ConfigureAwait(true);
             if (textViewer == state && !token.IsCancellationRequested)
             {
-                ApplyTextViewerContent(state, prepared, style, palette, position);
+                ApplyTextViewerContent(state, prepared, palette, position);
             }
         }
         catch (OperationCanceledException)
@@ -1936,8 +2100,9 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
-    /// The viewer's keys: Esc closes, Ctrl+= and Ctrl+- change the text size, Ctrl+0 resets it. The text keeps its own keys
-    /// (Ctrl+C, Ctrl+A, arrows, Page Up/Down).
+    /// The viewer's keys: Esc closes, F2 turns it into the editor (a card the editor can open), Ctrl+= and Ctrl+- change the
+    /// text size, Ctrl+0 resets it. The text keeps its own keys (Ctrl+C, Ctrl+A, arrows, Page Up/Down). While the viewer is
+    /// the editor, its keys are the editor's (ClipboardFlyout.Edit.cs).
     /// </summary>
     /// <param name="sender">The backdrop.</param>
     /// <param name="e">Key data.</param>
@@ -1948,11 +2113,23 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
+        // The editor has keys of its own (Ctrl+S, and its text's): ClipboardFlyout.Edit.cs.
+        if (state.Edit is { } edit)
+        {
+            EditorKeyDown(state, edit, e);
+            return;
+        }
+
         bool ctrl = IsKeyDown(VirtualKey.Control);
         switch (e.Key)
         {
             case VirtualKey.Escape:
                 CloseTextViewer();
+                e.Handled = true;
+                break;
+            case VirtualKey.F2 when state.Card.CanEdit:
+                // Edit, as the toolbar's button: the viewer becomes the editor in place.
+                _ = EnterEditModeAsync(state);
                 e.Handled = true;
                 break;
             case (VirtualKey)187 or VirtualKey.Add when ctrl: // '=' / '+' on the main keyboard (VK_OEM_PLUS), and the keypad's +
@@ -2037,6 +2214,10 @@ public sealed partial class ClipboardFlyout
         {
             return;
         }
+
+        // An editor closed with changes keeps them (the owner's "Keep the draft"): every way it closes comes here — Esc, the
+        // X, the dim backdrop, another window, a paste, the panel put away (ClipboardFlyout.Edit.cs).
+        KeepEditDraft(state);
 
         // Cleared first, so the load continuation and late events find no viewer. The text surface leaves the viewer now,
         // so a viewer opened right after can take it.

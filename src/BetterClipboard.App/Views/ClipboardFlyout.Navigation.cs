@@ -30,6 +30,13 @@ namespace BetterClipboard.App.Views;
 /// and the search text are not remembered: a summon still starts over the whole history with an empty search box.
 /// </para>
 /// <para>
+/// <b>Always open in All</b> (Settings › Panel, <see cref="AppSettings.AlwaysOpenInAll"/>, off by default; CLAUDE.md
+/// §2.70). While it is on, every close of the panel — a paste, a copy, a command run, Esc, the shortcut again, a click
+/// elsewhere — sends the remembered tab back to All (<see cref="RememberTabAfterClose"/>), so the next summon starts there
+/// whatever tab the panel was in. A pinned panel stays open after a paste and keeps its tab until it closes. Turned on
+/// while the panel is closed, the setting applies at once (<see cref="ApplyAlwaysOpenInAll"/>).
+/// </para>
+/// <para>
 /// <b>The armed card</b> (<see cref="ArmCard"/>, rule: <see cref="PanelNavigation.ArmedRow{T}"/>). Every load of the list —
 /// a summon, a search, another tab, another group — selects the newest copy, the card a plain Enter pastes. With pinned
 /// cards listed first (<see cref="AppSettings.PinnedOnTop"/>, the default) that is the first card below them, not the top
@@ -186,7 +193,10 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     private void InitializeNavigation()
     {
-        rememberedTab = controller.Settings.Current.LastTabFilter;
+        // With Always open in All on, the panel starts as if it had just closed: the app may have exited while a tab showed
+        // (a pinned panel, or the setting turned on while a tab was open), and LastTab then still names that tab.
+        var settings = controller.Settings.Current;
+        rememberedTab = PanelNavigation.TabAfterClose(settings.LastTabFilter, settings.AlwaysOpenInAll);
 
         // handledEventsToo: the list's own scroller handles the wheel (and marks it), and the turn must still count as
         // "the mouse is in use".
@@ -280,6 +290,50 @@ public sealed partial class ClipboardFlyout
     private void RememberTab(ClipFilter filter) => rememberedTab = filter;
 
     /// <summary>
+    /// The panel closed (<see cref="PutAway"/>, which every way it goes away passes): while Settings › Panel › Always open
+    /// in All is on, the remembered tab goes back to All (<see cref="PanelNavigation.TabAfterClose"/>). The rest of the
+    /// put-away then saves it and prepares the hidden panel there, and a summon that comes before that rest runs starts
+    /// there too.
+    /// </summary>
+    /// <remarks>
+    /// Only a field is set: this runs inside the panel's deactivation and on a paste's way to its Ctrl+V, where nothing may
+    /// wait (CLAUDE.md §2.52). The settings file is written later, at low priority (<see cref="SaveRememberedTab"/>).
+    /// </remarks>
+    private void RememberTabAfterClose() =>
+        rememberedTab = PanelNavigation.TabAfterClose(rememberedTab, controller.Settings.Current.AlwaysOpenInAll);
+
+    /// <summary>
+    /// Follows Settings › Panel › Always open in All after a settings change (<c>AppController</c>; idempotent). Turned on
+    /// while the panel is closed, the remembered tab goes back to All at once, the settings file says so, and the hidden
+    /// panel is prepared there: the very next Win+V starts in All, not only the one after the next close.
+    /// </summary>
+    /// <remarks>
+    /// An open panel is left alone: its tab is the user's until it closes, and its close sends it back to All
+    /// (<see cref="RememberTabAfterClose"/>), a pinned panel's too. Turned off, nothing changes: the panel stays in All, where
+    /// it was left, and remembers the tabs chosen from then on. Saving the tab is a settings change itself, which comes back
+    /// here and finds nothing left to do.
+    /// </remarks>
+    public void ApplyAlwaysOpenInAll()
+    {
+        if (presented || closingForExit || !controller.Settings.Current.AlwaysOpenInAll || rememberedTab == ClipFilter.All)
+        {
+            return;
+        }
+
+        rememberedTab = ClipFilter.All;
+
+        // A put-away still owes its rest (a paste's, 150 ms after its Ctrl+V): that rest saves the tab and prepares the
+        // hidden panel in it. Doing either now would put a layout pass of the list on the paste's way.
+        if (finishPending)
+        {
+            return;
+        }
+
+        SaveRememberedTab();
+        ReturnToRememberedTabWhileConcealed();
+    }
+
+    /// <summary>
     /// Writes the remembered tab to the settings if it changed since it was last saved — once per use of the panel, when it
     /// is concealed, rather than on every tab change (the arrow keys step through a dozen tabs in a second, and every
     /// save writes the file and re-applies the settings).
@@ -350,8 +404,10 @@ public sealed partial class ClipboardFlyout
         PlaceTabStripForShow();
         arrowNavigating = false;
 
-        // A tab clicked in the last use no longer holds the Menu key (ClipboardFlyout.SearchFocus.cs).
+        // A tab clicked in the last use no longer holds the Menu key (ClipboardFlyout.SearchFocus.cs), nor counts as a press
+        // under way that may select it (ClipboardFlyout.TabChoice.cs).
         ForgetClickedTab();
+        ForgetSelectingPress();
         LeaveGroupsNavigation();
     }
 
@@ -601,13 +657,38 @@ public sealed partial class ClipboardFlyout
     /// <summary>
     /// Up, Down, Page Up or Page Down: moves the selection through the rows, walks from the top row into the groups column
     /// (a new press of Up only), or — while the keys are in that column — moves through the groups, and out of it again
-    /// at its lower end (a new press of Down on the lowest group, unless the keys pick groups there).
+    /// at its lower end (a new press of Down on the lowest group, unless the keys pick groups there). While the list does
+    /// not show the search box's text yet, a move through the rows waits for that search's results (CLAUDE.md §2.76).
     /// </summary>
     /// <param name="delta">Rows (or groups) to move: negative is up.</param>
     /// <param name="isRepeat">
     /// Whether the key repeats because it is held down: a held Up stops at the top row, and a held Down on the lowest group.
     /// </param>
     private void MoveVertical(int delta, bool isRepeat)
+    {
+        arrowNavigating = true;
+
+        // A typed change still waits out SearchDelay.AfterTyping, or its search loads, or moves wait already: the move waits
+        // behind them for the results of what was typed, or the reload that brings them would undo it by arming its own card
+        // (ClipboardFlyout.SearchDelay.cs). Not while the keys walk the groups column, which does not follow the search.
+        if (!groupsNavigation && (movesForSearch.HasMoves || ViewModel.IsSearchPending))
+        {
+            WaitForSearchBeforeMove(new SelectionMove(delta, isRepeat));
+            return;
+        }
+
+        MoveVerticalNow(delta, isRepeat);
+    }
+
+    /// <summary>
+    /// The move of <see cref="MoveVertical"/> itself, on the list as it is: a key pressed while the list shows the search
+    /// box's text, or one replayed by the reload that shows it (<see cref="ReplayMovesForSearch"/>).
+    /// </summary>
+    /// <param name="delta">Rows (or groups) to move: negative is up.</param>
+    /// <param name="isRepeat">
+    /// Whether the key repeated because it was held down: a held Up stops at the top row, and a held Down on the lowest group.
+    /// </param>
+    private void MoveVerticalNow(int delta, bool isRepeat)
     {
         arrowNavigating = true;
         if (groupsNavigation)

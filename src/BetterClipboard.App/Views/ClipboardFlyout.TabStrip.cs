@@ -442,6 +442,10 @@ public sealed partial class ClipboardFlyout
     /// <param name="e">Pointer data.</param>
     private void TabsScroller_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
+        // A press that may become a click on a tab: while it is under way, the selection its release makes is the user's
+        // (ClipboardFlyout.TabChoice.cs). Recorded before the release, which selects inside the tab's own handling.
+        NoteSelectingPress(e);
+
         if (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse)
         {
             // Before the drag's checks below, which leave out the right button and a strip where every tab fits: both can

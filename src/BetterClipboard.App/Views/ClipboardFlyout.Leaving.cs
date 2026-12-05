@@ -188,6 +188,12 @@ public sealed partial class ClipboardFlyout
     /// <remarks>Read at the deactivation: a menu closes by itself during the switch, so a later read would name nothing.</remarks>
     private string DescribeOpenPopups()
     {
+        if (textViewer is { Edit: not null })
+        {
+            // Its changes were kept as a draft as it closed (ClipboardFlyout.Edit.cs).
+            return "the editor showed";
+        }
+
         if (textViewer is not null)
         {
             return "the text viewer showed";

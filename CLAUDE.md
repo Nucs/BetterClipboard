@@ -268,7 +268,15 @@ that one runs only inside a claude-desktops Windows desktop, §2.64),
 [`probe_release_notes.py`](tools/probes/probe_release_notes.py) (whether a release body's translation blocks stay hidden:
 it builds the update dialog's Markdown parser exactly as every released version and HEAD have it, compares what each
 draws with and without the blocks, and with `--github` asks GitHub's renderer too, publishing nothing; needs git and
-the .NET SDK, §2.67).
+the .NET SDK, §2.67),
+[`probe_fuzz_blend.cs`](tools/probes/probe_fuzz_blend.cs) (what FUZZ's ↑ changes against plain FUZZ on the user's own
+history and prompt archives: a read-only snapshot under a key of its own, searched in both states with the store's own
+code, then deleted; which rows match, where the orders part, and why pairs swap; counts and ranks only, never an
+entry's text, and the words it takes from the history never printed, §2.78),
+[`probe_app_formats.cs`](tools/probes/probe_app_formats.cs) (what a copy holds and what BetterClipboard keeps of it in
+each mode, with render times; `--save` keeps BC-TEST copies only, and `--replay` puts a saved copy or any part of it
+back as the paste would, markers too; it holds the clipboard while it reads and asks the app for every format, so keep
+copies small on a PC in use, §2.80).
 Run C# probes with `dotnet run tools/probes/<name>.cs`, Python ones with `python tools/probes/<name>.py`, PowerShell
 ones with `pwsh tools/probes/<name>.ps1`.
 
@@ -322,13 +330,13 @@ use it instead of Win+V's mechanism? Findings:
 
 | Project | TFM | Role |
 |---|---|---|
-| [`src/BetterClipboard.Core`](src/BetterClipboard.Core) | `net10.0` | OS-agnostic heart: models (`Model/`), codecs + classifier + hashing + path detector (`Content/`, §2.13), encrypted SQLite store + machine-bound store opener (`Storage/`; what each integration stored, its parts counted and deleted: `Storage/StoredData`, `ClipStore.Stored.cs`, `Services/ClipHistoryService.Stored.cs`, §2.43), key hierarchy (`Security/`: UUIDv5, HKDF machine binding, sealed key vault), capture pipeline (`Services/ClipHistoryService`; whether the Run and Snipping tabs have anything to show, `ClipHistoryService.TabContent.cs`, §2.36; Windows' pins brought over once, `Services/WindowsPinLedger` and `ClipHistoryService.WindowsPins.cs`, §2.7), command line (`Cli/`: protocol, pipe naming + framing, argument grammar, command processor, output — §2.9), Win+R list logic (`Integrations/RunMru`: parse, fingerprints, runs since a snapshot — §2.17), Windows screenshot rules (`Integrations/WindowsScreenshots`: the tool by a file name's shape, fresh writes, completeness from the bytes, Snipping Tool's saving settings — §2.22), Everything tab logic (`Everything/`: IPC wire format, queries, `Run History.csv`, merge and hide rules — §2.14), the prompt archive's logic (`Prompts/`: Claude Code and Codex parsers, keys, the incremental JSONL reader `JsonlTail` — §2.21; its tables in `Storage/ClipStore.Prompts.cs`), settings (incl. the remembered panel size, §2.23, the tab last chosen, §2.28, and the history's limits: the defaults of no item limit and a 16 GB budget and their move from format 1, §2.60), the size budget's warnings and Settings' "Now:" lines (`Services/HistoryBudgetWarnings`, `ClipHistoryService.Budget.cs`, `Presentation/HistoryLimitsText`, §2.60), the integrations' limits (`Settings/ListLimit`: 0 = unlimited, the default of six members of `AppSettings`, §2.62) and the merged tabs' pages (`Presentation/RowPages`, §2.62), logging and the memory planner (`Diagnostics/MemoryReclaim`: when to give memory back, §2.45; `Diagnostics/PanelMemory`: how long the panel's pages stay in the working set, Settings › App › Keep the panel in memory, §2.69), the paste's timeline (`Diagnostics/PasteTimeline`: each stage from the key to the Ctrl+V, for the log, §2.52) on the stage timeline the summon's log line uses too (`Diagnostics/StageTimeline`, §2.53) and the silent restart's rules (`Diagnostics/SilentRestart`: when the app replaces itself after Settings closed, §2.46), presentation helpers (incl. `Presentation/CardPreview`, the part of a preview a card of N lines hands its text block, §2.57, `Presentation/ThirdPartyCatalog`, the source of Settings › Third party, §2.20, `Presentation/SettingsSearch`, Settings' fuzzy search, and `Presentation/StoredText`, the *Delete stored…* dialog's words, §2.43, `Presentation/TabStripScroll`, the filter-tab carousel's arithmetic, §2.23, `Presentation/TabArrangement`, the tabs' order and hiding from their right-click menu, §2.40, `Presentation/CollectionPatch`, the panel list's remove/move/insert patching, §2.27, `Presentation/MergedTabOrder`, the time order of the tabs that list kept entries next to another app's items, §2.44, and `Presentation/PanelNavigation` and `Presentation/PointerSelectionGate`, the arrow keys' rules and when the mouse may select a row, §2.28 and §2.31, `Presentation/PanelButtons` and `Presentation/PanelShortcut`, the header's buttons Settings can hide and what the shortcut does to a pinned panel, §2.55, and their order, §2.58, `Presentation/PanelBackdrop`, the luminosity and tint each level of Background transparency gives the panel's glass, §2.58, `Presentation/SearchTyping`, how typed keys edit the search text without a caret while the panel leaves the keyboard with the app, §2.59, `Presentation/PanelFocus`, where the keyboard may go while the panel shows, §2.66, and for the update dialog `Presentation/Markdown`, the release-notes parser, `Presentation/UpdateText` and `Presentation/UpdateDialogLayout`, §2.29), the rule by which a newer copy takes over from an older one (`Startup/InstanceTakeover`, §2.48), the sign-in rules (`Startup/SignInStartup`: the user's own and the all-users "Start with Windows" entry, when a start from the latter steps aside, what the switch shows and changes — §2.34), and the update system (`Updates/`: GitHub's release list, SemVer precedence, which release is offered and which notes are shown, `SHA256SUMS.txt`, the release feed and its download-trust rule, the HTTP client, the update service with its schedule and cache, how a copy was installed, the installer contract, the `--set-update-check` command — §2.29; `Updates/ReleaseNotesLanguages`, a release body's translations hidden under its language line, and that line's links — §2.67; `Updates/UpdateReminder`, when the panel reminds of a waiting update — §2.30; `Updates/PortableUpdate`, which offers a portable copy installs in its own folder and its helper's command line — §2.48; `Updates/LocalBuildFeed`, the dev-builds folder's development builds read as releases and copied with a checksum check, and the dev rule in `UpdateCatalog` — §2.39; `Updates/ElevatedUpdate`, which offers may run their installer as administrator for a copy in Program Files — §2.63), and the interface languages (`Localization/`: one catalog per language and its flag, embedded in the DLL, keyed by the English text; `UiText` finds them, looks strings up, words plurals and decides which languages are translated enough to offer, `UiLanguage`, `PluralRules` (CLDR's rules from each catalog's header), `LanguageChoice` for the language picker, asked until a language is chosen — §2.37), tracked documents (`Documents/`, `Content/TextLoss`, `Storage/ClipStore.Documents.cs`: an editor's unsaved buffer kept as one entry, updated in place or split into a new copy by the text it lost) and Notepad++'s files (`NotepadPlusPlus/`: session, backups, config, command line, the opened-files tracker — §2.41), and the rules for other copies of BetterClipboard on the PC (`Editions/`: `OtherEdition`, `EditionSetupPlan`, which picks the Microsoft Store edition's next setup step, and `EditionDataMigrator`, which copies another edition's history with checksums, proves the copy, and commits or rolls the move back; `AppPaths.ResolveDefault(packageFamilyName, storeDataDirectory)` and `PackagedDataDirectory`, that edition's own data folder; `StoreDataFolder`, which makes the folder every edition shares real for that edition, proves it once per Windows build and falls back to its own folder — §2.47), and a picture's file (`Model/SourceFile`, `Content/ImageFileFormat`, `Content/TempImageFiles`, `Storage/ClipStore.SourceFiles.cs`, `Services/ClipHistoryService.SourceFiles.cs`, `Presentation/SourceFileText`, `Presentation/ByteSizeText` — §2.49), and long texts (`TextView/`: the language detector, the syntax highlighter, the XML and JSON formatter, the RTF writer and its palettes, and the text viewer's sources, views and pages; `Presentation/Markdown`'s parse options — §2.50). **CS1591 = error.** |
-| [`src/BetterClipboard.Windows`](src/BetterClipboard.Windows) | `net10.0-windows10.0.26100.0` | Everything OS: `Interop/` (LibraryImport P/Invoke, `MessageWindowThread`), `Diagnostics/ProcessMemory` (the process's memory counters and page faults, the reclaim, and the working-set trim that nothing asks for since §2.53, §2.45), the silent restart's Windows side (§2.46: `Shell/QuietProcess`, a start without the busy pointer; `Input/UserActivity`, idle time and held keys; the shortcut hold `HotkeyService.HoldWithHookAsync`; the clipboard hand-over `ClipboardMonitor.Start(uint?)`; the tray icon's hidden start and `HandOverTo`), `Clipboard/` (listener/reader/writer, source attribution), `Input/` (hotkeys + WH_KEYBOARD_LL takeover of several shortcuts at once, the installer's `--set-hotkeys` command — §2.25, paste injection with its settle wait to the millisecond (`PreciseDelay`, §2.52), the wait for the window's input thread and the Ctrl held until it took the V (`InputThreadWatch`) and the guard that holds back the keys typed meanwhile (`PasteKeyGuard`, §2.54), the window in front followed for a pinned panel (`ForegroundTracker`, §2.55), the hooks that give the panel its keys while it leaves the keyboard with the app and the rules of which keys they take (`FocuslessPanelInput`, `FocuslessKeyRules`, §2.59), the shell's surfaces above every app window — Start, Search, Quick settings, the notification center, Task View — told by their z-band and closed the way Esc does (`ShellSurfaces`, `GetWindowBand`, §2.61), Windows' UI access read and the integrity level lowered at the start, and the UI-access band above Start (`UiAccess`, `ShellSurfaces.IsInUiAccessBand`, §2.63), placement (with the panel's place beside Start, `FlyoutPositioner.Beside`, §2.61), the caret of apps that keep no Win32 caret, read through accessibility (MSAA) on the UI thread with a deadline (`AccessibleCaret`, `ForegroundContext.CaretQuery` and `WithAccessibleCaret`, §2.64), the panel's remembered size in pixels and DIPs — `FlyoutSizing`, §2.23), `Imaging/` (DIB math + WIC, PNG export for the CLI), `Import/` (DPAPI-NG, pinned store, WinRT history), `Shell/` (tray icon, whose notifications carry a tag that a click on them reports once, §2.60, Run key, Windows clipboard/Explorer settings incl. the `DisabledHotkeys` rules — `ExplorerHotkeys`, §2.25, user PATH, running a command like Win+R and whether Windows can run it as administrator (`ShellShortcut` reads a shortcut's target, §2.17), the other BetterClipboard processes and a program's version — `RunningCopies`, `ProgramVersion`, §2.48), `Security/` (MachineGuid + SID, DPAPI key protector), `Cli/` (ACL'd named-pipe server), `Integrations/` (ShareX: locator, folder-pattern rules, screenshot watcher, integration life cycle — §2.10; Windows' screenshots: Screenshots-folder locator (known folder, Snipping Tool's package and saving settings), a folder watcher that never locks a writer out, integration life cycle — §2.22; Win+R history: `RunMRU` reader, change watch, integration life cycle — §2.17; voidtools Everything: IPC client, owner check (Authenticode, voidtools signer), install locator, integration life cycle — §2.14; the prompt archive's readers: agent folders, file access (shared, lock retries, NTFS file id, zstd), watchers + hot poll + reconcile on a background-mode thread — §2.21; Notepad++: the plugin-message client with its owner check (Authenticode, NOTEPAD++ signer), the locator, the unsaved-tabs watcher, the opened-files watcher, life cycle — §2.41), `Updates/` (the Installed-apps record of the running copy, the OS architecture, and `ScriptUpdateInstaller`, which takes `install.ps1` out of a verified package and runs it in update mode — §2.29, as administrator through the shell for a copy in Program Files — §2.63; `PortableUpdateInstaller` and `PortableUpdateCommand`, which unpack the package and let the new version replace a portable folder's files, all or nothing — §2.48; `LocalBuildsWatcher`, which tells the update service when the dev-builds folder changed — §2.39), and the Microsoft Store edition's Windows side (§2.47: `Packaging/PackageIdentity`, whether the process runs from the Store package, one kernel32 call, also linked into `bclip`; `Packaging/PackagedRestart`, which asks Windows to start the app again after a Store update; `Shell/PackagedStartup`, the package's startup task; `Store/OtherEditionLocator`, the other copies on the PC; `Store/EditionUninstaller`, the checks before and the run of the package's own `install.ps1 -Uninstall` on a copy from the installer; `RunMruWatcher`'s polling mode; `Packaging/StoreDataFolderSetup` and `Packaging/CmdOutsideFileSystem`, the shared data folder's decision and the cmd that makes, moves and looks for it from outside the package), and a picture's file (§2.49: `Shell/FileOnDisk`, whether a file is still there without touching a network path; `Integrations/ScreenshotFileFinder`, the one-time search for earlier screenshots' files; `ImageCodec.ContentHashAsync`). **CS1591 = error.** |
+| [`src/BetterClipboard.Core`](src/BetterClipboard.Core) | `net10.0` | OS-agnostic heart: models (`Model/`), codecs + classifier + hashing + path detector (`Content/`, §2.13), the search box's FUZZ (`Search/`: `FuzzyFold`, `FuzzyMatcher`, `Metaphone`, `WrongLayout`, `SearchRanking`, `FuzzyMemo`; in the store `Storage/ClipStore.Fuzzy.cs`, §2.78), the font copied text is drawn in (`Presentation/TextFonts`: each place's font and its fallbacks; `Presentation/TextFontList`: Settings' font lists; `Presentation/DrawableFonts`: the fonts the process can draw, WinUI reading them once; `AppSettings.TextFont`, `TextFontsByPlace`, §2.79), the group icons (`Presentation/GroupIconCatalog`: 192 in eight sections, each with search words; `Presentation/GroupIconSearch`, the picker's search; `Presentation/IconGridNavigation`, Up and Down through its grids; `FuzzyMatcher.StartsWords`, §2.81), encrypted SQLite store + machine-bound store opener (`Storage/`; what each integration stored, its parts counted and deleted: `Storage/StoredData`, `ClipStore.Stored.cs`, `Services/ClipHistoryService.Stored.cs`, §2.43), key hierarchy (`Security/`: UUIDv5, HKDF machine binding, sealed key vault), capture pipeline (`Services/ClipHistoryService`; whether the Run and Snipping tabs have anything to show, `ClipHistoryService.TabContent.cs`, §2.36; Windows' pins brought over once, `Services/WindowsPinLedger` and `ClipHistoryService.WindowsPins.cs`, §2.7), command line (`Cli/`: protocol, pipe naming + framing, argument grammar, command processor, output — §2.9), Win+R list logic (`Integrations/RunMru`: parse, fingerprints, runs since a snapshot — §2.17), Windows screenshot rules (`Integrations/WindowsScreenshots`: the tool by a file name's shape, fresh writes, completeness from the bytes, Snipping Tool's saving settings — §2.22), Everything tab logic (`Everything/`: IPC wire format, queries, `Run History.csv`, merge and hide rules — §2.14), the prompt archive's logic (`Prompts/`: Claude Code and Codex parsers, keys, the incremental JSONL reader `JsonlTail` — §2.21; its tables in `Storage/ClipStore.Prompts.cs`), settings (incl. the remembered panel size, §2.23, the tab last chosen, §2.28, and the history's limits: the defaults of no item limit and a 16 GB budget and their move from format 1, §2.60), the size budget's warnings and Settings' "Now:" lines (`Services/HistoryBudgetWarnings`, `ClipHistoryService.Budget.cs`, `Presentation/HistoryLimitsText`, §2.60), the integrations' limits (`Settings/ListLimit`: 0 = unlimited, the default of six members of `AppSettings`, §2.62) and the merged tabs' pages (`Presentation/RowPages`, §2.62), logging and the memory planner (`Diagnostics/MemoryReclaim`: when to give memory back, §2.45; `Diagnostics/PanelMemory`: how long the panel's pages stay in the working set, Settings › App › Keep the panel in memory, §2.69), the paste's timeline (`Diagnostics/PasteTimeline`: each stage from the key to the Ctrl+V, for the log, §2.52) on the stage timeline the summon's log line uses too (`Diagnostics/StageTimeline`, §2.53) and the silent restart's rules (`Diagnostics/SilentRestart`: when the app replaces itself after Settings closed, §2.46), presentation helpers (incl. `Presentation/CardPreview`, the part of a preview a card of N lines hands its text block, §2.57, `Presentation/ThirdPartyCatalog`, the source of Settings › Third party, §2.20, `Presentation/SettingsSearch`, Settings' fuzzy search, and `Presentation/StoredText`, the *Delete stored…* dialog's words, §2.43, `Presentation/TabStripScroll`, the filter-tab carousel's arithmetic, §2.23, `Presentation/TabArrangement`, the tabs' order and hiding from their right-click menu, §2.40, `Presentation/CollectionPatch`, the panel list's remove/move/insert patching, §2.27, `Presentation/MergedTabOrder`, the time order of the tabs that list kept entries next to another app's items, §2.44, and `Presentation/PanelNavigation` and `Presentation/PointerSelectionGate`, the arrow keys' rules and when the mouse may select a row, §2.28 and §2.31, with the tab the panel remembers once it closed (`PanelNavigation.TabAfterClose`, §2.70), `Presentation/PanelButtons` and `Presentation/PanelShortcut`, the header's buttons Settings can hide and what the shortcut does to a pinned panel, §2.55, and their order, §2.58, `Presentation/PanelBackdrop`, the luminosity and tint each level of Background transparency gives the panel's glass, §2.58, `Presentation/SearchTyping`, how typed keys edit the search text while the panel leaves the keyboard with the app, §2.59, and replace it after Ctrl+A (`ReplaceAll`, §2.74), `Presentation/SearchCaret`, where the panel then draws the search box's caret, its outline, and how it blinks (`CaretBlink`), §2.74, `Presentation/SearchDelay` and `Presentation/PendingSelectionMoves`, the search's 0.4 s wait, what a key that needs the results does meanwhile, and the arrow keys kept for the reload that shows their text, §2.76, `Presentation/HoverPeek`, the hover peeks' rules: whether each opens, after how long a rest, whether only with Shift, and when a pointer event starts a new rest, §2.77, `Presentation/PanelFocus`, where the keyboard may go while the panel shows, §2.66, `Presentation/TabChange`, which changes of the selected tab the panel keeps, §2.72, and for the update dialog `Presentation/Markdown`, the release-notes parser, `Presentation/UpdateText` and `Presentation/UpdateDialogLayout`, §2.29), the rule by which a newer copy takes over from an older one (`Startup/InstanceTakeover`, §2.48), the sign-in rules (`Startup/SignInStartup`: the user's own and the all-users "Start with Windows" entry, when a start from the latter steps aside, what the switch shows and changes — §2.34), and the update system (`Updates/`: GitHub's release list, SemVer precedence, which release is offered and which notes are shown, `SHA256SUMS.txt`, the release feed and its download-trust rule, the HTTP client, the update service with its schedule and cache, how a copy was installed, the installer contract, the `--set-update-check` command — §2.29; `Updates/ReleaseNotesLanguages`, a release body's translations hidden under its language line, and that line's links — §2.67; `Updates/UpdateReminder`, when the panel reminds of a waiting update — §2.30; `Updates/PortableUpdate`, which offers a portable copy installs in its own folder and its helper's command line — §2.48; `Updates/LocalBuildFeed`, the dev-builds folder's development builds read as releases and copied with a checksum check, and the dev rule in `UpdateCatalog` — §2.39; `Updates/ElevatedUpdate`, which offers may run their installer as administrator for a copy in Program Files — §2.63), and the interface languages (`Localization/`: one catalog per language and its flag, embedded in the DLL, keyed by the English text; `UiText` finds them, looks strings up, words plurals and decides which languages are translated enough to offer, `UiLanguage`, `PluralRules` (CLDR's rules from each catalog's header), `LanguageChoice` for the language picker, asked until a language is chosen — §2.37), tracked documents (`Documents/`, `Content/TextLoss`, `Storage/ClipStore.Documents.cs`: an editor's unsaved buffer kept as one entry, updated in place or split into a new copy by the text it lost) and Notepad++'s files (`NotepadPlusPlus/`: session, backups, config, command line, the opened-files tracker — §2.41), and the rules for other copies of BetterClipboard on the PC (`Editions/`: `OtherEdition`, `EditionSetupPlan`, which picks the Microsoft Store edition's next setup step, and `EditionDataMigrator`, which copies another edition's history with checksums, proves the copy, and commits or rolls the move back; `AppPaths.ResolveDefault(packageFamilyName, storeDataDirectory)` and `PackagedDataDirectory`, that edition's own data folder; `StoreDataFolder`, which makes the folder every edition shares real for that edition, proves it once per Windows build and falls back to its own folder — §2.47), and a picture's file (`Model/SourceFile`, `Content/ImageFileFormat`, `Content/TempImageFiles`, `Storage/ClipStore.SourceFiles.cs`, `Services/ClipHistoryService.SourceFiles.cs`, `Presentation/SourceFileText`, `Presentation/ByteSizeText` — §2.49), and long texts (`TextView/`: the language detector, the syntax highlighter, the XML and JSON formatter, the RTF writer and its palettes, and the text viewer's sources, views and pages; `Presentation/Markdown`'s parse options — §2.50), and the editor of cards (`Editing/`: `ClipEdits`, what can be edited, in place or a new card, line endings and a file list's lines; `EditDrafts`, the unsaved drafts' keys and stored form; `ClipEditOutcome`; their writes in `Storage/ClipStore.Edits.cs` and `Services/ClipHistoryService.Edits.cs` — §2.71), and the titles users give cards (`Model/CardTitle`: the title, its three places and its rules; `Presentation/CardCaption`: a card's first row composed around its title, in either direction; their store in `Storage/ClipStore.Titles.cs` and service in `Services/ClipHistoryService.Titles.cs`; `AppSettings.BoldCardTitles`, `CardTitlePlace`, `CardTitleHidesSource` — §2.73), and the Microsoft Store edition's rating banner (`Presentation/RatingPrompt`: when it asks, what an answer does, when the count is written, whether Windows showed its rating dialog, and `StoreDialogStatus`, Windows' four answers mirrored; `AppSettings.RatingPromptPastes`, `RatingPromptSinceUtc`, `RatingPromptDone` — §2.75). **CS1591 = error.** |
+| [`src/BetterClipboard.Windows`](src/BetterClipboard.Windows) | `net10.0-windows10.0.26100.0` | Everything OS: `Interop/` (LibraryImport P/Invoke, `MessageWindowThread`), `Diagnostics/ProcessMemory` (the process's memory counters and page faults, the reclaim, and the working-set trim that nothing asks for since §2.53, §2.45), the silent restart's Windows side (§2.46: `Shell/QuietProcess`, a start without the busy pointer; `Input/UserActivity`, idle time and held keys; the shortcut hold `HotkeyService.HoldWithHookAsync`; the clipboard hand-over `ClipboardMonitor.Start(uint?)`; the tray icon's hidden start and `HandOverTo`), `Clipboard/` (listener/reader/writer, source attribution), `Input/` (hotkeys + WH_KEYBOARD_LL takeover of several shortcuts at once, the installer's `--set-hotkeys` command — §2.25, the PC's keyboard layouts read for FUZZ's wrong-layout level, never loaded or changed (`KeyboardLayouts`, §2.78), paste injection with its settle wait to the millisecond (`PreciseDelay`, §2.52), the wait for the window's input thread and the Ctrl held until it took the V (`InputThreadWatch`) and the guard that holds back the keys typed meanwhile (`PasteKeyGuard`, §2.54), the window in front followed for a pinned panel (`ForegroundTracker`, §2.55), the hooks that give the panel its keys while it leaves the keyboard with the app and the rules of which keys they take (`FocuslessPanelInput`, `FocuslessKeyRules`, §2.59; Ctrl+A by whether the search is empty, and Windows' text cursor settings and the direction of the keyboard typing, `SystemCaret`, `NativeMethods.Caret.cs`, §2.74), the shell's surfaces above every app window — Start, Search, Quick settings, the notification center, Task View — told by their z-band and closed the way Esc does (`ShellSurfaces`, `GetWindowBand`, §2.61), Windows' UI access read and the integrity level lowered at the start, and the UI-access band above Start (`UiAccess`, `ShellSurfaces.IsInUiAccessBand`, §2.63), placement (with the panel's place beside Start, `FlyoutPositioner.Beside`, §2.61), the caret of apps that keep no Win32 caret, read through accessibility (MSAA) on the UI thread with a deadline (`AccessibleCaret`, `ForegroundContext.CaretQuery` and `WithAccessibleCaret`, §2.64), the panel's remembered size in pixels and DIPs — `FlyoutSizing`, §2.23), `Imaging/` (DIB math + WIC, PNG export for the CLI), `Import/` (DPAPI-NG, pinned store, WinRT history), `Shell/` (the fonts Windows has, read through DirectWrite, and its `WM_FONTCHANGE` broadcast heard by a hidden top-level window — `InstalledFonts`, `FontChangeWatcher`, `Interop/NativeMethods.Fonts.cs`, §2.79; tray icon, whose notifications carry a tag that a click on them reports once, §2.60, and whose hidden window hears Windows' request to close the app (`CloseRequested`, §2.82), Run key, Windows clipboard/Explorer settings incl. the `DisabledHotkeys` rules — `ExplorerHotkeys`, §2.25, user PATH, running a command like Win+R and whether Windows can run it as administrator (`ShellShortcut` reads a shortcut's target, §2.17), the other BetterClipboard processes and a program's version — `RunningCopies`, `ProgramVersion`, §2.48), `Security/` (MachineGuid + SID, DPAPI key protector), `Cli/` (ACL'd named-pipe server), `Integrations/` (ShareX: locator, folder-pattern rules, screenshot watcher, integration life cycle — §2.10; Windows' screenshots: Screenshots-folder locator (known folder, Snipping Tool's package and saving settings), a folder watcher that never locks a writer out, integration life cycle — §2.22; Win+R history: `RunMRU` reader, change watch, integration life cycle — §2.17; voidtools Everything: IPC client, owner check (Authenticode, voidtools signer), install locator, integration life cycle — §2.14; the prompt archive's readers: agent folders, file access (shared, lock retries, NTFS file id, zstd), watchers + hot poll + reconcile on a background-mode thread — §2.21; Notepad++: the plugin-message client with its owner check (Authenticode, NOTEPAD++ signer), the locator, the unsaved-tabs watcher, the opened-files watcher, life cycle — §2.41), `Updates/` (the Installed-apps record of the running copy, the OS architecture, and `ScriptUpdateInstaller`, which takes `install.ps1` out of a verified package and runs it in update mode — §2.29, as administrator through the shell for a copy in Program Files — §2.63; `PortableUpdateInstaller` and `PortableUpdateCommand`, which unpack the package and let the new version replace a portable folder's files, all or nothing — §2.48; `LocalBuildsWatcher`, which tells the update service when the dev-builds folder changed — §2.39), and the Microsoft Store edition's Windows side (§2.47: `Packaging/PackageIdentity`, whether the process runs from the Store package, one kernel32 call, also linked into `bclip`; `Packaging/PackagedRestart`, which asks Windows to start the app again after a Store update; `Shell/PackagedStartup`, the package's startup task; `Store/OtherEditionLocator`, the other copies on the PC; `Store/EditionUninstaller`, the checks before and the run of the package's own `install.ps1 -Uninstall` on a copy from the installer; `RunMruWatcher`'s polling mode; `Packaging/StoreDataFolderSetup` and `Packaging/CmdOutsideFileSystem`, the shared data folder's decision and the cmd that makes, moves and looks for it from outside the package), and a picture's file (§2.49: `Shell/FileOnDisk`, whether a file is still there without touching a network path; `Integrations/ScreenshotFileFinder`, the one-time search for earlier screenshots' files; `ImageCodec.ContentHashAsync`). **CS1591 = error.** |
 | [`src/BetterClipboard.Cli`](src/BetterClipboard.Cli) | `net10.0-windows` console | `bclip`: parses arguments, gates on the app's `EnableCommandLine`, talks to the running app over the pipe (starting it if needed), prints text/JSON with exit codes (§2.9). Published self-contained next to `BetterClipboard.exe`; in the Microsoft Store package it is the app's console alias `bclip.exe` (an execution alias with an executable of its own) and reads that edition's data folder (§2.47). **CS1591 = error.** |
-| [`src/BetterClipboard.App`](src/BetterClipboard.App) | `net10.0-windows10.0.26100.0` WinUI 3 | Windows App SDK **2.5.1** as component packages (Base/Foundation/InteractiveExperiences/WinUI/DWrite — the metapackage's AI/ML/Search/Widgets add ~57 MB we don't use), unpackaged (`WindowsPackageType=None`), `WindowsAppSDKSelfContained=true`, custom `Program.Main` (single instance + commands). `AppController` = composition root (`AppController.Memory.cs` gives memory back after each use, §2.45, and hands the panel's pages to Windows once it went unused as long as Settings › App › Keep the panel in memory says, §2.69; `AppController.SilentRestart.cs` and `RestartBridge` replace the process, unseen, a few seconds after Settings closed, §2.46; `AppController.Paste.cs` and `Views/ClipboardFlyout.Paste.cs` paste with nothing between the Enter and the Ctrl+V, §2.52). Views: `ClipboardFlyout` (acrylic Win+V replacement; `ClipboardFlyout.KeepOpen.cs` keeps it open after pasting while pinned and shows the header's buttons Settings does not hide, and `ClipboardFlyout.KeepOpenTip.cs` the pin's tip, which says how pinning works until it is closed, §2.55), `SettingsWindow` (Mica, under Windows' own title bar since 2026-11-12, §2.45), `UpdateView` in an `UpdateDialog` flyout (the update dialog, §2.29; its notes in the reader's language and the language line's switch, §2.67), `LanguageWindow` (the language picker, shown until a language is chosen, §2.37; `Localization/TrExtension` and `FlagImages` serve XAML's labels and the flags). The panel's weekly update reminder and its keyboard guard for clicked tooltips are §2.30. The Microsoft Store edition (§2.47): `AppController.Store.cs` (its setup: other copies, the move, the welcome), `StoreSetupWindow` with `StoreSetupView` and `StoreSetupViewModel` (the setup's one window and its pages), `SettingsWindow.Store.cs` and `SettingsViewModel.Store.cs` (the cards that edition keeps), `Program.ContinueStoreEditionInBackground`, and `SingleInstance`'s Store marker and setup claim. A picture's file (§2.49): `AppController.ImageFiles.cs` (copy the path or the file, open it or its folder off the UI thread, *Save to temp and*, the start's clean-up) and `Views/ClipboardFlyout.ImageFiles.cs` (the card menu's items and the image viewer's band). Long texts (§2.50): `Views/ClipboardFlyout.TextPreview.cs` (the hover peek and the text viewer), `Views/TextPreviewPresenter.cs` (their RichEdit surface with its line-number gutter), `AppController.TextView.cs` (a card's whole text) and `ViewModels/ClipItemViewModel.TextView.cs` (when a card is cut off). `Views/ClipboardFlyout.Leaving.cs` puts the panel away when the user goes to another window while one of its popups shows, and keeps the peeks from opening over a resting mouse or after the mouse left their card, and from staying shut while WinUI replays the pointer (§2.56). `Views/ClipboardFlyout.Focusless.cs` opens the panel without taking the keyboard from the app the user types in, takes the keys it acts on through a hook, and takes the keyboard the usual way where typing into a control of its own is needed (§2.59). `Views/ClipboardFlyout.SearchFocus.cs` keeps the keyboard in the search box: a click on a tab, a button or a group icon, and the Tab key, no longer take it; only the panel's popups do (§2.66). `Controls/AdjustableAcrylicBackdrop` is the panel's glass, Windows' acrylic set to Background transparency's level and kept as glass while another window has the keyboard, and `Views/ClipboardFlyout.Backdrop.cs` hands it the level; `ViewModels/PanelButtonRowViewModel` is one row of Settings' *Buttons in the panel*, with its up and down arrows (§2.58). `AppController.Budget.cs` turns the size budget's warnings into a notification whose click opens Settings at the budget, and `ViewModels/SettingsViewModel.Retention.cs` words Settings › History's "Now:" lines, the budget's bar and its warning (§2.60). `Views/ClipboardFlyout.ShellSurface.cs` opens the panel beside Start or Search and pastes into its search box, keeps the panel's window always on top while it waits concealed (`EnsureTopmost`), and closes Start when the panel must take the keyboard; `AppController`'s `MustCloseShellSurface` and `CloseShellSurfaceThenSummon` close Quick settings, the notification center, Task View, or a Start without room beside it, before the panel opens (§2.61); for a copy with Windows' UI access `CanStandAboveShell` opens the panel above Start instead, and `Program.Main` first lowers such a copy's integrity level (§2.63). `AppController.Limits.cs` applies a lowered limit of an integration's list at once, and `ViewModels/SettingsViewModel.Limits.cs` holds Settings' six numbers (§2.62). |
-| [`tests/BetterClipboard.Core.Tests`](tests/BetterClipboard.Core.Tests) | `net10.0` | xunit.v3 on Microsoft.Testing.Platform (2,444 tests, one class at a time — §4: Keep the panel in memory (§2.69, 39 cases: `PanelMemoryTests` — the stops and slider positions, a stored value moved to the nearest stop (45 s to 1 minute, int.MaxValue to 7 days, -1 to the default), the trim rule at its boundaries, the reclaim after a use waiting for the panel to settle, every position worded in every language, the setting's round trip through settings.json); release notes in Simplified Chinese (§2.67, 49 cases: `ReleaseNotesLanguagesTests` — the composed body split exactly where the update dialog's parser hides a comment, its drawing unchanged; 13 spans that are no translation; markers with blanks around them; a closed fence, and a fence opened inside a hidden span; Windows line ends; the first block of a language; at most 16; the language shown and its text; 13 links told apart; the pages; 2,000 random bodies); the search box keeping the keyboard (§2.66, 11 cases: `PanelFocusTests` — what becomes of a move for every place, mode and holder, and the rule's invariants over all 24 combinations); the update failures and the reasons BetterClipboard words itself, in every language (§2.37, 2026-11-21, 2 cases: `TranslationCoverageTests.OwnFailureReasons_ReadInTheInterfaceLanguage` — the Windows installer's failures, the portable update's two reasons inside their sentences, and the reasons of *Save to temp* and of the Store edition's history move, in Chinese, a path and the system's reason kept; `UpdateFailures_AreWordedFromTheTemplates` — no update failure typed into its throw, mutation-checked); Windows' UI access (§2.63, 11 cases: `ElevatedUpdateTests` — which offers may run their installer as administrator: every build from 0.2.12-dev.65 on, none before it); the integrations' limits (§2.62, 19 cases: `IntegrationLimitsTests` 17 — the six settings' defaults, round trips and clamps, `ListLimit`'s rule, `RowPages` with 2,000 random runs, `FindForgotten` across chunks; `CmdHistoryTests` 2 — a window seen first keeping its order against what is kept, and the reader's memory: fingerprints with known answers, `NewSinceRead`, its round trip and damaged lines); the history's limits (§2.60, 72 cases: `HistoryLimitsSettingsTests` 13 — the new defaults, a format-1 file moved only at format 1's defaults, a chosen value kept, a file without a format never moved, the log line, idempotence; `HistoryBudgetTests` 33 — the levels, a walk up and down with every rule (a jump warns once, a full budget that keeps removing is told once, a full mark kept down to 88 %, a whole step down re-arms below full), a new budget starting over, what Settings shows, the mark's format with and without its budget, the store's counts and the prune's measure, largest first, many ids deleted and tombstoned, the service warning each level once also across a restart, again after deleting, and from the start under a raised budget, a throwing subscriber and an unreadable mark never failing a copy, temporary pictures measured; `HistoryLimitsTextTests` 19 — every "Now:" line, the warning and the notification in English, percentages rounded down, the full mark in Settings, and every language's title and text within a Windows 11 toast's two and four lines; 7 CLI cases — several ids, `--sort size` with group counts, the status budget, the size column and marks, the protocol's new members); the panel that leaves the keyboard with your app (§2.59, 48 cases: `PanelWithoutFocusTests` — the setting on by default, kept when turned off, a file from before it reading on; typed characters added at the end without control characters; the length limit never cutting a surrogate pair; Backspace taking one whole character (an accent, an emoji, a family of joined emoji, a flag, a Hebrew letter with its marks, a lone surrogate) and Ctrl+Backspace one word; 2,000 random runs of typing and erasing keeping every rule); background transparency and the header buttons' order (§2.58, 27 cases: `PanelBackdropTests` 16 — the default is Windows' own acrylic, the scale never grows more opaque as the level rises, the ends stay glass (never a luminosity of 1, always some), each half steps evenly, every level keeps the theme's colors, clamping, the setting's round trip and name; `PanelButtonOrderTests` 11 — the default order stored empty, a stored order completed, moves both ways, stepping over a button Settings does not list and refusing one not in the order, every one of the 120 orders stored and read back, 2,000 random presses in both editions keeping every button once, lenient reading, the file round trip and name); lines per card (§2.57, 30 cases: `LinesPerCardTests` 28 — the setting's default, round trip and bounds, the bounds holding together, a card's text cut one line past its lines and by characters with surrogate pairs kept whole, 2,000 random previews, previews of 16,000 characters and forty file names, the preview from the indexed text equal to the one from the whole text for nine texts, no lone surrogate at the head's cut, the short preview equal to the old one, old and new cuts recognized, the store's one-time rebuild of texts, file lists and archived prompts, `bclip`'s short preview; `PreviewTextTests` 2 — forty names and a forty-first that is a name, left as they are); the pin and the header's buttons (§2.55, 31 cases: `PanelButtonsTests` — only the trash hidden and the panel not pinned by default, an empty stored list keeping every button across a save, the pin and the hidden buttons through the settings file by name, the pin's tip due while pinned with the pin shown until it is closed, and its closing kept through the file, names read leniently and unknown ones dropped, which names parse, the pinned mode only while its button shows, one button shown or hidden at a time in header order, the minimum width per buttons shown, the shortcut's answer for every mix of open, pinned and in front, the members' names in the file; and `UpdateSettingsTests` — the minimum width per buttons, the floor of 360); the hover rule asked without taking the selection (§2.56, 3 cases: `PointerSelectionGateTests` — `HasMoved` answering like `Observe` and changing nothing, no spot known, agreeing with `Observe` all around the spot and at the coordinates' ends); copies that are only whitespace (§2.3, 15 cases: `ContentTests` — blank text in every whitespace, plain or formatted, never invisible format characters or blank text with a picture; `ClipHistoryServiceTests` — left out from a live copy, Windows' history and its pins, a picture with blank text kept; `ClipStoreTests` — the ones kept before deleted once, pinned, grouped, cut and picture ones kept; and a tab emptied to whitespace skipped in `TrackedDocumentStoreTests`); the interface's own words in every language (§2.37, 2026-11-16, 20 cases: `PreviewTextTests` 16 — the classifier's English words on cards (a picture with and without its size, formatted content without text, a long file list's last line, a text of white space alone) shown in Chinese and with Russian's and Hebrew's plural forms, and 12 copies that read like those words left as they are; a forgotten item's title on one Hebrew line; *Delete stored…*'s examples in the interface language; sizes in Russian, Chinese and Spanish units; the update dialog's release date and progress in Chinese and Russian); the list below the pins (§2.28, 15 cases: `PanelNavigationTests` — out of view only in the plain history; the room a short list gets below its last card: what the rows below lack, asked again unchanged, given back as the list grows, rounded up past a thousandth, none for a list not laid out, 2,000 random lists); the summon's stages (§2.53, 2 cases: `StageTimelineTests` — a summon's stages in order ending at a given moment, a paste's timeline taken as a stage timeline); the paste's timeline (§2.52, §2.54, 8 cases: `PasteTimelineTests` — each stage's own time adding up to the total, marks out of order, the log's rule, invariant numbers, marks from many threads, the hold after the V with the keys held back meanwhile); Windows' pins brought over once (§2.7, 27 cases: `WindowsPinLedgerTests` — the rule for every mix of ledger and entry, the same pin twice in one import, malformed hashes refused, unreadable ledgers read as a first import, the order and the cap that never drop a pin Windows keeps; through the service, an unpin kept through three imports and a later pin kept too, a delete kept after its tombstone expired also when Windows offers the content unmarked, the first import under the rule leaving existing entries, a new Windows pin applied to content already here, Win+R imports leaving the ledger alone, forgotten content coming over once allowed again); long texts (§2.50, 203 cases: `TextLanguageDetectorTests` 62, `SyntaxHighlighterTests` 19, `StructuredTextFormatterTests` 9, `TextViewRenderingTests` 34, `TableLayoutTests` 49, `MarkdownTests`' kept layout 13 and nested blocks 17 — code recognized without taking prose for it, each language's colors, XML and JSON re-indented with every token kept and no external entity ever resolved, every character through RTF, Markdown drawn in the code font, the views, pages; since 2026-11-16 eleven terminal tables and 500 random ones shown as copied in the Formatted view, and the kept layout's indentation, tabs, backslashes and dashed lines; since 2026-11-20 quotes holding tables, headings, lists, fences and quotes, lazy lines, tables and quotes under list items, tables cut out of code blocks without code, the quote's indentation and color in the RTF, numbered markers' room, and 1,000 random nested documents; and tables fitted to the width: natural widths, cut by a level or the data first, cells wrapped, wide characters counted as two, stops at the measured advance, blanks past 32 stops, and 1,000 random tables that never overflow a column or lose a character); a picture's file (§2.49, 41 cases: `SourceFileTests` — the file kept on insert, replaced whole or kept on a bump, added by a bump after the copy, filled only when missing by an import; the columns added to an older store; the search's candidates and `SetSourceFile` filling only what is missing; the service's events; `bclip`'s `file`; the setting's default, clamp and round trip; the format from the first bytes (17 cases); a file described as read; temporary pictures' folders, names, reuse that never overwrites, expiry by last use and the clean-up; the menu's label and the viewer's facts and dates; sizes like Explorer (6 cases)); the Microsoft Store edition's rules (§2.47, 36 cases: `EditionTests` — the package's data folder and instance scope; the setup plan for every mix of copies, other data and own history; what a move lists, reads and needs; a whole move that brings a history over, proves it and removes the old folder last; a rollback that leaves the original; copies that are no history, or another machine's, refused; the welcome off until given; and the shared data folder, `StoreDataFolderTests` 24: the places, the read-only answer, the record, made and proven once per Windows build, a failed proof remembered, a private copy made real or set aside, a 1.2.11 history moved in with its settings, two histories kept apart, unfinished moves settled); the silent restart's rules (§2.46, 14 cases: `SilentRestartTests` — restart at once when quiet; not wanted without Settings, while exiting, or when a language would be asked; each blocker named in the log's words; the pauses inclusive to the millisecond; the most lasting reason named first; what calls a started restart off, and that input does not); giving memory back (§2.45, 11 cases: `MemoryReclaimTests` — when a reclaim falls due, one reason's burst postponing it within two minutes while other reasons keep their own time, nothing while a window shows, the log's wording, and the one image format a picture's reader asks for, from a real store); the merged tabs' time order (§2.44, 24 cases: `MergedTabOrderTests` 19 — an old kept entry no longer leading, a recent one leading, a twin shown once at the newer time, pins only when asked, ties, pages that place each entry where its time falls and a twin pulling its entry to a later page, items without times, repeats, a deleted entry left out, arguments, and random lists keeping every rule in one page or many; 4 in `ShellTabTests` — the Cmd and Pwsh merges and the live cap; a kept prompt on real archive data in `PromptStoreTests`); Settings' search and *Delete stored…* (§2.43, 57 cases: `SettingsSearchTests` 40 — the query, every kind of match and what it refuses, letters in order never across a space, fuzzy matches only as the fallback, weights, highlights through embeddings and combining marks, the typo measure; `StoredDataTests` 17 — every source's parts, one-pass counting, the newest examples, deletion keeping pins, groups and other tabs and tombstoning, the service's preview, counts and deletion of archives and lists, shortcuts kept on one line); hiding a tab with its clipboard rows (§2.42, 6 cases: the setting's defaults, normalization and round trip; the rows left out of All, the kind tabs, Pinned and searches while grouped entries stay; two tabs at once; entries a filter cannot decide staying listed; the footer's count); the right-to-left languages and the descriptions for translators (§2.37, `RightToLeftTextTests` 44: Hebrew alone right to left, every Hebrew string embedded once or one of the few without Hebrew, values inside the embedding, English fallbacks untouched, `JoinLine`, the header's direction, `AsSentence` (with the ideographic full stop after a Han or kana title), a Latin word's trailing `+` and `#` kept with it (Notepad++ in Hebrew, and no shipped Hebrew string without its mark); every `en.json` row described, and the check itself on small catalogs; group names stored without direction controls); the tabs' arrangement (§2.40, 25 cases: the stored order completed and "All" kept first, moves past tabs that do not show and never past "All", what is stored, the settings' names, the XAML declaring one tab per filter); local dev builds (§2.39, 44 cases: the folder's reader — complete builds only, staging folders, names, checksum lists, architectures, bounds — the verified copy and its refusals, the owner's table of what is offered, release builds and release candidates, the notes of local builds, the words of a local build and of the way back, Chinese, no reminder for a development build, and the service: offered at start without a request, the folder followed, a changed package refused, the way back offered); the translation guards (§2.37, `TranslationCoverageTests` 14: every text and constant the code hands to UiText has a catalog entry and every entry is still used, both read from `src` by `CSharpSourceScanner` (next to `LocalizationTests.CodeAndCatalogsAgree`, below); Core's template lists in the catalogs; group icon names unique in every language; date patterns valid; `TranslateFormatted`, `DateCulture`, dates, the forgotten list, source names, update failures and the sign-in description in Chinese); the panel position (§2.38, 8 cases: `PanelPositionSettingsTests`); the interface languages (§2.37, 111 cases: the shipped languages and their headers, flags Direct2D can draw, English-text keys and hash keys, catalogs well formed with valid placeholders and what each lacks reported, the code and the catalogs agreeing (a lexer over every XAML and C# file), plurals in each language with English fallback, CLDR plural rules in five languages with their samples and broken rules refused, which languages are offered, Windows' language to a catalog with Traditional Chinese kept English, explicit choices, a text in a given language, when a start asks (until a language is chosen, also after an update from a version that never asked), `HasHistory`, relative times and bclip's tables English on request, and no log line built from translated text); the Run and Snipping tabs showing only with something in them (§2.36, 8 cases: the store's lookup of a tab's newest entry and of one entry, the history service through a first and a last run, a first import, Snipping Tool's pictures and text, a picture copied again from Paint, a clear, a start over a store that has both, a prune and Forget forever); Start with Windows for every user (§2.34, 31 cases: the entry formats, which program an entry names, what the switch shows for every mix of the user's entry, the entry for every user and Windows' marks, when a start from the entry for every user steps aside, each flip's change and all 192 flips reaching the asked state, the card's words, the setting, a copy for every user recognized before the per-user records, its update words and command); the weekly update reminder (§2.30, 26 cases: once a week to the second, a clock that was wrong, who is never reminded, the room over the window, the setting); the update system (§2.29, 265 tests: SemVer precedence, GitHub's release JSON incl. drafts and hostile input, which release is offered and which notes are shown, `SHA256SUMS.txt`, the download-trust rule and the stand-in feed's rules, how a copy was installed, the settings and `--set-update-check`, the wording of every state, the dialog's placement, the release-notes Markdown parser (80), the HTTP client against a fake handler (headers, entity tags, rate limits, size limits, stalls, partial files), and the service on a manual clock: schedule, cache, backoff, verification, the hand-over to the installer, cancellation, every failure); getting around the panel (§2.28: the row every load selects — the newest copy below the pins, only while they lead the list, also on the store's own pages — and Up from it reaching the lowest pin; tabs in a circle, held keys stopping at the ends, when Left and Right belong to the search text, the walk from the top row into the groups column and through it (§2.31: onto the first group shown or the clipboard icon, as a walk that shows its groups or one that only picks, when Space and Enter pick or go back with the group, when Down leaves from the lowest group, and held keys acting once), one group shown alone without hiding the shown one, the cursor having to leave its spot before the mouse selects, the remembered tab's name read leniently); the panel list's patching (§2.27: no change for an unchanged list, one insert and one remove for a new copy, one move for a re-copy, random reorders); the shortcuts in settings (§2.25: the main one plus extras, normalization, the cap, round trip, files from before the extras; §2.26: the history behind "Used before": order, cleaning, cap, round trip); the tab carousel's arithmetic and the remembered panel size (§2.23: arrow steps tab by tab both ways, order-independence, ends and out-of-range offsets, reveal, wheel and tilt, drag, clamps; defaults, persistence, clamping of a hand-edited size); the Snipping tab (§2.22: file names by shape, localized and right-to-left ones included, freshness, completeness per format, Snipping Tool's settings, the filter, the hybrid merge rules, pause and ignored apps, the "SnippingTool.exe" relabel, the CLI names, the setting); the prompt archive (§2.21: Claude Code and Codex parsers, key known answers, `JsonlTail` for appends, partial lines, truncation, trims, filters, replacement, CRLF, long lines and unseekable streams, the store's merges, Codex twin records in either order, tombstones, rewrites, forget, listing and search, checkpoints, schema on an older store, the service's pause/ignore/size rules and slices, `bclip prompts`/`prompt`); the Third party catalog (link wording, the official-link rule, every restored package credited, both directions of agreement with `THIRD-PARTY-NOTICES.md`); the Pwsh and Cmd tabs (§2.19); the Everything tab (IPC wire format incl. replies that lie about their size, queries, `Run History.csv` incl. a write cut off mid-path, merge and hide rules, the Everything filter and origin, forgetting files by path, pick formats, `-f everything`); Win+R list logic (parse, fingerprint known answers, runs since a snapshot for every kind of list change, planned captures), the run column, Run filter, merge rules and tombstones of both Win+R origins, a store from before the column, pause/ignore/Forget forever for runs, `-f run`; paths copied as text (a 234-case detector corpus: every form, prose, commands, URLs, escapes, whitespace; Files/Text filters; backfill and rules version), content, store, **encryption at rest**, key-hierarchy known-answer tests, CLI grammar/protocol/processor/output, one-time data fix-ups, password-manager catalog seeding, ShareX origin/filter/state semantics, groups: CRUD, membership filter, merged views of several groups (one list in the usual order, paging, search and toggles, the union count), the Ctrl/Shift click rules and their wording, kept-like-pinned retention, reset clock, schema added to an older store, service events, icon catalog; Forget forever: fingerprint normalization, known answers and chunking, the look-alike sweep, list life cycle, blocking across channels, Settings wording; search toggles: match case, VS Code's whole-word rule (punctuation edges, overlaps, runes), regex lines/engines/timeout, the prefilter superset, the SQL function inside real queries: order, paging, filters, groups, failures keeping their type, persisted toggles). |
-| [`tests/BetterClipboard.Windows.Tests`](tests/BetterClipboard.Windows.Tests) | `net10.0-windows…` | Hotkeys, interceptor, placement, DIB/WIC, DPAPI-NG, synthetic pinned store, real DPAPI/MachineGuid, **clipboard capture in a private window station** (bursts, watchdog, echo, delayed rendering), CLI pipe server (real pipes: refusal of a 2nd server, hang-up, malformed input, 124-connection stress: 100 sequential + 24 parallel) + CLI end-to-end through the real monitor, user-PATH rules, flyout drag tracker, ShareX (pattern rules, locator against fake ShareX layouts, screenshot watcher on temp folders, integration marker life cycle over a real history), groups column growing/shrinking on the left, Forget forever end to end (a real copy of forgotten text is read and kept out), opt-in real-clipboard round trip, explicit capture-rate measurement, Win+R history on scratch HKCU keys (reader, settle wait, change watch incl. a key that appears later, integration: first import, live runs, re-runs, restart catch-up, off/on, pause, a missing list, keeping more than Windows' 26, a rescan racing the watch, runs from the panel) and Run-dialog parsing + hidden launches, Everything (the client against a fake IPC window in this process: trust, state, reply matching, latest-wins, deadlines, garbled replies, a hung window, the command line; the integration: live picks, the saved file while gone, loading or garbled, never an impostor; the owner check: other names, unsigned, another publisher; locator hints; quoting checked with `CommandLineToArgvW`; opt-in real Everything), the Pwsh and Cmd tabs (§2.19: the PowerShell source on temp files, and when its newest command was typed, §2.44; the helper's wire format), the prompt archive's readers on temp agent folders (§2.21: first import + watcher, rename-over prune, whose Codex threads, a writer that keeps its file open, archive move + zstd compression, the mandatory lock, pause and off/on, restart, file ids across moves), Windows' screenshots (§2.22: each tool's name, a writer reopening its file while the watcher polls, files copied or moved in, skips, renames, catch-up, a folder created later, the marker's life cycle, a clipboard copy and its file merging for a DIBV5 and a zero-alpha BI_RGB DIB, the locator, the display-name rule), the panel's remembered size (§2.23: pixels to DIPs and back at every Windows scale without drift, the groups column left out of the remembered width, clamping and bad scales, the per-scale minimum), several shortcuts (§2.25: the list parser, one hook for several gestures on one key, Explorer's `DisabledHotkeys` rules and the Settings card's plan, the `--set-hotkeys` command, real registrations of obscure keys and the probe the Settings card waits with), any key as a shortcut (§2.26: every usable code round-trips through its text, 30 spellings, 31 refusals with their reasons, the key kinds, the recorder's decisions), source attribution of owner-less copies (never this process), integrity levels for pasting into elevated windows (§2.5), the sign-in entries on scratch keys (§2.34: both entries and both marks read, odd values tolerated, writes that touch only BetterClipboard's values, plan and registry together, the PC's Installed-apps entry), and the update installer (§2.29: the Installed-apps record read from a scratch key, an isolated instance ignoring it, the installer script taken out of a package and refused when missing, empty, oversized or in a subfolder, the contract command line, and a stand-in installer run through the real Windows PowerShell: every argument whole in a folder name with a space, a quote, an ampersand, percent signs and a non-ASCII letter, the exit code, the temp working folder, and no `PSModulePath` from the caller), and the dev-builds folder's watcher (§2.39: the folder appearing, a build renamed into it, the folder deleted and created again) (673 tests, all in English whatever Windows' language; running as administrator like Windows, §2.17: `RunCommandLauncherTests` 13 new — what Windows can elevate by its file type (a program, a batch file in a folder with a space, a console, a snap-in), what it cannot (a picture, a text file, a file without a type, a folder, web and shell addresses, a missing picture), shortcuts by their target (made and read through `IShellLinkW`: to Notepad, to a picture, to a folder, a damaged one), a name only running resolves left to the run, and the run's rule for every answer and result (8 cases: a 1155 opens normally, a declined prompt or another failure is the result, nothing tries `runas` for what cannot elevate) with its arguments refused; the caret of apps without a Win32 caret, §2.64: `AccessibleCaretTests` 17 — what counts as a caret (13 reports: Edge's, Firefox's and the console's as measured, a hidden one, an empty one, one off the window, numbers that overflow), a window on a monitor left of the main one, real lookups through oleacc and the `IAccessible` vtable against a window of this process that answers `OBJID_CARET` itself, a window whose thread does not answer held to the deadline with one lookup at a time, and what a summon's lookup (`WithAccessibleCaret`) asks and keeps; Windows' UI access, §2.63: `UiAccessTests` 7 — this process keeps its level and does not count as started with UI access, and the start's log line for every kind of start — and `UpdateInstallerTests` 17 new — the elevated start's contract command line through the shell's `runas`, `JoinArguments` for 13 kinds of argument read back whole with `CommandLineToArgvW`, `NeedsAdministrator` only where Windows denies the write (a deny rule for the account's own SID), and an older installer and an isolated instance refused before anything starts — and `ShellSurfaceTests` asking a window of this process whether it is in the UI-access band; the integrations' limits, §2.62: the ShareX and Snipping catch-ups of every screenshot or the newest under a limit (2 cases each) and `CmdHistoryLimitTests` 1 — 1,200 kept commands, a limit of 3 applied, raised again without loss; the panel over Start, Search and the shell's other surfaces, §2.61: `ShellSurfaceTests` 37 — what each z-band means (14 bands) and which hold only the shell's surfaces (11), every band acted on counted as the shell's, the place beside Start: right at its width, narrowed to the room, none without room for the minimum (the 1600-pixel screen), the side with more room, the groups column, inside the work area, none at all, 2,000 random surfaces never overlapped or left — rectangles that share a pixel, contexts not captured naming no surface, and the real band call on a window of this process; the size budget's notification, §2.60: `TrayIconTests` 2 — a notification asked for while the icon is hidden waits and shows with it, and a click on one raises its tag once; the panel that leaves the keyboard with the app, §2.59: `FocuslessPanelInputTests` 68 — which keys its hook takes and which may type, the printable part of what a key typed, and, opt-in outside CI (`BETTERCLIPBOARD_HOOK_TESTS=1`, in a collection that runs alone), the real hook: a key taken with its key-up and handed over once, keys passing again once it stopped taking them, the key-up of a taken key still taken after that with the disengagement waiting for it, a panel that stops answering losing the keys — and `ClipboardCaptureTests.OwnWrite_ChangedWithoutEmptying_IsStillOwn`: a change that leaves BetterClipboard's window the clipboard's owner is never read as a copy; the window a pinned panel pastes into, §2.55: `ForegroundTrackerTests` 23 — the taskbar, the tray, Start, Alt+Tab and the task view never paste targets while other windows are, the WinEvent hook started and stopped repeatedly, a callback required, `ForegroundContext.ForWindow`; the paste's waits and key guard, §2.54: `InputThreadWatchTests` 19 — when the keys go in and when Ctrl comes up, over a fake window and a fake clock, and a real window thread kept busy — and `PasteKeyGuardTests` 12 — which key events are held, the replay's order, scan codes and flags, and, opt-in outside CI (`BETTERCLIPBOARD_HOOK_TESTS=1`), the real hook's engagement, nesting and watchdog; a picture's file, §2.49: `ImageFileTests` 4 — `FileOnDisk` on this PC's drives, the content hash equal to the analyzer's, the search matching by time then pixels, a file gone meanwhile — and `ShareXIntegrationTests.EarlierScreenshot_GetsItsFileOnce`, with the watchers' captures carrying their files: `TestLanguage`, §2.37; `TranslationTemplateTests` 8 check the Windows template lists in the catalogs, produce every shortcut problem, registration state and run result, and translate Everything's reasons, Notepad++'s problems and, since 2026-11-16, the Microsoft Store edition's uninstall details (§2.37); `PanelPlacementTests` 18, §2.38 (27 until the current screen became the mouse's, 2026-11-20); `ProcessMemoryTests` 2, §2.45: the memory counters, and a reclaim that collects a dropped array and trims, in a collection of its own that runs alone; the silent restart, §2.46: `SilentRestartTests` 4 — a quiet start of a console program and its end, refusals, the idle-time read, the shortcut hold refusing nothing to hold — and two take-over cases in `ClipboardCaptureTests`: a copy made while nobody listened is read at once, an unchanged clipboard is not; the Microsoft Store edition's uninstaller, §2.47: `EditionUninstallerTests` 13 — the check and the uninstall through the real Windows PowerShell against a stand-in `install.ps1` in a folder named with a space, a quote, an ampersand, percent signs and a non-ASCII letter; success proven by the program being gone; failures in their words; a folder this account may not change named; and the real `install.ps1`'s uninstall parameter set; the shared data folder, `StoreDataFolderSetupTests` 13 — `QuietProcess`'s exit code and added variables, cmd making, finding and moving folders named with a space, `100%PATH%`, `a&b`, `x^y`, `bang!`, brackets, accents, Hebrew and `a;b,c=d`, a 1.2.11 history moved in by the real cmd under a `Local App%Data%` folder, and the Windows build's four parts). |
-| [`tools/`](tools) | scripts | `probes/` (research), `e2e/` (UI harness — see §4), [`release/package.ps1`](tools/release/package.ps1) (release zips + `.7z` archives + SHA256SUMS, shared with CI), [`release/package-chocolatey.ps1`](tools/release/package-chocolatey.ps1) / [`release/test-chocolatey.ps1`](tools/release/test-chocolatey.ps1) (the Chocolatey package and its real install test, §3.2), [`release/install-local.ps1`](tools/release/install-local.ps1) (installs those zips on this PC with the real installer before a release, §3.1), [`release/publish-dev.ps1`](tools/release/publish-dev.ps1) (builds a commit in a temporary worktree and publishes it to this PC's dev-builds folder, where the installed app's update button offers it; `-Install` bootstraps — §2.39, skill `local-dev`), [`release/test-update.ps1`](tools/release/test-update.ps1) (runs a package's `install.ps1` in update mode with the app's own command line, in scratch folders — CI and the release job run it, §2.29), [`release/test-iex.ps1`](tools/release/test-iex.ps1) (checks that `install.ps1`'s param block survives the README's `irm \| iex` in 5.1 and 7 — CI runs it, §3.1), [`release/release_notes.py`](tools/release/release_notes.py) (composes a release's body from the tag's notes and their translations in `docs/release-notes/<version>/`, and refuses a stale or malformed translation: the release job's first step, §2.67) and [`release/test-release-notes.py`](tools/release/test-release-notes.py) (88 checks, in CI), [`release/test-all-users.ps1`](tools/release/test-all-users.ps1) (installs and uninstalls for every user for real, as administrator and as SYSTEM — CI or a disposable VM only, §2.34), [`launch_dev.py`](tools/launch_dev.py) (runs a copy of the dev build next to the installed app for the user to try, §3), [`make_icon.py`](tools/make_icon.py) (app icon), [`make_flags.py`](tools/make_flags.py) (the language flags, §2.37), [`localization/`](tools/localization) (`catalog.py`: add (one, or a file of many), add-plural, rename, remove, review and check UI strings, list a language's missing ones, convert hash keys; `smoke-windows.ps1`: the PR's UI smoke test in every language the catalogs hold, CI or a disposable VM only — §2.37), [`readme/`](tools/readme) (the README photos: demo data, window capture and finishing, and screen capture and composing for a flyout that leaves its window, for a claude-desktops Windows desktop, §3.4; the README's hero animation, [`hero-frames.ps1`](tools/readme/hero-frames.ps1) (resizes the open panel through a series of widths and captures each, in a desktop) and [`hero-gif.py`](tools/readme/hero-gif.py) (the looping GIF), and its gallery under *Features*, [`gallery.py`](tools/readme/gallery.py) (cut from the Store listing's screenshots), §3.4; [`seed-demo.cs`](tools/readme/seed-demo.cs) and [`demo-data.zip`](tools/readme/demo-data.zip), the Store screenshots' data — the owner's own history screened by hand — and its loader, §3.5; and [`check-translations.py`](tools/readme/check-translations.py), which compares each README translation with README.md section by section and through GitHub's renderer, and the Hebrew one's direction marks, §4), [`release/package-msix.ps1`](tools/release/package-msix.ps1) (the Microsoft Store package per architecture, checked after the build; unsigned for the Store, or signed with a test certificate for a test desktop — §3.5), [`release/submit-store.ps1`](tools/release/submit-store.ps1) (sends a release's Store packages to the Microsoft Store with Microsoft's submission API: the release run's last step, §3.5) and [`release/test-submit-store.ps1`](tools/release/test-submit-store.ps1) (that script against a stand-in service on this PC, 58 checks, in CI), [`release/check-store-listing.py`](tools/release/check-store-listing.py) (the listing kit's texts against the Store's limits), [`release/make-store-listing-csv.py`](tools/release/make-store-listing-csv.py) (fills Partner Center's exported listings file from the kit, each caption under its own picture: one import instead of some forty pasted fields per language; with `--check` it says whether an export is what the kit says), [`release/order-store-screenshots.js`](tools/release/order-store-screenshots.js) (puts a listing page's screenshots in order with the page's own drag-and-drop, for the browser tools: an import does not keep their order), [`release/store_listing.py`](tools/release/store_listing.py) (their shared reader of the kit, which also finishes a right-to-left listing's texts) and [`release/test-store-listing.py`](tools/release/test-store-listing.py) (52 checks, in CI), [`readme/screen-shot.py`](tools/readme/screen-shot.py) (rounds a window's corners in a whole-screen capture: the Store listing's pictures, §3.5), [`make_store_assets.py`](tools/make_store_assets.py) (the package's 35 logos and the listing's tile icon, from the app icon's own drawing). |
+| [`src/BetterClipboard.App`](src/BetterClipboard.App) | `net10.0-windows10.0.26100.0` WinUI 3 | Windows App SDK **2.5.1** as component packages (Base/Foundation/InteractiveExperiences/WinUI/DWrite — the metapackage's AI/ML/Search/Widgets add ~57 MB we don't use), unpackaged (`WindowsPackageType=None`), `WindowsAppSDKSelfContained=true`, custom `Program.Main` (single instance + commands). `AppController` = composition root (`AppController.Memory.cs` gives memory back after each use, §2.45, and hands the panel's pages to Windows once it went unused as long as Settings › App › Keep the panel in memory says, §2.69; `AppController.SilentRestart.cs` and `RestartBridge` replace the process, unseen, a few seconds after Settings closed, §2.46; `AppController.Paste.cs` and `Views/ClipboardFlyout.Paste.cs` paste with nothing between the Enter and the Ctrl+V, §2.52). Views: `ClipboardFlyout` (acrylic Win+V replacement; `ClipboardFlyout.KeepOpen.cs` keeps it open after pasting while pinned and shows the header's buttons Settings does not hide, and `ClipboardFlyout.KeepOpenTip.cs` the pin's tip, which says how pinning works until it is closed, §2.55), `SettingsWindow` (Mica, under Windows' own title bar since 2026-11-12, §2.45), `UpdateView` in an `UpdateDialog` flyout (the update dialog, §2.29; its notes in the reader's language and the language line's switch, §2.67), `LanguageWindow` (the language picker, shown until a language is chosen, §2.37; `Localization/TrExtension` and `FlagImages` serve XAML's labels and the flags). The panel's weekly update reminder and its keyboard guard for clicked tooltips are §2.30. The Microsoft Store edition (§2.47): `AppController.Store.cs` (its setup: other copies, the move, the welcome), `StoreSetupWindow` with `StoreSetupView` and `StoreSetupViewModel` (the setup's one window and its pages), `SettingsWindow.Store.cs` and `SettingsViewModel.Store.cs` (the cards that edition keeps), `Program.ContinueStoreEditionInBackground`, and `SingleInstance`'s Store marker and setup claim. A picture's file (§2.49): `AppController.ImageFiles.cs` (copy the path or the file, open it or its folder off the UI thread, *Save to temp and*, the start's clean-up) and `Views/ClipboardFlyout.ImageFiles.cs` (the card menu's items and the image viewer's band). Long texts (§2.50): `Views/ClipboardFlyout.TextPreview.cs` (the hover peek and the text viewer), `Views/TextPreviewPresenter.cs` (their RichEdit surface with its line-number gutter), `AppController.TextView.cs` (a card's whole text) and `ViewModels/ClipItemViewModel.TextView.cs` (when a card is cut off). `Views/ClipboardFlyout.Leaving.cs` puts the panel away when the user goes to another window while one of its popups shows, and keeps the peeks from opening over a resting mouse or after the mouse left their card, and from staying shut while WinUI replays the pointer (§2.56). `Views/ClipboardFlyout.Focusless.cs` opens the panel without taking the keyboard from the app the user types in, takes the keys it acts on through a hook, and takes the keyboard the usual way where typing into a control of its own is needed (§2.59). `Views/ClipboardFlyout.SearchCaret.cs` draws the search box's caret meanwhile, where WinUI would, and shows the whole search selected after Ctrl+A (§2.74). `Views/ClipboardFlyout.SearchFocus.cs` keeps the keyboard in the search box: a click on a tab, a button or a group icon, and the Tab key, no longer take it; only the panel's popups do (§2.66). `Views/ClipboardFlyout.TabChoice.cs` undoes a change of the selected tab that neither the panel, a click nor UI Automation made — WinUI's tab strip selecting by itself — and logs it (§2.72). `Controls/AdjustableAcrylicBackdrop` is the panel's glass, Windows' acrylic set to Background transparency's level and kept as glass while another window has the keyboard, and `Views/ClipboardFlyout.Backdrop.cs` hands it the level; `ViewModels/PanelButtonRowViewModel` is one row of Settings' *Buttons in the panel*, with its up and down arrows (§2.58). `AppController.Budget.cs` turns the size budget's warnings into a notification whose click opens Settings at the budget, and `ViewModels/SettingsViewModel.Retention.cs` words Settings › History's "Now:" lines, the budget's bar and its warning (§2.60). `Views/ClipboardFlyout.ShellSurface.cs` opens the panel beside Start or Search and pastes into its search box, keeps the panel's window always on top while it waits concealed (`EnsureTopmost`), and closes Start when the panel must take the keyboard; `AppController`'s `MustCloseShellSurface` and `CloseShellSurfaceThenSummon` close Quick settings, the notification center, Task View, or a Start without room beside it, before the panel opens (§2.61); for a copy with Windows' UI access `CanStandAboveShell` opens the panel above Start instead, and `Program.Main` first lowers such a copy's integrity level (§2.63). `AppController.Limits.cs` applies a lowered limit of an integration's list at once, and `ViewModels/SettingsViewModel.Limits.cs` holds Settings' six numbers (§2.62). `ClipboardFlyout.Navigation.cs` sends the remembered tab back to All whenever the panel closes while Settings › Panel › Always open in All is on (`RememberTabAfterClose`, called from `PutAway`; `ApplyAlwaysOpenInAll` after a settings change, §2.70). `Views/ClipboardFlyout.Edit.cs` turns the text viewer into the editor of a card (Edit, F2), `AppController.Edit.cs` keeps the unsaved drafts and saves through the history worker, and `ViewModels/ClipItemViewModel.Edit.cs` says whether a card can be edited and names its draft (§2.71). `Views/ClipboardFlyout.Title.cs` is the title dialog (*Title…*, Ctrl+T) with its live preview (`ViewModels/TitlePreviewViewModel`), `ViewModels/ClipItemViewModel.Title.cs` gives a card its first row around its title and its second line, and `Views/CaptionInlines` draws that row as runs made in code, the title's in its weight and the primary text color (§2.73). `Views/ClipboardFlyout.Rating.cs` is the Microsoft Store edition's rating banner in the header's second row (shown or hidden only while the panel is off screen, its three answers, the list kept in place when it goes, and *Rate it*'s order: the keyboard first, Windows' dialog over the panel, the Store's review page when the dialog did not show), and `AppController.Rating.cs` counts the pastes, writes them at every tenth, at each answer and at exit, and asks Windows for its dialog (§2.75). `Views/ClipboardFlyout.SearchDelay.cs` keeps the arrow keys pressed while the search waits and replays them on the reload that shows their text, and makes the box's × clear the search at once; `SettingsWindow.Search.cs` waits as long before it filters the page (§2.76). `Views/ClipboardFlyout.HoverPeek.cs` keeps Settings › Panel › Peek on hover: which peeks open, each peek's own delay (since 2026-12-05) read at every rest, the wait for Shift, and a rest restarted only by a real move of the mouse; the picture's peek starts on the card's Image, not its Border; `ViewModels/SettingsViewModel.HoverPeek.cs` holds the card's values (§2.77). The search box's FUZZ toggle (`FlyoutViewModel.FuzzyState`, three states with `CycleFuzzy` and Alt+F; `FuzzyToggleStyle` in `App.xaml`, the ↑ in its corner) hands the store its layout readings and ranking moment, and the Pwsh, Cmd and prompt tabs merge in its order (`FlyoutViewModel.Shells.cs`, `FlyoutViewModel.Prompts.cs`, §2.78). `AppController.Fonts.cs` reads the fonts Windows has at the start, at every font change Windows broadcasts and when Settings opens, and resolves the font each place draws copied text in, among the fonts the process can draw (`IsFontDrawable`: WinUI reads them once per process); `ViewModels/ClipItemViewModel.Font.cs` gives the cards theirs, and `ViewModels/SettingsViewModel.Fonts.cs` with `FontOptionViewModel` and `TextFontPlaceRowViewModel` hold Settings' font lists, the "after restart" mark and the card's *Restart now* (§2.79). `Views/ClipboardFlyout.IconPicker.cs` is the group icon picker of the groups column's "+" and of *Change icon…*: its sections, its search box (the keyboard there at opening, the first result's ring, Esc clearing first) and Up and Down through its grids (§2.81). `AppController.CloseRequest.cs` exits when Windows asks the app to close (a package update or removal, an installer through the Restart Manager), and ends the process itself when that exit has not finished 15 s later (§2.82). |
+| [`tests/BetterClipboard.Core.Tests`](tests/BetterClipboard.Core.Tests) | `net10.0` | xunit.v3 on Microsoft.Testing.Platform (3,124 tests, one class at a time — §4: the group icons (§2.81, 75 cases: `GroupIconSearchTests` 43 — every icon found first by its own name in every language, names before search words, a name's word start ranking as a whole word with the shorter name first, the search words matched phrase by phrase and across phrases, typos, short searches only at word starts, single Chinese characters inside names, the interface language and English together, wrong-layout readings, nothing found, every language's own search words; `IconGridNavigationTests` 17 — rows, columns, shorter rows, sections, empty grids, out at the top, and the whole walk over the catalog's real sections; `GroupIconCatalogTests` 2 new — the sections in picker order with their titles, search words as clean lists; `FuzzyMatcherTests` 13 new — `StartsWords` at word and hump starts, never from the quality); the text font (§2.79, 53 cases: `TextFontsTests` — the defaults, also for a settings file from before; the settings' round trip under their names and hand-edited values cleaned; the names a font can have; the six places and their names read leniently; each place's own font, then the text font, then the default; the log's words; each view's two fonts; Settings' lists: the default and the original first, then Windows' fonts, *Same as the text font* first in a place's list, a kept font without a row, only the proposed fonts before the first read, a font installed after the start marked for a restart; the drawable fonts: the first read less the fonts gone since, never added back; a font the app cannot draw yet falling back; every pick saved and read back as the same row); FUZZ (§2.78, 107 cases: `FuzzyMatcherTests` 74 — folding on both sides (accents, ß, Hebrew's final letters, curly quotes, `\`), each level and its quality, typos forgiven from 5 and 8 letters and never for the first letter or shorter words, abbreviations kept close and within one run without spaces, Metaphone's keys and sounds only for whole words with long keys, the weakest word counting, W at every level, wrong-layout readings below the search's own matches, dropped when equal and capped, blank searches, and since 2026-12-05 closer lengths ranking higher (the owner's example for "test" in order, the closest word and the shorter card counting, the parts kept at the extremes, closeness); `SearchRankingTests` 7 — the parts, pins, steps of quality and time, each level's step and the steps' edges, both orders weighing length, the ↑'s score by age, keys that sort; `FuzzyStoreTests` 10 — the history's and the archive's FUZZ queries finding what the trigram index cannot, their order, pages that agree, W, filters, groups and largest first, the memo re-matching an edited row, the settings off by default and kept; `FuzzyMergeTests` 10 — the merged tabs' rank mode with twins, pins and untimed items; `WrongLayoutTests` 6 — readings over made-up layouts, Shift, keys a layout types nothing with); Peek on hover (§2.77, 64 cases: `HoverPeekTests` — the defaults (pictures after 450 ms, long texts off with 2 s of their own since 2026-12-05), also for a settings file from before; the development builds' old names left behind; the five settings' round trip and hand-edited delays put on both sliders; each kind reading its own switch and delay; the delay on a step for 21 values and for every millisecond from -500 to 6,000; the end of a rest and the wait for Shift, each against the rule; only a real move restarting a rest under way, all eight cases; the delay's words in every language and the user's number format; the log's words English, each peek with its delay); the search's wait (§2.76, 28 cases: `SearchDelayTests` — the 0.4 s; whether the search is pending, 9 cases; what a key that needs the results does, 8 cases and all 200 combinations against the rule written another way; arrow keys replayed in order once, a new batch for another text, moves taken for another text dropped, a drop touching only its own batch, numbering kept through a clear, nulls refused; 2,000 random runs against a model); the rating banner (§2.75, 68 cases: `RatingPromptTests` — due only at 100 pastes and 14 days from the first counted paste, never once settled; the count capped, the wait started at the first paste, a start far ahead of the clock replaced and one a day ahead believed; each answer's effect, *Another time* keeping the start; when the count is written; the settings' round trip, a file from before and its count mended; Windows' answer read from its JSON (14 shapes, broken and hostile ones among them) and weighed: a "canceled" counts as shown only with Windows' reason or after 5 s, never with an extended error, a network error, an error or an unknown status); the search box's caret and Ctrl+A while the panel leaves the keyboard with the app (§2.74, 175 cases: `SearchCaretTests` — WinUI's blink from Windows' settings (500 ms for an answer of 0, none for "None" or blinking switched off, at most 10 s, five seconds' worth of whole blinks), its timeline and the exact next turn at 2,000 random moments; the line's direction by the first strong letter; where the caret stands after 28 texts with either keyboard, and the rule's shape over random texts of both directions; the outline with and without the right-to-left flag at several scales, kept inside the text at the start; every assigned Unicode character's direction checked against .NET's own bidi data; marks taking their letter's direction; the last whole character; Ctrl+A's replacement and 2,000 random ones); card titles (§2.73, 35 cases: `CardTitleTests` — a title normalized to one line of visible text, cut at 100 text elements and never inside one, direction controls dropped; places read leniently by name and number; the first row composed with the title at its start, at its end and on a second line, with the source or instead of it, empty pieces skipped, Hebrew's embedding around the whole row with the title isolated inside it, and 2,000 random rows keeping every piece; stored, changed and taken away without moving the card, a missing card; kept through a copy again and an edit in place, handed to an edited copy, kept or adopted by the card an edit merges into; the columns added to an older store; found by a search through its title and its toggles; the service's update; the settings' defaults and round trip); a tab change nobody asked for (§2.72, 11 cases: `TabChangeTests` — the cause of the cases that matter (the report's stray change, a click, a screen reader's select, the panel's own, a hidden panel), all 16 combinations against the rule written another way, only the unexplained cause undone); editing a card (§2.71, 47 cases: `ClipEditTests` — what can be edited, and what must become a new card for every origin, a tracked document and a Win+R run time; line endings kept (CRLF, LF, CR, mixed); a file list read from its lines with the first bad line named; in place keeping the id, place, pin, groups and source while the kind follows the text, the replaced text kept out of Windows' imports, an unchanged text writing nothing; an edit into another card's text merging, or moving that card up when saved as a copy; a copy keeping the original's source, title, pin and groups; a Notepad++ tab's edit a copy while the tab keeps updating the original; a Win+R command's copy without a run time; an archived prompt becoming a card in its tab; a card deleted before the save; pause and ignored apps not applying; the refusals writing nothing; the drafts' keys, their round trip with the caret, the cap and lenient reading); Always open in All (§2.70, 17 cases: `AlwaysOpenInAllTests` — off by default, also for a settings file from before; its round trip; the tab after a close, for every tab with the setting on and off; All never hidden); Keep the panel in memory (§2.69, 39 cases: `PanelMemoryTests` — the stops and slider positions, a stored value moved to the nearest stop (45 s to 1 minute, int.MaxValue to 7 days, -1 to the default), the trim rule at its boundaries, the reclaim after a use waiting for the panel to settle, every position worded in every language, the setting's round trip through settings.json); release notes in Simplified Chinese (§2.67, 49 cases: `ReleaseNotesLanguagesTests` — the composed body split exactly where the update dialog's parser hides a comment, its drawing unchanged; 13 spans that are no translation; markers with blanks around them; a closed fence, and a fence opened inside a hidden span; Windows line ends; the first block of a language; at most 16; the language shown and its text; 13 links told apart; the pages; 2,000 random bodies); the search box keeping the keyboard (§2.66, 11 cases: `PanelFocusTests` — what becomes of a move for every place, mode and holder, and the rule's invariants over all 24 combinations); the update failures and the reasons BetterClipboard words itself, in every language (§2.37, 2026-11-21, 2 cases: `TranslationCoverageTests.OwnFailureReasons_ReadInTheInterfaceLanguage` — the Windows installer's failures, the portable update's two reasons inside their sentences, and the reasons of *Save to temp* and of the Store edition's history move, in Chinese, a path and the system's reason kept; `UpdateFailures_AreWordedFromTheTemplates` — no update failure typed into its throw, mutation-checked); Windows' UI access (§2.63, 11 cases: `ElevatedUpdateTests` — which offers may run their installer as administrator: every build from 0.2.12-dev.65 on, none before it); the integrations' limits (§2.62, 19 cases: `IntegrationLimitsTests` 17 — the six settings' defaults, round trips and clamps, `ListLimit`'s rule, `RowPages` with 2,000 random runs, `FindForgotten` across chunks; `CmdHistoryTests` 2 — a window seen first keeping its order against what is kept, and the reader's memory: fingerprints with known answers, `NewSinceRead`, its round trip and damaged lines); the history's limits (§2.60, 72 cases: `HistoryLimitsSettingsTests` 13 — the new defaults, a format-1 file moved only at format 1's defaults, a chosen value kept, a file without a format never moved, the log line, idempotence; `HistoryBudgetTests` 33 — the levels, a walk up and down with every rule (a jump warns once, a full budget that keeps removing is told once, a full mark kept down to 88 %, a whole step down re-arms below full), a new budget starting over, what Settings shows, the mark's format with and without its budget, the store's counts and the prune's measure, largest first, many ids deleted and tombstoned, the service warning each level once also across a restart, again after deleting, and from the start under a raised budget, a throwing subscriber and an unreadable mark never failing a copy, temporary pictures measured; `HistoryLimitsTextTests` 19 — every "Now:" line, the warning and the notification in English, percentages rounded down, the full mark in Settings, and every language's title and text within a Windows 11 toast's two and four lines; 7 CLI cases — several ids, `--sort size` with group counts, the status budget, the size column and marks, the protocol's new members); the panel that leaves the keyboard with your app (§2.59, 48 cases: `PanelWithoutFocusTests` — the setting on by default, kept when turned off, a file from before it reading on; typed characters added at the end without control characters; the length limit never cutting a surrogate pair; Backspace taking one whole character (an accent, an emoji, a family of joined emoji, a flag, a Hebrew letter with its marks, a lone surrogate) and Ctrl+Backspace one word; 2,000 random runs of typing and erasing keeping every rule); background transparency and the header buttons' order (§2.58, 27 cases: `PanelBackdropTests` 16 — the default is Windows' own acrylic, the scale never grows more opaque as the level rises, the ends stay glass (never a luminosity of 1, always some), each half steps evenly, every level keeps the theme's colors, clamping, the setting's round trip and name; `PanelButtonOrderTests` 11 — the default order stored empty, a stored order completed, moves both ways, stepping over a button Settings does not list and refusing one not in the order, every one of the 120 orders stored and read back, 2,000 random presses in both editions keeping every button once, lenient reading, the file round trip and name); lines per card (§2.57, 30 cases: `LinesPerCardTests` 28 — the setting's default, round trip and bounds, the bounds holding together, a card's text cut one line past its lines and by characters with surrogate pairs kept whole, 2,000 random previews, previews of 16,000 characters and forty file names, the preview from the indexed text equal to the one from the whole text for nine texts, no lone surrogate at the head's cut, the short preview equal to the old one, old and new cuts recognized, the store's one-time rebuild of texts, file lists and archived prompts, `bclip`'s short preview; `PreviewTextTests` 2 — forty names and a forty-first that is a name, left as they are); the pin and the header's buttons (§2.55, 31 cases: `PanelButtonsTests` — only the trash hidden and the panel not pinned by default, an empty stored list keeping every button across a save, the pin and the hidden buttons through the settings file by name, the pin's tip due while pinned with the pin shown until it is closed, and its closing kept through the file, names read leniently and unknown ones dropped, which names parse, the pinned mode only while its button shows, one button shown or hidden at a time in header order, the minimum width per buttons shown, the shortcut's answer for every mix of open, pinned and in front, the members' names in the file; and `UpdateSettingsTests` — the minimum width per buttons, the floor of 360); the hover rule asked without taking the selection (§2.56, 3 cases: `PointerSelectionGateTests` — `HasMoved` answering like `Observe` and changing nothing, no spot known, agreeing with `Observe` all around the spot and at the coordinates' ends); copies that are only whitespace (§2.3, 15 cases: `ContentTests` — blank text in every whitespace, plain or formatted, never invisible format characters or blank text with a picture; `ClipHistoryServiceTests` — left out from a live copy, Windows' history and its pins, a picture with blank text kept; `ClipStoreTests` — the ones kept before deleted once, pinned, grouped, cut and picture ones kept; and a tab emptied to whitespace skipped in `TrackedDocumentStoreTests`); the interface's own words in every language (§2.37, 2026-11-16, 20 cases: `PreviewTextTests` 16 — the classifier's English words on cards (a picture with and without its size, formatted content without text, a long file list's last line, a text of white space alone) shown in Chinese and with Russian's and Hebrew's plural forms, and 12 copies that read like those words left as they are; a forgotten item's title on one Hebrew line; *Delete stored…*'s examples in the interface language; sizes in Russian, Chinese and Spanish units; the update dialog's release date and progress in Chinese and Russian); the list below the pins (§2.28, 15 cases: `PanelNavigationTests` — out of view only in the plain history; the room a short list gets below its last card: what the rows below lack, asked again unchanged, given back as the list grows, rounded up past a thousandth, none for a list not laid out, 2,000 random lists); the summon's stages (§2.53, 2 cases: `StageTimelineTests` — a summon's stages in order ending at a given moment, a paste's timeline taken as a stage timeline); the paste's timeline (§2.52, §2.54, 8 cases: `PasteTimelineTests` — each stage's own time adding up to the total, marks out of order, the log's rule, invariant numbers, marks from many threads, the hold after the V with the keys held back meanwhile); Windows' pins brought over once (§2.7, 27 cases: `WindowsPinLedgerTests` — the rule for every mix of ledger and entry, the same pin twice in one import, malformed hashes refused, unreadable ledgers read as a first import, the order and the cap that never drop a pin Windows keeps; through the service, an unpin kept through three imports and a later pin kept too, a delete kept after its tombstone expired also when Windows offers the content unmarked, the first import under the rule leaving existing entries, a new Windows pin applied to content already here, Win+R imports leaving the ledger alone, forgotten content coming over once allowed again); long texts (§2.50, 203 cases: `TextLanguageDetectorTests` 62, `SyntaxHighlighterTests` 19, `StructuredTextFormatterTests` 9, `TextViewRenderingTests` 34, `TableLayoutTests` 49, `MarkdownTests`' kept layout 13 and nested blocks 17 — code recognized without taking prose for it, each language's colors, XML and JSON re-indented with every token kept and no external entity ever resolved, every character through RTF, Markdown drawn in the code font, the views, pages; since 2026-11-16 eleven terminal tables and 500 random ones shown as copied in the Formatted view, and the kept layout's indentation, tabs, backslashes and dashed lines; since 2026-11-20 quotes holding tables, headings, lists, fences and quotes, lazy lines, tables and quotes under list items, tables cut out of code blocks without code, the quote's indentation and color in the RTF, numbered markers' room, and 1,000 random nested documents; and tables fitted to the width: natural widths, cut by a level or the data first, cells wrapped, wide characters counted as two, stops at the measured advance, blanks past 32 stops, and 1,000 random tables that never overflow a column or lose a character); a picture's file (§2.49, 41 cases: `SourceFileTests` — the file kept on insert, replaced whole or kept on a bump, added by a bump after the copy, filled only when missing by an import; the columns added to an older store; the search's candidates and `SetSourceFile` filling only what is missing; the service's events; `bclip`'s `file`; the setting's default, clamp and round trip; the format from the first bytes (17 cases); a file described as read; temporary pictures' folders, names, reuse that never overwrites, expiry by last use and the clean-up; the menu's label and the viewer's facts and dates; sizes like Explorer (6 cases)); the Microsoft Store edition's rules (§2.47, 36 cases: `EditionTests` — the package's data folder and instance scope; the setup plan for every mix of copies, other data and own history; what a move lists, reads and needs; a whole move that brings a history over, proves it and removes the old folder last; a rollback that leaves the original; copies that are no history, or another machine's, refused; the welcome off until given; and the shared data folder, `StoreDataFolderTests` 24: the places, the read-only answer, the record, made and proven once per Windows build, a failed proof remembered, a private copy made real or set aside, a 1.2.11 history moved in with its settings, two histories kept apart, unfinished moves settled); the silent restart's rules (§2.46, 14 cases: `SilentRestartTests` — restart at once when quiet; not wanted without Settings, while exiting, or when a language would be asked; each blocker named in the log's words; the pauses inclusive to the millisecond; the most lasting reason named first; what calls a started restart off, and that input does not); giving memory back (§2.45, 11 cases: `MemoryReclaimTests` — when a reclaim falls due, one reason's burst postponing it within two minutes while other reasons keep their own time, nothing while a window shows, the log's wording, and the one image format a picture's reader asks for, from a real store); the merged tabs' time order (§2.44, 24 cases: `MergedTabOrderTests` 19 — an old kept entry no longer leading, a recent one leading, a twin shown once at the newer time, pins only when asked, ties, pages that place each entry where its time falls and a twin pulling its entry to a later page, items without times, repeats, a deleted entry left out, arguments, and random lists keeping every rule in one page or many; 4 in `ShellTabTests` — the Cmd and Pwsh merges and the live cap; a kept prompt on real archive data in `PromptStoreTests`); Settings' search and *Delete stored…* (§2.43, 57 cases: `SettingsSearchTests` 40 — the query, every kind of match and what it refuses, letters in order never across a space, fuzzy matches only as the fallback, weights, highlights through embeddings and combining marks, the typo measure; `StoredDataTests` 17 — every source's parts, one-pass counting, the newest examples, deletion keeping pins, groups and other tabs and tombstoning, the service's preview, counts and deletion of archives and lists, shortcuts kept on one line); hiding a tab with its clipboard rows (§2.42, 6 cases: the setting's defaults, normalization and round trip; the rows left out of All, the kind tabs, Pinned and searches while grouped entries stay; two tabs at once; entries a filter cannot decide staying listed; the footer's count); the right-to-left languages and the descriptions for translators (§2.37, `RightToLeftTextTests` 44: Hebrew alone right to left, every Hebrew string embedded once or one of the few without Hebrew, values inside the embedding, English fallbacks untouched, `JoinLine`, the header's direction, `AsSentence` (with the ideographic full stop after a Han or kana title), a Latin word's trailing `+` and `#` kept with it (Notepad++ in Hebrew, and no shipped Hebrew string without its mark); every `en.json` row described, and the check itself on small catalogs; group names stored without direction controls); the tabs' arrangement (§2.40, 25 cases: the stored order completed and "All" kept first, moves past tabs that do not show and never past "All", what is stored, the settings' names, the XAML declaring one tab per filter); local dev builds (§2.39, 44 cases: the folder's reader — complete builds only, staging folders, names, checksum lists, architectures, bounds — the verified copy and its refusals, the owner's table of what is offered, release builds and release candidates, the notes of local builds, the words of a local build and of the way back, Chinese, no reminder for a development build, and the service: offered at start without a request, the folder followed, a changed package refused, the way back offered); the translation guards (§2.37, `TranslationCoverageTests` 14: every text and constant the code hands to UiText has a catalog entry and every entry is still used, both read from `src` by `CSharpSourceScanner` (next to `LocalizationTests.CodeAndCatalogsAgree`, below); Core's template lists in the catalogs; group icon names unique in every language; date patterns valid; `TranslateFormatted`, `DateCulture`, dates, the forgotten list, source names, update failures and the sign-in description in Chinese); the panel position (§2.38, 8 cases: `PanelPositionSettingsTests`); the interface languages (§2.37, 111 cases: the shipped languages and their headers, flags Direct2D can draw, English-text keys and hash keys, catalogs well formed with valid placeholders and what each lacks reported, the code and the catalogs agreeing (a lexer over every XAML and C# file), plurals in each language with English fallback, CLDR plural rules in five languages with their samples and broken rules refused, which languages are offered, Windows' language to a catalog with Traditional Chinese kept English, explicit choices, a text in a given language, when a start asks (until a language is chosen, also after an update from a version that never asked), `HasHistory`, relative times and bclip's tables English on request, and no log line built from translated text); the Run and Snipping tabs showing only with something in them (§2.36, 8 cases: the store's lookup of a tab's newest entry and of one entry, the history service through a first and a last run, a first import, Snipping Tool's pictures and text, a picture copied again from Paint, a clear, a start over a store that has both, a prune and Forget forever); Start with Windows for every user (§2.34, 31 cases: the entry formats, which program an entry names, what the switch shows for every mix of the user's entry, the entry for every user and Windows' marks, when a start from the entry for every user steps aside, each flip's change and all 192 flips reaching the asked state, the card's words, the setting, a copy for every user recognized before the per-user records, its update words and command); the weekly update reminder (§2.30, 26 cases: once a week to the second, a clock that was wrong, who is never reminded, the room over the window, the setting); the update system (§2.29, 265 tests: SemVer precedence, GitHub's release JSON incl. drafts and hostile input, which release is offered and which notes are shown, `SHA256SUMS.txt`, the download-trust rule and the stand-in feed's rules, how a copy was installed, the settings and `--set-update-check`, the wording of every state, the dialog's placement, the release-notes Markdown parser (80), the HTTP client against a fake handler (headers, entity tags, rate limits, size limits, stalls, partial files), and the service on a manual clock: schedule, cache, backoff, verification, the hand-over to the installer, cancellation, every failure); getting around the panel (§2.28: the row every load selects — the newest copy below the pins, only while they lead the list, also on the store's own pages — and Up from it reaching the lowest pin; tabs in a circle, held keys stopping at the ends, when Left and Right belong to the search text, the walk from the top row into the groups column and through it (§2.31: onto the first group shown or the clipboard icon, as a walk that shows its groups or one that only picks, when Space and Enter pick or go back with the group, when Down leaves from the lowest group, and held keys acting once), one group shown alone without hiding the shown one, the cursor having to leave its spot before the mouse selects, the remembered tab's name read leniently); the panel list's patching (§2.27: no change for an unchanged list, one insert and one remove for a new copy, one move for a re-copy, random reorders); the shortcuts in settings (§2.25: the main one plus extras, normalization, the cap, round trip, files from before the extras; §2.26: the history behind "Used before": order, cleaning, cap, round trip); the tab carousel's arithmetic and the remembered panel size (§2.23: arrow steps tab by tab both ways, order-independence, ends and out-of-range offsets, reveal, wheel and tilt, drag, clamps; defaults, persistence, clamping of a hand-edited size); the Snipping tab (§2.22: file names by shape, localized and right-to-left ones included, freshness, completeness per format, Snipping Tool's settings, the filter, the hybrid merge rules, pause and ignored apps, the "SnippingTool.exe" relabel, the CLI names, the setting); the prompt archive (§2.21: Claude Code and Codex parsers, key known answers, `JsonlTail` for appends, partial lines, truncation, trims, filters, replacement, CRLF, long lines and unseekable streams, the store's merges, Codex twin records in either order, tombstones, rewrites, forget, listing and search, checkpoints, schema on an older store, the service's pause/ignore/size rules and slices, `bclip prompts`/`prompt`); the Third party catalog (link wording, the official-link rule, every restored package credited, both directions of agreement with `THIRD-PARTY-NOTICES.md`); the Pwsh and Cmd tabs (§2.19); the Everything tab (IPC wire format incl. replies that lie about their size, queries, `Run History.csv` incl. a write cut off mid-path, merge and hide rules, the Everything filter and origin, forgetting files by path, pick formats, `-f everything`); Win+R list logic (parse, fingerprint known answers, runs since a snapshot for every kind of list change, planned captures), the run column, Run filter, merge rules and tombstones of both Win+R origins, a store from before the column, pause/ignore/Forget forever for runs, `-f run`; paths copied as text (a 234-case detector corpus: every form, prose, commands, URLs, escapes, whitespace; Files/Text filters; backfill and rules version), content, store, **encryption at rest**, key-hierarchy known-answer tests, CLI grammar/protocol/processor/output, one-time data fix-ups, password-manager catalog seeding, ShareX origin/filter/state semantics, groups: CRUD, membership filter, merged views of several groups (one list in the usual order, paging, search and toggles, the union count), the Ctrl/Shift click rules and their wording, kept-like-pinned retention, reset clock, schema added to an older store, service events, icon catalog; Forget forever: fingerprint normalization, known answers and chunking, the look-alike sweep, list life cycle, blocking across channels, Settings wording; search toggles: match case, VS Code's whole-word rule (punctuation edges, overlaps, runes), regex lines/engines/timeout, the prefilter superset, the SQL function inside real queries: order, paging, filters, groups, failures keeping their type, persisted toggles). |
+| [`tests/BetterClipboard.Windows.Tests`](tests/BetterClipboard.Windows.Tests) | `net10.0-windows…` | Hotkeys, interceptor, placement, DIB/WIC, DPAPI-NG, synthetic pinned store, real DPAPI/MachineGuid, **clipboard capture in a private window station** (bursts, watchdog, echo, delayed rendering), CLI pipe server (real pipes: refusal of a 2nd server, hang-up, malformed input, 124-connection stress: 100 sequential + 24 parallel) + CLI end-to-end through the real monitor, user-PATH rules, flyout drag tracker, ShareX (pattern rules, locator against fake ShareX layouts, screenshot watcher on temp folders, integration marker life cycle over a real history), groups column growing/shrinking on the left, Forget forever end to end (a real copy of forgotten text is read and kept out), opt-in real-clipboard round trip, explicit capture-rate measurement, Win+R history on scratch HKCU keys (reader, settle wait, change watch incl. a key that appears later, integration: first import, live runs, re-runs, restart catch-up, off/on, pause, a missing list, keeping more than Windows' 26, a rescan racing the watch, runs from the panel) and Run-dialog parsing + hidden launches, Everything (the client against a fake IPC window in this process: trust, state, reply matching, latest-wins, deadlines, garbled replies, a hung window, the command line; the integration: live picks, the saved file while gone, loading or garbled, never an impostor; the owner check: other names, unsigned, another publisher; locator hints; quoting checked with `CommandLineToArgvW`; opt-in real Everything), the Pwsh and Cmd tabs (§2.19: the PowerShell source on temp files, and when its newest command was typed, §2.44; the helper's wire format), the prompt archive's readers on temp agent folders (§2.21: first import + watcher, rename-over prune, whose Codex threads, a writer that keeps its file open, archive move + zstd compression, the mandatory lock, pause and off/on, restart, file ids across moves), Windows' screenshots (§2.22: each tool's name, a writer reopening its file while the watcher polls, files copied or moved in, skips, renames, catch-up, a folder created later, the marker's life cycle, a clipboard copy and its file merging for a DIBV5 and a zero-alpha BI_RGB DIB, the locator, the display-name rule), the panel's remembered size (§2.23: pixels to DIPs and back at every Windows scale without drift, the groups column left out of the remembered width, clamping and bad scales, the per-scale minimum), several shortcuts (§2.25: the list parser, one hook for several gestures on one key, Explorer's `DisabledHotkeys` rules and the Settings card's plan, the `--set-hotkeys` command, real registrations of obscure keys and the probe the Settings card waits with), any key as a shortcut (§2.26: every usable code round-trips through its text, 30 spellings, 31 refusals with their reasons, the key kinds, the recorder's decisions), source attribution of owner-less copies (never this process), integrity levels for pasting into elevated windows (§2.5), the sign-in entries on scratch keys (§2.34: both entries and both marks read, odd values tolerated, writes that touch only BetterClipboard's values, plan and registry together, the PC's Installed-apps entry), and the update installer (§2.29: the Installed-apps record read from a scratch key, an isolated instance ignoring it, the installer script taken out of a package and refused when missing, empty, oversized or in a subfolder, the contract command line, and a stand-in installer run through the real Windows PowerShell: every argument whole in a folder name with a space, a quote, an ampersand, percent signs and a non-ASCII letter, the exit code, the temp working folder, and no `PSModulePath` from the caller), and the dev-builds folder's watcher (§2.39: the folder appearing, a build renamed into it, the folder deleted and created again) (721 tests, all in English whatever Windows' language; Windows' request to close the app, §2.82: `TrayIconTests` 2 new — `WM_QUERYENDSESSION` answered yes and closing nothing, a sign-out's `WM_ENDSESSION` and an end called off no request, `WM_ENDSESSION` with `ENDSESSION_CLOSEAPP` raising `CloseRequested` once (also with a `WM_CLOSE` after it) and the window staying, a request before anyone listens waiting in `CloseRequest`, a failing handler leaving the window — and `MessageWindowThreadTests` 3 — a `WM_CLOSE` from outside leaves the window and its thread, also after a failing handler, while `Dispose` still ends it; the text font's fonts, §2.79: `InstalledFontsTests` 5 — this PC's fonts read through DirectWrite, each family once, sorted, with its monospace and symbol marks and every name kept, two reads alike, the default by its file agreeing with the read, and the broadcast: a burst raising `Changed` once after the quiet time, a failing handler not stopping the watcher, other messages and a disposed watcher raising nothing; FUZZ's keyboard layouts, §2.78: `KeyboardLayoutsTests` 2 — every installed layout types its own letters and digits back, and a search's readings never hold the search itself; the rating banner, §2.75: `StoreDialogStatusTests` 1 — Core's `StoreDialogStatus` has Windows' four `StoreRateAndReviewStatus` values by name and number, and no other; the search box's caret and Ctrl+A, §2.74: `SystemCaretTests` 19 — the keyboard's direction from 18 layouts by Windows' own locale data, and the live reads of the blink, the width and the keyboard — and `FocuslessPanelInputTests` 16 new — Ctrl+A taken only with text in the search (9 cases), what counts as Ctrl+A (6), and, opt-in outside CI (`BETTERCLIPBOARD_HOOK_TESTS=1`), the real hook taking Ctrl+A with text, passing it with an empty search and taking it again while a key is outstanding; running as administrator like Windows, §2.17: `RunCommandLauncherTests` 13 new — what Windows can elevate by its file type (a program, a batch file in a folder with a space, a console, a snap-in), what it cannot (a picture, a text file, a file without a type, a folder, web and shell addresses, a missing picture), shortcuts by their target (made and read through `IShellLinkW`: to Notepad, to a picture, to a folder, a damaged one), a name only running resolves left to the run, and the run's rule for every answer and result (8 cases: a 1155 opens normally, a declined prompt or another failure is the result, nothing tries `runas` for what cannot elevate) with its arguments refused; the caret of apps without a Win32 caret, §2.64: `AccessibleCaretTests` 17 — what counts as a caret (13 reports: Edge's, Firefox's and the console's as measured, a hidden one, an empty one, one off the window, numbers that overflow), a window on a monitor left of the main one, real lookups through oleacc and the `IAccessible` vtable against a window of this process that answers `OBJID_CARET` itself, a window whose thread does not answer held to the deadline with one lookup at a time, and what a summon's lookup (`WithAccessibleCaret`) asks and keeps; Windows' UI access, §2.63: `UiAccessTests` 7 — this process keeps its level and does not count as started with UI access, and the start's log line for every kind of start — and `UpdateInstallerTests` 17 new — the elevated start's contract command line through the shell's `runas`, `JoinArguments` for 13 kinds of argument read back whole with `CommandLineToArgvW`, `NeedsAdministrator` only where Windows denies the write (a deny rule for the account's own SID), and an older installer and an isolated instance refused before anything starts — and `ShellSurfaceTests` asking a window of this process whether it is in the UI-access band; the integrations' limits, §2.62: the ShareX and Snipping catch-ups of every screenshot or the newest under a limit (2 cases each) and `CmdHistoryLimitTests` 1 — 1,200 kept commands, a limit of 3 applied, raised again without loss; the panel over Start, Search and the shell's other surfaces, §2.61: `ShellSurfaceTests` 37 — what each z-band means (14 bands) and which hold only the shell's surfaces (11), every band acted on counted as the shell's, the place beside Start: right at its width, narrowed to the room, none without room for the minimum (the 1600-pixel screen), the side with more room, the groups column, inside the work area, none at all, 2,000 random surfaces never overlapped or left — rectangles that share a pixel, contexts not captured naming no surface, and the real band call on a window of this process; the size budget's notification, §2.60: `TrayIconTests` 2 — a notification asked for while the icon is hidden waits and shows with it, and a click on one raises its tag once; the panel that leaves the keyboard with the app, §2.59: `FocuslessPanelInputTests` 68 — which keys its hook takes and which may type, the printable part of what a key typed, and, opt-in outside CI (`BETTERCLIPBOARD_HOOK_TESTS=1`, in a collection that runs alone), the real hook: a key taken with its key-up and handed over once, keys passing again once it stopped taking them, the key-up of a taken key still taken after that with the disengagement waiting for it, a panel that stops answering losing the keys — and `ClipboardCaptureTests.OwnWrite_ChangedWithoutEmptying_IsStillOwn`: a change that leaves BetterClipboard's window the clipboard's owner is never read as a copy; the window a pinned panel pastes into, §2.55: `ForegroundTrackerTests` 23 — the taskbar, the tray, Start, Alt+Tab and the task view never paste targets while other windows are, the WinEvent hook started and stopped repeatedly, a callback required, `ForegroundContext.ForWindow`; the paste's waits and key guard, §2.54: `InputThreadWatchTests` 19 — when the keys go in and when Ctrl comes up, over a fake window and a fake clock, and a real window thread kept busy — and `PasteKeyGuardTests` 12 — which key events are held, the replay's order, scan codes and flags, and, opt-in outside CI (`BETTERCLIPBOARD_HOOK_TESTS=1`), the real hook's engagement, nesting and watchdog; a picture's file, §2.49: `ImageFileTests` 4 — `FileOnDisk` on this PC's drives, the content hash equal to the analyzer's, the search matching by time then pixels, a file gone meanwhile — and `ShareXIntegrationTests.EarlierScreenshot_GetsItsFileOnce`, with the watchers' captures carrying their files: `TestLanguage`, §2.37; `TranslationTemplateTests` 8 check the Windows template lists in the catalogs, produce every shortcut problem, registration state and run result, and translate Everything's reasons, Notepad++'s problems and, since 2026-11-16, the Microsoft Store edition's uninstall details (§2.37); `PanelPlacementTests` 18, §2.38 (27 until the current screen became the mouse's, 2026-11-20); `ProcessMemoryTests` 2, §2.45: the memory counters, and a reclaim that collects a dropped array and trims, in a collection of its own that runs alone; the silent restart, §2.46: `SilentRestartTests` 4 — a quiet start of a console program and its end, refusals, the idle-time read, the shortcut hold refusing nothing to hold — and two take-over cases in `ClipboardCaptureTests`: a copy made while nobody listened is read at once, an unchanged clipboard is not; the Microsoft Store edition's uninstaller, §2.47: `EditionUninstallerTests` 13 — the check and the uninstall through the real Windows PowerShell against a stand-in `install.ps1` in a folder named with a space, a quote, an ampersand, percent signs and a non-ASCII letter; success proven by the program being gone; failures in their words; a folder this account may not change named; and the real `install.ps1`'s uninstall parameter set; the shared data folder, `StoreDataFolderSetupTests` 13 — `QuietProcess`'s exit code and added variables, cmd making, finding and moving folders named with a space, `100%PATH%`, `a&b`, `x^y`, `bang!`, brackets, accents, Hebrew and `a;b,c=d`, a 1.2.11 history moved in by the real cmd under a `Local App%Data%` folder, and the Windows build's four parts). |
+| [`tools/`](tools) | scripts | `probes/` (research), `e2e/` (UI harness — see §4), [`release/package.ps1`](tools/release/package.ps1) (release zips + `.7z` archives + SHA256SUMS, shared with CI; in stages since 2026-12-01, so the release can sign our own files between publishing and archiving, §3.3), [`release/package-chocolatey.ps1`](tools/release/package-chocolatey.ps1) / [`release/test-chocolatey.ps1`](tools/release/test-chocolatey.ps1) (the Chocolatey package and its real install test, §3.2), [`release/install-local.ps1`](tools/release/install-local.ps1) (installs those zips on this PC with the real installer before a release, §3.1), [`release/publish-dev.ps1`](tools/release/publish-dev.ps1) (builds a commit in a temporary worktree and publishes it to this PC's dev-builds folder, where the installed app's update button offers it; `-Install` bootstraps — §2.39, skill `local-dev`), [`release/test-update.ps1`](tools/release/test-update.ps1) (runs a package's `install.ps1` in update mode with the app's own command line, in scratch folders — CI and the release job run it, §2.29), [`release/test-iex.ps1`](tools/release/test-iex.ps1) (checks that `install.ps1`'s param block survives the README's `irm \| iex` in 5.1 and 7 — CI runs it, §3.1), [`release/release_notes.py`](tools/release/release_notes.py) (composes a release's body from the tag's notes and their translations in `docs/release-notes/<version>/`, and refuses a stale or malformed translation: the release job's first step, §2.67) and [`release/test-release-notes.py`](tools/release/test-release-notes.py) (88 checks, in CI), [`release/test-all-users.ps1`](tools/release/test-all-users.ps1) (installs and uninstalls for every user for real, as administrator and as SYSTEM — CI or a disposable VM only, §2.34), [`launch_dev.py`](tools/launch_dev.py) (runs a copy of the dev build next to the installed app for the user to try, §3), [`make_icon.py`](tools/make_icon.py) (app icon), [`make_flags.py`](tools/make_flags.py) (the language flags, §2.37), [`localization/`](tools/localization) (`catalog.py`: add (one, or a file of many), add-plural, rename, remove, review and check UI strings, list a language's missing ones, convert hash keys; `smoke-windows.ps1`: the PR's UI smoke test in every language the catalogs hold, CI or a disposable VM only — §2.37), [`readme/`](tools/readme) (the README photos: demo data, window capture and finishing, and screen capture and composing for a flyout that leaves its window, for a claude-desktops Windows desktop, §3.4; the README's hero animation, [`hero-frames.ps1`](tools/readme/hero-frames.ps1) (resizes the open panel through a series of widths and captures each, in a desktop) and [`hero-gif.py`](tools/readme/hero-gif.py) (the looping GIF), and its gallery under *Features*, [`gallery.py`](tools/readme/gallery.py) (drawn from the Store listing's window captures since 2026-12-02; cut from its screenshots before), §3.4; [`seed-demo.cs`](tools/readme/seed-demo.cs) and [`demo-data.zip`](tools/readme/demo-data.zip), the Store screenshots' data — the owner's own history screened by hand — and its loader, §3.5; and [`check-translations.py`](tools/readme/check-translations.py), which compares each README translation with README.md section by section and through GitHub's renderer, and the Hebrew one's direction marks, §4), [`release/package-msix.ps1`](tools/release/package-msix.ps1) (the Microsoft Store package per architecture, checked after the build; unsigned for the Store, or signed with a test certificate for a test desktop — §3.5), [`release/submit-store.ps1`](tools/release/submit-store.ps1) (sends a release's Store packages to the Microsoft Store with Microsoft's submission API: the release run's last step, §3.5) and [`release/test-submit-store.ps1`](tools/release/test-submit-store.ps1) (that script against a stand-in service on this PC, 58 checks, in CI), [`release/check-store-listing.py`](tools/release/check-store-listing.py) (the listing kit's texts against the Store's limits), [`release/make-store-listing-csv.py`](tools/release/make-store-listing-csv.py) (fills Partner Center's exported listings file from the kit, each caption under its own picture: one import instead of some forty pasted fields per language; with `--check` it says whether an export is what the kit says), [`release/order-store-screenshots.js`](tools/release/order-store-screenshots.js) (puts a listing page's screenshots in order with the page's own drag-and-drop, for the browser tools: an import does not keep their order), [`release/store_listing.py`](tools/release/store_listing.py) (their shared reader of the kit, which also finishes a right-to-left listing's texts) and [`release/test-store-listing.py`](tools/release/test-store-listing.py) (59 checks, in CI), [`readme/screen-shot.py`](tools/readme/screen-shot.py) (rounds a window's corners in a whole-screen capture: the Store listing's pictures, §3.5), [`readme/store-frames.py`](tools/readme/store-frames.py) (the Store listing's screenshots as headline frames: `cut` keeps one window of a capture, `draw` draws the frames from the kit's words, `check` says whether they still match, §3.5), [`make_store_assets.py`](tools/make_store_assets.py) (the package's 35 logos and the listing's tile icon, from the app icon's own drawing). |
 | [`packaging/chocolatey`](packaging/chocolatey) | nuspec / PowerShell | The `betterclipboard` Chocolatey package's template: install, before-modify and uninstall scripts, shared helpers, verification text (§3.2, [`docs/chocolatey.md`](docs/chocolatey.md)). |
 | [`packaging/msix`](packaging/msix) | manifest / JSON / PNG | The Microsoft Store package's template: `Package.appxmanifest` (filled in by the build), `identity.json` (the values Partner Center assigned when the name was reserved, 2026-11-13), `Assets/` (the package's logos), `Listing/` (the listing's tile icon, its eight screenshots, and a pristine listings export that the listing tools are tested with) (§3.5, [`docs/microsoft-store.md`](docs/microsoft-store.md), [`docs/store-listing.md`](docs/store-listing.md)). |
 | [`install.ps1`](install.ps1), [`.github/workflows/`](.github/workflows) | PowerShell / Actions | Installer from GitHub releases (§3.1) · CI (build, test, package, Chocolatey install test, a test-signed Store package, the Store scripts' tests) · release on `v*` tags (+ Chocolatey push, + the Microsoft Store submission, §3.5) · *Chocolatey package*, run by hand: a package-only fix for a released version (§3.2) · *Microsoft Store*, run by hand: check the Store's secrets, or submit a released version again (§3.5). |
@@ -521,13 +529,15 @@ and where there is no room beside Start, the surface is closed first, the way Es
     window at once and uncloaks it once its tree has loaded and drawn (≤ 500 ms + 2 frames): "Panel on screen 573 ms after
     the shortcut … (first summon)" on the VM, where the old path showed an empty window for that time.
 
-**Enter waits for the search** (2026-10-09, QA pass). The search runs 120 ms after the last key, and Enter pasted whatever
+**Enter waits for the search** (2026-10-09, QA pass). The search ran 120 ms after the last key, and Enter pasted whatever
 was selected then: "delta" + Enter at once pasted the newest item ("echo"). `ReloadAsync` now keeps its task
 (`currentReload`) and the text the shown list was loaded for (`loadedSearchText`, set by `MarkLoaded` unless a newer load
 took over); Enter runs `PasteBestMatchAsync`, which awaits `FlyoutViewModel.SettleSearchAsync` (a pending search runs at
 once; a running load is awaited) and pastes the armed match: the first one, or since 2026-11-08 the first one below
 the pinned matches while pins are listed first (§2.28). A second Enter while it waits is ignored; a panel dismissed
-meanwhile pastes nothing. Ctrl+1…9 and clicks still act on what is shown.
+meanwhile pastes nothing. Ctrl+1…9 and clicks still act on what is shown. Since 2026-12-04 the search waits 0.4 s,
+Enter cuts a search that still waits short (`SearchDelay.Settle`), and the arrow keys pressed meanwhile are replayed on
+its results (§2.76).
 
 **Pasting into an elevated window** (2026-10-09, QA pass, UAC on). A non-elevated BetterClipboard's Ctrl+V is dropped by
 UIPI, and `SendInput` still reports all four events as injected (Microsoft documents that neither the return value nor
@@ -662,32 +672,38 @@ ANDed, trigram index + `LIKE`, no matcher at all).
 **UI** (`ClipboardFlyout`, `FlyoutViewModel`, `App.xaml`).
 - **Inside the box:** the toggles are the `AutoSuggestBox`'s `Description`. `SearchBoxTextBoxStyle` is WinUI
   2.3.9's `AutoSuggestBoxTextBoxStyle` template, copied with one more column between the clear (X) button and
-  the query button: `[text][X][Aa][W][.*]`. The X appears only while there is text (and the box has the keyboard), to
-  their left, so the toggles never move. Order as in VS Code and Rider. Keep the copy in step when upgrading WinUI.
+  the query button: `[text][X][Aa][W][.*][FUZZ]` (FUZZ since 2026-12-04, 32 DIPs, §2.78). The X appears only while there
+  is text (and the box has the keyboard), to their left, so the toggles never move. Order as in VS Code and Rider, then
+  FUZZ. Keep the copy in step when upgrading WinUI.
 - **No magnifier** (since 2026-11-21; the owner: "the search box should not have a search button as it auto searches
   when typing. if there are no other functions to it, remove it from view").
   - **Why it had no function [verified]:** the magnifier was WinUI's query button, shown for a `QueryIcon`. Its click
     only raises `QuerySubmitted` with the box's text (`AutoSuggestBox::OnTextBoxQueryButtonClick` →
     `ProgrammaticSubmitQuery` → `SubmitQuery`, microsoft-ui-xaml's `AutoSuggestBox_Partial.cpp`), and nothing in the
-    app handles that event. The list follows the text 120 ms after the last key, and Enter pastes through the panel's
-    own key handling.
+    app handles that event. The list follows the text 0.4 s after the last key (120 ms until
+    2026-12-04, §2.76), and Enter pastes through the panel's own key handling.
   - **What changed:** the panel's `AutoSuggestBox` sets no `QueryIcon`. WinUI then collapses the button
     (`SetTextBoxQueryButtonIcon`: `Visibility_Collapsed` without an icon), so its `Auto` column takes no room. The
     toggles end 4 DIPs from the box's right edge (the template's last column, `AutoSuggestBoxRightButtonMargin`), the
     same 4 DIPs as above and below them, and the text gains the button's 34 DIPs (32 wide, 2 of margin).
   - **The button stays in the template copy:** the `Focused` state's storyboard targets `QueryButton` by name.
   - **Settings' search box keeps its magnifier** (§2.43): asked, the owner chose "Win+V panel only".
-  - **Room** (measured, §5): about 292 DIPs of text at the default width (432: six header buttons), 258 before; the
-    box is the panel's width less 40, the text room the box's width less 100. Claude Code's placeholder (262 px) shows
-    whole at the default width now. The five placeholders' descriptions for translators say so (`en.json`).
+  - **Room** (measured, §5): the box is the panel's width less 40, the text room the box's width less 100, and less 134
+    since FUZZ (2026-12-04, §2.78): about 226 DIPs of text at the 400 DIPs the panel opens with by default (the trash
+    hidden since 2026-11-21, §2.55), about 186 at its narrowest (360) and about 258 at 432. Claude Code's placeholder
+    (262 px) and Everything's (238 px) are cut at the default width. The five placeholders' descriptions for
+    translators say so (`en.json`). (Until 2026-12-04 this said 292 DIPs at the default width of 432, six header
+    buttons: since the trash was hidden by default, later on 2026-11-21, the panel opens at 400, where the text had 260
+    before FUZZ.)
 - **`SearchOptionToggleStyle`:** a 24-DIP text toggle. On = accent outline, accent glyph and a subtle fill (VS
   Code's look). `AllowFocusOnInteraction=False` and `IsTabStop=False`, so a click keeps the caret in the box.
-- **Keys:** Alt+C / Alt+W / Alt+E in `Root_PreviewKeyDown` (Visual Studio's keys), Alt without Ctrl: AltGr
-  arrives as Ctrl+Alt and types letters on many layouts.
+- **Keys:** Alt+C / Alt+W / Alt+E in `Root_PreviewKeyDown` (Visual Studio's keys), and Alt+F for FUZZ (§2.78), Alt
+  without Ctrl: AltGr arrives as Ctrl+Alt and types letters on many layouts.
   - **Not VS Code's Alt+R:** GPU overlays register it globally. Here `RegisterHotKey(Alt+R)` fails with 1409
     (NVIDIA Overlay runs; AMD's Radeon overlay defaults to Alt+R too). The panel's log showed Alt arriving and
     R never (2026-10-01).
-- **Remembered** in settings (`SearchMatchCase`, `SearchWholeWord`, `SearchUseRegex`, all off by default), like
+- **Remembered** in settings (`SearchMatchCase`, `SearchWholeWord`, `SearchUseRegex`, and FUZZ's `SearchFuzzy` and
+  `SearchFuzzyBlend`, §2.78; all off by default), like
   an IDE's find box; the text is still cleared on every summon. A change reloads at once (no debounce), and
   only when there is search text, so an empty box keeps its scroll position and selection.
 - **Empty states name the toggles:** "Nothing in your history contains “foo” (whole words, match case)." and
@@ -763,6 +779,14 @@ a path to Claude Code's `claude.exe`.
   - the pin stays in Windows' own store: BetterClipboard never writes there (§1.4). With Win+V taken over, nothing
     shows it.
 - **Verified:** see §5.
+- **It came back three times after the fix, through the old-version limit** (found 2026-11-27; the owner: "it keeps
+  coming back", "we are supposed to deduplicatively bring windows Win+V once"). The update button's way back installed
+  0.2.11 on 2026-11-20 15:52Z and on 2026-11-21 09:14Z and 21:14Z, each approved about a second after the dialog's
+  check offered it, and each 0.2.11 start re-pinned the card. An unpin made in between held across five starts of fixed
+  builds (`Left 1 item …` in the log), until 0.2.11's start at 21:15. Since 0.2.12's release the way back is a release
+  with the ledger, so the button cannot bring the card back any more. On the owner's word the card was deleted and
+  Windows kept its pin (the owner chose this over removing Windows' pin too). A restart's import then left the card out
+  (§5).
 
 ### 2.8 Data & privacy decisions
 
@@ -1059,7 +1083,8 @@ User request (2026-09-25):
     centered in it. Without that box the ribbon was drawn 2 px right of and ~0.8 px below the button's
     center (reported 2026-10-01; the `PathIcon` sizing trap is in §4).
 - **Icons:** `GroupIconCatalog`: 64 glyphs, each verified by rendering, with names that become the default
-  group name. Code points are escapes; the raw-character lesson is in §4.
+  group name. Code points are escapes; the raw-character lesson is in §4. Since 2026-12-05 192 glyphs in eight sections,
+  each with search words, and a search box in the picker (§2.81).
 - **States are whole styles** (`GroupButton[Selected|DropTarget]Style`, `IconButtonActiveStyle` in
   App.xaml). A brush looked up in code from `Application.Resources` would ignore the flyout's own
   `RequestedTheme`.
@@ -2501,7 +2526,8 @@ user chose (AskUserQuestion) **both overlays monitor-wide**, and the viewer with
 - **Hover peek:** rest the mouse on an image card; after ~450 ms the full image appears centered on the monitor (fitted
   into 80% of the work area, never upscaled past 100%), framed like a tooltip. A real mouse move (the cursor actually
   leaving the spot it rested on), a press, a wheel turn or a key dismisses it at once; resting again re-opens it. It shows
-  the full-resolution image, not the 720×400 card thumbnail.
+  the full-resolution image, not the 720×400 card thumbnail. Since 2026-12-04 only the drawn picture starts it, and
+  Settings › Panel › Peek on hover can switch it off, set its delay or ask for Shift (§2.77).
 - **Eye-icon viewer:** a scrim eye button at each image card's bottom-right opens a full-screen dimmed viewer. The mouse
   wheel zooms toward the cursor, a left-drag pans, a double-click toggles fit ↔ zoomed-in, a chip shows the zoom %. Close
   with Esc, a click on the dim area outside the image, or the X button. It stays open until closed.
@@ -2922,7 +2948,8 @@ the categories doesn't select them, only click selects them."
 - **Only a choice changes it:** a click on a tab, Left / Right, a screen reader's select. `Filters_SelectionChanged`
   counts a selection as a choice only while the panel is presented and `SelectFilter` is not running
   (`selectingFilterFromCode`). A reset, the bar's own selection while it loads, and the fallback to "All" when the
-  selected tab disappears are not choices.
+  selected tab disappears are not choices. Since 2026-11-27 every close of the panel also sends it back to "All" while
+  *Settings › Panel › Always open in All* is on (§2.70).
 - **A tab that is not there** (ShareX gone, its switch off, another app's tab not known yet right after a start, the Run
   or Snipping tab with nothing in it, §2.36): the
   summon starts in "All" and the remembered tab stays. `IsTabAvailable` asks the controller the same questions the
@@ -3087,7 +3114,7 @@ he needs to scroll up with cursor or press up."
 **Verified:** see §5.
 
 **Not built / open:**
-- a Settings switch for "always open in All" (not asked for);
+- ~~a Settings switch for "always open in All" (not asked for)~~ (asked for and built 2026-11-27, §2.70);
 - remembering the groups shown;
 - ~~giving the focus back to the search box after a click on a tab~~ (done 2026-11-21, §2.66: it never leaves);
 - the Menu key in the column opening the group's menu (it opens the card's), and creating a group from the keyboard;
@@ -4955,8 +4982,10 @@ ANYTHING ON THIS PC". Four HTML questions (pages in session b8a49ba2's scratchpa
   the window; spelling checker and text prediction off (`SearchBox_Loaded`: "claude", "sharex" and "pwsh" were underlined
   as misspelled). The count beside it ("4 settings match", "No matches") is a polite live region. Esc clears the search
   and puts the page back at the scroll position it had when the search started; Esc on an empty box gives the keyboard
-  to the page. It keeps its magnifier (`QueryIcon`), although it filters as you type and nothing handles
+  to the page. It keeps its magnifier (`QueryIcon`), although it filters by itself and nothing handles
   `QuerySubmitted`: when the panel's went (2026-11-21, §2.6.2), the owner was asked and chose "Win+V panel only".
+  Since 2026-12-04 the page follows the box 0.4 s after its last change, every change starting the wait
+  again; Esc, the × and the budget notification's way to its card end a search at once (§2.76).
 - **The filter:** a matching card stays where it is; other cards and sections without a match collapse, the hero hides;
   none: "No setting matches “…”." with a hint. A new query scrolls to the top; a status line that changes while a search
   shows searches again after 250 ms, keeping the position.
@@ -5868,7 +5897,9 @@ HTML questions (pages in session c073d86d's scratchpad, `q/`); the owner chose:
   preview is itself cut (`ContentClassifier.PreviewMaxChars`), or a file list's preview says "N more". Other cards look
   as before.
 - **The peek:** the mouse resting 450 ms on a cut-off card's text opens the whole text centered on the panel, at most
-  900 DIPs wide and 80 % of the work area, drawn like the viewer.
+  900 DIPs wide and 80 % of the work area, drawn like the viewer. Since 2026-12-04 Settings › Panel › Peek on hover
+  can switch it off, set its delay or ask for Shift (§2.77); since 2026-12-05 it is off by default, and switched on
+  it waits 2 s, a delay of its own.
   - A move of more than 15 pixels from where it opened closes it (3 until 2026-11-15, below), wherever the mouse goes,
     and the wheel scrolls it from anywhere without closing it (the owner's follow-up, below). A right-click with the mouse still shows *Copy* and *Select all* above
     the card's own menu (whose *View* opens the viewer), and the peek stays while that menu shows.
@@ -6121,7 +6152,8 @@ more with per column".
   the test desktop has no Cascadia Mono, and drew Consolas at 7.33 DIPs a character where the writer assumed 0.6 em
   (8.0 DIPs), so every column stood 9 % further right than its text. The App now measures the font once (a XAML
   `TextBlock` of 200 digits; logged as "Text viewer: Consolas advances 0.5499 em a character."), and the stops stand at
-  that advance.
+  that advance. Since 2026-12-05 (§2.79) every font a text may be drawn in is measured once, by a line of letters and
+  digits: the same answer for a monospace font, the alphabet's average for a proportional one the user picked.
 - ***Wrap* off:** no width is passed, so every column keeps its natural width and the box scrolls sideways. Toggling
   *Wrap* draws a document that holds a table again (`TextViewRendering.HasTables`).
 - **On the owner's transcript** (a content-free probe, at Cascadia Mono's 0.586 em): the Roadmap is 99 characters wide in
@@ -6183,14 +6215,16 @@ owner chose:
   tabs and the same items.
 - **The manual, 38 pages** in a left menu: every `##` section of the README is a page (13), its `###` subsections are
   child pages, and 7 guides exist only on the site. Search, light and dark, a link to the next page, and *Edit this
-  page*, which opens the README lines the page came from.
+  page*, which opens the README lines the page came from. Since the README was shortened (2026-12-05, below): 32 pages,
+  18 from the README (9 sections, 9 subsections) and 14 guides.
 - **For AI tools:** `llms.txt` (every page with a line on it, in menu order), `llms-full.txt` (the whole manual in one
   file), `robots.txt`, and docfx's `sitemap.xml`.
 - English only, as the owner asked; the home page links the translated READMEs.
 
 **Pieces** (the generated ones are git-ignored):
 - `docs/website-src/`: `docfx.json`, `toc.yml` (the navbar), `index.md` (the home page, hand-written HTML), `build.ps1`,
-  `scripts/generate_pages.py`, `scripts/generate_llms_txt.py`, `guides/` (7), `images/` (the home page's two photos),
+  `scripts/generate_pages.py`, `scripts/generate_llms_txt.py`, `guides/` (7; 14 since 2026-12-05), `images/` (the home
+  page's two photos),
   and `templates/betterclipboard/public/main.css` and `main.js` (an overlay on docfx's modern template).
 - `.config/dotnet-tools.json`: docfx **2.81.0** as a local .NET tool, so CI and every PC build with the same docfx. It is
   the first docfx line that runs on .NET 10 by itself; this PC's global docfx (2.78.4) was left as it was.
@@ -6232,6 +6266,21 @@ Python with nothing hard-coded: the pages, titles and descriptions come from the
   32-bit process, where `%ProgramFiles%` names `Program Files (x86)`. The installer itself uses the 64-bit folder
   (`Get-ProgramFilesFolder`).
 
+**The README shortened (2026-12-05, §4).** Seven sections left the README and became guides of the same name, so their
+pages kept their addresses, with their text as it was: *Taking over Win+V* (after *Use*, *Choosing shortcuts* under it),
+*Text previews*, *Pictures and their files* and *Groups* (under *Use*, after *Tabs*), *How it works* (after *Command
+line*) and *Uninstall* (after *Privacy*). Five sections went without a page (*For every user of a PC*, *Search*, *Image
+previews*, *Paths in the Files tab*, *Forget forever*) and so did *Code signing policy*; the guides' links to two of them
+now point at *The PowerShell installer*'s options and at nothing (the signing policy), and *Ways to install* and *The
+portable zip* say "not code-signed" without the "yet" that promised it (§3.3). The home page's *Search* card became
+*Groups*.
+- **The README links the moved pages by their published address** (`https://nucs.github.io/BetterClipboard/docs/
+  <slug>.html`): GitHub shows the README without the site. `generate_pages.py` (`SITE_PAGES_URL`, `site_page_target`)
+  turns such an address into the page's own `<slug>.md` on the site, and a slug no page has is a problem like a broken
+  link, so a typo fails the build instead of shipping a 404.
+- Verified: `build.ps1 -Strict` 0 warnings (32 pages); the seven pages at their old addresses, the five removed ones
+  absent; every README anchor a released tag's notes link still exists (§4).
+
 **The look.**
 - The app icon's gradient (indigo `#6366F1`, violet `#8B5CF6`, fuchsia `#D946EF`: `tools/make_icon.py`'s stops) as
   Bootstrap's primary and link colors, in light and dark. The app icon is the logo and the favicon, copied from
@@ -6266,7 +6315,8 @@ of the same pull request, never a run of main.
 
 **Limits / not built:**
 - English only, and no API reference (both the owner's choice).
-- Renaming a README heading changes its page's address: links to the old one break (no redirects).
+- Renaming a README heading changes its page's address: links to the old one break (no redirects). A section that
+  leaves the README keeps its address only as a guide of the same name (2026-12-05, above).
 - The photos show the panel of 2026-11-15: retake them like §3.4 when it changes visibly.
 - No test sees a guide drift from the code: a change to `install.ps1`'s options, the Chocolatey package or the app's
   switches needs its guide changed too (§4).
@@ -7043,18 +7093,20 @@ closing logic we have". Two questions (AskUserQuestion); the owner chose:
   readers (they follow the keyboard focus) and for input methods that compose text.
 - **"Type to search (Recommended)"**: letters, digits and Backspace go to the panel's search box, added at its end, with
   no caret; an input method that composes text needs a click into the search box, which gives the panel the keyboard.
+  Since 2026-11-27 the panel draws a caret at that end, and Ctrl+A selects the whole search (§2.74).
 
 **What the user gets.**
 - `Win+V` opens the panel on top without taking the keyboard: the app keeps the foreground and its caret, so a rename in
   File Explorer (F2), Explorer's search box or address bar, or a note's name in Obsidian's file tree stays open, and the
   paste goes straight into it.
-- The panel's keys act as before: ↑ ↓ Page Up Page Down through the list, ← → through the tabs (always: there is no
-  caret to move), Enter and Shift+Enter, Ctrl+1…9, Ctrl+P, Del (with Shift, or with an empty search), Ctrl+G, F3,
-  Alt+C/W/E, Space to pick a group while the arrow keys walk the column, Esc (clears the search, then closes).
+- The panel's keys act as before: ↑ ↓ Page Up Page Down through the list, ← → through the tabs (always: the caret stays
+  at the end of the search), Enter and Shift+Enter, Ctrl+1…9, Ctrl+P, Del (with Shift, or with an empty search), Ctrl+G,
+  F3, Alt+C/W/E, Space to pick a group while the arrow keys walk the column, Esc (clears the search, then closes).
 - **Typing searches:** characters are added at the end of the search text; Backspace takes the last character (a whole
-  one: an emoji, an accented letter), Ctrl+Backspace the last word. Every other key (Tab, Home, End, Ctrl+A, Ctrl+C, the
-  function keys) is taken and dropped, so it never lands in the control the user wants to paste into: F5 would refresh
-  File Explorer and end the rename.
+  one: an emoji, an accented letter), Ctrl+Backspace the last word. Every other key (Tab, Home, End, Ctrl+C, the function
+  keys) is taken and dropped, so it never lands in the control the user wants to paste into: F5 would refresh File
+  Explorer and end the rename. Since 2026-11-27 (§2.74) the panel draws the search box's caret at that end, and Ctrl+A
+  selects the whole search, or goes on to the app when the search is empty (until then Ctrl+A was dropped too).
 - **The closing logic is unchanged:** Esc, the shortcut again, a click outside the panel, another window coming to the
   front (Alt+Tab, the taskbar), another desktop (the lock screen, a UAC prompt) and every use of an item close it; a
   pinned panel stays and leaves the keys to the app until `Win+V` brings it forward again (§2.55).
@@ -7099,9 +7151,10 @@ closing logic we have". Two questions (AskUserQuestion); the owner chose:
   (`FocuslessPanelInput.IsPhysicallyDown`, `GetAsyncKeyState`).
 - **"In front"** for the shortcut and the header (`IsInFront`): the panel's window in front, or the panel taking the
   keys without the focus (`TakesKeysWithoutFocus`). The shortcut pressed again closes it, as with the keyboard.
-- **`Core/Presentation/SearchTyping`** (pure): the search text without a caret — `Append` (control characters left
+- **`Core/Presentation/SearchTyping`** (pure): the search text edited at its end — `Append` (control characters left
   out, at most 4,000 characters, never half a surrogate pair), `EraseLast` (one text element, `StringInfo`),
-  `EraseLastWord` (white space, then a run of word characters or of other symbols).
+  `EraseLastWord` (white space, then a run of word characters or of other symbols); and since 2026-11-27 `ReplaceAll`,
+  what a key types over the search Ctrl+A selected (§2.74).
 
 **Found on the way** **[verified]**:
 - **x:Bind of a WinUI `Window` starts at the window's first activation** (the generated code subscribes to
@@ -7140,7 +7193,8 @@ closing logic we have". Two questions (AskUserQuestion); the owner chose:
 - Screen readers follow the keyboard focus, which stays in the app: the switch is the way for them, and nothing
   announces the panel in this mode.
 - A pinned panel that waits behind the app shows its search box with the focused look (its focus stays from the pin's
-  click) although typing goes to the app; the panel with the keyboard looks the same there.
+  click) although typing goes to the app; the panel with the keyboard looks the same there. For the same reason it can
+  show WinUI's own caret there (noticed 2026-11-27 while the drawn caret was built, and older than it, §2.74).
 - Not run: the real Obsidian (its stand-in was a web page that ends its editing on blur), a real GPU, Narrator, an input
   method that composes text, touch and pen, the owner's PC.
 - No README lines yet: since the owner's "Undo any README changes" (2026-11-20) a feature reaches the README only when
@@ -7870,6 +7924,16 @@ everything while the panel is concealed.
 - A clicked tab half under the strip's arrow is scrolled into view (`RevealClickedTab`): WinUI's `ItemsView` brings a tab
   into view only when it takes the keyboard.
 
+**The window's first focus goes to the search box** (fixed 2026-12-02, found in the rating banner's QA, §2.75). The
+history list had `TabIndex="1"` since the first commit and the search box none, so the list came first in the tab order.
+Where nothing has WinUI's focus yet, WinUI gives it to the first element in that order: at a window's first activation,
+and in a panel that leaves the keyboard with the app (§2.59) at the session's first click into it, which gives the panel's
+island the thread's focus. That went to the list's top row, a pin, and although the guard refused the move ("a
+ListViewItem did not take it (Programmatic)" in the log), the list scrolled the row into view: the first click of a session
+— on the title, a tab, a header button, the rating banner — brought the pins into view above the newest copy (§2.28).
+Measured in a test desktop: a click on the title in a fresh session took the list from 2.8 % to 0 %; with the search box at
+`TabIndex="0"` (`ClipboardFlyout.xaml`) the list stays and the guard has no row to refuse.
+
 **Decided by Claude** (told to the owner; change here if they ask):
 - Tab and Shift+Tab do nothing in the panel (they walked through the header's buttons and the tabs); every action keeps its
   own key or click.
@@ -7925,38 +7989,39 @@ The design is an earlier study's, never acted on until now (2026-11-16, another 
 
 <the annotated tag's message: the English notes>
 
----
-
-**Code signing policy:** … (the footer; the composer writes it now, release.yml did until 0.2.12)
-
 <!-- release-notes zh-Hans
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.12) / **简体中文**
 
-<the Chinese notes, a "---" line and the Chinese footer>
+<the Chinese notes>
 -->
 ```
+
+Until 2026-12-05 a `---` line and a "**Code signing policy:** …" footer followed the English notes, and each
+translation ended with its own `---` line and footer. Both went when code signing was paused (§3.3).
 
 - **Why a hidden block [verified]:** every update dialog since 0.2.6 draws the whole body of each newer release, HTML as
   text, and its parser skips from a line that starts with `<!--` to the first line holding `-->`; GitHub's page drops
   such a block too. [`probe_release_notes.py`](tools/probes/probe_release_notes.py) (the study's) builds each released
   version's own `Markdown.cs`, asks GitHub's renderer, and compares a body with and without its blocks.
-- **A release without translation files** gets exactly the body it always had: the notes, a rule, the footer.
+- **A release without translation files** gets the notes alone (until 2026-12-05 a rule and the footer followed them).
 
 **A translation file** (`docs/release-notes/<version>/<tag>.md`, `<tag>` a catalog's: `zh-Hans`, `ru`, `es`, `he`):
 - its first row is its language line, its second its stamp, `<!-- source sha256:<hex> -->` (hidden on GitHub): the
   SHA-256 of the English it was translated from, normalized as `git tag --cleanup=whitespace` leaves a tag's message;
-- then the notes, a `---` line and the translated footer (it must link the README's `#code-signing-policy`);
+- then the notes. Until 2026-12-05 a `---` line and a translated footer that linked the README's `#code-signing-policy`
+  followed them; the files of 0.2.12 and 0.2.13 keep theirs, and the composer still reads them (§3.3);
 - one line per paragraph and per list item: GitHub's file pages join wrapped lines with a space, which Chinese text must
   not get (the English stays wrapped at 117 columns, §3.1);
 - links to the Chinese README's sections (`docs/translations/README.zh-CN.md#<the English anchor>`), and the app's own
   Chinese words for its labels (`zh-Hans.json`: 面板, 采集, 更新说明, 速览, 大小上限, …).
 
 **The composer refuses** (exit 1, saying what to do; nothing written): a stale stamp (the notes changed after the
-translation, as each commit's new draft does); another language line; `-->`, `--!>` or `<!--` in a file; no `---` line, no
-footer link, no notes; a right-to-left language (the dialog does not draw right-to-left notes yet); a file of no catalog's
-name; English notes that leave a code fence or an HTML comment open (found while testing: an open fence would show the
-footer and every hidden block as code to every reader, every installed dialog included); a body over GitHub's 125,000
-characters. `stamp` prints a file's stamp line for a draft; `check` runs everything the release job runs.
+translation, as each commit's new draft does); another language line; `-->`, `--!>` or `<!--` in a file; no notes (until
+2026-12-05 also no `---` line or no footer link); a right-to-left language (the dialog does not draw right-to-left notes
+yet); a file of no catalog's name; English notes that leave a code fence or an HTML comment open (found while testing:
+an open fence would show what follows it, every hidden block included, as code to every reader, every installed dialog
+included); a body over GitHub's 125,000 characters. `stamp` prints a file's stamp line for a draft; `check` runs
+everything the release job runs.
 
 **The app** (`Core/Updates/ReleaseNotesLanguages`, pure; `Views/UpdateView.xaml.cs`):
 - **`Split`** finds a block exactly where the parser hides a comment: fences first (`MarkdownParser.TryReadFence` and
@@ -8121,13 +8186,1483 @@ one more use. "Column" is the private working set, "commit" the private bytes.
   clock again.
 - Not run: the owner's PC, a real GPU, Narrator, keep times of hours and days live (their arithmetic is unit-tested).
 
+### 2.70 Always open in All: every close sends the panel back to the All tab (built 2026-11-27)
+
+User request (2026-11-27): "Add a new setting (false by default) that will reset the tabs selection to All after
+pasting." Three questions (`AskUserQuestion`); the owner chose:
+- **A pinned panel: "Next opening (Recommended)"**: it stays open after each paste (§2.55) and keeps its tab while it
+  stays open, so items can be pasted from one tab one after another; once it is closed, the next Win+V opens in All.
+- **What counts: "Anything that closes the panel"**, their own answer over "Pastes and Copy only" and "Pastes only".
+  Asked whether that includes closing it without using an item (Esc, Win+V again, a click on another window): **"Yes,
+  every close"**. So the setting is "always open in All", not "after pasting", and is named for what it does.
+
+**What the user gets.**
+- *Settings › Panel › Always open in All* (glyph E80F, a house: "start here", checked by rendering), right after *Show
+  pinned items first*: a switch, off by default. "Every time the panel closes, it goes back to the All tab, so Win+V always
+  opens it there. A pinned panel keeps its tab until you close it. Off: it opens in the tab you last chose."
+- On: whatever closes the panel — a paste, *Copy only*, a Win+R command run, a file or link opened, Esc, the shortcut
+  again, Alt+F4, a click on another window, the gear — the next Win+V opens in All, its list ready (the hidden panel is
+  prepared there). The search and the groups shown were reset at every summon already (§2.28).
+- A pinned panel keeps its tab while it stays open, also when Win+V brings it forward; closing it sends it back to All.
+- Turned on while the panel is closed, it applies at once: the very next Win+V opens in All. Turned off, the panel stays
+  in All, where it was left, and remembers the tabs chosen from then on (§2.28).
+
+**How** (`ClipboardFlyout.Navigation.cs`'s class remarks; the rule `Core/Presentation/PanelNavigation.TabAfterClose`, pure).
+- **The reset is the close's, and written to `LastTab`.** `PutAway` — which every way the panel goes away passes, and which
+  a pinned panel that stays open never reaches — calls `RememberTabAfterClose` right after it clears `presented`: the
+  remembered tab becomes `TabAfterClose(remembered, AlwaysOpenInAll)`, All while the setting is on. A field only:
+  `PutAway` runs inside the panel's deactivation and on a paste's way to its Ctrl+V (§2.52). The rest of the put-away
+  (`FinishPuttingAway`) saves it (`SaveRememberedTab`, queued at low priority) and prepares the hidden panel in All
+  (`PrepareForNextSummon`); a summon that comes before that rest starts in All too.
+- **Why written, not only applied when the panel opens:** turned off later, the panel stays in All, where it was last
+  left, instead of jumping to a tab the user chose long before (with the setting on they may not click a tab for weeks).
+- **At the start** (`InitializeNavigation`): the remembered tab is `TabAfterClose(LastTab, setting)`. The app may have
+  exited while a tab showed (a pinned panel's, or the one shown when the setting was turned on), and `LastTab` then still
+  names it.
+- **A settings change** (`AppController.OnSettingsChanged` → `ClipboardFlyout.ApplyAlwaysOpenInAll`, idempotent): turned on
+  while the panel is closed, the remembered tab becomes All, is saved, and the hidden panel is prepared again
+  (`ReturnToRememberedTabWhileConcealed`). An open panel is left alone (its close does it). While a put-away still owes its
+  rest (a paste's tail), only the field is set: that rest saves and prepares, and nothing may come between a paste and its
+  tail. Saving the tab is a settings change itself, which comes back here and finds nothing to do.
+- **`AppSettings.AlwaysOpenInAll`** (bool, off). Footgun: a version from before it drops the member when it saves the
+  file, and the panel remembers its tab again.
+- **Strings:** the title, the description and the search keywords in all five catalogs, each with its description,
+  naming the All tab with its own label in each language (全部, «Все», “Todo”, "הכול").
+
+**Decided by Claude** (told to the owner; change here if they ask): the name, since the setting is no longer about pasting
+alone; its place (Settings › Panel, next to *Show pinned items first*: both are what the panel shows when it opens); the
+glyph; writing the reset into `LastTab`.
+
+**Verified:** see §5.
+
+**Limits / not built:**
+- The README describes none of it (the owner's rule since 2026-11-20); the reply named the lines it would get.
+- Not run: the owner's PC, a real GPU, Narrator.
+
+### 2.71 Edit a card: the text viewer as an editor, in place or as a new card, unsaved drafts kept (built 2026-11-27)
+
+User request (2026-11-27): "I want you to add support for Edit via menu context on clipboard cards, it will open up in
+preview and it will / Ask me which types should be editable / Any edits to something from another source should create a
+copy, so any edits in the source to same clipboard item (not via edit we are adding) will get created again. / What else
+missed out". Four questions (`AskUserQuestion`); the owner chose:
+- **What can be edited: "Text, links, paths, colors (Recommended)", "Formatted text (Word, web)" and "File lists"**; not
+  pictures.
+- **A plain copy: "In place + Save as copy (Recommended)"**: *Save* changes the card where it is, *Save as copy* adds a
+  new card beside it.
+- **After saving: "Save only"**: Ctrl+S saves and goes back to the list with the saved card selected; nothing is pasted.
+- **Unsaved changes, in their own words:** "Keep the draft, a change from outside is ignored while editing, when change
+  detected prompt user to decide if to discard changed and reload or keep editing".
+
+**What the user gets.**
+- ***Edit*** — F2, the card menu's *Edit* (pencil E70F, checked by rendering) right after *View*, or the text viewer's
+  accent *Edit* button — on every kind the owner chose: text, links, colors, path texts, formatted text, file lists, and
+  the other apps' items that are text or files (archived prompts, PowerShell and Command Prompt commands, Everything
+  picks). Not pictures, and not a formatted copy without plain text.
+- **The editor is the text viewer turned editable** (§2.50): the card's header; a toolbar with *Save* (accent), *Save as
+  copy* and *Discard changes*, and *Wrap*, A− and A+ on the right (the viewer's own settings); a bar for messages; the whole
+  text in a code-font box; a status line ("3 lines · 61 characters · Unsaved changes", then a note: "Saved as a new card:
+  the original stays as it is.", "One full path per line.", or "Saving keeps the text only, without its formatting.").
+- **Keys:** Ctrl+S saves (as a new card where that is the only way), Ctrl+Shift+S saves as a copy, Esc closes and keeps a
+  draft, Tab types a tab, Ctrl+= / Ctrl+− / Ctrl+0 size the text.
+- **In place or a new card** (`ClipEdits.MustSaveAsCopy`).
+  - A card only the clipboard gave — a live copy, Windows' history and its pins, an earlier edit — changes in place: its
+    id, place in the list, use count, pin, groups and source stay, and its caption adds "edited just now".
+  - A card another app keeps is saved only as a new card, so *Save as copy* is its one save: a Notepad++ tab (Notepad++
+    keeps updating that card, and its later changes land on the original, never on the copy: the owner's "edits in the
+    source … will get created again"), a card with a Win+R run time, and every integration's origin (ShareX, the
+    Screenshots folder, Everything, the shells, the agents, Notepad++'s files).
+  - Items that are not stored (archived prompts, live commands, picks) become new cards.
+- **A new card** has the origin `Edited` (14; `bclip`: `edited`) and the original's source, title, pin and groups, so it
+  stays in that app's tab (Notepad++, Pwsh) and in the original's group view. When the editor closes it is selected in the
+  tab shown, or in All when that tab does not list it (a Win+R command's copy has no run time, so the Run tab does not).
+- **Drafts.** Closing the editor with changes (Esc, the X, a click outside, the panel put away) keeps them as the card's
+  draft. The card shows a mark (E932, a page with a pencil, checked by rendering; tooltip "Unsaved edit: Edit (F2) brings
+  it back"), and Edit brings the text back with the caret where it was and the bar "Your unsaved changes are back."
+  [Discard changes]. Drafts live in the encrypted store, so restarts, the silent restart (§2.46) and updates keep them; at
+  most 50; a draft goes with its card when the card is deleted.
+- **Changes from outside**, the owner's rule: while the editor is open, the text in the box stays. When the card changes
+  (Notepad++ updates its tab), the bar says "This card changed outside the editor. Reload discards your changes and shows
+  its new text." [Reload] [Keep editing]. A draft that comes back to a card that changed meanwhile asks the same. *Keep
+  editing* measures later changes against the new text.
+- **The card deleted while it is edited:** "This card was deleted. Saving keeps your text as a new card.", and *Save*
+  becomes *Save as copy*.
+- **Refusals** are worded in the bar, the text kept: "Not saved: this text is forgotten forever (Settings › Privacy ›
+  Forgotten forever).", "… it is larger than the largest item the history keeps (Settings › History).", "… it holds
+  nothing but white space.", and for file lists "Line N is not a full path, such as C:\Folder\File.txt." (that line
+  selected) or "Add at least one path, one per line.".
+
+**How** (the class remarks of `ClipEdits`, `ClipStore.Edits.cs`, `ClipHistoryService.Edits.cs` and `ClipboardFlyout.Edit.cs`
+are the full design).
+- **Core `Editing/ClipEdits`** (pure): `CanEdit`; `MustSaveAsCopy(entry, tracked)`, tracked when a Notepad++ document maps
+  to the card (`ClipStore.IsTracked`); `LineEndingOf` and `WithLineEnding` (a WinUI text box gives its lines back with
+  `\r`, and the edit is saved with the card's own most frequent ending: CRLF, LF or CR); `SameText`; `ParsePaths` (one full
+  path per line, blank lines skipped, the first bad line's number); `TextFormats`; `FileFormats` (`ReplayFormats.ForFiles`);
+  `MaxChars` = 1,000,000 (RichEdit's cost on the UI thread, §2.50; a longer text reads "Too long to edit here").
+- **The save** (`ClipHistoryService.SaveEditAsync`, on the history worker). The worker decides in place or a copy again,
+  so a change between the editor's hint (`MustSaveEditAsCopyAsync`, asked as it opens) and the save cannot make it wrong.
+  - The size limit, the classifier (a picture is not storable), white space alone (§2.3) and Forget forever apply. Pause,
+    ignored apps and "Record images / copied files" do not: saving is the most explicit action there is.
+  - In place (`ClipStore.ReplaceContent`, one transaction): the text and everything derived from it (kind, preview, search
+    text, hash, path count, size, formats) are replaced, `edited_utc` is set, and the replaced text is tombstoned, because
+    Windows' history import offers the old item at every start. When another card holds exactly the edited text already
+    (hashes are unique), the edited card is merged into it (its pin, groups and later place): outcome `Merged`.
+  - A new card (`ClipStore.InsertEditedCopy`, through `UpsertCore` with origin `Edited`): a card that holds the text
+    already moves up instead; the new card joins the original's groups and takes its pin.
+  - Events Updated, Removed + Updated, or Added. Logs content-free: "Edit saved in place: entry 5.", "Edit saved as a new
+    card: entry 10 (edited from entry 9).".
+- **A kind that changes** (formatted to plain text, a text edited into a link): the card is rebuilt, never updated in
+  place, because its glyph, label and font are bound once; `FlyoutViewModel` reuses a card only for the same kind.
+- **Drafts** (`Editing/EditDrafts`, `AppController.Edit.cs`): `EditDraft(Key, Text, BaseHash, SavedUtc, Caret)`.
+  - Keyed by card: `e:<id>` for a stored card; agent and text hash, shell and content hash, or the pick's file-list hash
+    for the others, whose ids change at every load.
+  - Stored in state `edit.drafts` (`{"v":1,"drafts":[…]}`, read leniently), written at each change, loaded at the start
+    ("Unsaved edits: N kept from before."). A stored card's draft is dropped when the card is removed, or found gone after
+    a Reset.
+- **The editor** (`Views/ClipboardFlyout.Edit.cs`) is a mode of the text viewer (`TextViewerState.Edit`), so the viewer's
+  rules hold: the panel takes the keyboard (§2.59), peeks wait, leaving closes it (§2.56; the log names "the editor"), and
+  a pinned panel keeps it (§2.55).
+  - The text is read afresh (`AppController.GetEditTextAsync`: `CF_UNICODETEXT` only, or a file list's paths).
+  - `NoteEditorHistoryChange`, first in `OnHistoryChanged`, watches the edited card: Updated with another hash → the bar,
+    Removed → gone, Reset → checked again.
+  - The save waits for the reload that brings the saved card (`pendingEditSelection`), then selects it.
+- **Found in the QA, fixed:**
+  - after a bar's button (Reload, Keep editing, its close button), the keyboard was nowhere a key reached: the bar's
+    `Closed` event now gives it back to the text;
+  - a brought-back draft put the caret at the start, so typing landed before the text: a draft keeps its caret now, and
+    one without it gets the caret at its end.
+- **Pieces:**
+  - Core: `Editing/` (`ClipEdits`, `EditDrafts`, `ClipEditOutcome`), `Model/ClipOrigin.Edited`, `Storage/ClipStore.Edits.cs`
+    (`IsTracked`, `ReplaceContent`, `InsertEditedCopy`), `Services/ClipHistoryService.Edits.cs`, `ClipStore`'s tombstone
+    lifted for `Edited`, `bclip`'s "edited".
+  - App: `AppController.Edit.cs`, `ViewModels/ClipItemViewModel.Edit.cs` (`CanEdit`, `EditKey`, `HasDraft`),
+    `Views/ClipboardFlyout.Edit.cs`, and changes in `ClipboardFlyout.TextPreview.cs` (the viewer's Edit button and mode),
+    `.xaml(.cs)` (the menu item, F2, the draft mark, selecting the saved card), `.Focusless.cs` (F2 through the hook),
+    `.Shells.cs`, `.Prompts.cs`, `.Leaving.cs`, `FlyoutViewModel` (kinds), `ClipItemViewModel` (the caption's "edited").
+  - Strings: 30 in all five catalogs, each with its description.
+
+**Decided by Claude** (told to the owner in the reply; change here if they ask): the origin `Edited` and its rules; copies
+keeping the original's source, title, pin and groups; an edited Win+R command neither runnable nor in the Run tab; in place
+tombstoning the old text; an edit into another card's text merging (in place) or moving that card up (copy); pause and
+ignored apps not blocking a save while Forget forever, the size limit and white space do; 1,000,000 characters; the card's
+line endings kept; formatted text saved as plain text; drafts in the store, at most 50, with their caret; no `bclip edit`;
+no "Save and paste".
+
+**Verified:** see §5.
+
+**Limits / not built:**
+- The README describes none of it (the owner's rule since 2026-11-20); the reply named the lines it would get.
+- A formatted copy loses its formatting when saved; editing its HTML or RTF is not built. Pictures are not editable.
+- The editor's header keeps the card's caption from when it opened: an outside change does not refresh it.
+- Not run: the owner's PC, a real GPU, Narrator, a right-to-left language, archived prompts and Everything picks live (the
+  test desktop had none; their keys and sources are unit-tested), a text of 1,000,000 characters.
+
+### 2.72 The panel stays in its tab: a tab change nobody asked for is undone (fixed 2026-11-27)
+
+User report (2026-11-27): "Unpinning while at All causes you to jump to another tab (I think the tab jumps to the clipboard
+item's tab)". Asked (`AskUserQuestion`), the owner had unpinned with *Right-click › Unpin*, and was "Not sure" which tab
+the panel landed on.
+
+**Not reproduced.**
+- **Where:** a claude-desktops Windows 11 desktop on the worker (`bc-unpin`, 1600×900; deleted afterwards with its
+  persist folder). It ran the owner's dev build `0.2.14-dev.73.gd2000af` with their panel settings (12 lines per card,
+  565 × 760, the groups column open, the keyboard left with the app), on BC-TEST data only.
+- **What was tried:** *Right-click › Unpin* and Ctrl+P on pins of every kind (text, link, path, color, picture, a Win+R
+  command, a pin in a group); the last pin; pins whose unpinning moved them off the first page (92+ items); the text
+  peek's menu › *Unpin*; a click on another tab and back first; 12 tabs overflowing the strip; both keyboard modes. The
+  panel stayed in All every time.
+- **A diagnostic build** (never committed) logged every focus move and tab selection. Around the menu, WinUI only tried to
+  give the right-clicked card the keyboard (refused by §2.66's guard), then gave it back to the search box, or left it on
+  the closed menu. No tab took the focus, and the strip changed nothing.
+
+**What can change the tab [verified from source]** (microsoft-ui-xaml, `SelectorBar.cpp`, `ItemsView.cpp`,
+`ItemsViewInteractions.cpp`, `ItemContainer.cpp`, `SingleSelector.cpp`, `ItemContainerAutomationPeer.cpp`,
+`focusmgr.cpp`):
+- **Not the app's code:** every place that selects a tab from code either selects All or runs only while the panel is
+  hidden (`ResetViewForShow`, `ReturnToRememberedTabWhileConcealed`), and the owner's remembered tab was All
+  (`settings.json`, read for its panel settings only). So the strip changed by itself. WinUI's `SelectorBar` wraps an
+  `ItemsView`, which selects a tab on its own in these ways.
+- **The keyboard focus:** a Keyboard focus move from one tab to another selects the new tab
+  (`ItemsView::OnItemsViewElementGettingFocus` → `SingleSelector::OnFocusedAction`). A move into the strip from outside
+  only redirects the focus to the strip's keyboard-current tab. Enter or Space on a focused tab selects it too.
+- **A pointer:** a tab is selected when a press it tracked is released over it (`ItemContainer::OnPointerReleased` →
+  `ItemsView::ProcessInteraction`).
+- **The bar's own focus:** the bar selects its keyboard-current tab when it gets the focus while its selected tab cannot
+  take it (`SelectorBar::OnGotFocus`).
+- **A tab's flag:** setting a tab's `IsSelected` flag selects it (`ItemsView::OnItemsViewItemContainerIsSelectedChanged`).
+  UI Automation's select sets that flag (`ItemContainerAutomationPeer::UpdateSelection`), and a tab prepared with the flag
+  set is selected the same way.
+- **Why §2.66's guard cannot stop it:** WinUI raises an element's `GettingFocus` before the static
+  `FocusManager.GettingFocus` (`CFocusManager::RaiseChangingFocusEvent`). The guard listens to the static event, so it
+  refuses a focus move between tabs after the tab has already changed.
+
+**The fix: a tab change stands only when the user or the panel made it** (`Core/Presentation/TabChange`, pure;
+`Views/ClipboardFlyout.TabChoice.cs`). While the panel shows, `Filters_SelectionChanged` classifies every change. The
+first three kinds are kept:
+- **The panel's own** (`selectingFilterFromCode`): a summon's reset, Left and Right, the fallback to All.
+- **A click:** a press of the mouse's left button, a touch or a pen began on that very tab. The strip's press handler
+  records it (`pressedTab`), and the root's release handler clears it. The root runs after the tab's own handling of the
+  release, which is where WinUI selects.
+- **UI Automation:** the tab's flag was already set when the strip reported the change. UI Automation sets the flag
+  before the selection. A selection that starts in the `ItemsView` (a click, a focus move) sets the flags only after the
+  bar raised its event: `ItemsView::ApplySelectionModelSelectionChange` updates `SelectedItem` first, and `SelectorBar`
+  raises `SelectionChanged` from that property's change. Live (below): a click reported `flag=False pressed=Text`, a UI
+  Automation select `flag=True`.
+- **Anything else is undone.** The list stays, because the view model's filter is not touched. The strip goes back to the
+  tab shown, queued at High priority, because the change is reported from inside WinUI's own selection processing. The
+  restore is marked (`restoringShownTab`), so it is no change of tab either.
+- **Logged,** content-free, at most 20 lines a session: "The tab strip selected Text by itself (the keyboard focus was on
+  TextBox); the panel stays in All." A UI Automation select is logged too ("Tab Pinned selected through UI Automation (a
+  screen reader's or a script's select)."), so a change that took that way would also show.
+- **A hidden panel is not guarded:** the strip's own selection while it loads, and the resets, are the panel's, and every
+  summon selects its tab again before the panel shows.
+
+**Verified:** see §5.
+
+**Limits:**
+- The trigger on the owner's PC is unknown. The log line names what had the keyboard focus when it acts, which tells
+  WinUI's path. A change that comes through a tab's flag without UI Automation (a tab prepared with a stale flag) is kept.
+- A press that ends outside the panel's window leaves its tab recorded until the next press or summon: one stray
+  selection of that very tab would then stand.
+- Not run: touch and pen (the press record covers them in code), Narrator itself (a UI Automation script's select was),
+  the owner's PC.
+- No README lines: a bug fix, nothing new to present.
+
+### 2.73 Card titles: a title of the user's own, at the start or the end of a card's first row or on a second line (built 2026-11-27)
+
+User request (2026-11-27): "Now beyond Edit, lets add "Title" (usually above where Edit is offered) / Title will set the
+title in the card. in the title dialog you can pick either at the end or at the start or a 2nd line (below 1st row of the
+card not clipboard text). and in addition to window its from or in exclusion to. / Titles are bold (checkable in config
+among other things such as the defaults offered)". Two HTML questions; the owner chose:
+- **The end of the row: "End follows the caption"**, with "start of the row is default.": an end title comes right after
+  the row's last piece, in the same line of text, and a new title starts at the row's start.
+- **The dialog: "With a live preview"**.
+
+**What the user gets.**
+- ***Title…*** in every card's menu, right above *Edit* (Segoe Fluent Icons Rename E8AC, a text field with a caret,
+  checked by rendering), and Ctrl+T on the selected card, also while the panel leaves the keyboard with the app (§2.59).
+  Pictures, file lists, links and the other apps' items (archived prompts, PowerShell and Command Prompt commands,
+  Everything picks) included.
+- **The dialog**, at the card in a window of its own, 486 DIPs wide (30% wider since 2026-11-30, on the owner's word):
+  *Title*, *Preview* (the card's first row and its text as they will look, following every keystroke and click), a text
+  box ("Title for this card"), *Where it shows* (*At the start of the first row*, *At the end of the first row*, *On a
+  second line*), *Instead of the app it came from*, and *Remove title* (only for a card that has one), *Cancel*, *Save*.
+  - Enter saves, Esc closes. A blank title takes the title away, as *Remove title* does.
+  - The panel takes the keyboard for the box ("The panel took the keyboard: the title box.", §2.59); afterwards the search
+    box has it.
+  - A card that has a title opens with its text, place and choice; one without, with Settings' defaults (below).
+- **On the card,** in the primary text color against the gray of the rest of the row, and bold unless Settings says
+  otherwise:
+  - at the start: "**Invoice for ACME** · bclip · 9 min ago";
+  - at the end: "bclip · 9 min ago · **Invoice for ACME**", cut with … at the row's end like any caption;
+  - on a second line: the first row unchanged, the title (13 DIPs, one line) between it and the copied text, which keeps
+    its *Lines per card* (§2.57), so the card is a line taller;
+  - *Instead of the app it came from* leaves out the app's name and the document inside it (a Notepad++ tab's name); the
+    time and the kind's details stay: "9 min ago · **Invoice for ACME**". Without a title the row is as before.
+- **A card that is not stored** (an archived prompt, a live command, an Everything pick) is kept as a history entry first,
+  as a group keeps it (not pinned), and the entry gets the title and takes the card's place in its tab ("1 kept").
+- **Search finds a card by its title**, with the search box's toggles: every word in its text, or every word in its title.
+- **Settings › Panel › Card titles** (glyph E8AC), after *Always open in All*: where a new title goes (default *At the start
+  of the first row*), *Bold titles* (on), and *New titles show instead of the app the copy came from* (off). They change no
+  card's own title: the two defaults are what the dialog starts with for a card's first title, and *Bold titles* applies to
+  every card at once, also while the panel shows.
+- **`bclip list --json` and `search --json`** carry `title` (left out without one); the table does not show it.
+- **Logged,** content-free: "Card 3 titled (End, instead of its source).", "Card 4's title was taken away."
+
+**How** (the remarks of `CardTitle.cs`, `CardCaption.cs`, `ClipStore.Titles.cs` and `ClipboardFlyout.Title.cs` are the full
+design).
+- **The title** (`Core/Model/CardTitle`): `TitlePlace` (Start 0, End 1, SecondLine 2) and `CardTitle(Text, Place,
+  HidesSource)`. `CardTitles.Normalize` makes one line of what was typed: line breaks and tabs become spaces, runs of white
+  space one, trimmed, no control characters, no explicit direction controls (U+202A–U+202E, U+2066–U+2069: the panel
+  isolates a title itself, and one typed into it could reach past that), at most `MaxLength` = 100 text elements and never
+  cut inside one. Places read leniently by name (the settings) and by number (the store): an unknown one is the start.
+- **The store** (`Storage/ClipStore.Titles.cs`): `clips.title`, `title_place`, `title_hides_source`, added idempotently like
+  the groups' column (an older build opens the file, ignores them, and keeps a title on a row it bumps), with the partial
+  index `ix_clips_title` of titled cards. `SetTitle` never touches `last_used_utc`: naming a card is not using it.
+  - **What keeps a title:** a live copy of the same content bumps the card and keeps it; an edit saved in place keeps it;
+    an edit saved as a new card gives the copy the original's title, as it gives the pin and the groups; an edit merged into
+    another card keeps that card's title, or hands it the edited card's when it has none (`AdoptTitle`, `ClipStore.Edits.cs`,
+    §2.71). Deleting or forgetting the card removes it with the card.
+  - **Search** (`ClipStore.Query`): the titled cards whose title matches (`bc_title_match`, registered per query like
+    `bc_search_match`, over the partial index) join the index's hits, and the text's own checks do not apply to them:
+    (F ∪ T) ∧ (C ∨ T), F the index, C the text's checks, T the title. Without toggles a title is matched by the classic
+    search's words (`SearchMatcher` with no options).
+- **The service:** `ClipHistoryService.SetTitleAsync`, through the history worker; an `Updated` event redraws the card.
+- **The row** (`Core/Presentation/CardCaption.Compose`): the pieces are joined as every caption is (`UiText.JoinLine`), the
+  title one of them through a private-use slot character (U+E000) where the row is then cut into `Before`, `Title` and
+  `After` (a `CaptionLine`, with `SecondLine`). The title goes in isolated (U+2068 … U+2069). So in Hebrew the whole row
+  reads from the right and a start title is the reader's first piece, and a title in another direction than the row keeps
+  its own.
+- **The card** (`ViewModels/ClipItemViewModel.Title.cs`): `Line`, `Caption` (the plain row, for screen readers),
+  `SecondLineVisibility`, `TitleWeight`. The template draws the row with `Views/CaptionInlines`: attached properties that
+  make the row's runs in code, the title's run with its weight and with its color bound to the text block's `Tag`, which the
+  template sets to `{ThemeResource TextFillColorPrimaryBrush}`, so it follows the panel's theme (§4).
+- **The dialog** (`Views/ClipboardFlyout.Title.cs`): a `Flyout` placed below the card with `ShouldConstrainToRootBounds =
+  false` and counted in `openPopups` from `Opening`, the update dialog's way (§2.29, §4). `ViewModels/TitlePreviewViewModel`
+  shows the inputs through the panel's own `TitlePreviewTemplate`.
+  - **Its width:** 452 DIPs of content, 486 with the presenter's padding (16 a side) and border, since 2026-11-30 (the
+    owner: "The title edit panel needs 30% more width"). The first version had 340 (374 with them): the least room the
+    longest place and check box label of every language and the three buttons on one row need (measured with Segoe UI at
+    14 px), so the extra room goes to the preview's row and the text box.
+  - **Wider than a stock flyout may be:** WinUI's `FlyoutThemeMaxWidth` is 456 DIPs, padding and border included, and
+    past it the presenter scrolls its content sideways. The dialog has a presenter style of its own,
+    `TitleFlyoutPresenterStyle` in `App.xaml` (`MaxWidth` 520, sideways scrolling off), as the update dialog has
+    (`UpdateFlyoutPresenterStyle`, §2.29).
+- **Settings:** `AppSettings.BoldCardTitles` (true), `CardTitlePlace` (a `TitlePlace` name, read leniently, "Start";
+  `CardTitlePlaceValue`), `CardTitleHidesSource` (false). `FlyoutViewModel.ApplyCardTitles` hands every card the weight
+  after each settings change. Footgun: a version from before them drops them when it saves the file.
+- **Strings:** 16 in all five catalogs, each with its description; the dialog's places are Settings' own words.
+
+**Found in the QA, fixed** (a worker test desktop, §5):
+- **The first card the panel drew ended the app** (the first build). The card template's three runs, bound with x:Bind,
+  made WinUI's generated `Connect` cast a `WinRT.IInspectable` to `Run` and throw, a WinUI fail-fast (0xC000027B). The log
+  had "Loading the flyout list failed", "Unhandled UI exception" and "Preparing the panel ahead of the first summon failed:
+  Unable to cast object of type 'WinRT.IInspectable' to type 'Microsoft.UI.Xaml.Documents.Run'". The runs are made in code
+  since (`CaptionInlines`, §4).
+- **The dialog was cut to the panel's window**: on a 560-pixel panel it scrolled inside it, the places and the buttons
+  out of view. It has a window of its own now and shows whole, also past the panel's bottom edge.
+
+**Decided by Claude** (told to the owner; change here if they ask):
+- a titled card is not kept like a pinned one: retention by age, count and size treats it as any card;
+- the search's rule: every word in the text or every word in the title (a card with one word in each is not found);
+- titles follow copies and merges as pins and groups do, and naming a card does not move it up;
+- the dialog's labels: Settings' words for the places, "Instead of the app it came from" for the owner's "in exclusion
+  to";
+- the title in the primary text color, on the second line too; Ctrl+T (the dialog's width became the owner's, above);
+- at most 100 text elements on one line, direction controls dropped;
+- `bclip grep` does not search titles, and `bclip`'s table does not show them (its JSON does).
+
+**Verified:** see §5.
+
+**Limits / not built:**
+- The README describes none of it (the owner's rule since 2026-11-20); the reply named the lines it would get.
+- A card whose title changes or goes while a search shows stays listed until the next search or summon: cards are
+  updated in place, as for an edit.
+- The preview's time is worked out when the dialog opens, so it can read a minute later than the card's.
+- Titling a live command, an archived prompt or a pick leaves the selection where the reload puts it, as Ctrl+P on such a
+  card does.
+- Not run live: an archived prompt and an Everything pick titled (the same keep-then-title path as a PowerShell command,
+  which was), the owner's PC, a real GPU, Narrator.
+
+### 2.74 Ctrl+A and a blinking caret in the search box while the panel leaves the keyboard with the app (built 2026-11-27)
+
+User report (2026-11-27): "If user presses Ctrl+A, and there is text in the search box in the panel, then it should capture
+the Ctrl+A event and select the text. If there is no text, then it goes through and bypasses. Also, a second bug at the
+second phase, which you will do, do both of them, but at the second phase there is no cursor blinking in the text box."
+Read as (told to the owner in the reply): two faults of the panel that leaves the keyboard with the app (§2.59), fixed one
+after the other; "the second phase" is the second part of the work.
+
+**What the user gets.**
+- **Ctrl+A with text in the search** selects the whole search, drawn as a text box draws a selection, although the box has
+  no keyboard.
+  - Then a typed character replaces it, and Backspace, Ctrl+Backspace and Delete clear it. Shift+Delete still deletes the
+    selected card, and a key that types nothing leaves the selection.
+  - Ctrl+F keeps it selected, and the box has WinUI's own keyboard from then on.
+- **Ctrl+A with an empty search** goes on to the app: the rename box or the editor the user means to paste into selects
+  its own text, ready to be replaced by the paste.
+- **A caret in the search box** at the end of the text, where typing goes, drawn as WinUI draws a text box's caret:
+  - Windows' text cursor thickness and blink rate; on for a second after each change, then blinking for five seconds'
+    worth of whole blinks, then steady (WinUI's rule, to save power);
+  - where WinUI's own caret stands for the same text and the same keyboard, also in Hebrew and in mixed text, with
+    WinUI's small flag while the keyboard writes right to left;
+  - hidden while a menu, a flyout or the update dialog shows (keys are dropped then), while the whole search is selected,
+    and whenever WinUI draws its own (the panel took the keyboard, or a click gave it its focus, below).
+- **Before:** Ctrl+A was taken and dropped in this mode (§2.59), and no caret showed. WinUI draws a text box's caret only
+  while the box has the keyboard and its window has Windows' focus (`CTextBoxView::GetShouldRenderCaret`, microsoft-ui-xaml),
+  which the panel never has in this mode.
+
+**Ctrl+A: how** (`FocuslessKeyRules`, `FocuslessPanelInput`, `ClipboardFlyout.Focusless.cs`, `ClipboardFlyout.SearchCaret.cs`).
+- `FocuslessKeyRules.IsSelectAll` is Ctrl+A with nothing else held: Ctrl+Shift+A is another shortcut, and Ctrl+Alt+A is
+  AltGr+A, a letter on many layouts (ą in Polish). `Takes(virtualKey, held, searchIsEmpty)` lets it pass while the search
+  is empty.
+- `FocuslessPanelInput.SearchIsEmpty` is set by the panel at every change of the search text, before it acknowledges the
+  key that made the change.
+  - The hook believes it only while every key it handed over has been acknowledged: a key still on its way may be the
+    letter that makes the search non-empty ("a", then Ctrl+A at once, must select the "a").
+  - With a key outstanding, Ctrl+A is taken: at worst it does nothing, never something to the app the user did not mean.
+- The panel keeps a flag (`searchAllSelected`, `SelectWholeSearch`). Typing over it goes through `SearchTyping.ReplaceAll`.
+  The flag goes with any change of the text, when the panel takes the keyboard (the box keeps the selection, and WinUI
+  draws it from then on) and when the panel goes away.
+- **The box's own selection follows the keys** (`MirrorSearchSelection`): collapsed at the end of the text, or all of it
+  after Ctrl+A, so it is right the moment the box gets the keyboard.
+- **Drawn without the keyboard:** `SearchBoxTextBoxStyle` (App.xaml) sets `SelectionHighlightColorWhenNotFocused` to the
+  focused color's own resource (`TextControlSelectionHighlightColor`, so theme and high contrast follow). Otherwise WinUI
+  hides an unfocused box's selection (§2.50).
+
+**The caret: how** (`Views/ClipboardFlyout.SearchCaret.cs`, `Core/Presentation/SearchCaret.cs`, `Windows/Input/SystemCaret.cs`;
+their remarks are the full design).
+- **What draws it:** a `Polygon` (`SearchCaretBar`) in a `Canvas` over the box (`SearchCaretLayer`), not hit-testable and
+  raw to UI Automation, filled with the text's color (`TextControlForeground`). WinUI inverts what lies under its caret
+  instead.
+- **When it moves:** a placement is queued (`QueueSearchCaretUpdate`; many requests, one placement) after every change of
+  the text, the box's size or scroll, the display scale, the panel's mode and its popups.
+- **Where** (`SearchCaret.AtEnd`). The box takes its line's direction from its text: the first strong letter decides
+  (UAX #9, rules P2 and P3; measured: a Hebrew search is drawn right-aligned). Then the last character decides:
+  - digits (with the signs rule W5 joins to European ones): right of them, whatever the keyboard;
+  - a space, punctuation, a symbol or an emoji: it takes the line's direction, the caret beside it at the line's end;
+  - a letter the keyboard types: beside it, on its far side;
+  - a letter written against the keyboard: the line's end in the line's direction, found over every character
+    (`LineEnd`). So "abc שלום" typed with an English keyboard puts the caret right of the whole line.
+  - The bar takes the side of its edge that the character drawn there reads toward (`ElementReadsRightToLeft`): just
+    inside the line over the first letter of a Hebrew run, outside it over Arabic digits drawn there.
+  - **[verified]** against WinUI's own caret over the same texts, with an English and a Hebrew keyboard: every case on
+    the same pixel column (§5).
+- **The keyboard** is the one of the app in front, which types the search (`SystemCaret.KeyboardReadsRightToLeft`: the
+  foreground thread's layout, and its language's `LOCALE_IREADINGLAYOUT`, so no list of languages is kept). It is checked
+  at each turn of the caret's timer (every blink, then every second), so a switch of layouts moves the caret and its flag.
+- **The flag:** with a right-to-left keyboard WinUI adds a small flag at the caret's top, pointing left
+  (`CTextBoxView::GenerateRTLCaret`, 2 DIPs, rounded up to whole pixels). `SearchCaret.Shape` draws it, kept inside the
+  text at the very start.
+- **Exactly where WinUI draws** (`ExactEdge`).
+  - WinUI's caret stands at RichEdit's own whole DIPs (`CTextBoxView::TxSetCaretPos`).
+  - `TextBox.GetRectFromCharacterIndex` loses a little on the way (`CTextBox::GetRectFromCharacterIndex`,
+    `CTextBoxBase::TextBoxToScreen` and `ScreenToTextBox`, read 2026-11-27). It asks RichEdit for screen pixels and maps
+    them back, cutting X and Y to whole DIPs twice; its height is a difference of two screen pixels.
+  - At 100 % that loses nothing. At 125 % the first build's caret stood 1.3 pixels left of WinUI's and a row short.
+  - So the X is retraced through the same transforms and the island's own converter (`ContentIsland.CoordinateConverter`),
+    and the height is worked out from the bottom pixel. Then the height is rounded to whole pixels, half up, as layout
+    rounds WinUI's caret element (a 19-DIP line is 24 pixels at 125 %).
+  - A caret left of an edge stands RichEdit's caret width left of it, in DIPs (1.25 pixels at 125 %), not the bar's pixel
+    width: the first build's Hebrew carets were a quarter pixel off.
+- **An empty search:** the start of the line, as high as the placeholder's line rounded up to whole DIPs, as RichEdit's
+  lines are (18.62 DIPs of placeholder, a 19-DIP line). **A long search** is scrolled to its end: WinUI scrolls only a box
+  that has the keyboard.
+- **Its width:** Windows' text cursor thickness (`SPI_GETCARETWIDTH`, which RichEdit takes as DIPs), rounded to whole
+  pixels. A wider caret is drawn at 0.7 opacity (WinUI's rule: it covers text).
+- **Its blink** (`CaretBlink`, WinUI's numbers from `TextBoxHelpers.cpp` `GetCaretBlinkingPeriod` and `TextBoxView.cpp`):
+  - Windows' blink time while `SM_CARETBLINKINGENABLED` allows it; 500 ms when Windows answers 0; at most 10 s; none for
+    Control Panel's "None";
+  - on for 1 s after a change, then on and off, five seconds' worth of whole blinks, then steady.
+  - One difference, on purpose: at a key WinUI leaves a running blink alone, so its caret can be off right after a key.
+    This one is on from every change.
+- **One caret at a time.**
+  - WinUI draws the box's own caret while the box has XAML's focus and the panel's island has its thread's focus
+    (`IsPluginFocused`).
+  - A click on the panel gives the island that focus, although Windows does not activate the window and the app keeps the
+    keyboard. **[verified]** In the first build, WinUI's black caret showed beside the drawn one once a menu or the update
+    dialog, opened by a click, gave the box back XAML's focus.
+  - So the drawn caret steps aside exactly while both hold (`InputFocusController.GetForIsland(…).HasFocus` and the box's
+    `FocusState`).
+  - A plain click on a tab gives the island the focus but not the box (§2.66 refuses the tab the move): WinUI then draws
+    none, and this one shows.
+  - Tried and dropped: letting go of the thread's focus (`SetFocus(NULL)`) after a pinned panel handed the keys back hid
+    WinUI's caret, but closed the pin's tip (§2.55) with it.
+
+**Decided by Claude** (told to the owner; change here if they ask):
+- the caret drawn in the text's color, where WinUI inverts what lies under it;
+- on from every change, where WinUI may leave its blink running at a key;
+- Ctrl+Shift+A and AltGr+A are not "select all";
+- with a key outstanding, Ctrl+A is taken;
+- the selection stays through the arrows, the tabs and the list, which do not edit the search.
+
+**Pieces.**
+- Core: `Presentation/SearchCaret.cs` (`CaretBlink`, `CaretPlace`, `CaretShape`, `SearchCaret`), `SearchTyping.ReplaceAll`.
+- Windows: `Input/SystemCaret.cs`, `Interop/NativeMethods.Caret.cs`, `FocuslessKeyRules.IsSelectAll` and `Takes`'
+  `searchIsEmpty`, `FocuslessPanelInput.SearchIsEmpty`.
+- App: `Views/ClipboardFlyout.SearchCaret.cs`, and changes in `ClipboardFlyout.Focusless.cs` (Ctrl+A, Backspace and Delete
+  over a selection, typing over it, the caret at engaging and leaving), `.Summon.cs`, `.Update.cs`, `.xaml.cs` (the
+  popups), `ClipboardFlyout.xaml` (the layer) and `App.xaml` (the unfocused selection). No new strings.
+
+**Verified:** see §5.
+
+**Limits / not built:**
+- The README describes none of it (the owner's rule since 2026-11-20); the reply named the lines it would get.
+- WinUI inverts what lies under its caret; this one is the text's color. At 100 % that is 27 against 0 on the light box.
+  At 125 % both straddle two pixel columns, which WinUI darkens fully and this one draws gray (138 and 83).
+- Outside the right-to-left blocks the characters' directions are approximate (`SearchCaret`'s remarks). A final symbol
+  that Unicode makes strong (a Tibetan mark, an Indic danda), a digit of a left-to-right script, European digits after an
+  Arabic letter (rule W2), and explicit embeddings can put the caret on the wrong side of that character.
+- At 125 % about one position in four is ambiguous for the X retrace (two DIPs come back as one answer); the larger is
+  taken, at most a DIP off. None was seen in 23 texts.
+- Once the blink stopped, the keyboard's direction is checked once a second: a layout switch moves the caret within a
+  second.
+- A pinned panel waiting behind the app can show WinUI's own caret (the focus from the pin's click), as before this change
+  (§2.59's limit).
+- Not run: the dark theme, a thicker text cursor, blinking switched off, scales other than 100 % and 125 %, Arabic and
+  Persian keyboards (Hebrew only), an input method, Narrator, a real GPU, the owner's PC.
+
+### 2.75 The rating banner: the Microsoft Store edition asks once for a rating (built 2026-12-02)
+
+From the Store page review (2026-12-02, §3.5): the owner chose "A · Ask once" for ratings, with buttons of their own,
+*Rate it*, *Another time* and *Nah, let's not*, and approved it in the design review as: "Rate it → Windows' own Microsoft
+Store rating dialog (StoreContext.RequestRateAndReviewAppAsync); never asked again. Another time → asks again after 100
+more pastes (resets the 100-paste count). Nah, let's not → never again. First shown after 14 days and 100 pastes, at the
+top of the panel when you open it. Store edition only."
+
+**What the user gets.**
+- **Only the Microsoft Store edition** (§2.47), and not an isolated instance of it: no other kind of install has a Store
+  page to rate.
+- **When:** once 100 pastes were counted and the first of them is at least 14 days old, the panel opens with a banner
+  between its header and the search box: "Would you rate BetterClipboard in the Microsoft Store? It helps other people
+  find it.", with *Rate it* (accent), *Another time* and *Nah, let's not*.
+- **The same words for everyone**, with no "Do you like it?" step that sends only happy users to the Store. Microsoft's
+  page on rating requests: "all reviews must send the user to the Store's rating mechanisms, regardless of star rating
+  chosen"; the Store's policies count steering reviews as fraud.
+- ***Rate it*:** the question is settled for good. The panel takes the keyboard, and Windows' own Microsoft Store rating
+  dialog opens over it. Once the dialog closed, the panel is as it was, for the user to go on; if they went to another
+  window meanwhile, it goes away. When Windows does not show its dialog (below, "Windows' dialog"), the panel goes away
+  and the Microsoft Store app opens the app's review page instead, which asks a user without a Microsoft account to sign
+  in.
+- ***Another time*:** the banner goes, and it asks again after 100 more pastes (the 14 days are for the first question
+  only).
+- ***Nah, let's not*:** never again.
+- **What counts as a paste:** every item the panel puts on the clipboard through a choice, also one that only copies
+  (*Paste after choosing an item* off, no window to paste into): that is how such a user pastes.
+- **Never under the mouse:** the banner appears or goes only while the panel is concealed or about to be presented, so it
+  never pushes the cards of a panel on screen (a pinned one, while the user clicks item after item). Only the user's
+  answer takes it away while the panel shows, and the list then stays where it stood.
+- **Logs** (content-free): "Rating banner due: 100 pastes counted since 2026-11-17; it shows at the top of the panel from
+  its next summon (Microsoft Store edition).", "Rating banner shown at the top of the panel (…)" once a session, each
+  answer ("Rating banner: Another time. It asks again after 100 more pastes."), and what Windows' dialog answered ("The
+  Microsoft Store's rating dialog did not show (CanceledByUser (aborted), after 1.5 s); opening the app's review page in
+  the Microsoft Store app instead.").
+
+**How.**
+- **The rule** (`Core/Presentation/RatingPrompt`, pure and clock-injected): `IsDue` (not settled, 100 pastes, the first
+  counted paste 14 days old), `AfterPaste` (one more, at most 1,000,000; the wait starts at the first counted paste, and
+  a start more than a day ahead of the clock is replaced, so a wrong clock cannot put the question off), `Answer`
+  (*Rate it* and *Nah* settle it; *Another time* sets the count back to 0 and keeps the start), `ShouldSave`.
+- **Kept in the settings:** `AppSettings.RatingPromptPastes`, `RatingPromptSinceUtc`, `RatingPromptDone`
+  (`RatingPromptState.From` / `ApplyTo`; `Normalize` clamps the count and turns the time into UTC). Footgun: a version
+  from before them drops them when it saves the file, and the count starts again.
+- **Counted in memory** (`AppController.Rating.cs`, `NoteRatedPaste` at the end of `DeliverAsync`) and written to the
+  settings file only when `ShouldSave` says so (every tenth paste, each answer, the wait's start), queued at low
+  priority, and at exit (`SaveRatingPromptAtExit`, in `ExitAsync` right after the shortcuts go): every write of that file
+  makes the app apply its settings again, which a paste has no business doing. The silent restart (§2.46) is an exit, so
+  its new process reads what the old one wrote. A crash loses at most nine pastes.
+- **The banner** (`Views/ClipboardFlyout.Rating.cs`, the header grid's second row in `ClipboardFlyout.xaml`):
+  `ApplyRatingBanner` from `PrepareForNextSummon` and from `ShowAt` before the panel is presented, a no-op while it is on
+  screen. Its buttons take no keyboard (§2.66).
+- **The list stays where it stood** (`CollapseRatingBannerOnScreen`): collapsing the banner gives the list its height; the
+  row at the top of the view is measured before and after, as `ScrollPinsOutOfView` measures the armed card, and put back
+  at the top, with the room below the last card a short list then needs (`PanelNavigation.RoomBelowRows`), in up to three
+  passes. The jump the first QA saw (2.9 % → 0 %, the pins in view) was not the collapse but the session's first click
+  into the panel, fixed with this (§2.66, "The window's first focus goes to the search box").
+- **Windows' dialog** (`AppController.ShowStoreRatingDialogAsync`, from *Rate it*'s click on the UI thread):
+  `StoreContext.GetDefault`, `InitializeWithWindow.Initialize` with the panel's window, `RequestRateAndReviewAppAsync`.
+  Its answer is weighed by `RatingPrompt.DialogWasShown`: shown for `Succeeded`; for `CanceledByUser` only without an
+  extended error, and when Windows says why the dialog was left (its documented error text for a user who closes it,
+  "Navigation was unsuccessful") or the call took at least `RatingPrompt.QuickestAnswer` (5 s); never for `NetworkError`,
+  `Error` or an unknown status. Not shown, or an exception: the panel goes away (`CloseByUser`, so the Store's window does
+  not open under the always-on-top panel) and `OpenStoreReviewPageAsync` opens `ms-windows-store://review/?PFN=<family>`
+  from a pool thread (§4: no shell start on the UI thread inside a XAML event). The log gets the status, the extended
+  error, and Windows' status word and error text (`RatingPrompt.ReadStoreAnswer`: two JSON fields, cut to 100 characters,
+  without control characters). Core's `StoreDialogStatus` mirrors Windows' four statuses by name and number
+  (`StoreDialogStatusTests` checks it).
+- **Why "canceled" is not enough** [verified, 2026-12-02, a test desktop with the Store app 22401, its purchase app 22312
+  and no Microsoft account]: Windows' dialog frame showed for about 0.3 s and closed itself, and the call answered
+  `CanceledByUser`, `{"status":"aborted"}` without error text, after 1.0 to 2.7 s; the Store's own log said "Request Rate
+  and Review Operation failed to get any status due to a purchase app not install error. Error: Unknown HResult Error
+  code: 0xefffffff". Taken at its word, *Rate it* would have ended in nothing.
+- **What Windows does with the window it is handed** [verified, a window watch in the same desktop]: an empty
+  `ProxyModalWindow` of Explorer's, owned by the panel's window, then the dialog in an `ApplicationFrameWindow` of
+  Explorer's (always on top, owned by nothing), centered over the panel. Concealing the panel closes the dialog: the
+  first version put the panel away before the call, and Windows answered `CanceledByUser` within 1 to 3 s with nothing on
+  screen; the second put it away when the dialog's frame took the keyboard (the panel's usual answer to a deactivation),
+  and Windows closed the dialog 0.2 s after it appeared, "aborted". So the panel takes the keyboard first
+  (`TakeKeyboardBeforeLaunchAsync`: the click is input this process received), a deactivation changes nothing while the
+  dialog shows (`ratingDialogOpen`, `OnActivated`), and once it closed the panel looks who is in front
+  (`ConcealIfUserLeft`).
+- **Strings:** the question and the three buttons in all five catalogs, each with its description; the buttons fit the
+  narrowest panel in every language (measured with Segoe UI at 13 px: 215 to 267 of the 298 DIPs a 360-DIP panel gives
+  them; seen at 360 DIPs in English, Russian and Hebrew).
+
+**Decided by Claude** (told to the owner; change here if they ask): the banner's place and look; what counts as a paste;
+the write cadence; the clock's slack; the fallback to the Store's review page, and the 5 s that tell a silent "canceled"
+from a person's; the panel staying for the user after the dialog, as after the other two answers.
+
+**Verified:** see §5.
+
+**Limits / not built:**
+- The README describes none of it (the owner's rule since 2026-11-20).
+- **Windows' dialog was not seen working:** the test desktop's Store cannot show it (above), and a desktop does not get a
+  Microsoft account. A user who closes the real dialog within 5 s gets the review page too, unless Windows names the
+  reason as its documentation says.
+- The count is per settings file: a new PC, or the history moved, starts again.
+- Devices without a keyboard cannot rate at all once the Store page says *Minimum hardware: Keyboard* (§3.5), whenever the
+  owner sets it.
+- Not run: the owner's PC, a real GPU, Narrator, touch.
+
+### 2.76 The search waits for a pause: 0.4 s after the last key, in the panel and in Settings (built 2026-12-04)
+
+User request (2026-12-04): "The search bar should not search instantly, instead wait 0.4s with no input to activate. each
+input resetting the 0.4s postpone. this way we can type and search". One question (`AskUserQuestion`); the owner chose
+**"Panel and Settings"**: both search boxes wait.
+
+**What the user gets.**
+- **The panel:** the list follows the search text 0.4 s after its last change (`SearchDelay.AfterTyping`; it was 120 ms),
+  each change starting the wait again, so the list holds still while the user types. The box with the keyboard and the
+  box fed by the hook while the panel leaves the keyboard with the app (§2.59) behave alike: both change the view
+  model's `SearchText`.
+- **Keys that need the results do not wait:**
+  - Enter (and Shift+Enter) cuts a waiting search short and pastes its best match (`FlyoutViewModel.SettleSearchAsync`,
+    the rule `SearchDelay.Settle`); a load that already searches the typed text is awaited, never started twice (the
+    2026-10-09 case, §2.5);
+  - ↑ ↓ Page Up and Page Down pressed while the search is pending (`IsSearchPending`: a change waits, or the list shows
+    another text) are kept in order with the text they were pressed for (`PendingSelectionMoves`), the wait is cut short,
+    and the reload that shows that text replays them after it armed its card (`ReplayMovesForSearch`). So "type, Down,
+    Enter" pastes the second match, as it did when typed slowly;
+  - kept moves are dropped when more is typed (a new batch for the new text), when the view changes (a tab, the groups
+    shown, Aa, W, .*), when Enter is pressed (it pastes the best match, so an Enter before a queued Down wins), when the
+    panel goes away or shows again, and after three rounds of waiting without the text showing.
+- **Ending a search is instant:** Esc and the box's × (`FlyoutViewModel.ClearSearch`: the text emptied with the reload
+  suppressed, then a reload at once). The × is the inner text box's `DeleteButton` template part, found by name and
+  hooked when the box loads or first takes the keyboard.
+- **What also waits for the shown text:** paging (`LoadMoreAsync`) loads no more of the old list while the search is
+  pending, and a history change while the user types reloads with the wait (`debounce: IsWaitingForTyping`) without
+  selecting a card of the old list again.
+- **Unchanged:** Ctrl+1…9 and clicks act on the list as shown, and the search toggles reload at once (§2.6.2).
+- **Settings:** the page follows the box 0.4 s after its last change, the same constant; a status refresh while the user
+  types re-applies the query the page shows (`appliedSearchText`), never the text being typed. Esc, the × and the
+  budget notification's way to its card (`ShowHistoryBudget`) end the search at once (`ClearSearchNow`): the
+  notification's queued scroll to the card needs the page restored first.
+
+**How.**
+- Core: `Presentation/SearchDelay` (`AfterTyping`, `IsPending`, `Settle` → `SearchSettle`) and
+  `Presentation/PendingSelectionMoves` (`SelectionMove`, batches by text; batch numbers never restart, so the late drop
+  of a cleared batch cannot clear a newer one), pure and tested.
+- App: `FlyoutViewModel` (`waitingForTyping`, `searchingText`, `loadedSearchText` set by `RaiseReloaded` at every list
+  replacement, `ShownSearchText`, `ClearSearch`), `Views/ClipboardFlyout.SearchDelay.cs` (the kept moves, their replay,
+  the ×), `ClipboardFlyout.Navigation.cs` (`MoveVertical` waits or calls `MoveVerticalNow`), Esc in `Root_PreviewKeyDown`
+  and `HandleKeyWithoutFocus`, the kept moves cleared in `PresentAsync` and `PutAway`.
+- Settings (`SettingsWindow.Search.cs`): a `DispatcherQueueTimer` of 0.4 s, restarted by a callback on the box's
+  `AutoSuggestBox.TextProperty` (`SearchBox_TextPropertyChanged`), not by the box's `TextChanged` (below).
+
+**Found in the live QA, fixed.**
+- **WinUI's AutoSuggestBox raises `TextChanged` 150 ms late and folds quick keys into one event** (microsoft-ui-xaml,
+  `AutoSuggestBox_Partial.cpp`: `s_textChangedEventTimerDuration` is 150 ms; `OnTextBoxTextChanged` restarts that timer
+  and sets `Text` at once). The first Settings version waited from `TextChanged`: with keys 150 ms apart the events came
+  300 to 450 ms apart, the 0.4 s ran out between two of them, and the tick read `Text`, which already held later keys, so
+  the page followed 160 ms after the last key in 2 runs of 3. The callback on the text property restarts at every change.
+  The panel never used `TextChanged` (x:Bind follows `Text`).
+- **A late text change after Settings closed** (the × clicked and the window closed at once): `Stop()` on the released
+  typing timer threw `ObjectDisposedException` ("Unhandled UI exception" in the log). `CloseSearch` now unregisters the
+  callback and drops the timers, and a `searchClosed` flag makes every handler return. Most likely the closed window's
+  managed objects were finalized while the box still had a change queued, since the window can be collected once it
+  closes (§2.45) **[inferred]**.
+
+**Decided by Claude** (told to the owner; change here if they ask): Esc and × instant; the arrow keys wait and are
+replayed; Enter cuts the wait short; Ctrl+1…9 and clicks act on what is shown; no paging while the search is pending;
+kept moves dropped on a view change; a history change waiting while the user types; Settings' Esc, × and notification
+instant.
+
+**Verified:** see §5.
+
+**Limits / not built:**
+- The README describes the old search: "searches instantly" (the tagline), Settings' search box "filters the page as you
+  type" (*Use*) and "Type to search." (*Search*), in all five languages (the owner's rule since 2026-11-20).
+- `bclip search` does not wait (nothing is typed there).
+- Not run: Narrator, an input method that composes text, the owner's PC.
+
+### 2.77 Peek on hover: the picture's peek only over the picture, and switches, delays and Shift for both peeks (built 2026-12-04; the long texts' own delay, off by default, 2026-12-05)
+
+User request (2026-12-04): "1. Have the hover automatically show only when user hovers/points on the image, not when user
+hovers on the entire panel row 2. add ability to disable auto-preview, have for images, for text and suggest others".
+Three questions (`AskUserQuestion`); the owner chose:
+- **The text peek's area: "No, keep the text area"**: only the picture peek changes; the text peek keeps the card's whole
+  text area, its eye included.
+- **Extras: "Hover delay" and "Hold a key to peek"**, with "(The shift part, off by default)".
+- **Peeks for more kinds of card: "None for now (Recommended)"**.
+
+**What the user gets.**
+- **The picture peek opens only over the drawn picture.** The gray letterbox beside a narrow picture or above and below a
+  wide one, and the picture's eye, start no peek.
+- **Settings › Panel › Peek on hover** (after *Lines per card*; glyph E890, an eye, checked by rendering for §2.40):
+  - *Pictures* and *Long texts*: check boxes, both on by default (since 2026-12-05 *Long texts* is off, below); each
+    switches its peek off. The eye and F3 still open both viewers at once;
+  - a slider (UI Automation name *Hover delay*; since 2026-12-05 one slider per peek, up to 5 s, below): how long the
+    mouse rests before a peek opens, 0.1 to 2 s in steps of 50 ms, 0.45 s by default (the delay since §2.24), worded
+    under it ("After 0.45 s", in the user's number format, also its screen-reader help text), saved once the slider
+    rested 400 ms and when Settings closes;
+  - *Only when Shift is held*, off by default: a peek then opens when the rest ends with Shift down, or when Shift is
+    pressed while the mouse still rests there (for up to 30 s);
+  - the slider and the Shift box are disabled while both peeks are off (since 2026-12-05 each slider while its own
+    peek is off).
+- **Applied at once:** every rest reads the settings, also while the panel shows; a peek switched off stops its countdown
+  and its wait for Shift at once. The log says, at each change and at a start when they are not the defaults
+  (content-free): "Peek on hover: pictures on, long texts on, after 450 ms, only with Shift held." (Since 2026-12-05
+  each peek with its delay: "… pictures on (after 450 ms), long texts on (after 2000 ms), only with Shift held.")
+- **Shift's key with *Only when Shift is held* on:** where the panel has the keyboard, Shift no longer closes a peek (every
+  key did, §2.50), so a held Shift's repeats keep the peek it opened. Releasing Shift closes nothing; the mouse moving
+  closes it, as always; any other key closes it as before (a letter goes into the search).
+
+**Decided by Claude** (told to the owner in the reply; change here if they ask): the rest's delay still applies with Shift
+asked for; Shift pressed after the rest ended opens the peek, so "hold Shift, then rest" and "rest, then press Shift" both
+work; releasing Shift closes nothing; the wait reads Windows' key state every 50 ms for at most 30 s; Shift alone no
+longer closes a peek while Shift is asked for; the slider's range and step; the card's place and glyph.
+
+**How.**
+- Core `Presentation/HoverPeek` (pure): `HoverPeekKind` (Picture, Text), `HoverPeekStep` (None, Open, WaitForShift); the
+  delay's bounds and `NormalizeDelay` (clamped to 100..2000 ms, to 5000 since 2026-12-05, on the nearest 50-ms step,
+  a tie to the longer);
+  `AfterRest(peekOn, onlyWithShift, shiftDown)`; `WhileWaitingForShift(shiftDown, waited)` (`ShiftWait` 30 s,
+  `ShiftPollInterval` 50 ms); `StartsNewRest` (below); `DescribeDelay` (the interface language and the user's number
+  format) and `DescribeForLog` (English).
+- Core `AppSettings`: `PeekPicturesOnHover` and `PeekTextsOnHover` (true), `HoverPeekDelayMs` (450, put on a step by
+  `Normalize`, so a hand-edited 0 or a minute lands on the slider), `PeekOnlyWithShift` (false). Footgun: a version from
+  before them drops them when it saves the file, and the peeks are as before. Since 2026-12-05 the members are
+  `PeekLongTextsOnHover` (false), `PicturePeekDelayMs` (450) and `LongTextPeekDelayMs` (2000) instead (below).
+- **The picture's area** (`ClipboardFlyout.xaml`): the card's pointer handlers moved from the thumbnail's Border to its
+  Image. An image with `Stretch="Uniform"` smaller than its slot is laid out at its drawn size and centered, so the
+  letterbox is the Border's own, and the eye is a sibling button drawn over the image.
+- **App** `Views/ClipboardFlyout.HoverPeek.cs`: `PeekOn` and `PeekDelay` (each kind's own since 2026-12-05), read at
+  every hover event and every countdown's start; a countdown's end goes to `PeekRested`, which opens the peek, starts
+  the wait for Shift, or does nothing;
+  `ApplyHoverPeekSettings` (after every settings change, from the controller, and once when the panel is made: it stops
+  what was switched off and logs); `IsPeekShiftKey`, asked first in `Root_PreviewKeyDown`.
+  - **The wait for Shift** (`StartShiftWait`, `ShiftPoll_Tick`): a 50-ms `DispatcherTimer` reads Windows' own key state
+    (`FocuslessPanelInput.IsPhysicallyDown(VK_SHIFT)`): the panel's hook never takes modifiers (§2.59), and a pinned
+    panel waiting behind the app gets no keys at all. Shift down opens the peek through its usual path, which asks
+    Windows' cursor once more (§2.56). The wait ends without a peek after 30 s, at a real move of the mouse (a new rest),
+    when the mouse leaves the card (also without an exit, `StillOverHoveredCard`), when the list changes under it, when a
+    key reaches the panel, when the peek is switched off, and when the panel goes away.
+- `ViewModels/SettingsViewModel.HoverPeek.cs`: the card's values; `AnyHoverPeekOn` enables the slider and the Shift box;
+  the delay saved like Background transparency's (§2.58: after a 400-ms rest, and at the close). Since 2026-12-05 two
+  delays, each slider enabled by its own peek, `AnyHoverPeekOn` the Shift box only (below).
+- **Strings:** the card's title, description and search keywords, the three check boxes, the slider's name and its
+  "After {0:0.##} s", in all five catalogs, each with its description (since 2026-12-05 a name for each slider, below).
+
+**Found in the live QA, fixed: a pointer move that was no move.**
+- **Symptom:** with *Only when Shift is held* on, Shift pressed about 1.2 s into a rest on a picture opened nothing; and
+  without it, the text peek once opened after 716 ms instead of about 475.
+- **Cause [verified]** (a diagnostic build's log lines, never committed): WinUI sent the picture a `PointerMoved` about a
+  second into the rest while the mouse lay still, not marked `IsGenerated`, the cursor on the same pixel. Only generated
+  events were kept from restarting a countdown (§2.56), so it restarted the countdown and ended the wait for Shift; a
+  Shift pressed in the next 450 ms found no wait.
+- **Now** (`HoverPeek.StartsNewRest`): while a countdown runs or a rest waits for Shift, a pointer event restarts the rest
+  only when it is no replay and the cursor has left the pixel the rest started at (`pictureRestSpot`, `textRestSpot`,
+  compared with `ScreenPointer.Cursor()`). With nothing under way, any event may start one, as before (the panel's other
+  gates decide).
+- **After it:** Shift 1.2, 1.5 and 2.0 s into a rest opened the peek 33–64 ms after it went down (the diagnostic build
+  logged the stray move as left alone: "waits=True still=True"); the text peek opened after 474–496 ms.
+
+**The long texts' own delay, off by default** (2026-12-05). The owner: "The time it take to hover text and for it to
+appear should be separate in settings and should be disabled by default and be 2s by default." Built as asked, no
+question.
+- **What the user gets:**
+  - *Long texts* starts unticked: resting the mouse on a long card's text opens nothing until it is ticked. The text's
+    eye and F3 open the text viewer as before.
+  - Each peek has a slider of its own, on its row of the card: *Pictures* with the pictures' delay, 0.45 s by default
+    as before, and *Long texts* with the long texts', 2 s by default. Each slider is disabled while its own peek is
+    off; *Only when Shift is held* while both are.
+  - Both sliders go from 0.1 to 5 s in steps of 50 ms (the one slider went to 2 s), each worded beside it ("After
+    2 s"); UI Automation names them *Hover delay for pictures* and *Hover delay for long texts*.
+  - The log names each peek with its delay, at each change and at a start when the settings are not the defaults:
+    "Peek on hover: pictures on (after 450 ms), long texts on (after 2000 ms), without Shift."
+- **Renamed, so the new default reaches every development build.** The feature is unreleased, but the development
+  builds of 2026-12-04 and 2026-12-05 (the owner's own copy among them) wrote `"PeekTextsOnHover": true` and
+  `"HoverPeekDelayMs": 450` into `settings.json` at their first save: the old defaults, which nobody chose. Read under
+  those names, the text peek would have stayed on. The members are therefore `PeekLongTextsOnHover` (false),
+  `PicturePeekDelayMs` (450) and `LongTextPeekDelayMs` (2000); the old names are ignored when read and dropped at the
+  next save. Footgun: one of those development builds that saves the file afterwards writes the old names again,
+  harmlessly (they are ignored).
+- **How:**
+  - Core `HoverPeek`: `DefaultPictureDelayMs` 450, `DefaultLongTextDelayMs` 2000, `MaxDelayMs` 5000;
+    `DefaultDelayMs(kind)`, and `IsOn(settings, kind)` and `DelayMs(settings, kind)`, which read each kind's own
+    switch and delay (the delay normalized); `DescribeForLog` with both delays, and an overload over `AppSettings`.
+  - Core `AppSettings`: the three members above; `Normalize` puts both delays on their sliders.
+  - App `ClipboardFlyout.HoverPeek.cs`: `PeekOn(kind)` and `PeekDelay(kind)` through `HoverPeek.IsOn` and `DelayMs`;
+    the picture's countdown takes the pictures' delay (`ClipboardFlyout.ImagePreview.cs`), the text's the long texts'
+    (`ClipboardFlyout.TextPreview.cs`); the line at a start is compared with the defaults' own words.
+  - `SettingsViewModel.HoverPeek.cs`: both delays with their words; one save timer for the two (each slider saved
+    400 ms after its last move, both at the close).
+  - The card (`SettingsWindow.xaml`): its right-hand content moved into the footer, a grid with a check box, a 220-DIP
+    slider and the slider's words on each row, the Shift box below.
+  - Strings: *Hover delay for pictures* and *Hover delay for long texts* replace *Hover delay* in all five catalogs;
+    the descriptions of "After {0:0.##} s", *Pictures*, *Long texts* and the card's description name the two sliders.
+- **Decided by Claude** (told to the owner; change here if they ask): the pictures keep 0.45 s and stay on (the
+  request names the text); both sliders reach 5 s, so the long texts' 2 s is not the end of its slider; the members
+  renamed so the development builds' stored default does not keep the text peek on, the owner's own copy included; one
+  save timer.
+
+**Verified:** see §5.
+
+**Limits / not built:**
+- The README describes the peeks as before, in all five languages (the owner's rule since 2026-11-20): the *Use* keys
+  table's rows on resting the mouse on an image and on a long text, *Image previews* and *Text previews*, *Features*, and
+  the Settings list's **Panel** line.
+- Since 2026-12-05 they say otherwise too: README.md's *Features* ("**Long texts** in full: rest the mouse on one to
+  read it"), its *Use* keys table ("Rest the mouse on a picture or a long text | Peek at all of it"), the guide
+  `docs/website-src/guides/text-previews.md` ("**Peek:** rest the mouse on the card's text"), and the four
+  translations' same lines: the text peek is off until *Long texts* is ticked.
+- With *Only when Shift is held* on, a capital letter typed while the mouse rests on a picture or a long text after its
+  rest ended opens the peek for a moment: Shift goes down first, and the letter's own key closes the peek.
+- Not run: Narrator (the sliders' help texts), a real GPU, several monitors, the owner's PC.
+
+### 2.78 FUZZ: a fuzzy search toggle in the panel's search box, best matches first or weighed with recency (built 2026-12-04; issue #11)
+
+User request (2026-12-04): "Lets add FUZZ like https://github.com/Nucs/BetterClipboard/issues/11 / Have it use a smart
+matching, that will be clever matching". Issue #11 (by Staenly) asks that `cafe` find `café`; the owner's own comment
+there: a "FUZZ" button next to the regex toggle, distance matching, and British and American spellings alike. Three
+questions (`AskUserQuestion`); the owner chose:
+- **The order:** "best matches first and on second click, we get a hybrid of fuzz and order, have fuzz with a uparrow at
+  bottop-right corner of FUZZ": a toggle of three states, off → FUZZ (best matches first) → FUZZ with a small ↑ in its
+  bottom-right corner → off.
+- **The ↑: "One score from both"**: how well an item matched and how recent it is, as one number.
+- **Clever matching: "Abbreviations (Recommended)", "Wrong keyboard layout (Recommended)" and "Sounds alike"**, on top of
+  the base: case, accents and look-alike punctuation never matter, and typos are forgiven.
+
+**What the user gets.**
+- **The toggle**, last inside the search box: `[text][X][Aa][W][.*][FUZZ]`. Its four letters stay English in every
+  language, like Aa, W and .*, in the code font at 11 px on a 32-DIP button. A click or Alt+F walks off → FUZZ → FUZZ ↑
+  → off. On, it has the other toggles' accent outline; in its third state a ↑ (Segoe Fluent Icons E74A, 5 px since
+  2026-12-05, the accent color) sits in its bottom-right corner.
+- **What it finds** (`FuzzyMatcher`): every word of the search must be found, each at the best level it reaches, and an
+  item's quality is its weakest word's.
+  - **As typed**, folded on both sides (`FuzzyFold`): "cafe" finds "Café", "grusse munchen" finds "Grüße aus München",
+    "strasse" finds "Straße", "don't" finds "don’t", "c:/x" finds "C:\x". Quality 1 for a whole word, 0.99 at the start of
+    a word or a camel hump, 0.98 inside a word.
+  - **Close spellings**, each starting where a word or a hump starts, with the same first letter:
+    - separators ignored on either side ("foobar" ↔ "foo_bar", "foo-bar", "foo bar"): 0.85;
+    - typos by Damerau's optimal string alignment (a swap of two neighbors is one typo): one from 5 letters, two from 8
+      ("color" ↔ "colour", "center" ↔ "centre", "organize" ↔ "organise", "invoce" ↔ "invoice"): 0.85 and 0.80;
+    - camel humps within one run of text without spaces ("gubi" ↔ "GetUserById", "get_user_by_id"): 0.80;
+    - the letters in order, close together, without spaces between ("clpbrd" ↔ "clipboard"): 0.78.
+  - **Sounds alike**, English only (Lawrence Philips' Metaphone, `Metaphone`): words of 4 letters or more whose keys of
+    3 sounds or more equal a whole word's ("kathryn" ↔ "Catherine", "smyth" ↔ "Smith"): 0.50.
+  - **The wrong keyboard layout:** the search as it reads typed in each other keyboard layout the user has ("akuo" on
+    the US layout is "שלום" on the Hebrew one, "ghbdtn" is Russian's "привет"), matched as typed and by close spellings.
+    Asked only when the search itself found less than 0.6, and scored 0.40 + 0.20 × its own quality: a reading found as
+    typed ranks above a sounds-alike match and below every other level.
+  - **W** still applies: every level's match must start and end at a word's edge (the classic rule's edges, §2.6.2).
+    **Aa** is grayed out under FUZZ, which folds case; its own state is kept. **`.*` and FUZZ exclude each other:**
+    turning one on turns the other off.
+  - **Closer in length is closer to exact** (since 2026-12-05, below): a match loses up to 0.04 by how far the length
+    of the whole word it lies in is from the search word's, and the item up to 0.035 by how far its text's length is
+    from the search's. A whole word of the search's own length loses nothing.
+- **The orders** (`SearchRanking`: one sortable number per row, which the store's `ORDER BY` and the merged tabs both
+  use):
+  - **FUZZ, best matches first:** three parts in turn: found as typed (quality ≥ 0.9), close spellings (≥ 0.7), then the
+    rest (sounds alike, another layout). Within each part the pinned come first (while "Show pinned items first" is
+    on), then the better matches in steps of 0.02 (`SearchRanking.StepOf`), then the newest within a step (since
+    2026-12-05; until then the newest alone).
+  - **FUZZ ↑, one score:** the pinned first (the same setting), then quality − 0.12 × log₂(1 + age in days). A close
+    spelling made today comes before an exact hit from last month (≈ 0.41), never before an exact hit made within the
+    last 24 hours (≥ 0.86). The age counts from the moment the list loaded (`RankedAt`), so the pages of one search agree.
+- **Where:** the history (All, every tab of stored entries, group views); the Pwsh and Cmd tabs (both halves in one
+  order); the Claude and Codex tabs (the archive and the kept prompts in one order). The Everything tab keeps the classic
+  search (its stored half is queried without the toggles, §2.6.2's limits, and its picks are Everything's), and so does
+  `bclip`.
+- **Remembered** like the other toggles: `AppSettings.SearchFuzzy` and `SearchFuzzyBlend`, off by default. The text is
+  still cleared at every summon. A change reloads at once (§2.76: the toggles do not wait).
+- **The empty state names it:** "Nothing in your history contains “zzqxw” (fuzzy)."; with W, "(fuzzy, whole words)".
+- **Screen readers:** a toggle named "Fuzzy search" with its `AcceleratorKey` (Alt+F), and an item status for its two
+  "on" states, "Best matches first" and "Match and recency as one order": a three-state toggle's own state would read
+  "mixed" for the ↑. The tooltip says the state and what the next click does.
+- **Strings:** seven in all five catalogs (the name, three tooltips, two item statuses, the "fuzzy" qualifier), each
+  with its description. The five search placeholders' descriptions give the room left (below).
+
+**How.**
+- **Core `Search/`** (new):
+  - `FuzzyFold` folds every character to what a person typing on a plain keyboard would type: invariant lower case;
+    NFKD with the marks dropped ("é" → "e", full-width and ligature forms → plain); letters without a decomposition
+    ("ß" → "ss", "æ" → "ae", "œ" → "oe", "ø" → "o", "ł" → "l", "đ" and "ð" → "d", "þ" → "th", "ı" → "i"); positional
+    forms (Greek's final sigma, Hebrew's final letters, Arabic's ى ة ٱ, the tatweel); curly quotes, every dash and every
+    space to their plain forms; `\` → `/`; format characters dropped. Its `FuzzyText` keeps the folded text, its word and
+    hump starts, and a 64-bit mask of the letters it holds, which rules out what cannot match before any comparison.
+  - `FuzzyMatcher`: the levels and their limits: one typo from 5 letters (`OneTypoLength`), two from 8; close spellings
+    for words of up to 64 letters; abbreviations from 3 letters; sounds from 4 letters with a key of 3 sounds; at most 8
+    alternates; and since 2026-12-05 the length rule (`WordLengthRoom`, `TextLengthRoom`, below). Immutable and
+    thread-safe.
+  - `Metaphone`, written from the published rules, with "SCI", "SCE" and "SCY" read with a silent C and repeated letters
+    skipped.
+  - `WrongLayout`: every installed layout that can type the whole search is a possible source, and each other layout
+    reads its keys (`IKeyboardLayout`); readings equal to the search, and repeats, are dropped; at most 8.
+  - `SearchRanking` (the two keys, the steps of quality `StepOf`, and `For(options, pinnedFirst, rankedAt)`, which is
+    null without FUZZ) and `FuzzyMemo` (below).
+- **Core `Storage/`:** `SearchOptions.Fuzzy` (8) and `FuzzyBlend` (16); `SearchMatcher.Create(search, options,
+  alternates)`, `IsFuzzy`, `Quality`; `ClipQuery` and `PromptQuery` gain `SearchAlternates` and `RankedAt`; `ClipEntry`
+  and `PromptSummary` gain `SearchQuality`.
+- **The store** (`ClipStore.Fuzzy.cs`, `ClipStore.Prompts.cs`): FUZZ forgives spelling, so the trigram index cannot
+  narrow it. Every entry the other conditions leave (filter, time, groups, hidden rows) is matched by a SQL function
+  registered for the query (as `bc_search_match` is, §2.6.2), and the page is sorted by another (`bc_rank`, the key).
+  - **The memo** (`FuzzyMemo`): a list pages its search 60 cards at a time, and every page sorts the whole slice again.
+    The qualities the search's last query found are kept, a 64-bit key and stamp per row (about 40 bytes), never a
+    string. The predicate asks the memo first, `coalesce(bc_known(…), bc_fuzzy(…)) > 0`, which SQLite evaluates
+    lazily, so a remembered row never has its text read or turned into a .NET string.
+  - A row edited or retitled since (its stamp: the content hash and the title) is matched again. Another text, W or set
+    of layout readings starts a new memo; the ↑ changes no quality and keeps it.
+- **The merged tabs** (`MergedTabOrder`, `ShellTab.Merge`): with a `SearchRanking` they sort rows by its key, each row's
+  quality from its own half (the store's `SearchQuality`, or a live command's from `FlyoutViewModel.MatchCommands`, run
+  on the pool), so a tab that pages one source and merges another stays in one order.
+- **Windows:** `Input/KeyboardLayouts.SearchAlternates` reads only the layouts Windows already loaded for the user
+  (`GetKeyboardLayoutList`, at most 16), and `ToUnicodeEx` with flag 4 never touches the keyboard state: nothing is
+  loaded, activated or added (`Interop/NativeMethods.KeyboardLayouts.cs`). A failure means no wrong-layout level, never
+  a failed search.
+- **App:**
+  - `FlyoutViewModel.FuzzyState`, a `bool?` bound two-way to the toggle's `IsChecked` (false, true, null for the ↑),
+    with `Fuzzy`, `FuzzyBlend`, `MatchCaseEnabled`, `FuzzyToolTip`, `FuzzyStatus` and `CycleFuzzy`. The exclusion with
+    `.*` goes through `ChangeQuietly`, so a click reloads once, not twice.
+  - `CreateQuery` hands the store the layout readings (computed once per search text, only while FUZZ is on) and
+    `RankedAt`. The Pwsh and Cmd tabs (`FlyoutViewModel.Shells.cs`) and the prompt tabs (`FlyoutViewModel.Prompts.cs`)
+    pass a ranking to their merges.
+  - Alt+F in `Root_PreviewKeyDown` and in `HandleKeyWithoutFocus` (§2.59); Alt+C acts only while Aa is enabled.
+    `ClipboardFlyout.SearchDelay.cs` drops kept arrow moves when FUZZ changes (§2.76).
+  - `FuzzyToggleStyle` in `App.xaml`: `SearchOptionToggleStyle`'s look with the indeterminate states and the ↑; the label
+    is centered across the toggle and set 1 DIP below the middle in every state, so nothing moves when the toggle
+    cycles, and the ↑ is an element of its own in the corner (on 2026-12-05 the label went from 1.5 DIPs left to
+    centered, and from 1 DIP up to 1 DIP down, below).
+- **Alt+F** was free on the owner's PC (probed with `RegisterHotKey`, 2026-12-04; Alt+Z, Alt+U and Alt+Y were free too).
+
+**Cost** (2026-12-04, this PC, Release, synthetic BC-TEST data, other work running):
+- **10,000 history entries** (encrypted, 70 MB): the classic search for "invoice" 252–286 ms for its first page. FUZZ's
+  first page 368–656 ms cold, 141–216 ms once its memo knows the rows; its next page 151–192 ms; a search that matches
+  nothing reads every entry (440 ms cold, 164–172 ms after).
+- **15,000 archived prompts:** the classic search 29–44 ms. FUZZ's first page 615–877 ms cold, 11–35 ms after; its next
+  page 17–21 ms. A classic whole-word search that reads every text costs as much cold (576–646 ms), so FUZZ's cold cost
+  is reading the texts, not matching them.
+- **The matcher alone:** 47–137 ms for one search over the 15,000 texts (5.8 million characters).
+
+**Found in the live check, fixed:**
+- The ↑'s tip touched the last Z's foot (8 px, the label centered; seen in an enlarged screenshot): now 7 px with the
+  label lifted 1 DIP (and, until 2026-12-05, 1.5 DIPs left), and a clear gap. Since 2026-12-05: 5 px, with the label
+  1 DIP below the middle (below).
+- The off state's tooltip lacked its full stop: renamed in all five catalogs.
+- The placeholders' descriptions gave the room at 432 DIPs; the panel opens 400 wide (the trash hidden since
+  2026-11-21, §2.55): corrected to about 225 pixels.
+
+**The label centered** (2026-12-05). The owner: "FUZZ button should be centered horizontally, arrow exactly the same
+place". The label's right margin of 3 DIPs went (`Margin="0,0,0,2"`); the lift that keeps it off the ↑ stays, and the ↑,
+an element of its own in the corner, did not move. Measured in a test desktop with Cascadia Mono, the toggle in its ↑
+state, the old build against the new (§5):
+- 100 %: clear pixels left and right of the label 2 and 4 before, 3 and 3 after;
+- 125 %: 1.2 and 6.5 before (2.6 px off center), 4.2 and 3.5 after (0.4 px off; a pixel further left would be 0.6 px
+  off the other way, so this is as centered as the pixel grid allows);
+- the label's rows, the one clear row between it and the ↑, and every pixel below the label (the ↑ and the outline's
+  corner) are the same at both scales.
+
+**Two pixels lower, and a 5-px arrow** (2026-12-05, later). The owner: "Also the fuzz word needs to move 2px down". Moved
+2 DIPs down, the Z's foot would have touched the 7-px ↑'s tip; asked (`AskUserQuestion`), the owner chose "5-px arrow,
+same corner (Recommended)". `FuzzyToggleStyle`: the label's margin `0,0,0,2` → `0,2,0,0` (1 DIP below the middle instead
+of 1 above), the ↑'s `FontSize` 7 → 5, its margins `0,0,1,1` as before. Measured in a test desktop with Cascadia Mono
+(§5):
+- 100 %: the label's ink rows 9–16 (7–14 before), still 3 and 3 clear pixels a side; the ↑ 5 × 5 px at rows 18–22, one
+  clear row between them;
+- 125 %: rows 11–20 (9–18 before), the ↑ rows 22–28, one clear row;
+- the label now sits 1 px below Aa's and W's (rows 8–15 at 100 %, 10–19 at 125 %), where it sat 1 px above them, and
+  half a pixel below .*'s.
+
+**What the ↑ changes, on the owner's history** (2026-12-05). The owner: "use my betterclipboard to analyze and figure if
+the fuzz with arrow actually matches differently". [`probe_fuzz_blend.cs`](tools/probes/probe_fuzz_blend.cs) searched a
+snapshot of their store (4,428 entries, none pinned; 24,793 archived prompt sends) in both states, 268 searches in all:
+31 terms of its own (words, typos of them, an abbreviation) over the history and over each agent's archive, and 175
+words taken from the history, as they are, with two letters swapped and with a letter dropped (§5 has the tables).
+Measured before the length rule (next): FUZZ then ordered each part by time alone.
+- **It matches the same entries:** FUZZ and FUZZ ↑ returned exactly the same rows in all 268. The ↑ is a sort key and
+  nothing else; FUZZ itself found more than the classic search in 27 of the history's 31 searches.
+- **It orders them differently:** the order differed in 24 of the history's 31 searches (28 and 21 of 31 in the Claude
+  and Codex archives), and the first 10 rows in 18 of 31 (13 and 11); in the history the first difference came within
+  the first five rows in 15 of those 24. The order is the same where the matches share one quality (6 of the history's 7
+  such searches are typos whose matches are all one kind of typo, such as "serach" or "clpbrd"), or where the newest
+  matches are also the best.
+- **Why rows swap:** of the history's 23,856 swapped pairs, 17,232 cross parts (a recent close spelling ahead of an
+  older exact match, which FUZZ always lists after) and 6,624 stay within one part (the ↑ weighs a part's qualities: a
+  whole word 1.0 over a word's start 0.99 over inside a word 0.98, a typo 0.85 over letters in order 0.78, where FUZZ
+  orders a part by time alone); none from pins (none were pinned).
+- **The store sorts as documented:** every list came back in `SearchRanking.Key`'s order, checked by the probe on its
+  own.
+
+**Closer in length is closer to exact** (2026-12-05). The owner: "FUZZ is supposed to also match closer by length so that
+we evaluate strings closer by length to matching exactly match better." Two questions (`AskUserQuestion`); the owner
+chose:
+- **What is measured: "Word and card (Recommended)"**: the word a match lies in, and the whole card, each against the
+  search. The approved order for "test", the cards of equal age: test, test suite, tests, a long text with the word,
+  testing, testament, contest, a long text that has it only inside another word.
+- **Which order: "Both orders (Recommended)"**: FUZZ ranks each part by steps of quality, the newest first within a
+  step; FUZZ ↑ gets the length through the quality in its one score.
+
+**The rule** (`FuzzyMatcher`):
+- **A word's match** loses `WordLengthRoom` (0.04) × (1 − c): c is the shorter over the longer (`Closeness`) of the
+  search word's length and the length of the whole word the match lies in (the match widened over letters, digits,
+  marks and `_`, `IsEdgeWordChar`). A whole word of the search's length loses nothing; "test" in "testament" loses
+  0.022.
+- **The item** loses `TextLengthRoom` (0.035) × (1 − c) from its weakest word's quality, c comparing the search's length
+  (its folded words with one space between them) with the item's folded text without the white space around it.
+- **Every place a word is found counts, the closest wins:** as typed, each occurrence is weighed, not the first; a close
+  spelling tries every anchor until one of the search's own length; a typo's end is the one with the fewest typos, then
+  the closest length.
+- **The parts stay as they were:** at most 0.075 is taken, so a match inside a word (0.98) stays at 0.905 or more,
+  letters in order (0.78) at 0.705 or more, and a reading of another layout above a sound-alike; within a word, one
+  typo stays above two (0.81 at the least against 0.80).
+- **The steps** (`SearchRanking.StepOf`, `StepsPerUnit` 50): quality × 50, rounded down, a billionth added so that a
+  quality on a step's edge lands in that step (0.58 × 50 comes out a hair under 29). The best-matches key holds the step
+  (0–50) in bits 54–59, between the pin and the time's ticks / 256. A whole word (1.0) is a step above a word's start
+  (0.99); a word's start and inside a word (0.98) share step 49; length moves a match down four steps at most.
+
+For "test" (the live check, §5; the qualities from the store's own code):
+
+| Card | Quality | Step |
+|---|---|---|
+| test | 1.0000 | 50 |
+| test suite | 0.9790 | 48 |
+| tests | 0.9750 | 48 |
+| Run the unit test suite before … the notes. (87 characters) | 0.9666 | 48 |
+| testing | 0.9579 | 47 |
+| testament | 0.9483 | 47 |
+| contest | 0.9479 | 47 |
+| The testament of the last release … most of it. (86 characters) | 0.9344 | 46 |
+
+FUZZ ↑ lists them in this order (ages a few seconds apart cost nothing measurable); FUZZ lists "test", then step 48 newest
+first, step 47 newest first, then step 46.
+
+- **Cost:** none measurable. The matcher over 15,000 texts took the same 37–97 ms per search before and after, two
+  alternating rounds, matching the same items.
+- **Pieces:** `FuzzyMatcher` (`WordLengthRoom`, `TextLengthRoom`, `Closeness`, `WordQuality`, `TextQuality`,
+  `IsEdgeWordChar`, `QueryLength`, `TrimmedLength`, `WidenedLength`, `MatchQuality`), `SearchRanking` (`StepsPerUnit`,
+  `StepOf`, the key's step bits). Tests: `FuzzyExpect` in `FuzzySearchTests.cs` computes the expected qualities by the
+  rule, so the existing tests check the length too; `FuzzyMatcherTests` +5 (the owner's example in order, the closest
+  word counting, the shorter card counting, the parts kept at the extremes, closeness), `SearchRankingTests` +2 (each
+  level's step and the boundaries, both orders weighing length).
+
+**Decided by Claude** (told to the owner; change here if they ask): the qualities and the parts' floors (0.9, 0.7); the
+recency weight 0.12, so an exact hit from the last 24 hours beats every close spelling; typos from 5 and 8 letters with
+the first letter fixed; humps and letters in order within one run without spaces; English-only sounds; the wrong
+layouts' place; Aa grayed out; FUZZ and `.*` exclusive; W kept; Alt+F; the toggle's look; remembered like the other
+toggles; FUZZ in the Pwsh, Cmd, Claude and Codex tabs; not in the Everything tab or `bclip`; no highlighting; and on
+2026-12-05 the length rule's weights (0.04 for the word, 0.035 for the card), the widening to the whole word, and steps
+of 0.02.
+
+**Verified:** see §5.
+
+**Limits / not built:**
+- The README describes none of it (the owner's rule since 2026-11-20): the would-be lines are the *Features* bullet on
+  search, the search toggles and the keys table (Alt+F) under *Use*, and *Search*, in all five languages.
+- A FUZZ search reads every entry its other conditions leave: its first page costs a full scan (above, about 0.4 to
+  0.6 s per 10,000 entries cold on this PC), and later pages and searches of the same text are cheap.
+- `bclip search` and the Everything tab keep the classic search; cards do not highlight what matched.
+- Sounds alike is English only. The wrong-layout level needs the layouts installed in Windows (Settings › Time &
+  language) and never adds one.
+- The toggle takes 34 DIPs of the search text's room: about 226 pixels show at the default 400 DIPs, about 186 at 360
+  and about 258 at 432. Everything's placeholder (238 px) and Claude Code's (262 px) are cut at the default width
+  (Claude Code's by 2 px before FUZZ).
+- The label sits 1 px below Aa's and W's since it moved 2 px down (it sat 1 px above them).
+- Not run: Narrator (the item status was read through UI Automation), an input method that composes text, a real GPU,
+  the panel on the owner's PC (their history was searched by the probe, above, before the length rule).
+
+### 2.79 Text font: the font copied text is drawn in, picked in Settings, one for all or one per place (built 2026-12-05)
+
+User request (2026-12-05): "Now that we changed fonts, i want font pickable in settings. have our original font and current
+font (which is default) proposed at the top of the fonts dropdown and then the fonts are the ones in the operation system
+(also register to win message about font update/sync)". One question (`AskUserQuestion`), which text the font is for; the
+owner chose **"All copied text (Recommended)"**: the cards, the text viewer's Formatted and As copied views, the hover peek
+and the editor, with **"also allow picking per place while default is one for all."**
+- "Now that we changed fonts" is the code font of 2026-11-16 (§2.50: the viewer's Formatted view and every text card in it).
+  "Our original font" read as **Segoe UI**, the interface font cards and documents were drawn in before; "current font
+  (which is default)" as the code font they are drawn in since: **Cascadia Mono**, or **Consolas** where Windows has no
+  Cascadia Mono (§2.50's measured fallback).
+- **Where Cascadia Mono comes from [verified 2026-12-05]:** Windows 11 has no font file of that name in `C:\Windows\Fonts`;
+  Windows Terminal 1.18 and later shares Cascadia Code and Cascadia Mono with every program (`uap4:SharedFonts` in its
+  package). DirectWrite's system collection lists them, so the test desktops (Tiny11, which has Windows Terminal) draw
+  Cascadia Mono now, where §2.50's check of the font file had taken Consolas ("Text viewer: Cascadia Mono advances 0.5859
+  em a character." in their log; "Consolas advances 0.5499 em" on 2026-11-20).
+
+**What the user gets.**
+- **Settings › Panel › Text font** (after *Lines per card*; glyph E8D2, Font): a list of fonts, each name drawn in its own
+  font.
+  - At the top the two the owner named: the default, "Cascadia Mono" marked *default* ("Consolas" on a PC without Cascadia
+    Mono), then "Segoe UI" marked *original*.
+  - Then every font family Windows has, each once, sorted by name in the interface language's order. The families are
+    DirectWrite's, the names XAML and RichEdit draw with: "Segoe UI Semibold" is a weight of "Segoe UI", not a row. A
+    monospace font is marked *monospace*; a symbol font (Wingdings, the icon fonts) shows its name in the interface font,
+    so it stays readable.
+  - A font picked before and uninstalled since stands in a row of its own, marked *missing*; its place draws in the text
+    font, or the default, until it is installed again.
+- ***Font per place*** (an expander under the list): six lists, *Cards*, *Text viewer: formatted text* (a document's own
+  text: paragraphs, headings, lists, quotes), *Text viewer: code and tables* (the Formatted view's code, code blocks,
+  inline code and tables, and colored or re-indented code), *Text viewer: as copied*, *Hover peek* (all of its text) and
+  *Editor*. Each starts with *Same as the text font*, the default, then the same rows: the owner's "default is one for all".
+- **At once:** a pick is saved and the cards change in place, also while the panel shows (a pinned panel included). The text
+  viewer, the peek and the editor take it at the next text they draw. Sizes, weights and *Lines per card* stay as they are.
+- **Windows' font changes:** a font installed or removed while BetterClipboard runs (Windows broadcasts `WM_FONTCHANGE`)
+  reaches the lists within a second, also in an open Settings; a picked font that went away falls back to the text font,
+  then the default. The setting keeps its name, so the font comes back when it is installed again, at the next start (next
+  item). Settings opening reads the fonts again too (a program that installs a font without the broadcast).
+- **A font installed while BetterClipboard runs is drawn after a restart** (added 2026-12-05, found in the live check;
+  below, "WinUI reads the fonts once"). Its row reads "Fira Code — *after restart*", its name in the interface font. Picked,
+  it changes nothing on screen yet, and a ***Restart now*** button (accent, right-aligned) shows under the Text font list,
+  as the Language card's does: BetterClipboard starts again and opens Settings, with the font drawn. The silent restart
+  after Settings closes (§2.46) brings it in by itself too. A font removed and installed again while the app runs is
+  "after restart" as well.
+- **The log**, font names only: "Fonts: 233 font families installed (read at the start).", "Copied text is drawn in every
+  place in Consolas." or "… cards X, Formatted Y, code and tables Z, As copied W, hover peek P, editor E.", "The text font X
+  is not installed: copied text is drawn in Consolas until it is.", "The text font X was installed after BetterClipboard
+  started: copied text is drawn in Cascadia Mono until BetterClipboard restarts.", "The font picked for Peek, X, is not
+  installed: that place follows the text font until it is." (or "… was installed after BetterClipboard started: that
+  place follows the text font until BetterClipboard restarts."), and "Text viewer: X advances 0.5499 em a character."
+  once per font measured. The lines come when the fonts drawn, the picks or a reason change.
+
+**How.**
+- **The rule** (`Core/Presentation/TextFonts`, pure): `TextFontPlace` (Cards, Formatted, Code, AsCopied, Peek, Editor);
+  `Resolve` gives each place its own font when one is picked and Windows has it, else the text font when Windows has it,
+  else the default (`DefaultFamily`: Cascadia Mono when installed, else Consolas). `ForView` tells a text which two fonts
+  it is drawn in: a document's text and its code; colored or re-indented code in the code font; anything else (the As
+  copied view, plain text) in the As copied font; the peek all in the peek's font. `TextFontSet` is the answer, compared by
+  value, so a change that leaves every font as it was changes nothing on screen; `Describe` is the log's words.
+- **The lists** (`Core/Presentation/TextFontList`, pure): `Build` (the two at the top from the installed list when it has
+  them, a kept font no row stands for, then every other installed family), `IndexOf`, `StoredValue` (the default
+  row stores nothing for the text font, *Same as the text font* nothing for a place).
+- **Settings:** `AppSettings.TextFont` (`null` = the default) and `TextFontsByPlace` (place names to family names: read
+  leniently, the first of a place written twice kept, a typo dropped, never an enum written by name, §2.28). A name keeps
+  only what a font can have (`NormalizeName`: no control characters, no `,` that would make it a fallback chain, no `#`,
+  at most 100 characters). Footgun: a version from before them drops both when it saves the file, and the default returns.
+- **The fonts Windows has** (`Windows/Shell/InstalledFonts`): DirectWrite's system font collection, through the interfaces'
+  vtables (`Interop/NativeMethods.Fonts.cs`), from an isolated factory released before it returns; `checkForUpdates` so a
+  read after a broadcast sees the change; `IDWriteFont1::IsMonospacedFont` and `IsSymbolFont` for the marks; every
+  localized name kept, so a font is found by any of them. About 170 ms for this PC's 233 families: always on the pool. The
+  answer is `InstalledFontSnapshot` (plain data). Before the first read the start believes the default by its file
+  (`DefaultFamilyFromFontFiles`, what the viewer did until now) and a picked font to be there.
+- **The broadcast** (`Windows/Shell/FontChangeWatcher`): `WM_FONTCHANGE` goes only to top-level windows, so a hidden
+  top-level window (`MessageWindowThread` "Fonts", `messageOnly: false`) hears it; a burst raises `Changed` once, 500 ms
+  after its last message (`QuietTime`), on the pool.
+- **The app** (`AppController.Fonts.cs`): `StartFonts` at the start; `ReadInstalledFontsAsync` (the start, every broadcast,
+  Settings opening; numbered, so an older answer never wins); `ApplyTextFonts` after every read and settings change;
+  `FontsChanged` when the list changed; `IsFontInstalled` (Settings' answer to "missing"); `IsFontDrawable` (below), by
+  which the fonts in use resolve and Settings marks "after restart"; `RestartAsync`, the Language card's restart, for
+  *Restart now* (`SettingsViewModel.RestartForFontsAsync`).
+- **WinUI reads the fonts once** [verified 2026-12-05]: WinUI keeps the first system font collection of a process for good
+  (`DWriteFontAndScriptServices::EnsureSystemFontCollection`, microsoft-ui-xaml), so XAML and the text boxes cannot find a
+  font installed later. In the first live check a card picked into a font installed while the app ran fell back to Segoe
+  UI, while DirectWrite listed the font. `Core/Presentation/DrawableFonts` (pure) is the answer: the names of the
+  process's first read, less those a later read lacked, never added back (a font removed and installed again has a new
+  file that WinUI's collection never read). Before the first read, `IsFontDrawable` believes `IsFontInstalled`.
+  `TextFonts.Resolve` and `DefaultFamily` take that check (`canDraw`), and `TextFontList.Build` marks an installed font
+  it refuses (`TextFontChoice.NeedsRestart`). `InstalledFontSnapshot.Names` gives every name of every family (the
+  localized ones too), so a font is found by any of them.
+- **The cards** (`ClipItemViewModel.Font.cs`, `FlyoutViewModel.ApplyTextFonts`): one `FontFamily` per font, shared by every
+  card; `BodyFontFamily` and a color card's code bound one way. The default keeps the cards' chain "Cascadia Mono, Cascadia
+  Code, Consolas".
+- **The viewer, the peek, the editor** (`ClipboardFlyout.TextPreview.cs`, `.Edit.cs`): `ChooseTextStyle` takes the fonts in
+  use and the advance of each font the text may be drawn in (`CodeAdvanceOf`, measured once per font by letters and digits,
+  §2.50); `TextViewStyle.Default(prose, code)` hands RichEdit both; the editor's box takes the editor's font.
+- **Settings** (`SettingsViewModel.Fonts.cs`, `FontOptionViewModel`, `TextFontPlaceRowViewModel`, `SettingsWindow.xaml`):
+  one row object per font, shared by the seven lists (a PC with hundreds of fonts gets one `FontFamily` each, not seven); a
+  list is replaced only when its rows changed, and an open list stays open through a read that found the same fonts;
+  `FontsChanged` rebuilds them (`RefreshTextFonts`). A row's accessible name says its mark ("Consolas (default)"), and
+  Settings' search finds the card by its words and keywords and the place lists by their labels, never by a font's name.
+- **Strings:** 16 in all five catalogs, each with its description (the 16th, "after restart", added with the restart rule;
+  "Restart now" is the Language card's string, whose description now names both cards). The marks describe a font, so
+  each language agrees them with its own word for it (Spanish *predeterminada*, *monoespaciada*, *no disponible*).
+
+**Decided by Claude** (told to the owner; change here if they ask): what "our original font" and "current font" are; a
+font's name drawn in its own font, a symbol font's in the interface font; the marks; a missing font kept and shown; the
+place lists starting with *Same as the text font*; the six places (the Formatted view split into its text and its code,
+because a proportional font for code would break tables); an open viewer keeping its font until its next text; letters and
+digits for the measure; DirectWrite for the list; reading again when Settings opens; no font size or weight; a font
+installed while the app runs listed with "after restart" (not hidden), its name in the interface font, with *Restart now*
+under the list once one is picked, and a font removed and installed again treated the same.
+
+**Verified:** see §5.
+
+**Limits / not built:**
+- The README describes none of it (the owner's rule since 2026-11-20): the would-be lines are a *Features* bullet (the
+  font of copied text, one for all or one per place), the Settings list's **Panel** line, and *Text previews*, in all five
+  languages.
+- No font size or weight to pick, and the interface's own font is not pickable.
+- A font installed while BetterClipboard runs is drawn only after a restart (WinUI's own limit, above); *Restart now* or
+  the silent restart after Settings closes does it.
+- An open text viewer, peek or editor keeps its font until it draws its next text (a page turned, a size changed, a view
+  switched, a card opened again).
+- A proportional font picked for code: columns made of blanks no longer line up (the *monospace* mark says which fonts keep
+  them); tables still stand at tab stops measured in that font.
+- Not run: fonts installed for one user only (Windows 10 1809 and later), Narrator on the lists, a right-to-left interface's
+  lists, a real GPU, the owner's PC with its 233 families.
+
+### 2.80 Preserve app-specific formats: what the switch keeps, what it costs, what a paste needs (research 2026-12-05; nothing built yet)
+
+User request (2026-12-05): "Preserve app-specific formats, learn all about it. and all around and whats missing and how
+could it be perfect". The full report is [`docs/app-formats.md`](docs/app-formats.md); this section keeps what the code
+and later decisions need. How it was learned:
+- **The new [`probe_app_formats.cs`](tools/probes/probe_app_formats.cs):**
+  - `--describe` lists the copy on the clipboard: every format with its id, size, render time and class, and what
+    BetterClipboard keeps of it in each mode (the code's rules, reproduced). Content-free.
+  - `--save` writes BC-TEST copies only.
+  - `--replay` puts a saved copy back as BetterClipboard's paste writes it, or any subset by name or class (`@app`,
+    `@bc-portable`, `@bc-preserve`, `@ole-bookkeeping`, …). `--markers --hold N` also places the markers with a NULL
+    handle, from a window kept alive N seconds.
+- **The test desktop:** a claude-desktops Windows 11 desktop on the worker (`bc-appfmt`; deleted afterwards with its
+  persist folder), running BetterClipboard `0.2.14-dev.86.g25f1bf8`, Notepad++ 8.9.9, VS Code 1.149, LibreOffice
+  26.8.3.1, Edge and File Explorer, with BC-TEST documents only.
+- **The owner's history,** read content-free through `bclip list --json`.
+- **Office was not run** (a license does not belong in a test desktop): its facts are [docs] or [inferred], and the
+  report's §9 has a content-free check for the owner's PC.
+
+**The switch today** **[verified from the code]**.
+- **What it adds:** `AppSettings.PreserveAllFormats` (off; Settings › Capture) turns on `ClipboardReader`'s pass 2:
+  every other format the producer placed that carries an HGLOBAL. It comes after the portable formats, in the
+  producer's order, and under the same byte budget (*Largest item*, 64 MB).
+- **What pass 2 skips:** synthesized text, both DIB flavors, `CF_LOCALE`, the handle formats (the metafiles,
+  `CF_BITMAP`), and, with *Record images* off, the four standard picture names only.
+- **When the cost is paid:** `GetClipboardData` renders a delayed format in the producer while BetterClipboard holds the
+  clipboard open. The size is checked after the render.
+- **What is recorded:** the classifier and the content hash see the portable formats only. A copy with nothing portable
+  is not recorded; a re-copy replaces the stored formats with the new copy's.
+- **When the rules apply:** pause and ignored apps are applied after the read (`ClipHistoryService.StoreAsync`).
+- **The paste** writes every stored format at once (`WriteCore`, one `GlobalAlloc` each). Formats over 4 MB are read from
+  the store at the paste (§2.52).
+- **No test turns it on.** The owner has it off: none of their 4,431 entries holds an app-specific format.
+
+**What a paste from history needs** **[verified, by replaying saved copies with and without formats]**:
+
+| Copy | Off (the default) | On |
+|---|---|---|
+| Notepad++ column (Alt+Shift+arrows) | lines, not a rectangle | a rectangle (the 1-byte `Borland IDE Block Type`) |
+| Notepad++ line (Ctrl+C, nothing selected) | mid-line | mid-line too. Its `MSDEVLineSelect` and Visual Studio's line tag are markers with no data, never kept; replayed as markers, a whole line |
+| VS Code line | mid-line | a whole line (`Chromium Web Custom MIME Data Format`: `vscode-editor-data`'s `isFromEmptySelection`) |
+| Calc 3×3 (formula, merged cell, comment, styles) | **a picture of the cells** | the cells (`Star Embed Source (XML)`); 45,046 → 100,601 B |
+| Writer part (heading, styles, footnote, comment, field, picture, table) | all but the heading's outline level and the quote style used directly | all; 8,761 → 26,178 B |
+| Draw shapes | **a picture** | editable shapes; 258,885 → 561,676 B (`Star Embed Source`, its descriptor, PNG and DIB suffice: 265,788 B) |
+| Edge: a page's own `DataTransfer` type; an async-clipboard web format | text and HTML only | the page gets its data back (`Chromium Web Custom MIME Data Format`; `Web Custom Format Map` + `Web Custom Format0`) |
+| Explorer: a file | the file | the file |
+| Explorer: a file inside a zip | not recorded | not recorded (nothing portable; its bytes only through OLE's `FileContents`) |
+
+**What it costs** **[verified]**: 20,000 × 10 Calc cells (`=ROW()*COLUMN()`), copied once per mode.
+- **The hold:** LibreOffice renders every format on request (on a thread of its own: Calc stayed responsive), and
+  BetterClipboard held the clipboard 71.5 s with the switch on and 43.6 s with it off.
+- **Switch on:** 60.6 MB stored in 14 formats. `CF_DIB`, `Windows Bitmap` and `Richtext Format` were rendered and then
+  refused by the 64 MB budget.
+- **Switch off:** 32.5 MB stored (PNG, HTML, text, RTF). The DIB was rendered for 20.8 s and refused.
+- **The pictures:** the three take 61 s of the 70.8 s that all the kept formats take to render.
+- **Meanwhile:** a Notepad++ paste during the hold pasted nothing. Pasting the 32.5-MB entry later logged
+  "formats 505 ms".
+- **The owner's history:** their 11 Excel copies are text with a `CF_DIB`, about 9.4 MB each (103.9 MB in all), the only
+  text entries in their history that carry a picture.
+
+**What is missing** (the report's §5):
+- **Markers are never kept,** so Notepad++'s line paste from history breaks in both modes.
+- **Small semantic formats are lost while the switch is off:** the Borland byte, and Chromium's and the async clipboard's
+  web data.
+- **The cost is blind:** every format is rendered before its size is known, and pictures of copied text are rendered
+  with the switch off too.
+- **Duplicates are stored:** `Windows Bitmap` (the DIB plus 14 bytes), LibreOffice's second RTF and HTML.
+- **Bookkeeping and metadata are stored:** OLE's and the shell's formats, and Chromium's source URL and RFH token.
+- ***Record images* off leaks pictures** with the switch on: `Windows Bitmap`, `GDIMetaFile` and the SVG are still kept
+  (a re-copy kept 58,329 of 100,601 B).
+- **Privacy:** LibreOffice's `Link` holds the document's path, and Chromium's source URL holds VS Code's install path
+  with the user name.
+- **Virtual files are not recorded,** and the EMF is never kept.
+- **Pause and ignored apps come after the read.**
+- **The paste writes everything eagerly.**
+- **The card promises "pixel-perfect pastes",** and no test covers any of it.
+
+**Proposed, not built** (the report's §6, by value):
+- **A.** A short list of small semantic formats, kept in both modes.
+- **B.** Editor markers recorded and given back with `SetClipboardData(id, NULL)`. By name only: `FileContents` also
+  reads as no data, and a marker in its place would break pastes.
+- **C.** Read less, and earlier:
+  - pause and ignored apps decided before opening the clipboard;
+  - no forced picture of copied text: Ditto's "Ignore CF_DIB when a clip is detected as text content", recommended
+    there for excel.exe, onenote.exe and powerpnt.exe (the owner's call);
+  - a time budget;
+  - one format per open.
+- **D.** No bookkeeping or duplicates; *Record images* for every picture.
+- **E.** The switch: one, per app, or per size (the owner's call).
+- **F.** Big formats rendered at paste.
+- **G.** Virtual files, through OLE.
+- **H.** The EMF.
+- **I.** Honest words, and tests.
+
+**Found on the way:**
+- A marker and an OLE stream format read the same: listed, and `GetClipboardData` answers 0.
+- Windows keeps rendered data for every later reader.
+- Edge under Playwright refuses `file:` pages.
+- LibreOffice locks a saved document and reuses window titles.
+- The running BetterClipboard records every replay.
+- PowerShell eats a bare `@name` (quote it).
+
+### 2.81 Group icons: 192 in eight sections, and a search in the picker (built 2026-12-05)
+
+User request (2026-12-05): "The + with icons, i want x2-5 more icons. suggest". One HTML question with two parts, each option
+a rendered picker (pages in session a4b39828's scratchpad, `icons/q/`); the owner chose **"x3 · 192 (Recommended)"** and
+**"Sections + search (Recommended)"**, with "And add search in the icon picking menu, fuzzily match, have each icon a bunch
+of words matching it exactly or close to."
+
+**What the user gets.**
+- **192 icons** (64 until now) in the picker that the groups column's "+" and a group's *Change icon…* open, under eight
+  section headings: *Marks & status* (25), *Time & tasks* (16), *Work & study* (35), *People & talk* (25), *Home & life* (22),
+  *Media & art* (16), *Tech & devices* (40), *Travel & places* (13). The 64 icons of before keep their glyphs and names;
+  Star and Heart still come first, and Star is still the default.
+- **A search box at the picker's top** ("Search icons"), which has the keyboard when the picker opens and filters at every
+  key, without the panel's 0.4-s wait (§2.76). It matches with FUZZ (§2.78) each icon's name and its search words (4 to 7
+  phrases an icon: "mug" finds Coffee, "bin" Trash, "powershell" Terminal, "wifi" Wi-Fi), forgives typos ("termnal",
+  "calender"), finds abbreviations and letters in order ("clpbrd"), reads the interface language and English together
+  ("coffee" in the Russian interface finds Кофе), and reads the search through the PC's other keyboard layouts ("rjat" typed
+  on an English layout is "кофе" on the Russian one). Nothing found: "No icon matches “zzqx”."
+- **Keys:** Enter picks the first result, which wears the keyboard ring to say so; Down moves into the icons, where the
+  arrow keys move between them (Up and Down by rows, across sections, also into rows scrolled out of view) and Enter or
+  Space picks; Esc empties a search first and closes the picker after. In a new group's name box Enter moves on to the
+  search box. The icons are one Tab stop.
+- **Every name, search word and section title in all five languages;** a name is still the group's name when the user
+  types none.
+- ***Change icon…*** opens with the group's icon scrolled into view and highlighted.
+
+**How.**
+- **Which glyphs.** Microsoft's page for Segoe Fluent Icons lists 1,574 glyphs (`inventory.py`, `inventory.json`: the
+  scripts named here are in session a4b39828's scratchpad, `icons/`); this PC's Segoe Fluent Icons (1.56) has every one,
+  and Windows 10's Segoe MDL2 Assets (1.86) all but the 170 the page marks
+  new since 1.00. A shortlist of 246 by meaning (the 64 existing first) was drawn at 32 px and at 16 px, the size the 36-DIP
+  group button draws (`render.py`); 418 other glyphs that are not UI chrome were swept on dense sheets for good ones the
+  names missed (`sweep.py`), and the 22 chosen from outside the shortlist (Search, Cut, Filter, Upload, Clips, Trash, …)
+  were drawn at both sizes too (`render.py final22/codes.txt`). The 128 new icons are in both fonts; one existing icon,
+  *Later*'s clock (E917), is in Segoe Fluent Icons only (below).
+- **The catalog** (`Core/Presentation/GroupIconCatalog`, written from `icondata.py` by `gen_cs.py`):
+  `GroupIconSection` (the eight, in picker order), `GroupIcon(Glyph, Name, Section, Keywords)`, `All` (by section),
+  `Sections`, `TitleOf`, `NameOf`, `Default`. Names are unique in every language and at most 16 characters
+  (`validate.py`; `TranslationCoverageTests` checks the uniqueness). The clipboard glyph (E77F) is named *Clips*: a group
+  named Clipboard would read "Clipboard › Clipboard" in the header. *History* shares its catalog row with Settings' section
+  title, and its description says so.
+- **Strings:** 329 rows in all five catalogs, each with its description: 127 new names (65 names were catalog rows
+  already), 192 lists of search words, 8 section titles, and the picker's "Search icons" and "No icon matches “{0}”.". All
+  translated by Claude, as the catalogs' other strings. Search words are comma-separated in every language
+  (`GroupIconCatalogTests.Keywords_AreCleanLists`).
+- **The search** (`Core/Presentation/GroupIconSearch.Find`, pure; its remarks are the full rule):
+  - every word of the search must be found, in the name or the search words;
+  - a name match ranks above a search-word match of the same quality (the words count `KeywordWeight`, 0.9);
+  - a name that has a word starting with the search ranks as a whole word, and among such names the shorter first: "book"
+    lists *Books* before *Address book*;
+  - the search words are matched phrase by phrase, and as one text for a search whose words come from different phrases
+    ("gold star"): a search that is a whole phrase ties with every icon that has it, which keep the picker's order ("money":
+    Payments, Bank, Vault);
+  - a search of fewer than three letters matches only at a word's start (one letter inside a word would match nearly every
+    icon); Chinese, Japanese and Korean are exempt (a word there is not set off by spaces: "车" finds 汽车 and 火车).
+- **The search and FUZZ's length rule.** The release's length rule (§2.78) landed while this was built: it lowers a match's
+  quality by how far the lengths are apart, so a quality no longer tells a word's start from its inside, and the first
+  version's thresholds broke (short searches found nothing; "book" listed *Address book* first). The matcher gained
+  `FuzzyMatcher.StartsWords` (additive): whether every word of the search starts a word or a camel hump of a text, as
+  typed, the levels down to `WordStartQuality` whatever the lengths. The picker asks it for its short searches and its
+  name rule. Phrase-by-phrase matching came from the same rule: on the joined list, the shortest list won a tie ("money"
+  listed Bank first, its list being the shortest), and a list's length says nothing about its icon.
+- **Up and Down** (`Core/Presentation/IconGridNavigation.Step`, pure): WinUI's own arrow-key navigation weighs only what
+  is in view, and Up from the first row of *Work & study* went straight to the search box, past every row scrolled out
+  above (seen live). The arithmetic moves to the same column a row over or under, to a shorter row's last icon, across
+  sections and past empty ones, and out at the top to the search box; the picker scrolls the icon it moves to into view.
+- **The picker** (`App/Views/ClipboardFlyout.IconPicker.cs`, moved out of `ClipboardFlyout.xaml.cs`):
+  - a flyout in a window of its own (`ShouldConstrainToRootBounds` off: it is taller than the smallest panel), counted
+    among the panel's popups from `Opening` (§4);
+  - nine columns of 38-DIP cells (a 36-DIP button and a 2-DIP gap, as in the column), and a fixed 380-DIP icon area: the
+    picker opens at its anchor's bottom edge and grows upward, so an area that shrank with the results moved the search
+    box down the screen at every key (seen live);
+  - the section headings are UI Automation headings (level 2);
+  - a panel that leaves the keyboard with the app (§2.59) takes it when the picker opens ("The panel took the keyboard:
+    the icon picker's search box.").
+
+**Decided by Claude** (told to the owner; change here if they ask): the sections and which icons; the names (*Clips*,
+*History* shared with Settings); the search words; a search without the wait; the search box with the keyboard on open, also
+for a new group (Enter in the name box moves to it); the first result's ring; Esc clearing first; the icons as one Tab stop;
+Up and Down by the grids' arithmetic (the column kept, clamped into a shorter row, and not remembered across a clamp); nine
+columns and a fixed 380-DIP area; the wrong-layout readings; and, after the length rule, `StartsWords` and the matching
+phrase by phrase.
+
+**Verified:** see §5.
+
+**Limits / not built:**
+- The README describes none of it (the owner's rule since 2026-11-20): the would-be lines are the *Features* bullet on
+  groups (192 icons in sections, a search by name and search words), in all five languages, and the docs site's
+  *Groups* page (`docs/website-src/guides/groups.md`, where the README's groups section went on 2026-12-05, §4).
+- The picker builds its 192 buttons at every opening: 0.32–0.51 s on the GPU-less test desktop, the session's first opening
+  over a second.
+- The names and search words in Chinese, Russian, Spanish and Hebrew are Claude's, not reviewed by a native speaker.
+- *Later*'s clock (E917, one of the 64 of before) is not in Windows 10's Segoe MDL2 Assets: on Windows 10 it draws as a box,
+  as it did before this change.
+- Not run: Narrator, touch and pen, a real GPU, the owner's PC.
+
+### 2.82 Windows' request to close: an update or uninstall of the Store edition no longer ends in a hang (fixed 2026-12-05)
+
+The owner forwarded the Microsoft Store's weekly digest for 2026-11-28 to 12-04 ("Failures: 2 hangs, 1 crash, 1 memory
+failure") and asked: "Investigate 2 hangs, 1 crash, 1 memory failure".
+
+**What the Store reported** **[verified]**, from Partner Center's failure data as the owner's activity archive keeps it
+(`data/store-failures.csv` and `data/store-failures-hardware.csv`, archive commit `b9b0b86`). Partner Center gives none of
+them a failure name, a hash or a stack yet, so no report is tied to a stack. One device and one event each:
+
+| Date | Kind | Windows | Package |
+|---|---|---|---|
+| 2026-11-25 | crash | 10.0.26300 (26H2) | 1.2.12.0 |
+| 2026-11-28 | crash | 10.0.26300 | 1.2.13.0 |
+| 2026-11-30 | hang | 10.0.26200 (25H2) | 1.2.12.0 |
+| 2026-12-01 | memory failure | 10.0.26300 (26H2) | 1.2.13.0 |
+| 2026-12-02 | hang | 10.0.19045 (Windows 10 22H2) | 1.2.13.0 |
+
+The digest's week holds the last four; the first crash came the week before.
+
+**The hangs: BetterClipboard ignored Windows' request to close** **[reproduced on Windows 11 26200 in a test desktop]**:
+- Before it updates or removes a package, Windows asks each running process of it to close: it sends the process's
+  top-level windows `WM_QUERYENDSESSION`, then `WM_ENDSESSION`, both with lParam `ENDSESSION_CLOSEAPP`. A process still
+  there about 30 s later is ended, and Windows logs an "Application Hang" (event 1002), which the Store counts as a hang
+  (other publishers' Store reports name it `MoAppHang` and `HANG_QUIESCE`: WindowsAppSDK issue #6797).
+- BetterClipboard's top-level windows are the panel, cloaked, and hidden ones that live for the whole run: the tray
+  icon's ("BetterClipboard Tray") and the font watcher's ("BetterClipboard Fonts", §2.79). None of them handled the
+  request.
+- **Before:** the released 1.2.13.0 (the release's Store package, test-signed for the Store's publisher), running, updated
+  by `Add-AppxPackage -ForceApplicationShutdown` to a 1.2.14.0 without the fix. The call took 36.69 s, the old process was
+  ended 35.82 s in with exit code 1, and Windows logged "Application Hang" 1002: "The program BetterClipboard.exe version
+  0.2.13.0 stopped interacting with Windows and was closed." `Remove-AppxPackage` while it ran: 36.31 s, ended 31.15 s
+  in, the same event. Windows then started the new version again with `--background` (`PackagedRestart`, §2.47).
+- **The two reports, most likely** (they carry no signature): the 11-30 hang ran 1.2.12.0 after 1.2.13.0 was published,
+  when the Store updates running copies; the 12-02 hang ran 1.2.13.0 on Windows 10, with no newer package out, so most
+  likely an uninstall while it ran.
+
+**The fix:**
+- **`TrayIcon`** (`Windows/Shell`): its hidden window answers `WM_QUERYENDSESSION` with yes (logged when it carries
+  `ENDSESSION_CLOSEAPP`). `WM_ENDSESSION` with wParam TRUE and `ENDSESSION_CLOSEAPP`, and a `WM_CLOSE` to that window,
+  raise `CloseRequested` once, on the tray thread. `CloseRequest` keeps the request for a subscriber that comes later (a
+  silent restart's icon exists before the controller listens, §2.46). The window itself stays: only the app's exit
+  disposes it. A sign-out's or a shutdown's `WM_ENDSESSION` (no `ENDSESSION_CLOSEAPP`) is no such request: Windows ends
+  every process itself then, as before.
+- **`AppController.CloseRequest.cs`**: `WatchCloseRequests`, called in `StartCore` once the tray icon exists, takes the
+  first request (`Interlocked`) and queues the usual `ExitAsync` on the UI thread at High priority. It also starts a 15-s
+  deadline (`CloseRequestDeadline`) on a thread-pool timer that does not need the UI thread: an exit that has not finished
+  by then logs a warning and ends the process with `TerminateProcess` (no error report), well before Windows would at
+  ~30 s.
+- **`MessageWindowThread`**: a `WM_CLOSE` from outside never reaches `DefWindowProc` any more, which destroyed the window
+  and ended the thread under the component that used it (the tray icon, the font watcher); not after a failing handler
+  either. Only `Dispose` ends the window.
+- **After** (the same desktop, test-signed packages 1.2.14.0 and 1.2.15.0 of the change): the update of the running copy
+  took 6.50 s, and the old process ended 4.45 s in with exit code 0. Its log has the question at 17:25:38.488Z, the
+  request 0.20 s later and "Exiting." 13 ms after that. No hang event and no error report; Windows started 1.2.15.0 again
+  with `--background`. The uninstall took 2.44 s: the process ended 0.51 s in, exit code 0, no hang event. A `WM_CLOSE`
+  posted to the tray's window: the app was gone 0.16 s later, exit code 0.
+
+**Found on the way** **[verified]**: `taskkill` without `/F` sends `WM_CLOSE` only to visible windows, and here that is the
+panel (cloaked, but `WS_VISIBLE`), which takes it like Alt+F4: the app stays, as it always did. Whether Windows sends a
+`WM_CLOSE` after the two end-session messages to an app that does not exit was not seen (the fixed app exits first);
+another publisher reports one (#6797), and the tray answers it too.
+
+**The crashes and the memory failure** (all three on 10.0.26300; not reproduced: the test desktops run 26200, and there
+are no stacks):
+- The Store's "memory failure" need not mean running out of memory: another app's Store report files a fail-fast exit,
+  `FAIL_FAST_FATAL_APP_EXIT_c0000409`, under it (octasoft-ltd/wsl-ui issue #202).
+- Candidates, none confirmed: microsoft-ui-xaml issue #12752 (a fail-fast 0xC0000409, `FAST_FAIL_GUARD_ICALL_CHECK_FAILURE`,
+  in `UiaNode::ProviderInfo::~ProviderInfo` while a UI Automation client walks a WinUI 3 app: screen readers, password
+  managers and other tools are such clients); and a WinUI 3 app whose `DispatcherQueue` stops after Modern Standby on
+  26300, with crashes after standby exits, on BetterClipboard's own stack: Windows App SDK 2.5.1, WinUI 2.3.9, .NET 10
+  (WindowsAppSDK issue #6797, comment of 2026-10-24).
+- Ruled out: microsoft-ui-xaml issue #12169 (Notepad, Paint and Photos crashing in `Parser::CreateXamlBinaryFileReader` on
+  26300). It is the Windows App Runtime framework package's `Microsoft.UI.Xaml.dll`, and the Store package carries its
+  own (self-contained).
+- What would tell: the failure names, hashes and CAB files once Partner Center gives them (the archive's collector reads
+  them as soon as they exist), and a test desktop on 26300.
+
+**Verified:** see §5.
+
+**Limits / not built:**
+- **A process that Modern Standby keeps suspended cannot answer at all:** Windows still ends it ~30 s later and the Store
+  still counts a hang (another publisher measured ~33 s, #6797). The manifest's `uap17:UpdateWhileInUse="defer"`
+  (Windows 11 24H2 and later) makes Windows refuse a forced update while the app runs instead; for an app that runs all
+  the time that puts every update off until it is not running, so it is the owner's call (§6).
+- The Microsoft Store edition's setup window (its welcome, the move from another copy, §2.47) shows before the tray icon
+  exists: a request then reaches only that window, which this change leaves as it was (not tried).
+- Not seen live: the 15-s deadline (no exit stalled), and a request taken while the app starts (the icon keeping it
+  for a later listener is unit-tested; the controller's taking of it is not).
+- A copy from the installer that an installer closes through the Restart Manager does not come back by itself: only the
+  Store edition registers for a restart (`PackagedRestart`).
+- No README lines: a fix.
+
 ---
 
 ## 3. Build · run · test
 
 ```bash
 dotnet build BetterClipboard.sln                               # everything (App builds win-x64)
-dotnet test --solution BetterClipboard.sln                     # 3,117 tests (Core 2,444, Windows 673; opt-in tests + 1 explicit measurement skipped)
+dotnet test --solution BetterClipboard.sln                     # 3,845 tests (Core 3,124, Windows 721; opt-in tests + 1 explicit measurement skipped)
 python tools/release/release_notes.py check --version X.Y.Z NOTES.md   # a release's translations against its notes
                                                                # (stamp, format, body size): before tagging (§2.67)
 python tools/release/test-release-notes.py                     # the composer's own tests (88 checks; CI runs them)
@@ -8286,15 +9821,19 @@ Snipping tab (2026-10-01), with a copy of the dev build:
   `THIRD-PARTY-NOTICES.md` at the zip root → `BetterClipboard-X.Y.Z-win-<arch>.zip` (~90 MB, ~240 MB
   unpacked), the same files as `BetterClipboard-X.Y.Z-win-<arch>.7z` (7-Zip LZMA2, ~55 MB: what the
   Chocolatey package embeds; needs 7-Zip: `7z` on PATH, Program Files or Chocolatey's copy) + `SHA256SUMS.txt`
-  (sha256sum format, LF, all four files). The same script runs in CI and in the release job.
+  (sha256sum format, LF, all four files). The same script runs in CI and in the release job. Since 2026-12-01 it also
+  runs in stages (`-Stage Publish`, `SigningRequest`, `Archive`; the default `All` does both halves as before), so the
+  release can have the project's own six files signed between publishing and archiving (§3.3).
 - **Release:** push an **annotated** tag `vX.Y.Z` whose message is the release notes (`git tag -a vX.Y.Z -F
   notes.md`) → [`.github/workflows/release.yml`](.github/workflows/release.yml):
   1. builds the notes first ("Release notes from the tag"): `tools/release/release_notes.py compose` writes the body
-     from the tag's message, a "Code signing policy" footer (§3.3) and, since 0.2.12, each translation in
-     `docs/release-notes/X.Y.Z/` as a hidden block under an "ENG / 简体中文" line (§2.67); a translation of other notes
-     than the tag's message stops the run here;
+     from the tag's message and, since 0.2.12, each translation in `docs/release-notes/X.Y.Z/` as a hidden block under
+     an "ENG / 简体中文" line (§2.67); a translation of other notes than the tag's message stops the run here. Until
+     2026-12-05 a "Code signing policy" footer followed the notes (§3.3);
   2. tests and packages, then updates to the x64 zip once with the app's own command line
-     (`tools/release/test-update.ps1`, §2.29);
+     (`tools/release/test-update.ps1`, §2.29). Since 2026-12-01 packaging is publish, then the project's own files
+     signed through SignPath, then archive (§3.3). Signing is paused since 2026-12-05 (`SIGNPATH_PAUSED: 'true'` in
+     `release.yml`): every release skips it and is built unsigned, whatever `SIGNPATH_*` settings exist;
   3. builds and tests the Chocolatey package (stable tags only, §3.2);
   4. `gh release create --notes-file` with the zips, the `.7z` archives, `SHA256SUMS.txt`, `install.ps1` and
      `betterclipboard.X.Y.Z.nupkg`;
@@ -8333,7 +9872,8 @@ Snipping tab (2026-10-01), with a copy of the dev build:
     5. `git tag -a vX.Y.Z --cleanup=whitespace -F notes.md <the CI-tested sha>`. Check that it is annotated
        (`git cat-file -t`) and that `%(contents)` equals the file, then `git push origin refs/tags/vX.Y.Z`.
     6. Poll the Release run (~5.5 min for 0.2.5). Read the page back through `gh api …/releases/tags/vX.Y.Z`: the body
-       is the notes plus the footer, and every `SHA256SUMS.txt` line matches its asset's GitHub `digest`.
+       is the notes plus the footer (the composed body since 0.2.12, without a footer since 2026-12-05), and every
+       `SHA256SUMS.txt` line matches its asset's GitHub `digest`.
     - The `install.ps1` asset has CRLF line endings: the Windows runner checks it out with `core.autocrlf`. The blob
       and `irm | iex` (raw.githubusercontent.com) have LF. The content is identical, and both run.
   - **Through a merge request** (0.2.10, 2026-11-10; the earlier releases pushed `main` straight):
@@ -8366,6 +9906,14 @@ Snipping tab (2026-10-01), with a copy of the dev build:
     top, then `git push origin <sha>:refs/heads/main`, a fast-forward. Afterwards local `main` takes GitHub's `main` by
     a merge in a worktree. A section both sides added at different places (§2.69 after §2.68 on local `main`, after
     §2.67 on GitHub's) merges without a conflict as two copies: look for repeated `###` headings before committing.
+  - **The same, as a draft pull request** (0.2.14, 2026-12-02; the owner: "Push", then, asked what the push should
+    hold, "Create a release PR instead but as a draft"): a branch `release/X.Y.Z` made at `origin/main` in a worktree
+    (`git -c core.autocrlf=false worktree add -b release/X.Y.Z <folder> origin/main`), the commits that ship
+    cherry-picked in order with `-c core.autocrlf=false`, the same `git diff` checks, "Version X.Y.Z" and the
+    translated notes, then `git push -u origin release/X.Y.Z` and `gh pr create --draft --repo Nucs/BetterClipboard
+    --base main --head release/X.Y.Z --body-file <notes>` from a folder outside the repository. CI runs on a draft as
+    on any pull request. While it is open, every change goes to its branch; on the owner's word `gh pr ready N`, then
+    the merge and the tag of "Through a merge request" above.
 - **Installer** ([`install.ps1`](install.ps1), Windows PowerShell 5.1 and PowerShell 7, StrictMode 3):
   GitHub API → zip for the **OS** architecture (`RuntimeInformation.OSArchitecture`, correct under x64
   emulation on ARM64) → SHA-256 vs `SHA256SUMS.txt` **and** GitHub's asset `digest` → `--exit` the running
@@ -8770,25 +10318,74 @@ verification, sources) is [`docs/chocolatey.md`](docs/chocolatey.md). The packag
 7. Replace the v0.2.5 page's `install.ps1` asset with `main`'s after pushing (`gh release upload v0.2.5 install.ps1
    --clobber`), and release 0.2.6 soon: only an update replaces the installed copies' uninstaller (§2.25).
 
-### 3.3 Code signing: SignPath Foundation (prepared 2026-10-02; not applied yet)
+### 3.3 Code signing: SignPath Foundation (prepared 2026-10-02; applied for 2026-12-01; declined, reported 2026-12-05; signing paused)
 
 User request (2026-10-02): "I want you to go ahead and submit to get SignPath Foundation's signing for this project.
 Let me know if we need to do some changes in order to pass their minimum requirements". The full packet is
-[`docs/code-signing.md`](docs/code-signing.md): the conditions with their status, every form field with its answer,
-reputation, the README section's three states, the artifact configuration and the release changes after acceptance,
-the alternatives, what was verified, and the sources.
+[`docs/code-signing.md`](docs/code-signing.md): the conditions with their status, why sign at all next to the Store,
+every form field with the answer sent, reputation, the README section's states and its removal, the artifact
+configuration and the release wiring, the decline and how to resume, the alternatives, what was verified, and the
+sources.
+
+User request (2026-12-01): "I want to continue to get a signpath signing. do we even need it in your opinion? we do
+publish to microsoft store, can we get signed from microsoft/microsoft store?" Asked (`AskUserQuestion`), the owner
+chose "SignPath, apply now (Recommended)", and for the form "You do it all, use <an address of theirs>": the form was
+filled in and sent in their Chrome (the address stays out of the repository and the catalog).
+
+**Declined, and paused (2026-12-05).** The owner reported on 2026-12-05 that the SignPath Foundation declined the
+application; when the answer came and why is not recorded. The owner decided that the README's *Code signing policy*
+section goes. Signing is paused, with the wiring kept so that it can resume (`docs/code-signing.md` §5):
+- `release.yml` has a workflow-level `env` value, `SIGNPATH_PAUSED: 'true'`, which the *Code signing settings* step
+  reads first. While it is `'true'` (any letter case, blanks ignored) the step writes a notice and answers `sign=false`,
+  even with all four `SIGNPATH_*` settings, so every release is built unsigned. `'false'` or no value lets the settings
+  decide, as below; any other value stops the run in seconds, so a typo can neither sign nor skip signing unnoticed.
+- The release body's footer is gone: `release_notes.py` has no `FOOTER`, and a translation file needs no footer link
+  (§2.67). So is the Chocolatey description's link to the policy; its last line links *Privacy* only.
+- Kept: the signing steps, `actions: read`, the 150-minute limit, `package.ps1`'s stages and `-RequireSignature`, and
+  CI's run of the stages with the product-version check.
+- Left as they are: the published pages of v0.1.0–v0.2.13 still end with the footer, whose link
+  (`…/BetterClipboard#code-signing-policy`) opens the top of the README once the section is gone (changing published
+  pages is the owner's call), and the translation files of 0.2.12 and 0.2.13 keep theirs (never composed again; the
+  composer's test reads them as they are).
+- **To resume** (`docs/code-signing.md` §5 has the steps): a service that accepts the project; the README section and
+  any translation that lost it, from `v0.2.13`; `FOOTER`, the translations' footer check and their tests, from
+  `v0.2.13`'s `release_notes.py` and `test-release-notes.py` (neither changed between `v0.2.13` and the pause); the
+  nuspec's link; the four settings; then `SIGNPATH_PAUSED: 'false'` (or the line deleted), and a test-signed
+  pre-release first.
 
 **What it is.**
 - Free Authenticode signing for open-source projects. The certificate belongs to the SignPath Foundation, so Windows
   shows it as the publisher.
 - Every release is approved by hand, and only binaries built by GitHub Actions from this repository can be signed.
 
+**Do we need it, with the Store edition signed? (2026-12-01, `docs/code-signing.md` §1.1)** Yes, for every channel
+but the Store:
+- **The Microsoft Store re-signs the MSIX package it publishes, for free** (Microsoft Learn, *Code signing options*).
+  That covers the Store edition only. The GitHub zips, the installer's copy, Chocolatey's package and every update the
+  app's button installs carry our six files unsigned.
+- **Unsigned costs:** SmartScreen's "Windows protected your PC" on a browser download, with reputation starting from
+  zero at every version (signed, it follows the certificate). And **Smart App Control**: when Microsoft's cloud cannot
+  vouch for an app (a little-known one such as ours), it blocks an unsigned one, with no way to run it anyway; it can
+  be turned back on without reinstalling since the April 2026 update (KB5083769, according to the press).
+- **Microsoft's own service is out of reach:** Azure Artifact Signing (~$9.99 a month) takes individual developers in
+  the US and Canada only (organizations in twelve places). An OV certificate costs $150–300 a year; EV no longer skips
+  SmartScreen's reputation since 2024.
+- Not tested: whether Smart App Control blocks BetterClipboard, and whether a signed exe would still be stopped by the
+  unsigned upstream DLLs it loads (§6).
+
 **The application.**
-- A HubSpot form at signpath.org/apply. Its 16 fields and their guidance are in SignPath's `OSSRequestForm-v4.xlsx`.
-- Answers: Type Program, MIT, GitHub Actions, the repository as homepage, releases as the download page.
-- **Not submitted.** The user decided on 2026-10-02, after the two gaps below:
-  - publish the preparation now, and apply once there is reputation evidence;
-  - the application's name: **Nucs BetterClipboard** (handle `nucs-betterclipboard`).
+- A HubSpot form at signpath.org/apply, in a frame of another site, behind an invisible reCAPTCHA. On 2026-12-01 it no
+  longer matched SignPath's `OSSRequestForm-v4.xlsx`: Handle, Type and License are gone; Category, Maintainer Type,
+  names, Company, Primary Discovery Channel (with its exact source) and three checkboxes are new.
+- **Submitted on 2026-12-01** by Claude in the owner's Chrome, in a tab of its own (closed afterwards): "Form submitted"
+  and "Thank you, we'll be in touch soon." Sent: Nucs BetterClipboard; the repository as repository and homepage;
+  `README#install` as the download page and `README#privacy` as the privacy policy; Category Productivity; Individual
+  maintainer(s); GitHub Actions; discovered through AI / LLM tools (Claude Code); the Code of Conduct and the
+  personal-data boxes ticked, the newsletter box not. The description now names the daily update check. Every answer,
+  word for word, is in `docs/code-signing.md` §2.
+- **The tool lesson:** the chrome-devtools `fill` of long texts was wiped by the form's next re-render (HubSpot keeps
+  its own state); a click into the field and `type_text` (real keystrokes) held, read back before the click.
+- 2026-10-02's decisions stand: apply under **Nucs BetterClipboard**; the binaries keep their product name.
 
 **The gaps.**
 - **Reputation decides, and the repository cannot fix it.** "we cannot sign binaries based on source code that nobody
@@ -8801,6 +10398,11 @@ the alternatives, what was verified, and the sources.
     numbers serve instead: stars, release download counters, Insights traffic and referrers.
   - The order: posts (r/Windows11, r/windowsapps, r/software, Show HN; from the maintainer's own accounts), then
     directory listings (Softpedia, which the form names; AlternativeTo), winget optionally, Chocolatey later.
+  - **What was sent instead, on 2026-12-01** (none of the posts or listings were made): the Store edition, certified
+    and published on 2026-11-15; 576 downloads over 14 releases (GitHub's counters); 13 stars and a fork; 47 unique
+    visitors in 14 days (Insights); issues #3, #8, #10, #11 and #14 from outside users and the Simplified Chinese
+    translation of pull request #1; the docs site; the maintainer's record. The Foundation declined (above); no reason
+    is recorded here. The posts and listings, never made, are still the way to more evidence for a new application.
 - **The name.** "Better Clipboard" is also betterclipboard.com's Mac app, a Minecraft mod and an Electron library. The
   form asks to qualify such names. Decided: "Nucs BetterClipboard" for the application only; the binaries keep their
   product name.
@@ -8827,7 +10429,7 @@ the alternatives, what was verified, and the sources.
     (*Settings › Updates* switches it later).
   - Until 2026-10-09 `src/` had no HTTP client at all, and the sentence stood alone.
 
-**Changed for it** (this commit):
+**Changed for it** (2026-10-02):
 - README › *Privacy*: the sentence, plus a table of every local source with its default and switch. The Claude Code
   and Codex prompts, the shell histories and the Win+R list were not in the README before.
 - README › *Code signing policy*: the status ("Not signed yet", signing planned), the six files, other makers' files
@@ -8835,15 +10437,50 @@ the alternatives, what was verified, and the sources.
 - Every release page gets a "Code signing policy" footer (`release.yml`). The five published pages were corrected by
   hand (§3.1's lesson).
 - The Chocolatey description links Privacy and the policy.
+- Since 2026-12-05 the policy section, the footer and the Chocolatey link are gone; *Privacy* and its table stay
+  (above).
 - Pushed on 2026-10-02 (`543d2fd`, 34 commits incl. other sessions' work, scanned for secrets first), so the README
   that reviewers will read is live.
 
+**The release wiring (2026-12-01), paused since 2026-12-05.** `release.yml` signs only while `SIGNPATH_PAUSED` is not
+`'true'` (above) and the secret `SIGNPATH_API_TOKEN` and the variables `SIGNPATH_ORGANIZATION_ID`,
+`SIGNPATH_PROJECT_SLUG` and `SIGNPATH_SIGNING_POLICY_SLUG` all exist: none → a notice and an unsigned release, as
+before; some → the run stops before the long steps. Signing, the release goes:
+1. *Publish the binaries*: [`package.ps1`](tools/release/package.ps1) `-Stage Publish` → `artifacts/publish/release-win-<arch>`.
+2. *Files to sign*: `-Stage SigningRequest -ProductVersion <X.Y.Z>+<the tag's commit>` checks that each of the six own
+   files reports product name `BetterClipboard` and exactly that version (SignPath's metadata restriction; the SDK
+   appends the commit, `.<commit>` after a version with build metadata), then copies only those six into
+   `artifacts/signing-request/release-win-<arch>`.
+3. `actions/upload-artifact@v4` (`files-to-sign`, 7 days, `overwrite: true` for reruns) →
+   `signpath/github-action-submit-signing-request@v3` (v3.2, 2026-11-20; GitHub's Releases list stops at v2, its tags
+   do not) with `version` as a JSON string, waiting up to 3,600 s for the Approver, its answer extracted into
+   `artifacts/signed`.
+4. *Package*: `-Stage Archive -SignedDirectory artifacts/signed -RequireSignature` puts the signed copies over the
+   originals, refuses to archive unless every own file carries a signature matching its bytes (a root not trusted on
+   the runner, SignPath's test certificate, passes with a warning), and only then writes the zips, `.7z` archives and
+   `SHA256SUMS.txt`.
+- The workflow gained `actions: read` (the action downloads the artifact with the run's token, its docs ask for it),
+  and the job's limit went from 75 to 150 minutes for the approval's hour.
+- CI's package smoke test runs Publish → SigningRequest (with `0.0.0-ci+<github.sha>`) → Archive on every push, so
+  the product-version contract breaks there, not in a release. It keeps doing so while signing is paused.
+- **`package.ps1`'s stages** (`-Stage All` stays the default, so `publish-dev.ps1`, the README's command and every
+  older commit's caller build as before): `Publish`, `SigningRequest` (needs `-ProductVersion`), `Archive`
+  (`-SignedDirectory`, `-RequireSignature`); a combination that cannot work is refused in about a second. The six
+  names live in `$ownFiles` and in the artifact configuration (`docs/code-signing.md` §4): change both together.
+- **The first signed release:** `SIGNPATH_SIGNING_POLICY_SLUG` = `test-signing` on a pre-release tag (no Chocolatey, no
+  Store), delete that pre-release, then `release-signing` for the real tag.
+
 **Open.**
-- Reputation evidence, then the application (docs/code-signing.md §2 has every answer; §3's "applied for" wording
-  goes into the README the same day).
-- MFA: GitHub 2FA is on (confirmed by the user, 2026-10-02). SignPath's own MFA is set up at onboarding.
-- After acceptance: the signing step in `release.yml` (publish → upload artifact → SignPath → archive the signed files
-  → checksums), which needs `package.ps1` split into publish and archive halves.
+- Whether to sign at all, and with what: `docs/code-signing.md` §5 lists the other ways (SignPath again, Certum,
+  Azure Artifact Signing, an OV certificate) and the steps to resume. Nothing is planned; the owner's call.
+- The README's code signing paragraph stayed in its "Not signed yet" state until the answer: asked on 2026-12-01, the
+  owner chose "Leave it until they answer" over the "applied for" state of docs/code-signing.md §3. After the decline
+  the owner decided that the section goes (§3, state 4 of that page).
+- The published release pages of v0.1.0–v0.2.13 keep the footer, whose link opens the top of the README once the
+  section is gone: rewriting them is the owner's call (docs/code-signing.md §4, "Re-publishing the old notes").
+- The wiring reached `release/0.2.14` (draft PR #15) as `c2b4024`, the same change as `main`'s `8453883`, and the
+  pause with it. That pull request's CI is the first run of the packaging stages on GitHub.
+- MFA: GitHub 2FA is on (confirmed by the user, 2026-10-02). SignPath's own MFA would be set up at onboarding.
 
 ### 3.4 README photos (made 2026-10-03, retaken 2026-10-09; the hero animation and the gallery 2026-11-15)
 
@@ -8854,7 +10491,8 @@ this PC (§4):
   since: the All tab with the groups column (692×947).
 - `docs/images/prompts.png`, under *Tabs for other apps*: the Claude tab, the strip scrolled to the other apps' tabs
   (626×947).
-- `docs/images/settings.png`, after the Settings list under *Use*: the top of Settings (1388×1307).
+- `docs/images/settings.png`, after the Settings list under *Use*: the top of Settings (1388×1307). Shown nowhere since
+  2026-12-05: the shortened README's Settings list is a fold without a picture (§4).
 - `docs/images/update.png`, under *Updates* (new 2026-10-09): the update dialog under the highlighted update button,
   on the wallpaper (960×1033).
 
@@ -8946,8 +10584,11 @@ version expands to large, few sec and reverse and repeat"; §4 has the README's 
   46 frames, 6.4 s a loop, 3.8 MB). It shows 0.2.11 with the owner's screened demo data (§3.5). The four translations
   show it too since 2026-11-20, with the gallery below (§4).
 - `docs/images/gallery/` holds the five pictures under *Features*: a regular-expression search, a group's view, the
-  Claude tab, the text viewer and the image viewer. [`gallery.py`](tools/readme/gallery.py) cuts them from the Store
-  listing's screenshots (§3.5) and rounds the panel crops' corners; retaken screenshots need its boxes measured again.
+  Claude tab, the text viewer and the image viewer. [`gallery.py`](tools/readme/gallery.py) cut them from the Store
+  listing's whole-screen screenshots of 2026-11-13 (0.2.11). Those are headline frames since 2026-12-02 (§3.5), and
+  `gallery.py` now draws the five from the listing's window captures (`packaging/msix/Listing/Captures`), scaled and
+  rounded at each window's own radius: running it changes the gallery to 0.2.13's. Not run on the README yet: the
+  owner's call (the committed pictures stay 0.2.11's until then).
 
 **How the animation was made** (repeat it when the panel changes visibly):
 1. `create_desktop(os="windows", width=2560, height=1440, memory_gb=6, host="pc")`, the dark theme (`launch
@@ -9146,8 +10787,9 @@ texts for Partner Center are [`docs/store-listing.md`](docs/store-listing.md), a
 
 **The listing's screenshots** (retaken 2026-11-13 on the released 0.2.11, the owner's choice "Retake on 0.2.11,
 English": eight PNGs of 2560 × 1440 in `packaging/msix/Listing/Screenshots`, replacing the first six of the same
-day). Whole screens, because the Store wants 1366 × 768 or more. Repeat it when the panel, Settings or the welcome
-change visibly. The README photos' way (§3.4), with these differences:
+day). Whole screens, because the Store wants 1366 × 768 or more. **Since 2026-12-02 the folder holds headline frames
+instead (below, "The headline frames"): their captures follow the steps here, at 3840 × 2160.** Repeat it when the
+panel, Settings or the welcome change visibly. The README photos' way (§3.4), with these differences:
 1. **The data** is [`tools/readme/demo-data.zip`](tools/readme/demo-data.zip), loaded by
    [`tools/readme/seed-demo.cs`](tools/readme/seed-demo.cs) (both since 2026-11-13). The owner asked for it: "Copy
    the data from my computer (export and import, idk, figure it out) and then delete the sensitive in view and just
@@ -9205,6 +10847,48 @@ change visibly. The README photos' way (§3.4), with these differences:
    - The mouse wheel over Settings' ignored-apps list scrolls the list, not the page: wheel over another card.
    - Esc closes a viewer, then clears the search, then closes the panel: count them.
    - A capture lists only BetterClipboard's visible, uncloaked windows; a concealed panel is not one of them.
+
+**The headline frames** (drawn 2026-12-02 from 0.2.13; the owner's "C · Headline frames", below, "The Store page
+rewritten"). Each picture of `packaging/msix/Listing/Screenshots` is the window of one scene, enlarged as far as its
+place allows (never past its own size) on the app icon's gradient, with the app's mark, the kit's headline and a line
+under it, rounded corners and a shadow, so that the Store's carousel (about 445 × 250) reads without a click.
+- **The order:** the panel, a regular-expression search, the groups column, the text viewer, the image viewer, the
+  Claude tab, Settings › Privacy, the welcome. The groups moved from fifth to third; the kit's captions moved with them
+  in all five languages, and three file names changed (`3-groups`, `4-text`, `5-picture`).
+- **The words:** the kit's **Screenshot frames** block (`docs/store-listing.md` §2), one
+  `<file name> | <headline> | <line under it>` per picture. `store_listing.py` reads it (`Kit.frames`; at most ten, one
+  per caption in every language, file names unique and sorted into the pictures' order) and `check-store-listing.py`
+  prints it. A kit without the block still reads (the frames are optional).
+- **The tool:** [`tools/readme/store-frames.py`](tools/readme/store-frames.py) (Pillow; Windows' Segoe UI fonts):
+  - `cut SCREEN NAME --box L T W H [--trim N] [--radius R]` keeps one window of a whole-screen capture as
+    `packaging/msix/Listing/Captures/NAME.png`: DWM's half-transparent border band left out (2 px at 200 %, none for
+    the viewers), the window's corner radius kept in a PNG text chunk (16 px at 200 %, 24 at 300 %);
+  - `draw [NAME…]` draws 2560 × 1440 frames, the window where it is drawn larger: "portrait" (the words on the left,
+    the window in 1,150 × 1,260 on the right: the panel, the groups, the Claude tab, the image viewer, the welcome) or
+    "landscape" (the words on top, the window in 2,240 × 820 under them: the text viewer, Settings). The window is
+    rounded after it is scaled (rounding first lets the backdrop bleed into its edge). Words wrap into even lines,
+    broken after a comma or before a clause word when that costs at most a fifth of width; a headline that would take
+    three lines is drawn smaller (the welcome's, at 124 px instead of 128). Each picture keeps a stamp of what it was
+    drawn from (`store_listing.FRAME_STAMP_KEY`: the headline, the line, the capture's SHA-256, the drawing's version);
+  - `check` exits 1 while a picture is not drawn from the kit's words, its capture and the current drawing, or the
+    folder holds a picture the kit does not list.
+- **Tests:** `test-store-listing.py` reads the stamps without Pillow (CI's Python has none): the Screenshots and Captures
+  folders hold exactly the kit's frames, and every picture was drawn from the kit's words and its capture; broken
+  blocks are refused (a frame without its line or with a bad file name: exit 2; one frame fewer than captions, or names
+  out of order: exit 1). A headline changed in the kit without a redraw failed both the test and `check` (mutation
+  check). 68 checks.
+- **The captures** (a worker claude-desktops desktop at 3840 × 2160, dark theme; deleted afterwards): the release
+  0.2.13's own Store package, test-signed for the Store's publisher as on 2026-11-13; the demo data by `seed-demo.cs`;
+  the panel, Settings and the welcome at 200 % (they then enter their frames at about their own size), the two viewers
+  at 300 % (they fill most of the screen and would otherwise be drawn too small). The boxes were
+  `capture-screen.ps1`'s window rectangles, the text viewer's card, and the image viewer's picture with its file band
+  and zoom chip.
+- **Lessons:** the image viewer dims the whole screen, and the panel showed dimmed beside the picture: move the panel
+  below the picture's top before the capture. Settings had to be 1,239 px tall to show *Forgotten forever* whole, with
+  the *Encrypted history* card (the store's id, a GUID) still out of view; it was scrolled with UI Automation's
+  ScrollPattern, because the wheel over the ignored-apps list scrolls the list, and an element scrolled out of view
+  reports an infinite top: step the scroll and read again.
+- **Not done:** the upload (Open 9). Partner Center still shows the plain screenshots of 2026-11-13.
 
 **The release pipeline** (`docs/microsoft-store.md` §7 has it in full).
 - **In the release run:** `package-msix.ps1 -ForStore` before anything is published (the artifact `store-packages`),
@@ -9277,6 +10961,49 @@ kit by a scratch generator, session 66cdd808):
     does both in Partner Center, once the screenshots are in place. This replaces "Prepare, I submit" for this
     first submission.
 
+**The Store page rewritten** (2026-12-02; approved into the kit, nothing in Partner Center yet). User request: "Our
+https://apps.microsoft.com/detail/9phl574x9bf9?hl=en-US&gl=IL, suggest via ask html questions + design review mcps, how
+to rewrite every part in the page." Two rounds of HTML questions, then one design review of the whole page as proposed,
+which the owner finished with *Approve: write it into the listing kit* (pages and generators in session ae2a99d5's
+scratchpad, `store/`; `site/review.html` is the reviewed page).
+- **The owner's choices:**
+  - **Short description:** A, the README's line, "The Win+V clipboard history Windows should have shipped: every copy
+    kept after a restart, found as you type, and encrypted on your PC." (134 characters; the page shows two lines, so a
+    1280-px window cuts it after "encrypted on").
+  - **Description:** the second round's option 1, every app it works with named in one sentence of the second
+    paragraph (all nine names show before "Read more", measured at the page's 556 px), then *Find any copy*, *Keep
+    what you reuse*, *Works with*, *Private by design*, *Also*; 2,404 characters. Corrected: "keeps thousands" (no item
+    limit since 0.2.12). Added: the pinned panel, a rename that stays open, and why the page says "Uses all system
+    resources", in each language with the Store's own words (its catalog API: 使用全部系统资源, «Использует все
+    системные ресурсы», «Usa todos los recursos del sistema», ״משתמש בכל משאבי המערכת״). Unreleased features stay out.
+  - **Features:** 13 of 20; the third names the six other makers' apps on one line.
+  - **Screenshots:** C, headline frames (the kit's §2 has the eight headlines and lines; the owner kept every word).
+    Drawn on 2026-12-02 (above, "The headline frames"); not uploaded.
+  - **Ratings:** A, ask once, with the owner's own buttons: *Rate it* (Windows' rating dialog,
+    `StoreContext.RequestRateAndReviewAppAsync`), *Another time* (the count of 100 pastes starts again), *Nah, let's
+    not* (never again). A banner at the top of the panel after 100 pastes and 14 days, the Store edition only, the
+    same words for everyone (the Store's policies call "ratings and review manipulation" fraud). Built 2026-12-02
+    (§2.75), not released.
+  - **Kept:** the name (policy 10.1.1: "Your product title or name must be unique and must not contain marketing or
+    descriptive text, including extraneous use of keywords."), the category Utilities + tools (over Productivity,
+    where 22 of the 32 clipboard apps in the Store's search list themselves), the privacy address (README #privacy),
+    and "What's new" written by each release.
+  - **Changed on the Properties page (by hand, on the owner's word):** the website becomes the docs site;
+    *Minimum hardware: Keyboard* (the page says "Keyboard: Required"; Microsoft documents that people on a device
+    without one cannot rate or review the app, which the owner learns with this change).
+  - **Search terms:** "paste" (Canva and HP win it) and "snippets" (Snipping Tool wins it) out, "paste history" and
+    "multiple clipboard" in. The other languages take the closest phrase people search in each, not a literal one:
+    粘贴历史 and 多重剪贴板; «история буфера обмена» and «мультибуфер»; «portapapeles múltiple»; ״לוח העתקה״ and
+    ״היסטוריית הדבקות״.
+  - **Copyright** "© 2026 Eli Belash. Open source under the MIT license." (the LICENSE's year); ***Developed by*** "Eli
+    Belash".
+- **Tools:** `store_listing.py` reads an optional `**Developed by:**` line (at most 255 characters, Microsoft's
+  documented limit); `make-store-listing-csv.py` writes it into the `DevStudio` row's default column like the
+  copyright line (a kit that names nobody empties the field) and `--check` compares it; `check-store-listing.py` prints
+  it. `test-store-listing.py`: 59 checks (55 before; 68 with the frames' checks).
+- **Not done:** the frames' upload, the import and the Properties page (Open, items 8 and 9); the rating banner is built
+  (§2.75) and goes out with the next release (item 10).
+
 **Open** (`docs/microsoft-store.md` §8).
 1. ~~On the owner's word: the release (§3.1). Its `store-packages` artifact replaces the draft's packages.~~ Done
    2026-11-13: v0.2.11 released (run 43478898156); its two packages (SHA-256 checked against the run's artifact)
@@ -9308,6 +11035,20 @@ kit by a scratch generator, session 66cdd808):
      it (public pull requests; one went over it), one unsure whether a line break counts once or twice, so the
      script and `check-store-listing.py` count every line break as two (the kit: 1,966 characters, 1,978 counted
      so). The page's own text box takes 6,000. Never edit a submission the API made before it is committed (§4).
+8. **The rewrite of 2026-12-02 into Partner Center**, only on the owner's word: export, fill with
+   `make-store-listing-csv.py`, compare cell by cell, import, `--check`; then the Properties page by hand (the website,
+   the keyboard), and a submission for certification. Until then the release run's submissions carry the old texts
+   (it sets only packages, "What's new" and the notes for certification).
+9. **The headline frames**: ~~new captures, a script that draws the frames, `packaging/msix/Listing/Screenshots`
+   replaced, the kit's captions in the frames' order, `gallery.py` checked~~ done 2026-12-02 (above, "The headline
+   frames"; `gallery.py` draws from the captures now). Left, only on the owner's word and best with item 8: the
+   upload (kit §4, "Replacing the pictures": the English listing page's eight pictures replaced, one import copies
+   them to every language, then the order and `--check --screenshots 8`).
+10. **The rating banner** (the Store edition): ~~build it, test it in a test desktop with a test-signed package~~ done
+    2026-12-02 (§2.75; Windows' dialog could not show there: the desktop's Store has no Microsoft account and logged a
+    purchase-app error, so *Rate it* opened the Store's review page instead, as built). Left: ship it with a release, and
+    see Windows' real dialog on a PC with a Store-installed copy and a signed-in account (the owner's own, once the
+    release is in the Store; never from a test desktop).
 
 ---
 
@@ -9359,7 +11100,8 @@ kit by a scratch generator, session 66cdd808):
   a picture's file (§2.49, checked by rendering): E62F (a box holding "\.."; *Copy path*), FolderOpen E838 (*Open
   folder*) and SaveLocal E78C (*Save to temp and*, and its Settings card); *Copy image as a file* and *Open file* reuse
   Document E8A5 and OpenFile E8E5.
-  Group icons: `Core/Presentation/GroupIconCatalog`. Raw PUA characters slip into sources easily: twice
+  Group icons: `Core/Presentation/GroupIconCatalog` (192 since 2026-12-05, each drawn at 32 and 16 px and found in
+  Microsoft's list of Segoe Fluent Icons; §2.81 has which are missing from Windows 10's Segoe MDL2 Assets). Raw PUA characters slip into sources easily: twice
   on 2026-09-25 they landed in string literals, once a raw U+2009 thin space did, and on 2026-10-01 nine of
   them in the pick menu (the editing tool turned `\uXXXX` written in an edit into the raw character), and five more
   in a new file written whole (the prompt card menu). Sweep new C# files with an escape script before committing (never XAML files: there the escape is `&#xE8xx;`). The
@@ -9577,9 +11319,21 @@ kit by a scratch generator, session 66cdd808):
     gives it back when it closes, or `PanelFocus` learns it;
   - something a control's focus used to carry (bringing it into view, its keys) is done another way, as the tabs'
     Menu key, Left/Right and reveal are (`clickedTab`, `RevealClickedTab`).
+- **A guard on the static `FocusManager.GettingFocus` comes too late for a control's own focus handling** (§2.72).
+  WinUI raises the element-level `GettingFocus` first, where its own controls act on the move: an `ItemsView`, the tab
+  strip's included, selects the item the keyboard focus lands on. A focus move the guard refuses may therefore already
+  have changed a control's state. Guard that state itself, as `ClipboardFlyout.TabChoice.cs` does for the tab strip's
+  selection, not only the focus.
 - **x:Bind of a WinUI `Window` starts at the window's first activation** (the generated code subscribes to
   `Activated`): a window shown without being activated shows its unbound defaults until `Bindings.Initialize()` is called
   (idempotent; §2.59).
+- **No x:Bind on a `Run` (or any other text element) inside a `DataTemplate`** (found 2026-11-27, §2.73). The card
+  template's runs, bound with x:Bind, made WinUI's generated `Connect` cast a `WinRT.IInspectable` to `Run` and throw at
+  the first card the panel drew: a WinUI fail-fast (0xC000027B) before any window showed. It compiles, and no unit test
+  sees it. Bind the text block instead and make its runs in code (`Views/CaptionInlines`: attached properties); a run's
+  color that must follow the panel's theme is bound to a `{ThemeResource …}` the template sets on the text block (its
+  `Tag`), never a brush looked up in code, which follows Windows' theme instead of the panel's (the windowed popups' rule
+  in this section).
 - **A clipboard change that keeps the monitor's own window the owner is BetterClipboard's own** (§2.3, §2.59): only its
   own write makes that window the owner. Code that writes the clipboard goes through `ClipboardMonitor.WriteAsync`, so
   its writes are owned by that window and never come back as copies.
@@ -9676,6 +11430,12 @@ kit by a scratch generator, session 66cdd808):
   (§2.50).
 - **A `MenuFlyout` without items does not open:** build its items up front and only change them in `Opening` (the text
   viewer's language menu, §2.50).
+- **WinUI reads Windows' fonts once per process** (found 2026-12-05, §2.79): a font installed while the app runs is listed
+  by DirectWrite, but XAML and RichEdit draw its text in the fallback (Segoe UI) until the next start. Code that names a
+  font for copied text goes through `AppController.IsFontDrawable` (the process's first read of the fonts, less those gone
+  since), never `IsFontInstalled` alone, and Settings says "after restart" for an installed font it refuses. DirectWrite's
+  system collection also holds fonts packaged apps share (Windows Terminal's Cascadia Mono): check a font by DirectWrite,
+  not by its file in `C:\Windows\Fonts`.
 - **A Grid's Auto row lets a scrolling control grow to its whole content.** An Auto row measures its child with
   unlimited height, so a `RichEditBox` (or a `ScrollViewer`) in it reports its full text height, the container's
   `MaxHeight` cuts it off, and its own scroller has nothing to scroll: no scrollbar, and the wheel does nothing (the
@@ -9717,6 +11477,14 @@ kit by a scratch generator, session 66cdd808):
   GUID-identified one vanished with its first window although `NIM_MODIFY` had accepted a new one. Two processes that
   must take turns add the second icon hidden (`TrayIcon` `startHidden`) and switch with `TrayIcon.HandOverTo`: reveal and
   delete within a millisecond. Adding the second one visibly showed two icons for ~60 ms on a pinned icon.
+- **BetterClipboard answers Windows' request to close** (§2.82). Before a package update or removal, and for an installer
+  through the Restart Manager, Windows sends the process's top-level windows `WM_QUERYENDSESSION` and `WM_ENDSESSION` with
+  `ENDSESSION_CLOSEAPP`, and ends a process still there about 30 s later: the Microsoft Store counts that as a hang. The
+  tray icon's hidden window answers for the app (`TrayIcon.CloseRequested`), so:
+  - an exit must finish within `AppController.CloseRequestDeadline` (15 s), or the process ends itself;
+  - a `MessageWindowThread`'s window never lets `WM_CLOSE` reach `DefWindowProc`: that would destroy the window under its
+    component, and the app would run on without it;
+  - a window that shows before the tray icon exists (the Store edition's setup) is not covered.
 - **A named kernel object exists only while a handle to it is open.** The silent restart's events, and the instance's
   command events while two processes change places, are kept by a handle on purpose (`SingleInstance.KeepCommandsAlive`,
   the called-off restart's grace period); a process that closes its last handle early lets a signal sent a moment later
@@ -9733,6 +11501,9 @@ kit by a scratch generator, session 66cdd808):
     under a resting mouse every half second, with a position outside the card. A hover that ends on `PointerExited`
     ignores a generated exit while the cursor is still over the element (`IsReplayedExitOver`), and a generated event
     never restarts a countdown that runs.
+  - Nor is a move WinUI does not mark as generated (§2.77): one came to a picture about a second into a rest while the
+    cursor lay on the same pixel, and restarted the peek's countdown. A rest under way is restarted only once the
+    cursor has left the pixel it started at (`HoverPeek.StartsNewRest`).
 - **Hovering never scrolls a list.** A hover that brings its row into view moves the next row under the cursor, which is
   then hovered in turn. `SelectByPointer` sets `SelectedItem` only; `SelectIndex` (which scrolls) is for the keyboard.
 - **To select a `SelectorBar` tab from code before the bar has loaded, set the tabs' `IsSelected` flags too** (§2.28).
@@ -9777,9 +11548,13 @@ kit by a scratch generator, session 66cdd808):
   request whose files disagree). Every shipped project inherits `Product`, `Company` and `Version` from
   `Directory.Build.props`. Don't override them per project, and don't turn SourceLink's commit suffix off in only some
   of them.
-  - The `ProductVersion` of all six files must be `X.Y.Z+<commit>`.
-  - A new shipped assembly (a new `.exe` or `.dll` of ours) must also join the list of signed files in
-    `docs/code-signing.md` §4 and the README's *Code signing policy*.
+  - The `ProductVersion` of all six files must be `X.Y.Z+<commit>`. CI checks it on every push since 2026-12-01: the
+    package smoke test's `-Stage SigningRequest` refuses a file whose name or version differs from what a signing
+    request would name.
+  - A new shipped assembly (a new `.exe` or `.dll` of ours) must also join the list of signed files: `$ownFiles` in
+    `tools/release/package.ps1` and the artifact configuration in `docs/code-signing.md` §4. Both stay while signing
+    is paused (§3.3), so that resuming needs no repair; the README's *Code signing policy*, which listed them too, is
+    to be brought back with signing.
 - **Releases are precompiled (ReadyToRun), dev builds are not** (§2.53). `PublishReadyToRun` is set in the App and `bclip`
   projects and applies to `dotnet publish` only (`package.ps1`, `publish-dev.ps1`, the Store build), so a time measured
   on a `dotnet build` copy (`launch_dev.py`, `bin\x64\Debug`) includes the JIT: Settings opened twice as slowly. Measure
@@ -9802,8 +11577,12 @@ kit by a scratch generator, session 66cdd808):
     asked to "reduce duplicates", so each feature has one bullet and no bullet repeats another. Since the restyle of
     2026-11-15 (below) each bullet is one or two lines that name the feature and link the section with its details,
     and the list stays tight: one item with a second paragraph (a blank line inside the list) makes GitHub space
-    every item apart;
-  - a new tab: the *Use › Tabs* table, plus a subsection under *Tabs for other apps*. Since 2026-11-20 (the owner:
+    every item apart. Since the README was shortened (2026-12-05, below) a feature whose details outgrow its bullet
+    gets a page of its own on the docs site (`docs/website-src/guides/<slug>.md`, §2.51), and its bullet links that
+    page by its published address, `https://nucs.github.io/BetterClipboard/docs/<slug>.html` (the docs build checks
+    that such a page exists); the README gets no section for it;
+  - a new tab: the *Use › Tabs* table, plus a subsection under *Tabs for other apps*, and another program's name in
+    that section's first step (the list of apps). Since 2026-11-20 (the owner:
     "hyperlinked to its section, in there it has link to official project/website") a tab of another program has
     its name in the table's Tab column linked to that subsection (`[Everything](#everything)`; tabs that share a
     subsection share its anchor, Pwsh and Cmd, Claude and Codex). The subsection links the program's own site at
@@ -9811,16 +11590,28 @@ kit by a scratch generator, session 66cdd808):
     (Snipping Tool, the Run dialog, Command Prompt) get the subsection link only. The translations link the same
     anchors (`check-translations.py` compares link targets), and the Hebrew one keeps a trailing sign's mark after
     the link: `[Notepad++](#notepad)&lrm;`;
-  - a new key or gesture: the keys table under *Use*;
-  - a new menu entry: the keys table's menu row;
+  - a new key or gesture: the five-row key table under *Use* only for the panel's everyday keys, else the *Every key*
+    fold under it;
+  - a new menu entry: the *Every key* fold's menu row;
   - a new `bclip` command or filter: the *Command line* table;
-  - a new Settings section: the Settings list under *Use*.
+  - a new Settings section: the *Settings* fold under *Use*, one bullet per section of Settings.
+  - **Since 2026-11-20 the owner decides when a feature reaches the README** ("Undo any README changes", §2.58): name
+    the lines a feature would get in the reply, and write them only when asked. A correction of a fact the README gets
+    wrong is the owner's call too ("Leave the README alone", §2.38).
 
-  Keep the anchors other files link to: `#privacy` and `#code-signing-policy` (release.yml's footer, the nuspec,
-  `docs/code-signing.md`) and `#readme`. README.md's pictures: the hero animation `docs/images/hero.gif` and the
+  Keep the anchors other files link to: `#privacy` (the nuspec, `docs/code-signing.md`), `#readme`, and every anchor the
+  released notes link (`#use`, `#updates`, `#notepad`, `#microsoft-store-edition`, `#text-previews`,
+  `#pictures-and-their-files`, `#groups`, `#how-it-works`, `#choosing-shortcuts`, `#for-every-user-of-a-pc`: checked
+  2026-12-05 with `git tag -l --format='%(contents)'`). The sections that moved to the docs site keep theirs as an inline
+  `<a id="…"></a>` at the start of the Features bullet that links their page, and `#for-every-user-of-a-pc` sits at the
+  start of *Install*'s first line, so an old link still lands on the right line. Until 2026-12-05
+  `#code-signing-policy` was one too (release.yml's footer, the nuspec, `docs/code-signing.md`); none of them links it
+  since signing was paused (§3.3), and the released pages' footers now open the top of the README. README.md's
+  pictures: the hero animation `docs/images/hero.gif` and the
   gallery under *Features* (`docs/images/gallery/`), both of 0.2.11 with the owner's screened demo data (2026-11-15,
-  §3.4), and three photos of `7d7df8d` with invented demo data (2026-10-09): `prompts.png`, `settings.png` and
-  `update.png`. The translations show the same pictures (since 2026-11-20). All come from claude-desktops Windows
+  §3.4), and two photos of `7d7df8d` with invented demo data (2026-10-09): `prompts.png` and `update.png`.
+  `settings.png` is shown nowhere since 2026-12-05 (the Settings list became a fold without a picture); the file stays
+  for §3.4. The translations show the same pictures (since 2026-11-20). All come from claude-desktops Windows
   desktops, never the user's screen.
   When a change makes one of them wrong, retake it the same way (§3.4).
   The title carries the app icon, `src/BetterClipboard.App/Assets/AppIcon.png` (256 px, from `tools/make_icon.py`; the
@@ -9858,6 +11649,25 @@ kit by a scratch generator, session 66cdd808):
       quote that shows `[!IMPORTANT]` as text (found 2026-11-20 on the Hebrew README, below; `check-translations.py`
       catches it in the translations);
     - no heading changed, so every anchor and every page of the docs site stayed.
+  - **The shortening of 2026-12-05** (the owner: "I feel like the README is good but bloated, show me 4 options for
+    every section where 1 is the current. use design review", then "The alternatives you have given me are shit, add 3
+    more complete redos": options 5 Showcase, 6 Walkthrough and 7 Q&A for every section; two review rounds, the second
+    finished with "Write the README with these picks"). 981 lines became 465:
+    - **kept as they were** (option 1, word for word): the top, *Features* (only its links changed: those to the moved
+      sections go to the docs site, those to the removed ones went), *Microsoft Store edition*, the six subsections
+      under *Tabs for other apps*, *Command line*, *Build from source* and *License*;
+    - **rewritten:** *Install* (one line of requirements, three ways, the *Advanced install* fold with every option in
+      one table, and a line to every other way on the docs site), *Updates* (two paragraphs and the photo), *Use* (two
+      sentences, a five-row key table, and the *Every key* and *Settings* folds), *Tabs* (one table and a paragraph),
+      *Tabs for other apps* (three steps and the photo) and *Privacy* (a headline, six bullets, the standard sentence);
+    - **moved to the docs site** at their old addresses, as guides (§2.51): *Taking over Win+V*, *Choosing shortcuts*,
+      *Text previews*, *Pictures and their files*, *Groups*, *How it works* and *Uninstall*, their text as it was;
+    - **gone, with no page:** *For every user of a PC* (its options are rows of *Install*'s table), *Search*, *Image
+      previews*, *Paths in the Files tab*, *Forget forever*, and *Code signing policy* (§3.3: signing paused);
+    - the translations followed the same day: the kept sections byte for byte, *Features* and *Install* edited in place
+      (each edit asserted to hit exactly once), the rewritten sections translated with the app's catalog words, by
+      `assemble_tr.py` in session ed376b2c's scratchpad (`readme-apply/`, with one data file per language);
+    - facts the kept text has wrong stayed, the owner's call (§6).
 - **The docs site is cut from README.md** (§2.51). Each `##` heading is a page and each `###` a child page, named by its
   GitHub anchor, so renaming a heading renames its page and changes its address.
   - A README link to a heading that is gone, or to a file that does not exist, fails `build.ps1 -Strict`, and with it the
@@ -9865,6 +11675,10 @@ kit by a scratch generator, session 66cdd808):
     or newer).
   - Content only the site has goes into `docs/website-src/guides/` (front matter `parent`, `after`). Never edit
     `docs/website-src/docs/`: every build rewrites it.
+  - A section that leaves the README keeps its address when it becomes a guide of the same name (seven did on
+    2026-12-05). The README links such a page by its published address,
+    `https://nucs.github.io/BetterClipboard/docs/<slug>.html`, because GitHub shows the README without the site; the
+    generator turns that address into the page's own link and fails when no page has the slug.
   - The guides repeat facts from `install.ps1`, the Chocolatey package and the app's command-line switches: a change
     there updates the guide in the same commit.
   - The site is English only for now (the owner: "We only do one language first"); the translated READMEs stay on GitHub.
@@ -9930,7 +11744,10 @@ kit by a scratch generator, session 66cdd808):
   itself, not a translated value handed over in a variable.
 - **A README change goes into its translations** (`docs/translations/*.md`, §2.37), in the same commit when the
   wording is clear. The translations say at their top that the English README prevails, and they keep the English
-  section ids as explicit `<a id=…>` anchors, so `#privacy` and `#code-signing-policy` work in every language.
+  section ids as explicit `<a id=…>` anchors, so `#privacy` works in every language (and `#code-signing-policy` did
+  until 2026-12-05). The inline anchors of the sections that moved to the docs site (§4's README rules above) sit at the
+  start of the same Features bullets in every translation, and the links to the site's pages say the page is in
+  English ("，英文", ", на английском", ", en inglés", ", באנגלית").
   - **A merge brings main's README changes in English only.** The Chinese README was written on a branch; three
     commits made on `main` meanwhile changed only the English one, and two of them (dev builds `83c0e5a`, the tab
     menu `3cbefdc` + `7dce6ca`) stayed missing in Chinese from 2026-11-08 until `2d5371b` (2026-11-13). After merging
@@ -9947,6 +11764,10 @@ kit by a scratch generator, session 66cdd808):
     draws it as a plain quote (since 2026-11-20; the rendering in README mode draws no box at all, so it cannot tell).
     - Until 2026-11-20 it saw neither keys, alerts nor folds: after the restyle it reported 12 differences per
       translation, but none for the missing *Updates* fold or the 134 keys still written as code.
+    - **A paragraph is a run of lines, and a line that starts with `<` ends the run** (as one starting with `|`, `>`
+      or two spaces does). So an English paragraph wrapped right before a `<kbd>` counts as two, and every translation
+      that keeps it as one is reported short (found 2026-12-05 on *Use*'s first paragraph). Wrap the English so no
+      line starts with `<`; a translation's own wrapping is free.
     - It asks with gh's stored sign-in (`gh auth token`, with `GH_TOKEN`/`GITHUB_TOKEN` hidden), else anonymously:
       60 requests an hour per address, which a few runs used up on 2026-11-13 (HTTP 403 "rate limit exceeded").
     - A README.md that holds another session's unstaged text makes every translation differ (on 2026-11-13 the AI
@@ -9982,8 +11803,9 @@ kit by a scratch generator, session 66cdd808):
       left to right (measured 2026-11-20 on GitHub's own HTML of the page, `gh api -H "Accept:
       application/vnd.github.html" repos/…/contents/<file>`: 3 loose lists, all left to right). Keep a list tight where
       the structure allows: the *Install* list has no blank lines around its code block (a fenced block may follow a
-      line of text directly). The ShareX *Where it looks* list and the *Code signing policy* list cannot be tight: a
-      paragraph follows a nested list there (§6).
+      line of text directly). The ShareX *Where it looks* list cannot be tight: a paragraph follows a nested list there
+      (§6). (The *Code signing policy* list could not either; it went with its section on 2026-12-05, and every list
+      the shortening wrote is tight: one loose list in the Hebrew README, measured through GitHub's renderer.)
 
     `check-translations.py` checks all of these but the loose lists (the entities rule in every translation, not only
     the Hebrew one). The page was also drawn
@@ -10044,6 +11866,9 @@ kit by a scratch generator, session 66cdd808):
 - **PowerShell functions that return an array as one object (`return , $list`) are assigned, never wrapped in `@()`.**
   `@(f)` collects f's single output — the array — into a new array, so it nests. Found by the installer harness
   (2026-10-03): `@(Get-RecordedReleasedKeys $state)` made `installer.json` say `"releasedKeys": "System.Object[]V"`.
+- **PowerShell passes `$null` to a .NET or P/Invoke `string` parameter as `""`** (2026-12-05): a window search by
+  title, `FindWindowW($null, 'BetterClipboard Tray')`, looked for the class "" and found nothing. Pass
+  `[NullString]::Value` for a null string.
 - **Running `BetterClipboard.exe` (a GUI-subsystem program) from PowerShell for its output:** the call operator neither
   waits nor captures (no exit code, no lines, in 5.1 and 7). Use `Start-Process -NoNewWindow -PassThru
   -RedirectStandardOutput <file>`, read `$process.Handle` right after the start (5.1 reports no `ExitCode` otherwise),
@@ -10552,6 +12377,47 @@ kit by a scratch generator, session 66cdd808):
 
 | Feature | How | Result |
 |---|---|---|
+| **Peek on hover: the long texts' own delay, live** (2026-12-05, §2.77; the owner: "The time it take to hover text and for it to appear should be separate in settings and should be disabled by default and be 2s by default"). A claude-desktops Windows 11 desktop on the worker (`bc-peekdelay`, 1600×900; deleted afterwards with its persist folder), a package of the change (`0.2.14-qa.peekdelay1`) installed with its own `install.ps1 -Package`, BC-TEST texts through `bclip` and two BC-TEST pictures in the Screenshots folder, real mouse glides (SendInput), Settings read and driven through UI Automation (session 724ca866's `qa.ps1` with a `set` mode added; session 877de4d5's scratchpad, `qa-guest/`). **Defaults:** the long text opened no peek within 3.5 s (2 of 2), the picture after 482 ms; the card: *Pictures* ticked with its slider at 450 ("After 0.45 s"), *Long texts* unticked with its slider disabled at 2000 ("After 2 s"), both 100–5000; no "Peek on hover" line at the start. **Long texts ticked:** its slider enabled, `PeekLongTextsOnHover` true saved, logged "Peek on hover: pictures on (after 450 ms), long texts on (after 2000 ms), without Shift."; after the silent restart the text peeked after 2041–2260 ms (3 of 3) and the picture after 497–502 ms. **Each slider its own:** the long texts' set to 1000 saved `LongTextPeekDelayMs` 1000 and kept the pictures' 450, then the pictures' set to 1500; the text then peeked after 1018–1095 ms, the picture after 1497–1569 ms. **The development builds' names:** a file with `PeekTextsOnHover: true` and `HoverPeekDelayMs: 900` and none of the new names started with the defaults (no "Peek on hover" line), the text opened nothing, the picture peeked after 524 ms; the next save (*Only when Shift is held* ticked) wrote the five new names and neither old one. **Translated:** the card in Russian and Hebrew (screenshots), every row whole. The app's log: 162 lines, 0 WRN/ERR | claude-desktops MCP tools; `qa.ps1` modes `install`, `seed`, `rest`, `uia`, `settings`, `set`, `log` | ✅ Not run: Narrator, a real GPU, the owner's PC |
+| Peek on hover: the long texts' own delay, tests (2026-12-05, §2.77): `HoverPeekTests` 64 (55 before; the §2.1 row). Mutations (`mutate_peekdelays.py`, each built and the class run, the source written back): 21 of 21 caught — the two kinds' switches swapped, the text peek reading the pictures' switch, one delay for both (the old behavior), a hand-edited delay read as written, one default for both, the long texts' 2 s gone, the old 2-s maximum, long texts on by default, either delay not normalized, the long texts starting at 450 ms, the log's delays swapped or its text switch read from the pictures', and eight of the rules of 2026-12-04 again. The whole suite in a worktree of `23ae3ed` plus the change: 3,845 = 3,836 passed + 9 opt-in skipped, 0 failed (Core 3,124, Windows 721); a `--no-incremental` build with no documentation warning and no warning in a changed file; the documentation hook's checker 0 gaps in the 13 changed files, no raw invisible or private-use character; `catalog.py check` 0 missing and 0 to review in every language | the test executables, `dotnet test --solution`, `mutate_peekdelays.py`, `doc_gaps.py` (session 877de4d5's scratchpad) | ✅ |
+| **Windows' request to close, live** (2026-12-05, §2.82; the owner: "Investigate 2 hangs, 1 crash, 1 memory failure"). A claude-desktops Windows 11 desktop on the worker (`bc-update-hang`, 26200; deleted afterwards with its persist folder, the worker's gateway checked up). Packages test-signed for the Store's publisher: the release 0.2.13's own Store package (1.2.13.0), `release/0.2.14` at `4b450b9` (1.2.14.0), and the change (1.2.14.0, 1.2.15.0). A guest script started the app from its package, then updated it (`Add-AppxPackage -ForceApplicationShutdown`) or removed it while it ran, and logged the processes, their exit codes, the deployment events, "Application Hang" events and new WER report folders. **Before:** the update 36.69 s, the old process ended 35.82 s in with exit code 1, "Application Hang" 1002 ("… version 0.2.13.0 stopped interacting with Windows and was closed"); the removal 36.31 s, ended 31.15 s in, exit code 1, the same event (0.2.14.0). **After:** the update 6.50 s, the old process ended 4.45 s in with exit code 0, no hang event, no WER folder, and 1.2.15.0 started again with `--background`; the app's log: the question at 17:25:38.488Z, the request 0.20 s later, "Exiting." 13 ms after it. The removal 2.44 s, ended 0.51 s in, exit code 0, no hang event. A `WM_CLOSE` posted to the tray's window: gone after 0.16 s, exit code 0. `taskkill` without `/F`: the app stayed (it reaches only the panel) | claude-desktops (`run_command`); guest scripts `C:\qa\ht.ps1` and `wins.ps1` (gone with the desktop) | ✅ Not run: the 15-s deadline (no exit stalled), Modern Standby, Windows 10, the Store's own update |
+| Windows' request to close, tests (2026-12-05, §2.82): `TrayIconTests` 2 new and `MessageWindowThreadTests` 3 (the §2.1 row), 10 of 10 in the two classes. Mutations (`mutate_close.py`, each built and the two classes run, the sources written back byte for byte and touched): 6 of 6 caught — `WM_CLOSE` handed to `DefWindowProc` again, no request on `WM_ENDSESSION`, a whole session's `WM_ENDSESSION` taken as a request, no request on `WM_CLOSE`, the request raised more than once, the question answered no. The whole suite on `4b450b9` plus the change: 3,836 = 3,827 passed + 9 opt-in skipped, 0 failed (Core 3,115, Windows 721). The documentation checker 0 gaps and no raw invisible or private-use character in the seven changed files (it found three older `<exception>` gaps in `MessageWindowThread`, filled) | the test executables, `dotnet test --solution`, `mutate_close.py`, `doc_gaps_close.py` (session d43acae4's scratchpad) | ✅ |
+| **The README shortened, and its translations rebuilt** (2026-12-05, §4, §2.51; the owner: "I feel like the README is good but bloated, show me 4 options for every section where 1 is the current. use design review", then three more complete redos, two review rounds, and "Write the README with these picks"). README.md 981 → 465 lines; the translations rebuilt by `assemble_tr.py` (kept sections byte for byte, *Features* and *Install* edited in place with every edit asserted, the rewritten sections translated): zh-CN 645 → 377, ru 643 → 377, es 643 → 377, he 653 → 387. **`check-translations.py`** offline and with GitHub's rendering (the Hebrew blocks' directions included): all four `ok`; before the English *Use* paragraph was rewrapped, every translation was reported one paragraph short (a wrapped line starting with `<kbd>`, §4). **Hebrew drawn** (the new sections through GitHub's `/markdown` HTML with the `dir="auto"` github.com adds, github-markdown-css 5.8.1, a headless Chrome with a throw-away profile; scratch `render_he.py`): key combinations left to right, every parenthesis mirrored as Hebrew needs, `Notepad++` whole, the tables' `·`-separated keys one left-to-right run like the kept *Command line* table's. **Loose lists** through GitHub's renderer (scratch `loose_lists.py`): Hebrew 1 (ShareX's, as before), English 2. **Links into the README** (scratch `anchor_refs.py`, every tracked file): 16 references to anchors that are gone, all the signing pause's leftovers (test sample data, the released 0.2.12 and 0.2.13 Chinese notes) or GitHub's own `#readme`; every anchor the released tags' notes link still exists. **Docs site** `build.ps1 -Strict`: 0 warnings, 32 pages and the home page; the seven moved sections' pages at their old addresses, the five removed ones absent. | scratch scripts in session ed376b2c's scratchpad (`readme-apply/`), `check-translations.py`, `build.ps1 -Strict` | ✅ Not run: CI and Docs on the pushed commit (below, once pushed), a native speaker's read of the new sentences |
+| **Group icons, live on the commit's code** (2026-12-05, §2.81; after the rebase onto `949ee0f`, FUZZ's length rule and the new search ranking). A claude-desktops Windows 11 desktop on the worker (`bc-icons2`, 1600×900; deleted afterwards with its persist folder, the worker's gateway checked up), a package of the change (`0.2.14-qa.icons4`) installed with its own `install.ps1 -Package`, Notepad in front and the panel leaving the keyboard with it. The groups column's "+" opened the picker with its search box focused ("The panel took the keyboard: the icon picker's search box."). Read through UI Automation: "ca" listed 23 icons, the names that start with it first and shorter first (Car, Calls, Camera, Calendar, Video calls), then icons whose search words start with it, and nothing that holds "ca" only inside a word; "book": Books, Address book, Reading, Library, PDFs, Schedule, Links, Laptop; "money": Payments, Bank, Vault; "termnal": Terminal alone, with the ring. Enter made a group named Terminal and gave the keyboard back to the panel's search box. The app's log: 0 WRN/ERR; the first summon 19 ms | claude-desktops MCP tools (`press_keys`, `type_text`, `click`, screenshots, `run_command`); guest scripts `setup.ps1` and `ui.ps1` (session a4b39828's scratchpad, `icons/guest/`) | ✅ |
+| Group icons, tests, mutations and cost (2026-12-05, §2.81): Core 75 new cases (the §2.1 row). Mutations, each built and its classes run (`mutate_search.py`, `mutate_grid.py`; the sources written back and touched, then built and run again: 0 failed): 14 of 14 caught in the search and the matcher — no word-start tie with whole words, search words weighing like names, no short-search rule, short searches ignoring it, no CJK exemption, no English name or English words in another language, no name-length tie-break, alternates dropped, no phrase by phrase, an inside match taken for a word's start, no hump starts, "W" ignored, one word of the search enough — and 8 of 8 in the grids' arithmetic (no clamp into a shorter row or the next grid, empty grids not passed over going down or up, Up landing in the previous grid's first row, Up losing the column, staying at the top instead of leaving, a negative size accepted). The 64 icons of before all kept with their names, Star and Heart first (`old_vs_new.py`). Cost of `GroupIconSearch.Find` over the whole catalog, 2,000 calls each after a warm-up (`bench/bench.cs`): English medians 0.12–0.30 ms ("s", 99 icons, the slowest), p95 at most 0.66 ms; Russian, where every icon is matched in both languages, medians 0.43–0.93 ms, p95 up to 1.51 ms. The whole suite on `949ee0f` plus the change: 3,831 = 3,822 passed + 9 opt-in skipped, 0 failed (Core 3,115, Windows 716); on `4cd34f2` plus the change (the commit's tree): 3,821 passed + 9 skipped + 1 failed, `ClipboardCaptureTests.QuickSuccessiveCopies_AreAllCaptured` (24 of 25 copies, 1 superseded; alone 1 of 3 at 38 % processor load), §6's load-dependent timing test, in code this change does not touch. The 0.2.14 notes' new paragraph and its Chinese: `release_notes.py check` "zh-Hans: translated from these notes", GitHub's renderer every lead-in bold; the Store's What's new 1,461 of 1,500 characters (en-us) and 727 (zh-hans). The documentation checker 0 gaps and no raw invisible or private-use character in the changed files; `catalog.py check` 0 missing and 0 to review in every language | the test executables, `dotnet test --solution`, scratch scripts in session a4b39828's scratchpad (`icons/`) | ✅ |
+| **Group icons, live before the rebase** (2026-12-05, §2.81; the first build, on `241de2d`, before FUZZ's length rule and with the first search ranking, since replaced). A claude-desktops Windows 11 desktop on the worker (`bc-icons`, deleted afterwards with its persist folder), packages `0.2.14-qa.icons1` to `icons3` installed over each other. The picker opened in 0.32–0.51 s (the session's first over a second). Found by name, by a typo, by a search word; "zzqx" showed "No icon matches “zzqx”."; Enter and Space picked; Esc emptied the search, then closed the picker; Enter in a new group's name box moved to the search box; Tab from the search box went to the icons (one stop), the name box and the search box again, and Shift+Tab the other way round; the dark theme. *Change icon…* opened with the group's icon scrolled into view and highlighted, and the change kept the group's name. In Russian, Chinese and Hebrew the sections, names and search words, and "rjat" (the Russian "кофе" typed on an English layout) found Кофе. In the mode that leaves the keyboard with the app, the picker took the keyboard from Notepad and nothing typed reached Notepad. Down from Star walked the first column through every section to Vault and Up all the way back; a walk down from Reviews kept its column, and from Garden it went to Puzzles, the last icon of a shorter row; with "s", Down went Star, Support, Tag and Up back to the search box. **Found and fixed:** the picker moved down the screen at every key (an area that shrank with the results: now a fixed 380 DIPs, icons2); Down scrolled the area instead of moving into the icons (icons1); Up from the first row of a section jumped to the search box past every row scrolled out above (WinUI's own navigation weighs only what is in view: `IconGridNavigation`, icons3). The app's log: 159 lines, 0 WRN/ERR | claude-desktops MCP tools; guest scripts `setup.ps1`, `ui.ps1`, `walk.ps1`, `timeopen.ps1`, `lang.ps1` (session a4b39828's scratchpad, `icons/guest/`) | ✅ on the first ranking; the commit's ranking: the row above |
+| **Code signing paused after the SignPath Foundation declined** (2026-12-05, §3.3; the owner reported the decline, and decided that the README's *Code signing policy* section goes). **The switch:** `release.yml`'s "Code signing settings" step, taken from the workflow and run as GitHub runs a pwsh step (`$ErrorActionPreference = 'stop'`, a temporary `GITHUB_OUTPUT`), 12 of 12 cases: `'true'` with none, two or all four `SIGNPATH_*` settings, written `'True'`, and with blanks around it → `sign=false` and the pause's notice (two settings: no halfway stop); absent or `'false'` with none → `sign=false` and the old notice, with two → the halfway stop, with four → `sign=true` and `0.2.14+<sha>`; `'yes'` and `'ture'` → the run stops. A copy without the pause check failed the 5 paused cases. actionlint 1.7.12 on `release.yml` and `ci.yml`: nothing found. **The composer:** `test-release-notes.py` 92 checks, the files of 0.2.12 and 0.2.13 still read with their footers; 4 mutations each caught (the English footer back, a translation's notes cut at its last rule again, the footer link required again, the blocks without the blank line before them); `release_notes.py check --version 0.2.14` on the reworded draft: "zh-Hans: translated from these notes; 3,655 characters", the body 10,316 of GitHub's 125,000, no footer and no link to the policy in it; `probe_release_notes.py --github` on that body: the Chinese block hidden in the dialogs of v0.2.6–v0.2.13 and HEAD (three parsers, 29 blocks drawn, as without it) and on GitHub. **The Store:** "What's new" from `ConvertTo-StoreNotes` identical before and after (1,329 characters in English, 546 in Chinese); `test-submit-store.ps1` 70 checks. `package.ps1` parses in pwsh and in Windows PowerShell 5.1, ASCII only | `test_settings_step.py`, `mutate_composer.py`, `whatsnew.ps1` (session ed376b2c's scratchpad, `signpath-pause/`), the repository's tests and probe | ✅ |
+| **Preserve app-specific formats, measured** (2026-12-05, §2.80, `docs/app-formats.md`; the owner: "Preserve app-specific formats, learn all about it. and all around and whats missing and how could it be perfect"). A claude-desktops Windows 11 desktop on the worker (`bc-appfmt`, Tiny11 25H2 26200, 1600×900; deleted afterwards with its persist folder, the worker's gateway checked up), BetterClipboard `0.2.14-dev.86.g25f1bf8` with every integration off and the command line on, Notepad++ 8.9.9.1, VS Code 1.149.0, LibreOffice 26.8.3.1, Edge, File Explorer; BC-TEST documents only (the web page served on localhost: Edge under Playwright refuses `file:`). The probe published self-contained (SHA-256 `eb9c380f…6073e1e`). **Describes** of 11 copies: Notepad++ column (6 formats; the 1-byte Borland block type and the `MSDEVColumnSelect` marker) and line (the `MSDEVLineSelect` marker and Visual Studio's line tag, both listed with no data), VS Code line (8; Chromium's custom data 340 B with `isFromEmptySelection`; the source URL 165 B with the install path and user name), Calc 3×3 (24, held 131 ms; portable 5 formats 45,046 B, preserve 17 formats 100,601 B; the EMF 4,904 B never kept), Calc 20,000×10 (held 71,221 ms; portable 79.1 MB in 43.9 s of rendering, preserve 163.3 MB in 70.8 s; PNG 19.9 s, `CF_DIB` 20.8 s, `Windows Bitmap` 20.5 s), Writer (13; 8,761 → 26,178 B), Draw (14; 258,885 → 561,676 B; a second describe rendered nothing), Edge custom data (8; 244 → 403 B) and async web format (8; 28 → 147 B), an Explorer file (13; 100 → 1,825 B) and a file inside a zip (6; portable 0 formats). **Replays** pasted into the app that copied: Notepad++ column off → lines, on → a rectangle, text plus the marker held → a rectangle; line off and on → mid-line, with both markers held → a whole line; VS Code off → mid-line, on (also without the metadata) → a whole line; Calc off → **a picture of the cells**, on → the formula, merged cell, comment and styles (also without the OLE bookkeeping or with the stale `DataObject`; the cells landed 506–514 ms after Ctrl+V); Writer off → everything but the heading's outline level and the quote style used directly (read from the saved `.odt`'s `content.xml`), on → all; Draw off → a picture, on → editable shapes, and 4 formats (265,788 B) suffice; Edge off → no custom type, on without the metadata → the page's own data back; an Explorer file → the file either way. **Through BetterClipboard itself** (`bclip list --json`): with the switch on, the Notepad++ column pasted a rectangle, the line (entry 9, `CF_UNICODETEXT` only) mid-line, the VS Code line a whole line, the Calc range (entry 10) its cells; the zip copy was not recorded in either mode; *Record images* off with the switch on, the same Calc range copied again kept `Windows Bitmap`, `GDIMetaFile` and the SVG (58,329 B). **The large Calc copy** with a watcher sampling the clipboard's holder every 20 ms and pinging Calc: switch on, BetterClipboard held it 1.571–73.027 s and stored 60,569,178 B in 14 formats, `CF_DIB`, `Windows Bitmap` and `Richtext Format` rendered and then refused; switch off, 1.485–45.080 s, 32,528,848 B (PNG, HTML, text, RTF), the DIB rendered and refused; Calc answered every ping during both holds; a Notepad++ paste during the first pasted nothing; the off entry's paste into Notepad logged "formats 505 ms" and landed | claude-desktops MCP tools (`run_command`, `press_keys`, `type_text`, `window`, screenshots, the browser's Playwright tools); `probe_app_formats.cs` `--describe`, `--save`, `--replay`, `--markers --hold`; guest scripts `lockwatch.ps1`, `paste-time.ps1`, `odtcheck.ps1`, `serve.ps1` (gone with the desktop) | ✅ Not run: Word, Excel, PowerPoint, Outlook (§2.80; the report's §9 has the owner's check), Firefox, Visual Studio, a real GPU |
+| Preserve app-specific formats, the rest (2026-12-05, §2.80): **the code** read at `9782359` (`ClipboardReader` both passes, `ClipboardMonitor` read and `WriteCore`, `CaptureOptions`, `ContentClassifier`, `ReplayFormats`, `ClipHistoryService.StoreAsync`, the settings and the card's strings; `git grep` finds no test that turns `PreserveAllFormats` on); **the owner's history** through `bclip list --json`, counts, sizes and format names only: 4,431 entries (text 3,140, rich text 789, link 329, image 159, files 14), no format beyond the portable ones, the 11 Microsoft Excel entries each `HTML Format`, `CF_UNICODETEXT`, `Rich Text Format` and `CF_DIB` (103.9 MB, the only text entries with a picture); **Ditto's** "Ignore CF_DIB when a clip is detected as text content" read in `refs/Ditto` (`a80fd35`); the probe: the documentation checker 0 gaps, no private-use, format or control character in it or the report, LF line endings | `history_formats.py`, `doc_gaps_file.py` (session a419ebb3's scratchpad) | ✅ |
+| **FUZZ: closer in length is closer to exact, and the label 2 px lower, live** (2026-12-05, §2.78; the owner: "FUZZ is supposed to also match closer by length so that we evaluate strings closer by length to matching exactly match better.", and "Also the fuzz word needs to move 2px down"). A claude-desktops Windows 11 desktop on the worker (`bc-length`, 1600×900; deleted afterwards with its persist folder, the worker's gateway and another session's desktop checked up), a package of `241de2d` plus the change (`0.2.14-qa.length1`) run as an isolated instance, Cascadia Mono installed in the guest. **The toggle,** found through UI Automation with its three neighbors and copied from the screen in its three states (`grabrow.ps1`), measured from the pixels (`measure_row.py`): at 100 % the label's ink rows 9–16 (7–14 before, the centering row below), 3 and 3 clear pixels a side, the ↑ 5 × 5 px at rows 18–22 (the difference between the ↑ state and FUZZ), one clear row between them; at 125 % rows 11–20 (9–18 before), the ↑ at rows 22–28, one clear row; Aa and W at rows 8–15 (10–19 at 125 %), .* at 9–15 (11–19). Enlarged pictures looked at. **The order:** the owner's eight example cards put with `bclip` in the approved order, so the best match oldest, a second apart (no BC-TEST prefix: "bc-test" holds "test" as a whole word); the panel opened, "test" typed (`order.ps1`): FUZZ listed test, "Run the unit test suite …", tests, test suite, contest, testament, testing, "The testament of …" (steps 50, 48, 48, 48, 47, 47, 47, 46, newest first within a step); Alt+F, FUZZ ↑: test, test suite, tests, "Run the unit test suite …", testing, testament, contest, "The testament of …", the owner's approved order. The qualities from the same code: 1.0000, 0.9790, 0.9750, 0.9666, 0.9579, 0.9483, 0.9479, 0.9344. The instance's log over seven starts: 174 lines, 0 WRN/ERR | claude-desktops (`run_command`); guest scripts `setup.ps1`, `grabrow.ps1`, `scale.ps1` (the display scale through Settings' UI Automation), `order.ps1`; scratch `measure_row.py`, `qualities/qualities.cs` (session 8eba37ed's scratchpad, `fz/`) | ✅ Not run: a real GPU, the owner's PC, their history with the length rule (the probe of the row below ran before it) |
+| FUZZ's length rule, tests and cost (2026-12-05, §2.78): `FuzzyMatcherTests` +5 and `SearchRankingTests` +2; the existing FUZZ tests that assert qualities now compute them by the rule (`FuzzyExpect`). Mutations (`mutate_length.py`, each built, the five FUZZ classes run, the file written back byte for byte and touched): 13 of 13 caught — no word term (4 failed), no text term (4), no widening to the whole word (13), as typed weighing only the first occurrence (2), close spellings stopping at the first anchor (1), typos taking the first end (1), the text's length untrimmed (1), the query's length without its spaces (2), the key without the step (3), the step below the time (3), steps without the billionth (1), the pin below the step (1), steps without the clamp (1). A NaN guard in `StepOf` survived its mutation and was removed: .NET 10 casts NaN to 0 (checked: `(int)double.NaN` is 0), and the test keeps NaN at step 0. The whole suite on `525b6fc` plus the change: 3,756 = 3,747 passed + 9 opt-in skipped, 0 failed (Core 3,040, Windows 716). The matcher over 15,000 synthetic texts, before (`525b6fc`) and after, two alternating rounds: 37–97 ms a search either way, the same items matched. The documentation checker 0 findings in the six changed code files; no raw invisible character in the XAML. The 0.2.14 notes' FUZZ bullet and its Chinese: `release_notes.py check` "zh-Hans: translated from these notes"; the Store's What's new 1,329 characters (bullets are not in it) | the test executables, `dotnet test --solution`, `mutate_length.py`, `perf/matcher_before.cs` and `matcher_after.cs`, `doc_gaps.py`, `whatsnew.ps1` (session 8eba37ed's scratchpad, `fz/`) | ✅ |
+| **Text font, live** (2026-12-05, §2.79; the owner: "i want font pickable in settings … also register to win message about font update/sync"). A claude-desktops Windows 11 desktop on the worker (`bc-fonts`, 1920×1080; deleted afterwards with its persist folder, the gateway and another session's desktop checked up), packages of a private worktree of `release/0.2.14` at `7241628` plus the change installed with their own `install.ps1 -Package`, BC-TEST copies through `bclip`, Settings read and driven through UI Automation (`fontui.ps1`), fonts installed and removed with `AddFontResource`/`RemoveFontResource` and the `WM_FONTCHANGE` broadcast (`fontfile.ps1`). **First round** (`0.2.14-qa.fonts1`): "Fonts: 81 font families installed (read at the start)." and Cascadia Mono drawn (Windows Terminal's shared font, §2.79); the list found the symbol fonts, "Courier New (monospace)" and Georgia; Segoe UI (original) picked; *Font per place* with six lists at *Same as the text font*; each place picked in turn (Georgia, Courier New, Lucida Console, Comic Sans MS, Consolas, Cascadia Code), one log line each naming the six fonts; the peek measured "Comic Sans MS advances 0.6059 em". Fira Code installed while the app ran: listed within a second ("found: Fira Code (monospace)"), picked, the log said it was drawn, **and the cards fell back to Segoe UI**: WinUI's font collection is read once per process (§2.79). Removed: "Fira Code (missing)", the log's "is not installed" lines for the text font and for Peek; installed again: picked again by name. Settings' search: "monospace" and "typeface" found the card, "Wingdings" nothing. **The fix** (`fonts2`, then `fonts3` with the log fix below): Fira Code installed while the app ran: "Fira Code (after restart)", no *Restart now* until picked; picked: the box "Fira Code — after restart" in the interface font, *Restart now* under the list, the cards still Cascadia Mono ("=>" and "++" as plain characters in a crop), "The text font Fira Code was installed after BetterClipboard started: copied text is drawn in Cascadia Mono until BetterClipboard restarts."; *Restart now*: a new process, Settings open, "Copied text is drawn in every place in Fira Code.", "Fira Code advances 0.6154 em", the list "Fira Code (monospace)" without a button, and the cards in Fira Code (the "=>" ligature; the wider advance wrapped "++count; }" onto a third line). Removed while running: "Fira Code (missing)", Cascadia Mono drawn; installed again in the same process: "after restart" and *Restart now* again. **Found:** after that reinstall `fonts2` logged no reason (the last word stayed "not installed"); `fonts3` logs a reason that changed: "… was installed after BetterClipboard started …". Settings closed with the font pending: the silent restart (§2.46) drew Fira Code in the new process. `fonts3`'s log: 0 WRN/ERR | claude-desktops (`run_command`, `press_keys`, screenshots, `scroll`); guest scripts `fontui.ps1` (state, expand, pick, items, find, search, restart-button, restart), `fontfile.ps1`, `prep2.ps1`, `prep3.ps1`, `close-settings.ps1` (session 7deffe32's scratchpad, `qa-fonts/guest/`) | ✅ Not run: fonts installed for one user only, Narrator, a right-to-left interface's lists, a real GPU, the owner's PC |
+| Text font, tests (2026-12-05, §2.79): Core `TextFontsTests` 53 cases and Windows `InstalledFontsTests` 5. Mutations (`mutate_fonts2.py`): 22 of 22 caught — the drawable rule (a later read adding fonts, a font removed and installed again counting again, a name with blanks around it not found), the "after restart" mark (never set, set on a missing font, the proposed rows ignoring the drawing check), the default ignoring the drawing check, the resolution order (a place's missing font falling to the default, a text font Windows lacks used anyway), name cleaning (a comma kept), the settings' lenient reading (a place read by number, a place written twice keeping the last), each view's fonts (a document's text or As copied in the code font), the log's letter case, the lists' rows (the original listed twice, the default row keeping a name, a place keeping nothing at the default row, an installed kept font given a row of its own), the broadcast (every message raised at once, every message a font change) and the read's order; the sources written back byte for byte and rebuilt. The whole suite in the worktree: 3,749 = 3,738 passed + 9 opt-in skipped + 2 failed, `PromptArchiveTests.PauseAndOffOn` and `Codex_ArchivesTheUsersThreadsOnly` ("The prompt reader did not get there in time", §6's load-dependent class), 2 of 2 alone; each project alone: Core 3,033 and Windows 716, 0 failed. The packages built with only the known CS0108; the documentation checker 0 gaps in the 32 changed or new files; no invisible or private-use character; `catalog.py check` 0 missing and 0 to review. The 0.2.14 notes' font paragraph: `release_notes.py check` "zh-Hans: translated from these notes", the Store's What's new 1,329 (en-us) and 674 (zh-hans) of 1,500 | the test executables, `dotnet test --solution`, `mutate_fonts.py`, `mutate_fonts2.py`, `doc_gaps.py`, `whatsnew.ps1` (session 7deffe32's scratchpad) | ✅ |
+| **What FUZZ ↑ changes, on the owner's history** (2026-12-05, §2.78; the owner: "use my betterclipboard to analyze and figure if the fuzz with arrow actually matches differently"). `tools/probes/probe_fuzz_blend.cs` on this PC: a read-only snapshot of the owner's store taken with SQLite's backup API while their app ran (214.6 s), under a new random key, passing `quick_check`: 4,428 entries (none pinned, the oldest last used 2024-12-20) and 24,793 archived prompt sends; ranked at 2026-12-05 12:58:26Z with their "Show pinned items first" (on). 268 searches: 31 terms of the probe's own over the history, the same over the Claude Code and the Codex archives, and 175 words taken from the history (60 as they are, 55 with two letters swapped, 60 with a letter dropped; seed 7; never printed). **Same rows in 268 of 268.** Identical order in 7/31 (history), 3/31 (Claude), 10/31 (Codex) and 28/60, 37/55, 28/60 (the words); the same first 10 rows in 13/31, 18/31, 20/31 and 33/60, 45/55, 34/60. Swapped pairs (pin / across parts / within a part): history 23,856 (0 / 17,232 / 6,624), Claude 395,196 (0 / 260,060 / 135,136), Codex 29,461 (0 / 4,272 / 25,189), the words 10,068, 1,480 and 8,602. Every list in its ranking key's order. The snapshot deleted afterwards ("Snapshot deleted: True"); only the probe's own terms, counts and ranks printed; a bad `--derived` or `--seed` ends with exit code 2 before anything is read. | `probe_fuzz_blend.cs`, a scratch tally of its log (session 8eba37ed's scratchpad) | ✅ |
+| **The FUZZ label centered** (2026-12-05, §2.78; the owner: "FUZZ button should be centered horizontally, arrow exactly the same place"). A claude-desktops Windows 11 desktop on the worker (`bc-center`, 1600×900; deleted afterwards with its persist folder), Cascadia Mono installed in it (the owner's code font; the golden image draws Consolas instead), two isolated instances: the owner's dev build `0.2.14-dev.86.g25f1bf8` and a package of the change (`0.2.14-qa.center1`), each panel opened with FUZZ in its ↑ state and the toggle (UI Automation's `FuzzyToggle`) copied from the screen with a 6-px margin, the pointer away. Measured from the pixels, the outline left out (scratch `measure2.py`: each column's strongest ink across the label's rows, edges to a fraction of a pixel): **100 %** (toggle 32×24 px): ink x 3–27 → 4–28, clear pixels left/right 2/4 → 3/3; **125 %** (40×30 px): ink 2.23–32.55 → 5.23–35.55, clear 1.23/6.45 → 4.23/3.45. At both scales the label's rows the same (7–14, 9–18), one clear row above the ↑, and every pixel below the label in the right half (the ↑, the outline's corner) identical old against new. Enlarged pictures looked at. | claude-desktops (`run_command`); guest scripts `setup.ps1`, `grab.ps1`, `scale.ps1` (the display scale through Settings' UI Automation); scratch `measure2.py` (session 8eba37ed's scratchpad, `fz/`) | ✅ Not run: 150 %, the dark theme (the geometry is the same) |
+| **FUZZ, live** (2026-12-04, §2.78; issue #11, the owner's "best matches first and on second click, … have fuzz with a uparrow at bottop-right corner of FUZZ"). A claude-desktops Windows 11 desktop on the worker (`bc-fuzz`, 1600×900; deleted afterwards with its persist folder, the worker's gateway checked up), packages of a private worktree of `release/0.2.14` at `3fbef0b` plus the change (`0.2.14-dev.fuzz1`, then `fuzz2` with the fixes below, installed over it with its own `install.ps1 -Package`), BC-TEST data only: eleven copies through `bclip put` (one with the guest's clock 90 days back), a Claude Code history and a PSReadLine history; Notepad in front and the panel leaving the keyboard with it; the state read through UI Automation after each step. **The toggle:** right of `.*`, 32 DIPs, off at the first start; Alt+F walked off → on (item status "Best matches first") → indeterminate ("Match and recency as one order") → off, and a click did the same while Notepad kept the keyboard; Aa disabled while FUZZ was on. **What it found:** "grusse munchen" nothing with FUZZ off, "Grüße aus München" with it; "kathryn" → "Catherine Zeta", "gubi" → "GetUserById(42)", "clpbrd" → "open my clipboard manager", "color" → "the colour of the sky", "cafe" → "café menu"; "akuo" → "שלום עולם" and "ghbdtn" → "привет мир" through the desktop's Hebrew and Russian layouts. **The orders:** "invoice" listed the 90-day-old "invoice for March" before the new "invoce draft", and with the ↑ the typo first. **The exclusion:** `.*` on turned FUZZ off and FUZZ on turned `.*` off, saved at once (`SearchFuzzy: true`). **Tabs:** Pwsh found `Get-ChildItem C:\BC-TEST\Grüße` by "grusse"; Claude found the Munich prompt ("1 matching of 3 prompts") and, by "invoice", the prompt with "invoce". Enter on a FUZZ search pasted "BC-TEST Grüße aus München" into Notepad. **Kept:** the next Win+V came back with FUZZ on and an empty search, and the update to `fuzz2` kept it. **Tooltips:** all three states' (the agent's own pointer moves; injected moves showed none, and a disabled Aa shows none by WinUI's rule). **Hebrew:** the toggles' names and the item status in Hebrew, and "zzqxw" gave "שום דבר בהיסטוריה שלך לא מכיל "zzqxw" (חיפוש מקורב).". **Found and fixed:** the ↑'s tip touching the last Z (enlarged screenshots; a clear gap with `fuzz2`), the off tooltip's missing full stop, and the placeholders' room (the box 360 wide at the default 400: Everything's 238-px and Claude Code's 262-px placeholders are cut). The app's log over the session: 84 lines, 0 WRN/ERR. | claude-desktops MCP tools (`press_keys`, `type_text`, `click`, `move_mouse`, screenshots, `run_command`); guest scripts `setup.ps1`, `seed.ps1`, `state.ps1`, `rows.ps1` (session 8eba37ed's scratchpad, gone with the desktop) | ✅ Not run: Narrator, an input method that composes text, a real GPU, the owner's PC |
+| FUZZ, tests and timing (2026-12-04, §2.78): Core 100 new cases (`FuzzyMatcherTests` 69, `SearchRankingTests` 5, `FuzzyStoreTests` 10, `FuzzyMergeTests` 10, `WrongLayoutTests` 6) and Windows `KeyboardLayoutsTests` 2, against the PC's real layouts. Twelve mutations each caught (`mutate_fuzz.py`: the history's and the archive's order ignoring the quality, the memo ignoring the stamp, titles not searched, the merge keying entries without their quality, dropping a twin, or keying untimed items at the ranking moment, the search itself kept as a layout reading, an untyped key dropping its character, Shift never pressed, typos from four letters, close spellings counted as typed); the sources written back byte for byte and touched. The whole suite on `c3c73ab` (Peek on hover) plus the change: 3,691 = 3,682 passed + 9 opt-in skipped, 0 failed (Core 2,980, Windows 711); a `--no-incremental` build with only the known CS0108; the documentation checker 0 gaps in the 31 changed code files; `catalog.py check` 0 missing and 0 to review in every language. Timing: §2.78's *Cost*; the cold archive page's ~0.6–0.9 s is reading the texts (a classic whole-word scan costs the same, the matcher alone 47–137 ms), and the memo asked first (`bc_known`) took its warm pages from ~630 ms to 11–37 ms. The 0.2.14 notes' new paragraph: `release_notes.py check` "zh-Hans: translated from these notes", the Store's "What's new" 1,177 of 1,500 characters. | the test executables, `dotnet test --solution`, `mutate_fuzz.py`, `perf/fuzz_perf.cs`, `perf/matcher_perf.cs`, `doc_gaps.py`, `whatsnew.ps1` (session 8eba37ed's scratchpad, `fz/`) | ✅ |
+| **Peek on hover, live** (2026-12-04, §2.77; the owner: "Have the hover automatically show only when user hovers/points on the image, not when user hovers on the entire panel row / add ability to disable auto-preview, have for images, for text and suggest others"). A claude-desktops Windows 11 desktop on the worker (`bc-peek`, 1600×900; deleted afterwards with its persist folder, the worker's gateway checked up), packages of a private worktree of `release/0.2.14` installed with their own `install.ps1 -Package`: `0.2.14-qa.peek1`, two diagnostic builds with temporary log lines (`qa.diag`, `qa.diag2`, never committed) and the clean `qa.peek3`; BC-TEST texts through `bclip` and two BC-TEST pictures (300 × 900 magenta, 1600 × 200 cyan) written into the Screenshots folder; real mouse glides (SendInput), Shift by `keybd_event`, a peek seen as one of the app's popup windows at least 800 px wide (tooltips are narrower), the drawn pictures found by their color. **The picture's area** (defaults): no peek over the gray beside the tall picture, above or below the wide one, or over the picture's eye; over the picture after 430–475 ms; the long text and its eye peeked as before. **Settings:** the card after *Lines per card*, found by Settings' search; *Pictures* off: no picture peek while the text still peeked; both off: the slider and the Shift box disabled; the delay set to 1 s: saved once the slider rested, peeks after 1,006–1,010 ms; each change logged ("Peek on hover: …"), also at the start after the silent restart while not the defaults, nothing at the defaults. **Only when Shift is held** (the panel leaving the keyboard with Notepad): no Shift, no peek; Shift held from before the glide: 480 ms; a tap after the rest: 909 ms; Shift released before the rest ended: no peek; over the gray: no peek. With the panel holding the keyboard: Shift opened the peek at 905 ms, a held Shift's repeats kept it open, "a" closed it and went into the search; with Shift mode off, Shift closed a peek as before (open at 474 ms, closed at 1,023). **Found:** Shift pressed about 1.2 s into a rest opened nothing, and the text peek once took 716 ms: a stray pointer move WinUI did not mark as generated, with the cursor unmoved (§2.77); fixed, and `qa.diag2` logged the move left alone. **The clean build of the commit** (`qa.peek3`): pictures 464–475 ms, the long text 496 ms, no peek over the gray (2 spots); Shift mode: no Shift, no peek; Shift at 1.2, 1.5 and 2.0 s into a rest: peeks 33–64 ms after it went down; Shift held from before, over the long text: 494 ms; the log 42 lines, 0 WRN/ERR. **Russian:** the card's title, description, check boxes (Изображения, Длинные тексты, Только при удержании Shift), the slider's "Через 0.45 с" and Settings' "Найден 1 параметр" whole on screen. | claude-desktops MCP tools; guest script `qa.ps1` (install, seed, cards, color, rest, restshift, shiftrepeat, uia, settings, log) and `diag_patch.py` (session 724ca866's scratchpad) | ✅ Not run: Narrator, a real GPU, several monitors, the owner's PC |
+| Peek on hover, tests (2026-12-04, §2.77): Core `HoverPeekTests` 55 (the defaults, also for a settings file from before; the four settings' round trip under their names, and five hand-edited delays landing on the slider without the file set aside; the delay kept on a step for 16 values from `int.MinValue` to `int.MaxValue`, and for every millisecond from -500 to 3,000: in range, on a step, idempotent, never shorter for a longer delay, within half a step; the end of a rest for all eight cases and against the rule written another way; the wait for Shift, 9 cases, opening on Shift and giving up at 30 s; the poll quicker than a tap; only a real move restarting a rest under way, all eight cases; the delay's words in English, in every language at every step, and in the user's number format (a comma in German); the log's words English in Russian). Sixteen mutations each caught (`mutate_hoverpeek.py`: a peek switched off still opening; Shift held at the rest's end ignored; Shift asked for when off; a wait never opening on Shift; the wait outlasting 30 s by a tick; a tie to the even step; the delay not clamped; the delay rounded down; the number not in the user's format; `Normalize` leaving the delay alone; pictures off by default; another default delay; a still cursor, a replay, or every event restarting a rest; a replay or a still cursor never starting one); the sources restored and rebuilt, 55 of 55. The whole suite in a private worktree of `3fbef0b` plus the change: 3,589 = 3,580 passed + 9 opt-in skipped, 0 failed (Core 2,880, Windows 709); a `--no-incremental` build with 0 documentation warnings and nothing new beyond CS0108; the documentation checker 0 gaps and no raw invisible character in the 17 changed files; `catalog.py check` 0 missing and 0 to review in every language | the test executables, `dotnet test --solution`, `mutate_hoverpeek.py`, `doc_gaps.py` (session 724ca866's scratchpad) | ✅ |
+| **The search waits for a pause, live** (2026-12-04, §2.76; the owner: "The search bar should not search instantly, instead wait 0.4s with no input to activate. each input resetting the 0.4s postpone", then "Panel and Settings"). A claude-desktops Windows 11 desktop on the worker (`bc-search`, 1600×900; deleted afterwards with its persist folder; the worker's gateway crashed once on Caddy's reload panic and was started again), BC-TEST items through `bclip`, Notepad as the app, keys sent with a person's timing (SendInput), the panel's list and Settings' match count read through UI Automation. **Before** (the released 0.2.13): "apr" typed with keys at 42/159/318 ms changed the list while typing, at 305 ms (after "ap") and at 456–463 ms; "kiwi", Down, Enter pasted the first match. **The panel** (`0.2.14-qa.search1`): keys at 39/160/303, one change at 746 ms; keys 500 ms apart, a reload 0.42–0.45 s after each; with the box focused, one change at 749–755 ms; "kiwi", Down 80–100 ms later and Enter pasted the second match 3 of 3; Enter right after typing pasted the match 2 of 2; Esc brought the whole list back in 44 ms and the × in 84 ms. **Settings, two faults found and fixed:** with `search1` a late text change after the window closed threw `ObjectDisposedException` in `DispatcherQueueTimer.Stop()` ("Unhandled UI exception"); with that fixed (`search2`, 4 sessions, 0 WRN/ERR) the page followed 159–160 ms after the last key in 2 runs of 3, because the AutoSuggestBox raises `TextChanged` from a 150 ms timer of its own (WinUI's source read). **The final build** (`search3`, the text property's callback): keys 150 ms apart (3 runs), 100 ms and 250 ms apart: one change each time, 447–466 ms after the last key, nothing while typing; Esc cleared the page in 13–15 ms (262–272 ms before, waiting for the box's late event) and the × in 32–108 ms; 5 Settings sessions with their silent restarts, 0 WRN/ERR. The panel again: keys at 39/127/255, the list at 694 ms; "kiwi", Down, Enter pasted the second match | claude-desktops MCP tools; guest script `qa.ps1` (`seed`, `timeline`, `classic`, `downenter`, `enter`, `esc`, `xbutton`, `settings`; session 23415d2c's scratchpad, `qa-search/`); microsoft-ui-xaml's `AutoSuggestBox_Partial.cpp` (`winui-src/`) | ✅ Not run: Narrator, an input method that composes text, the owner's PC |
+| The search's wait, tests (2026-12-04, §2.76): Core `SearchDelayTests` 28. Eleven mutations each caught (`mutate_search_delay.py`: the wait not cut short; a finished load awaited; a load of another text awaited; pending ignoring the wait; texts compared ignoring case; the delay at 120 ms again; another text joining a batch; moves replayed for any text; a drop clearing any batch; a clear restarting the numbering; taking leaving the moves waiting); the sources written back byte for byte and touched, 28 of 28. The whole suite in a private worktree of `230da64` plus the change: 3,534 = 3,525 passed + 9 opt-in skipped, 0 failed (Core 2,825, Windows 709); the App builds with only the known CS0108; the documentation checker 0 gaps and no invisible or private-use character in the 13 changed code files; the Store's "What's new" 932 characters in English and 528 in Chinese | the test executables, `dotnet test --solution`, `mutate_search_delay.py`, `doc_gaps_wt.py`, `whatsnew.ps1` (session 23415d2c's scratchpad) | ✅ |
+| **0.2.14 prepared as draft release PR #15** (2026-12-02; the owner: "Push", then, asked what the push should hold, "Create a release PR instead but as a draft"; §3.1). **The branch** `release/0.2.14`: GitHub's `main` (`3460a0c`) in a worktree, the 13 commits local `main` gained after it took v0.2.13 cherry-picked in order without a conflict (`d8ae726` … `f58498f`), "Version 0.2.14" (`0f94b1d`) with the notes draft in its message, the Chinese notes (`e13f252`). `git diff a9205d7 release/0.2.14` names exactly the cloud backup's design (its docs page, its two probes, CLAUDE.md §2.68), which stays on local `main` (issue #13); `src` and `tests` equal `a9205d7`'s, where the whole suite ran (3,506 = 3,497 passed + 9 opt-in skipped, 0 failed). **The notes:** 0.2.12's shape: five lead-ins (edit a card, titles, Always open in All, the caret in the search, the Store edition's rating question), **Fixed** with the stray tab change and the first click, 0.2.13's table and signing note with the version changed. A scratch checker (widths, spans, the table, other versions) found nothing and named three planted faults; GitHub's renderer: 4 lists, 10 items, the table of 7 rows, the code block, 8 links, no Markdown left as text; the Store's What's new 754 of 1,500 characters. `release_notes.py check`: the Chinese translated from these notes (2,701 characters); `compose` like the release job: the body 7,188 of GitHub's 125,000, its Chinese hidden under the ENG / 简体中文 line, the Store's Chinese What's new 334 characters. **On GitHub:** the range scanned first (no secret-like lines; the binaries are the Store listing's captures and frames of the demo data); pushed; #15 opened as a draft, its description the notes (read back equal), mergeable. CI 46837554485 green in 11 minutes: 3,506 tests (3,501 passed, 5 skipped, 0 failed); the first GitHub run of `package.ps1`'s stages (§3.3): Publish, SigningRequest (6 files at `0.0.0-ci+<the pull request's merge commit>`), Archive (zip 88.0 MB, .7z 53.5 MB); the installer's update mode; `irm \| iex` in 5.1 and 7.6.10; Chocolatey 32 checks, 0 failed; the Store script 70 checks; the composer 92 checks; the listing kit. Not ready for review, merged, tagged or released: on the owner's word | `git cherry-pick`, `check_notes.py` and `whatsnew.ps1` (session ae2a99d5's scratchpad), `release_notes.py`, `gh api markdown`, `gh pr create --draft`, `gh run watch` | ✅ prepared; CI green |
+| **The rating banner, live** (2026-12-02, §2.75; the owner's "A · Ask once" with their three buttons, approved in the Store page review). A worker claude-desktops Windows 11 desktop (`bc-frames`, 3840 × 2160 at 300 %; the Store app 22401, its purchase app 22312, no Microsoft account; deleted afterwards with its persist folder), Store packages of the working tree test-signed for the Store's publisher (`Nucs.BetterClipboard` 1.2.14.0), the owner's demo data; the banner made due by writing its three settings while the app was stopped. **Shown** at the first summon, between the header and the search box, the list below the pins. **Windows' dialog:** a window watch showed Explorer's `ProxyModalWindow` owned by the panel and the dialog's `ApplicationFrameWindow` (topmost, owned by nothing) over it. The first build put the panel away before the call: "canceled" in 1–3 s with nothing on screen; the second concealed the panel when the frame took the keyboard: the dialog closed 0.2 s after it appeared, "aborted"; with deactivations ignored while it shows, the frame still closed itself after about 0.3 s, `CanceledByUser` with `{"status":"aborted"}` in 1.0–2.7 s, and the Store's own log named a purchase-app error. **The fallback** (the final build): "did not show (CanceledByUser (aborted), after 1.5 s); opening the app's review page …", the panel gone, the Store app on BetterClipboard's page with its own Microsoft sign-in (closed, never signed in). ***Another time*** and ***Nah, let's not***: the list stayed (the newest copy at the list's top, 2.762 %); *Another time* set the count back, *Nah* settled it. **The first-click jump** (§2.66): with the list at `TabIndex="1"`, a click on the title in a fresh session took the list from 2.762 % to 0 % ("a ListViewItem did not take it (Programmatic)"); with the search box at `TabIndex="0"`, the same click, and each of the banner's buttons as a session's first click, left it in place. **The count at exit:** 5 written, three pastes, still 5 on disk while running, 8 after an exit. **Pinned:** the 100th paste made the banner due ("… it shows at the top of the panel from its next summon") while the pinned panel stayed on screen without it; it showed at the next summon. **360 DIPs:** the question and the three buttons whole in English, Russian and Hebrew (screenshots). The app's log: 0 WRN/ERR that day. On the way, the worker's gateway crashed when another session created a desktop (Caddy's reload panic) and was started again | claude-desktops MCP tools (`press_keys`, `click`, region screenshots, `run_command`, `list_windows`, `window`); guest scripts `rating.ps1` (state, settings, UI Automation of the banner and the list), `watch.ps1` (the windows every 100 ms), `shotwatch.ps1`, `install2.ps1` (session ae2a99d5's scratchpad, `rating/`) | ✅ Not seen: Windows' real dialog (no Microsoft account in a test desktop) |
+| The rating banner, tests (2026-12-02, §2.75): Core `RatingPromptTests` 68, Windows `StoreDialogStatusTests` 1. Mutations (`mutate.py`: each built, `RatingPromptTests` run, the file written back and touched): 26 of 26 caught — 11 of the counting rule (the count reached only past 100, a settled question still due or still counting, no two weeks, a start far ahead believed, *Another time* keeping the count or restarting the wait, a count that went back or a tenth paste not written, no cap, the file's count not mended) and 15 of the dialog rule and Windows' answer (every cancel or no cancel shown, a cancel's extended error, error text or time ignored, the 5 s themselves not counted, success not counted, other answers counted, null error text accepted, control characters kept, no cut at 100 characters, not trimmed, a JSON that is no object or a field that is no string read, malformed JSON throwing); restored, 68 of 68. The whole suite: 3,506 = 3,497 passed + 9 opt-in skipped, 0 failed (Core 2,797, Windows 709); no documentation warning; the documentation hook's checker 0 gaps in the ten changed code files (a planted undocumented method found); no invisible or private-use character in the change; `catalog.py check` 0 missing and 0 to review in every language | the test executables, `dotnet test --solution`, `mutate.py`, `doc_gaps.py` (session ae2a99d5's scratchpad, `rating/`) | ✅ |
+| **The Store listing's headline frames drawn** (2026-12-02, §3.5; the owner's "C · Headline frames" from the approved rewrite). **Captures** in a worker claude-desktops desktop (3840 × 2160, dark theme; deleted afterwards): 0.2.13's own Store package test-signed for the Store's publisher, the demo data by `seed-demo.cs`, the panel, Settings and the welcome at 200 %, the text and image viewers at 300 %; eight scenes, each window cut with `store-frames.py cut` into `packaging/msix/Listing/Captures` (838 × 1265 for the panel, 3456 × 1814 for the text viewer's card, 2389 × 1900 for the image viewer with its file band and zoom chip). **Frames:** `draw` gave eight 2560 × 1440 PNGs of 0.42–0.71 MB, looked at one by one and as a contact sheet: the panels at 100 %, the welcome at 88 %, Settings at 66 %, the viewers at 45–48 %. The first drawing left orphans ("… regular / expressions", "… keystroke / away", "… say / Start"); even wrapping then split "copy the / path" and "back to / Windows"; the final rule (breaks after a comma or before a clause word, a headline drawn smaller rather than on three lines) gave "Zoom in, copy the path, / open the folder" and "Win+V goes back to Windows / when you close it". `check`: current. **Tests:** `test-store-listing.py` 68 of 68 (9 new); a headline changed in the kit without a redraw failed it and `check` (restored byte for byte); `check-store-listing.py` ok ("screenshot frames: 8"). **Gallery:** `gallery.py` from the captures into a scratch folder: the five pictures at 626/692/626 × 945 and 1200 × 630/954, rounded; the committed gallery untouched | `store-frames.py cut/draw/check`, scratch `frames/` (session ae2a99d5): `preview.py`, `show_wraps.py`, `scroll-to.ps1` | ✅ drawn. Not done: the upload (§3.5, Open 9) |
+| **The Store page rewritten and approved into the listing kit** (2026-12-02, §3.5; the owner: "suggest via ask html questions + design review mcps, how to rewrite every part in the page"). **Research:** the live page read in a headless Chrome (its shadow DOM walked); the Store's catalog API (`storeedgefd`, products and search pages, titles, categories and rating counts only): 22 of the 32 clipboard apps found by "clipboard history" and "clipboard manager" in Productivity, and the capability's name in the five languages; Store policy 7.20 read from Microsoft Learn (10.1.1's name rule, 10.1.3, "ratings and review manipulation"); Microsoft's docs source on GitHub: *Developed by* "has a 255 character limit", and *Minimum hardware* means no ratings or reviews from devices without it. **The questions:** round 1 (hook, body, screenshots, ratings; four rendered pages each) and round 2 (four ways to name the apps up front, each measured: names inside the 8 lines before "Read more"). **The review page:** the proposal with every choice applied, its controls exercised in a headless Chrome (no script error, every picture loaded, each control's effect read back), then one ReviewDesign session the owner finished with *Approve*. **The kit:** `check-store-listing.py` ok in all five languages (English: short 134, description 2,404, 13 features, longest 86, 7 terms in 13 words; Russian description 2,944, features up to 110; copyright 53; developed by 10); `test-store-listing.py` 59 of 59 (55 at HEAD); with the new `--check` comparison removed, its test fails; the kit holds no invisible mark | scratch `store/` (session ae2a99d5): `categories.py`, `build_body2.py`, `build_review.py`, `check_review.py`, `labels.py`; the test scripts; a HEAD worktree for the count | ✅ in the kit. Not done: the import, the Properties page, the frames, the rating banner (§3.5, Open 8–10) |
+| **SignPath applied for, and the release wired to sign** (2026-12-01, §3.3; the owner: "I want to continue to get a signpath signing. do we even need it in your opinion?", then "SignPath, apply now" and "You do it all"). **Where we stopped:** session 79bc5201 (2026-10-02, read with `am_inspect.py turns`) had prepared and pushed everything (`543d2fd`) and left the application unsent for want of reputation. **Do we need it:** Microsoft Learn (*Code signing options*, updated 2026-11-10; *SmartScreen reputation*; the Artifact Signing quickstart, updated 2026-11-20) and the Smart App Control FAQ, read that day: the Store re-signs only the MSIX it publishes; Artifact Signing takes individuals in the US and Canada only; Smart App Control blocks an unsigned app the cloud cannot vouch for, with no way past it. **The form:** in the owner's Chrome, a tab of its own (closed afterwards); the live form had changed since `OSSRequestForm-v4.xlsx` (no Handle, Type or License; Category, Maintainer Type, Discovery Channel and three checkboxes new). Values set by `fill` were wiped by the next re-render; typed with real keystrokes they held, and all were read back (no U+FFFD, typographic apostrophes intact) before *Submit*: "Form submitted … we'll be in touch soon." **`package.ps1`'s stages**, in this repository's `artifacts` (git-ignored) with a version of their own, x64: five option combinations that cannot work refused in about a second; the build's six files report `0.0.0-sigtest+<HEAD>` (7c9f054); a wrong `-ProductVersion` refused with nothing collected; the request holds exactly the six files, byte for byte the published ones; a stand-in for SignPath (the request copied and signed with a self-signed certificate made in memory, `CN=BC-TEST code signing scratch`, never in a store): an answer lacking `bclip.exe` refused with the publish folder unchanged; `-Stage Archive -SignedDirectory -RequireSignature` replaced the six, warned six times about the untrusted root, and wrote the zip and `.7z`; the zip held all 476 published files with the six signed (`Get-AuthenticodeSignature` on the unzipped copies) and `SHA256SUMS.txt` matched it; a relative `-SignedDirectory` resolved from the repository root; an unsigned file stopped the archive ("Windows finds no signature in it"), a byte flipped inside a signed `bclip.dll` too ("its bytes changed after it was signed": HashMismatch), and a byte appended after the signature reads NotSigned to Windows; the default `-Stage All -SkipArchives` built as before (64 s, only the known CS0108); Windows PowerShell 5.1 parses the script and gives the same refusals; the script stays ASCII-only. **The workflows:** actionlint 1.7.12 clean on `release.yml` and `ci.yml`; the settings step's script run in pwsh with none, two and all four values (unsigned with a notice; stops naming the two missing; `0.2.14+<sha>`, and `0.2.14+build.5.<sha>` for build metadata); a structural check of the step order and conditions; the SignPath action's inputs read from its `action.yml` at v3 (`a2c5b60`, 2026-11-20) | scratch `test_signing_stages.ps1`, `sign_publish_folder.ps1`, `check_release_yml.py`, actionlint (session b7c6979b's scratchpad); chrome-devtools | ✅ applied and wired. Not run: the signing steps on GitHub (they need the Foundation's settings), Smart App Control (§6) |
+| **The title dialog 30% wider** (2026-11-30, §2.73; the owner: "The title edit panel needs 30% more width"). Read first in WinUI 2.3.9's `generic.xaml`: a stock flyout's `FlyoutThemeMaxWidth` is 456 DIPs, its padding (`FlyoutContentPadding` 16,15,16,17) and border included, and past it `DefaultFlyoutPresenterStyle` scrolls the content sideways, so 452 DIPs of content needed a presenter style of its own (`TitleFlyoutPresenterStyle`). A claude-desktops Windows 11 desktop on the worker (`bc-width`, 1600×900 at 100 %; deleted afterwards with its persist folder, the worker's gateway checked up), a package of the change (`0.2.14-qa.width1`) installed with its own `install.ps1 -Package`, BC-TEST copies through `bclip`, the dialog read through UI Automation (`measure.ps1`: its controls' rectangles). Ctrl+T on a card: the *Title* heading and the title box 452 DIPs wide (162..614), *Cancel* and *Save* at the column's right edge, the first place 192 and the check box 223 wide; no sideways scroll bar (screenshot); with no room below the card the dialog opened above it. The panel dragged to the screen's right edge: the dialog stayed whole on screen (its content 1131..1583, its border at 1600). 39 characters typed and Enter: "Card 5 titled (Start)."; Ctrl+T again: *Remove title*, *Cancel* and *Save* on one row, and the preview's whole row (the title, "bclip", "2 min ago"). The app's log: 32 lines, 0 WRN/ERR. The package build: only the known CS0108; the documentation checker: 0 gaps and no raw invisible character in the three changed files | claude-desktops through the fleet's own client (the MCP tools had disconnected), guest scripts `setup.ps1`, `seed.ps1`, `measure.ps1` (session aa06773a's scratchpad, `qa-width/`) | ✅ Not run: high contrast (a 2-DIP border: 488 DIPs, still under the style's 520), a monitor at another scale |
+| **Ctrl+A and the search box's caret, live at 100 %** (2026-11-27, §2.74; the owner: "If user presses Ctrl+A, and there is text in the search box in the panel, then it should capture the Ctrl+A event and select the text. If there is no text, then it goes through and bypasses. … there is no cursor blinking in the text box."). A claude-desktops Windows 11 desktop on the worker (`bc-caret`, Tiny11 25H2, 1920×1080, the light theme; deleted afterwards with its persist folder, the worker's gateway checked up), packages of the working tree (`0.2.14-qa.caret1` to `caret8`) installed over each other with `install.ps1 -Package`, BC-TEST copies through `bclip`, Notepad in front and the panel leaving the keyboard with it. **Ctrl+A:** with "bcd" in the search, the whole search selected and drawn, no caret over it; "t" typed then replaced it; Ctrl+A then Backspace emptied it, the caret back at the start; with an empty search, Ctrl+A selected Notepad's line while the panel stayed open with its caret; Ctrl+A then Ctrl+F kept the selection, and "x" replaced it. **The caret:** on for 1 s after a key, then 530 ms on and 530 ms off (the desktop's blink time), from screen samples every few milliseconds; hidden while a card's menu, a tab's menu and the update dialog showed, blinking again after Esc; after a click on a tab, the drawn caret alone; after a paste none (the panel closed), and Win+V brought it back; after a click on the pin, WinUI's own caret alone (by design). **Where:** against WinUI's own caret (Ctrl+F on the same text) for "abc", Hebrew, a space or a "!" after Hebrew, "abc שלום", "שלום abc", "abc שלום 12" and "abc ١٢שלום", with an English and a Hebrew keyboard, and the empty box: the same pixel column each time (the right end after the Hebrew run and after the Arabic digits to the pixel; the empty box 19 rows, as WinUI's). A switch of the layout of the app in front (English to Hebrew and back) moved the caret and its flag within 1.6 s while the panel showed. **The hooks for real** (`BETTERCLIPBOARD_HOOK_TESTS=1`, `FocuslessPanelInputTests` and `SystemCaretTests` published into the desktop): 103 of 103. The app's log: 0 WRN/ERR. Found and fixed on the way: WinUI's black caret beside the drawn one once a menu or the update dialog, opened by a click, gave the box back its focus (the island's focus, §2.74) | claude-desktops MCP tools (`press_keys`, `type_text`, `click`, region screenshots, `run_command`); guest scripts `blink.ps1`, `caretsample.ps1`, `layout.ps1`, `setlayout.ps1` (`WM_INPUTLANGCHANGEREQUEST`) | ✅ Not run: the dark theme, a thicker text cursor, blinking switched off, Arabic and Persian keyboards, an input method, Narrator, a real GPU, the owner's PC |
+| **The search box's caret against WinUI's, pixel for pixel at 125 % and 100 %** (2026-11-28, §2.74; the owner's PC has a monitor at 125 %). The same desktop set to 125 % through the Settings app (UI Automation), packages `0.2.14-qa.caret9` to `caret12`; for each text, Win+V over Notepad and the text typed (the drawn caret, measured 6.5 s later, steady), then Ctrl+F (WinUI's own), each screen column's darkest value and dark rows read after `SetProcessDPIAware`. **First build at 125 %:** the drawn caret 1.3 pixels left of WinUI's and a row short (`GetRectFromCharacterIndex`'s round trip, §2.74). **`caret10`:** a retrace of the top too picked the DIP below as often as not (a row low); the top is the answer's since. **`caret11`:** 13 of 15 texts (12 of Latin letters, digits and spaces, and "שלום abc") on WinUI's pixel columns exactly; the empty box on its column and rows (24 rows); the two whose bar stands left of a Hebrew letter ("שלום", "abc שלום") a quarter pixel left (the bar's pixel width, where RichEdit steps back its caret width in DIPs). **`caret12`:** all 8 texts of the second set ("abc", Hebrew, "abc שלום", "שלום!", "שלום 12", "abc ١٢שלום", "שלום abc", "Wא") on WinUI's two columns (drawn 77 to 138 where WinUI's inverted pair reads 0), the same rows. **The same 8 texts at 100 %:** the same column each, rows 277–295 for both carets, read row by row for "abc" and Hebrew; the only other difference the box's bottom line (a 1-pixel line unfocused, WinUI's 2-pixel accent with the box focused) | guest scripts `setscale.ps1`, `cmp.ps1` and `run_cmp.ps1` (SendInput keys and clicks, column reads), `cols.ps1`, `rows.ps1`, `cmprows.ps1`; WinUI's `TextBox.cpp`, `TextBoxBase.cpp`, `TextBoxView.cpp`, `TextServicesHost.cpp` read for the round trip | ✅ Not run: scales other than 100 % and 125 % |
+| Ctrl+A and the search box's caret, tests (2026-11-28, §2.74): Core `SearchCaretTests` 175; Windows `SystemCaretTests` 19 and `FocuslessPanelInputTests` 16 new. A mutation check (`mutate_caret.py`: each mutation built, its class run, the file put back and touched): 19 mutations each caught, 0 survived — the blink's 0, "None", whole blinks; marks, the right-to-left blocks' weak and neutral characters, the zero-width no-break space; numbers, letters against either keyboard and neutrals at the end; the flag's pixels and its place at the start; terminators after digits; a trailing accent; Arabic digits at an end; text inside an isolate; a key that types nothing; Ctrl+A with an empty search and Ctrl+Shift+A. One more was equivalent and left out, with the reason in the script (a text element never starts with a mark that a letter follows). The whole suite with the change in the shared tree: 3,437 = 3,428 passed + 9 opt-in skipped, 0 failed (Core 2,729, Windows 708); the documentation checker 0 gaps in the 14 changed code files, no raw invisible or private-use character in their added lines | the test executables, `dotnet test --solution`, `mutate_caret.py`, `doc_gaps.py` (session 6aba17e5's scratchpad) | ✅ |
+| **Card titles, live** (2026-11-27, §2.73; the owner: "Title will set the title in the card. in the title dialog you can pick either at the end or at the start or a 2nd line … Titles are bold (checkable in config …)"). A claude-desktops Windows 11 desktop on the worker (`bc-title`, 1600×900; deleted afterwards with its persist folder, the worker's gateway checked up), three packages of a private worktree (`0.2.14-qa.title1` to `title3`) installed with `install.ps1 -Package`, BC-TEST data only (five copies through `bclip put`, a BC-TEST PowerShell history), Edge in front and the panel leaving the keyboard with it. **title1:** the panel never drew a card: "Loading the flyout list failed", "Unhandled UI exception", "Preparing the panel ahead of the first summon failed: Unable to cast object of type 'WinRT.IInspectable' to type 'Microsoft.UI.Xaml.Documents.Run'" (the bound runs, §4). **title2** (the runs made in code): the card menu's *Title… Ctrl+T* right above *Edit F2*; the dialog's preview following the box, the places and the check box (the source left out once it was ticked); Enter saved and the search box had the keyboard after; Ctrl+T opened it for the selected card; the rows "9 min ago · **Invoice for ACME**" (end, instead of the source) and "bclip · 9 min ago" over "**Q3 numbers**" (second line); the searches "acme" and "q3 numbers" listed only their titled card; `bclip list --json` carried `"title"`. Settings › Panel › Card titles, found by Settings' search ("titles"): *Bold titles* off drew the titles in regular weight, still darker than the row (an enlarged crop); the place *At the end of the first row* and *New titles show instead …* saved (`BoldCardTitles` false, `CardTitlePlace` "End", `CardTitleHidesSource` true) and an untitled card's dialog started with them; Settings' close restarted the app silently. Found: the dialog was cut to the panel's 560-pixel window and scrolled in it. **title3** (the dialog in a window of its own): it opened below the card, whole past the panel's bottom edge; "Latest one" saved with Enter and found by a search; the dialog came back filled in with *Remove title*, which took the title away; a PowerShell command titled through its card menu was kept ("1 kept") and read "List test files · just now" with the title at the start in place of "PowerShell"; Ctrl+P on a live command left the selection on the remaining live command as the title's save did; the titles kept through an install and two restarts. **Hebrew:** a start title first from the right ("List test files" right of "לפני 1 דק׳"), an end title last, the dialog's Hebrew labels and buttons whole; Esc closed only the dialog. The app's log: the five WRN/ERR lines are title1's crash, none after it | claude-desktops MCP tools (`press_keys`, `type_text`, `click` with the right button, region screenshots, `run_command`); guest scripts `state.ps1`, `seed.ps1` (session aa06773a's scratchpad, `qa-title/`); enlarged crops with Pillow | ✅ after the two faults it found. Not run: an archived prompt and an Everything pick titled, the owner's PC, a real GPU, Narrator |
+| Card titles, tests (2026-11-27, §2.73): `CardTitleTests` 35 cases (21 methods; the §2.1 row). Eight mutations each caught (`mutate_titles.py`: the source kept with *instead*, start and end swapped, titles left out of the index's list of hits, short words never matched through the title, a merge overwriting a card's own title, direction controls kept, a blank title stored, an edited copy not named); the sources restored and touched. The whole suite in the worktree (`de659b7` plus the change): 3,227 = 3,219 passed + 8 opt-in skipped, 0 failed (Core 2,554, Windows 673); a `--no-incremental` build: 0 errors, 0 documentation warnings, no warning in a changed file; the documentation checker over the 33 changed files: 0 gaps and no raw invisible or private-use character; `catalog.py check` 0 missing and 0 to review in every language; the dialog's labels measured within its 340 DIPs in every language (Pillow, Segoe UI at 14 px) | the test executables, `dotnet test --solution`, `mutate_titles.py`, `doc_gaps_base.py`, `measure_title_dialog.py` (session aa06773a's scratchpad) | ✅ |
+| **A tab change nobody asked for is undone** (2026-11-27, §2.72; the owner: "Unpinning while at All causes you to jump to another tab (I think the tab jumps to the clipboard item's tab)", unpinned with *Right-click › Unpin*). **The report, not reproduced:** a claude-desktops Windows 11 desktop on the worker (`bc-unpin`, 1600×900; deleted afterwards with its persist folder), the owner's dev.73 and their panel settings, BC-TEST data; every way of unpinning in §2.72 left the panel in All; a diagnostic build (`0.2.14-diag.1`, never committed) logged every focus move and tab selection around them: no tab took the focus. **The fix,** in a second diagnostic build (`0.2.14-diag.2`: this change plus a test-only hook that calls the strip's inner `ItemsView.Select(n)` on the next history change, the path WinUI takes by itself: no press, no flag set first), installed over it with its own `install.ps1 -Package`: a click on Text reported `flag=False pressed=Text` and was kept (Click); a UI Automation `SelectionItemPattern.Select` on Pinned reported `flag=True` and was kept (Automation, logged "Tab Pinned selected through UI Automation …"); Right twice (focusless) selected Pinned, then Text (Code); the hook's selection of Text after a `bclip unpin` was undone in 4 ms ("The tab strip selected Text by itself (the keyboard focus was on TextBox); the panel stays in All.", the restore marked and ignored), and the hook's Files after *Right-click › Unpin* with the panel leaving the keyboard with Notepad (the menu still counted) in 2 ms; the panel showed All with its list ("93 items · 4 pinned") throughout. **Tests:** `TabChangeTests` 11; four mutations of `TabChange` each failed them (a press no longer counting: 3 failed; the flag no longer counting: 2; a hidden panel guarded: 4; every change kept: 3); restored byte for byte and touched, 11 of 11. The whole suite: 3,192 = 3,184 passed + 8 opt-in skipped, 0 failed (Core 2,519, Windows 673); a `--no-incremental` build with no documentation warning and no warning in a changed file; the documentation hook's checker 0 gaps; no raw private-use or invisible character | claude-desktops MCP tools (`press_keys`, `click`, `scroll`, `move_mouse`, screenshots, `run_command`); guest scripts `uia-select-tab.ps1` and the log reads; scratch `patch_diag_wt.py`, `mutate_tabchange.py`, `doc_gaps_tabfix.py`, `scan_chars_tabfix.py` (session 060452f7's scratchpad) | ✅ the fix and its routes. Not known: the owner's trigger (§6) |
+| **Windows' pin came back after the fix, and the once-only rule holds** (2026-11-27, §2.7; the owner: "I got stuck in pinned with [the path to Claude Code's `claude.exe`] i cant get it lost. it keeps coming back."). On the installed `0.2.14-dev.73.gd2000af`, read-only first: `bclip` found one card equal to the path (id 1723, origin `windows-history`, pinned, first copied 2026-03-07T10:17:25Z). Windows' pinned store held one item with that timestamp; its WinRT history held that item and two unpinned copies made that day. The app's log had `Left 1 item …` at the five starts of fixed builds on 2026-11-21 from 11:10Z to 19:12Z, and none after 0.2.11's start at 21:15Z. That 0.2.11 was installed through the way back, as on 2026-11-20 15:52Z and 2026-11-21 09:14Z. On the owner's word: `bclip delete 1723`, then the app restarted in the tray (`--exit`, then `--background` through Explorer). Its import logged `Left 1 item as it is here although Windows still pins it (unpinned or deleted in BetterClipboard).` and `Imported 0 new items from Windows (27 found; Win+V history: read; pinned on disk: 1)`. Afterwards no card equal to the path, 0 WRN/ERR, Win+V hooked again | `bclip`; scratch `find_entry.py`, `winpin/winpin.cs` (read-only) and `restart_app.ps1` (session f99e5c3b) | ✅ |
+| **Editing a card, live** (2026-11-27, §2.71; the owner: "I want you to add support for Edit via menu context on clipboard cards … Any edits to something from another source should create a copy"). A claude-desktops Windows 11 desktop on the worker (`bc-edit`, Tiny11 25H2, 1600×900; deleted afterwards with its persist folder), packages of the working tree (`0.2.14-qa.edit1`, then `edit2` and `edit3` with the two fixes below, each installed over the running copy with its own `install.ps1 -Package`, which restarted the app), BC-TEST data only: `bclip put` texts (one with CRLF), a link, a color and a path, a file list and a formatted copy from Edge, a Win+R `notepad`, a Notepad++ 8.9.9 tab, a BC-TEST PowerShell history. **In place:** F2 on a plain card, a second line, Ctrl+S: "Edit saved in place: entry 5.", the card in its place with "edited just now", selected. **A Notepad++ tab:** the editor offered only *Save as copy*, with "Saved as a new card: the original stays as it is."; Esc kept a draft ("Kept an unsaved edit (1 kept).") and the card showed its mark; Notepad++ then updated the tab in place, and F2 brought the draft back with "This card changed outside the editor." [Reload] [Keep editing]; *Reload* showed the tab's new text; Ctrl+S saved a copy (origin `edited`, source Notepad++, title "new 1", selected) while the tab's card kept the tab's text. With the editor open, Notepad++ updated the tab again and the bar came while editing ("Editor: card 9 changed outside the editor; asking whether to reload."); *Keep editing* kept the typed text, and Ctrl+S saved a second copy; Notepad++'s next change went to the tab's card, not to the copies. **Drafts:** a draft kept by `edit1` survived the update to `edit2` ("Unsaved edits: 1 kept from before."); its mark showed, F2 brought it back with "Your unsaved changes are back.", Ctrl+S saved it in place, and `bclip get` gave 62 bytes with 2 CRLF and no lone LF or CR. **File list:** a line that is no path → "Line 4 is not a full path, such as C:\Folder\File.txt." with the line selected; a real path typed over it, Ctrl+S: 4 files, in place. **Formatted:** Edge's bold and italic copy, edited, saved in place as plain text; the card rebuilt without "formatted". **Win+R:** edited from the Run tab and saved as a copy (origin `edited`, no run time); the panel switched to All with the copy selected, and the command stayed. **Pwsh:** a live command's edit became a copy listed first in the Pwsh tab ("PowerShell · just now · edited", "1 kept"), selected. **Also:** *Discard changes* closed the editor and kept nothing; a card deleted while edited (`bclip delete`) showed "This card was deleted. Saving keeps your text as a new card.", only *Save as copy*, and saved a new card; a card edited into a forgotten text (`bclip forget` of a link) showed "Not saved: this text is forgotten forever (…)" and kept the text; the viewer's *Edit* button and the card menu's *Edit F2* both opened the editor; Ctrl+Shift+S on a pinned card saved a pinned copy and left the card as it was. **Found and fixed:** after *Reload* or *Keep editing* the text box had lost the keyboard (UI Automation: focus False; Ctrl+S still reached the editor, typed keys did not), and `edit2` gives it back when the bar closes (its X and *Keep editing*: focus True, the typed text in the box); a brought-back draft put the caret at 0, so typing landed before the text, and `edit3` keeps the caret ("[M][N]" after a reopen; a draft `edit2` kept without one got it at its end). The worker's gateway crashed once during the QA (another session's desktop change, Caddy's reload panic) and was started again | a worker claude-desktops desktop driven through `cdesk-call` over ssh (`gcall.py`: keys, clicks, screenshots, `run_command`); guest scripts `state.ps1` (UI Automation: the editor's box, buttons, bar and status, and the cards through `bclip list --json`), `poll-log.ps1`, `crlf-check.ps1`, `upd.ps1` (session aa06773a's scratchpad, `qa-edit/`) | ✅ after the two fixes it found. Not run: the owner's PC, a real GPU, Narrator, archived prompts and Everything picks |
+| Editing a card, tests (2026-11-27, §2.71): `ClipEditTests` 47 (26 methods, 23 data rows). Ten mutations (`mutate_edits.py`) each failed tests: the must-copy rule removed, no tombstone of the replaced text, a copy without the original's groups, a copy without its pin, the `Edited` origin not lifting tombstones, a merge losing the pin, pause applied to edits, no Forget-forever check, line-ending ties going to LF, relative paths accepted; and the caret left out of the stored drafts failed `Drafts_RoundTrip_NewestFirst_OncePerKey_Capped`; the sources restored and touched, 47 of 47. The whole suite on `2745d53` plus the change: 3,181 = 3,173 passed + 8 opt-in skipped, 0 failed (Core 2,508, Windows 673); the solution builds with only the known CS0108 and xUnit analyzer warnings | the test executables, `dotnet test --solution`, `mutate_edits.py` (session aa06773a's scratchpad) | ✅ |
+| **Always open in All, live** (2026-11-27, §2.70; the owner: "Add a new setting (false by default) that will reset the tabs selection to All after pasting", then "Anything that closes the panel" and "Yes, every close"). A claude-desktops Windows 11 desktop on the worker (`bc-alltab`, 1600×900; deleted afterwards with its storage), the dev build `0.2.14-dev.71.g0cca87a` (this change) installed with its own `install.ps1 -Package`, BC-TEST copies through `bclip`, Notepad as the app; after each step the panel's selected tab, its search text and rows, and `settings.json`'s `LastTab` and `AlwaysOpenInAll` read through UI Automation and the file. **Off (the default):** the Text tab chosen, Esc, Win+V: Text again, `LastTab` Text. **Turned on in Settings while the panel was closed:** `LastTab` All at once, and the next Win+V opened in All. **On:** a paste from the Text tab (into Notepad), Esc, and a click on another window each sent the next Win+V to All. **Pinned:** in the Text tab, pastes into Notepad and Win+V bringing it forward kept Text; with the keys on the panel, the first Esc closed the pin's tip and the second the panel, and the next Win+V opened in All (Esc pressed after a pinned paste went to Notepad, as designed: the keys go back to the app). **A restart** with `LastTab` Text written into the file while the app was stopped and the setting on: All. **Turned off:** the panel stayed in All, then remembered Text again. **Settings:** the card after *Show pinned items first*, and Settings' search "start tab" listed it first; two silent restarts after Settings closed; in Hebrew the card read right to left (`פתיחה תמיד בכרטיסייה "הכול"`, `Win+V` and the quotes in place), and "always open" found it through the English. The app's log over five starts: 134 lines, 0 WRN/ERR; first summons 20–41 ms, "its list ready" | claude-desktops through the worker's `cdesk-call` (the hub took about two minutes a call); guest scripts `setup.ps1`, `tabstate.ps1`, `toggle.ps1`, `invoke.ps1`, `restart-with-tab.ps1`, `restart-with-setting.ps1`, local `dcall.py` and `qa.sh` (session 58f92890's scratchpad) | ✅ Not run: the owner's PC, a real GPU, Narrator. The delete's Caddy reload crashed the worker's gateway again (the known fault, §6); started by hand, the leftover persist folder removed, the worker's fleet healthy |
+| Always open in All, tests (2026-11-27, §2.70): Core `AlwaysOpenInAllTests` 17 (off by default, also for a settings file from before, and its round trip; the tab after a close for each of the 15 tabs with the setting on and off; All never hidden). Three mutations of `PanelNavigation.TabAfterClose` each caught: the setting ignored, always the remembered tab (15 failed) or always All (14), and the setting inverted (15); restored, 17 of 17. The whole suite on the commit alone, in a private worktree: 3,134 = 3,126 passed + 8 opt-in skipped, 0 failed (Core 2,461, Windows 673); in the shared tree, with another session's uncommitted edit-history work and its tests: 3,181 = 3,173 passed + 8 skipped, 0 failed. The documentation hook's checker over the commit's added lines: 0 gaps in 7 files (a planted undocumented member was found); `catalog.py check` 0 missing and 0 to review in every language. Dev build `0.2.14-dev.71.g0cca87a` (`0cca87a`) built into a scratch feed whose `0.2.13` `build.json` made its notes start after the release, then moved into the dev-builds folder with nothing pruned; the installed 0.2.13 logged it as offered within a second | the test executables, `dotnet test --solution`, `mutate_alltab.py`, `doc_gaps_commit.py` (session 58f92890's scratchpad), `publish-dev.ps1 -DevBuildsDirectory` | ✅ |
 | **v0.2.13 released** (2026-11-26, 03:36 UTC; the owner: "Push to main and release next version"). Built from GitHub's `main` (`3f1fd2f`) in a worktree rather than from local `main`, which also holds the cloud backup's design that the owner keeps local (§2.68, issue #13): the four commits of Keep the panel in memory (§2.69) cherry-picked without a conflict (`03ac93c`, `c2ba959`, `c9e7ed5`, `16fde0b`; `src` and `tests` equal to `b2badc1`'s), "Version 0.2.13" (`7eb27bb`, the notes draft in its message) and the notes in Simplified Chinese (`3060bbc`); pushed as a fast-forward (`3f1fd2f..3060bbc`), the range scanned first (no binaries, no secret-like lines). CI 45747635123 green on it (3,117 tests: 3,112 passed, 5 skipped, 0 failed). Tag `v0.2.13`: annotated, `--cleanup=whitespace`, on `3060bbc`, its message the anchored lookup's draft (equal to the notes file); `release_notes.py check` and the release job's compose run locally first (4,823 characters; GitHub's renderer: 2 lists, 5 items, the table, the code block, no Markdown left as text). Release run 45748831617 green at the first attempt; published 03:36:34Z, Latest. Its body equals the local compose; the page shows **ENG** / 简体中文 and hides the Chinese, whose own page answers 200. Assets: zips x64 92,042,547 / ARM64 87,027,494 bytes, `.7z` 55,836,850 / 49,151,743, `betterclipboard.0.2.13.nupkg` 105,040,793 (attached only: no `CHOCOLATEY_API_KEY`), `install.ps1` (the tagged blob but for CRLF; `irm \| iex` serves `3060bbc`'s), `SHA256SUMS.txt`; every sum equals GitHub's digest; both binaries `0.2.13+3060bbc…`. The Store: submission 1152921505702511228 made from the published 1.2.12.0 one, the two 1.2.13.0 packages (167.4 MB), "What's new" 101 characters in en-us and 42 in zh-hans, the kit's notes for certification; accepted (PreProcessing), certification follows. Local `main` takes it by a merge afterwards. Not installed on this PC: its 0.2.12 is offered the dev build `0.2.13-dev.69.gb2badc1` first (a newer local build comes before GitHub, §2.39), then the release | `gh api`, `gh release download`, `verify_release_0213.py`, `render_check.py`, `whatsnew-0213.ps1` (session 2b7823fb's scratchpad) | ✅ |
 | **Keep the panel in memory, live** (2026-11-25, §2.69; issue #14, the owner's slider). A claude-desktops Windows 11 desktop on the worker (`bc-memory`, 1920×1080, 8 GB; deleted afterwards with its storage) holding the owner's whole history (3,714 entries, 24,152 archived prompts; copied under a throwaway key by `export_store.cs`, §2.69) and their settings, with the diagnostic builds `0.2.13-diag.2` and `diag.3`. **Never keep:** the first trim "memory 62 → 0.4 MB"; Win+V after a trim 35 ms with 5,662 page faults (untrimmed 24–29 ms, about 220), the next one 8 ms. The trim 0.3 s after Esc saw the column back at 11.8 MB 1.6 s later and flat at 12.1–12.5 MB for 80 s; hence `SettleAfterUse`, after which the column fell to 1.0 MB at 5.2 s and stayed at 5.5 MB from 17 s on. **One minute:** logged at the start, the timer's trim exactly 60 s after it, 32.9 MB 45 s after a use (its 30-s reclaim left the pages), 6.0 MB at 70 s. **Settings:** the card found by Settings' search in English and Russian; the slider through UI Automation (0–22, its help text following each position); positions 9, 22, 1 and 20 saved 600, nothing, 1 and 432,000, each logged once; Home, the arrows and End; in Russian "Держать панель в памяти" with "2 часа". The app's log: no warning or error from the change | claude-desktops through the worker's `cdesk-call` (the hub took about 130 s a call that day); guest scripts `bc.ps1`, `summons.ps1`, `usesample.ps1`, `slider.ps1`, `swap.ps1`, local `qa_keep.py`, `qa_creep.py`, `dcall.py` (session 2b7823fb's scratchpad) | ✅ Not run: the owner's PC, a real GPU, Narrator, keep times of hours or days live |
 | **The list's buffer on the owner's history** (2026-11-25, §2.69; the owner: "measure it but do it with the entire data of my pc so we have heavy user"). The same desktop and history, `0.2.13-diag.1` (`ItemsStackPanel.CacheLength` from an environment variable, every summon logged with the cards built), five runs of one sequence (a start and its reclaim, three uses with Page Down, one more use). Default 4, two runs: 37 cards, the column 52.5–53.0 MB after the start and 34.5–36.5 MB after the uses, commit 74.7–75.8 MB. 2: 24 cards, 48.9 / 34.1–34.4 / 70.0–70.4 MB. 1: 15–17 cards, 47.3 / 33.5–35.4 / 69.1–69.5 MB. 0.5: 12–13 cards, 47.4 / 33.7–33.9 / 67.0–67.3 MB. Win+V 4–8 ms in every run (the first summons 24–29 ms). About 0.33 MB of commit a card, 1–3 MB of the column | `measure.py`, `series.sh`, `bc.ps1`, `summons.ps1` (session 2b7823fb's scratchpad) | ✅ measured; not shipped (it barely moves the column) |
@@ -10830,6 +12696,124 @@ kit by a scratch generator, session 66cdd808):
 
 ## 6. Roadmap / known gaps
 
+- **Windows' request to close** (2026-12-05, §2.82), next steps:
+  - see the Store's health data after 0.2.14 ships: hangs filed against 1.2.14.0 and later should be only Modern Standby's
+    (a process Windows keeps suspended cannot answer);
+  - for that case, `uap17:UpdateWhileInUse="defer"` in the manifest (Windows 11 24H2 and later; older Windows needs it in
+    `IgnorableNamespaces`): Windows then refuses a forced update while the app runs instead of ending it, so for an app
+    that always runs updates wait until it is not running (when Windows completes a deferred update was not checked).
+    The owner's call;
+  - cover the Store edition's setup window, which shows before the tray icon exists;
+  - registering for a restart in the other editions too, if an installer that closes BetterClipboard through the Restart
+    Manager is ever seen.
+- **The crashes and the memory failure on 10.0.26300** (2026-12-05, §2.82): read their failure names, hashes and CAB files
+  once Partner Center gives them (the activity archive collects them as they appear), and run BetterClipboard in a 26300
+  test desktop once the fleet has one. Candidates: microsoft-ui-xaml #12752 (a UI Automation client walking the app) and
+  the dispatcher that stops after Modern Standby (WindowsAppSDK #6797).
+- **A crash on this PC during an update, unexplained** (2026-11-21, found 2026-12-05 in this PC's event log while §2.82 was
+  investigated): `0.2.12-dev.80` ended at 22:24:11Z, 5 s after the update to 0.2.12 was approved, with a WinUI fail-fast
+  (0xC000027B, a stowed E_UNEXPECTED 0x8000FFFF, `Microsoft.UI.Xaml.dll` 3.2.3.0 at offset 0x3a9dbd, most likely WinUI's
+  common fail-fast site: microsoft-ui-xaml #12169 shows the same offset for another cause). The update went on (0.2.12
+  started 14 s later). No dump; not seen again.
+- **Group icons** (2026-12-05, §2.81), next steps:
+  - the README, when the owner asks: the *Features* bullet on groups (192 icons in eight sections, a search by name and
+    search words, typos forgiven), in all five languages, and the docs site's *Groups* page (the picker's keys: Enter,
+    the arrow keys, Esc), where the README's groups section went on 2026-12-05 (§4);
+  - a native review of the icons' names and search words in Chinese, Russian, Spanish and Hebrew (issues #4 and #5 ask for
+    Russian and Spanish reviews already);
+  - build the picker's buttons once per panel and keep them, instead of at every opening (0.32–0.51 s on the GPU-less test
+    desktop, the session's first over a second);
+  - Narrator on the picker: its section headings are headings, the icons buttons named after them, the result count is not
+    announced;
+  - *Later*'s clock (E917) draws as a box on Windows 10: another clock that Segoe MDL2 Assets has, if a Windows 10 user
+    reports it.
+- **Preserve app-specific formats** (researched 2026-12-05, §2.80, [`docs/app-formats.md`](docs/app-formats.md); nothing
+  built), the owner's call on what comes first. In the report's order of value:
+  - **A.** Keep small semantic formats in both modes: Borland's block type, Chromium's web custom data, the async
+    clipboard's web formats.
+  - **B.** Record Notepad++'s and Visual Studio's markers and give them back with a NULL handle, so a copied line pastes
+    as a line.
+  - **C.** Decide pause and ignored apps before reading. Leave out pictures of copied text (the owner's call: Excel,
+    Calc, OneNote, PowerPoint). Add a time budget, and read pass 2 one format per open.
+  - **D.** Drop OLE and shell bookkeeping and browser metadata, store duplicates once, and make *Record images* cover
+    every picture.
+  - **E.** Choose the switch's future: one switch, per app, or per size (the owner's call).
+  - **F.** Render big formats at paste, then **G.** virtual files, **H.** the EMF.
+  - **I.** New words on the card (no "pixel-perfect"), and tests of pass 2.
+  - Measure Office on the owner's PC (`probe_app_formats.cs --describe` after small copies; the report's §9), Excel's
+    `Embed Source` above all.
+  - The README, if the owner wants the card explained: the Settings list's **Capture** line.
+- **Text font** (2026-12-05, §2.79), next steps:
+  - the README, when the owner asks: a *Features* bullet (copied text in a font of your choice, one for all or one per
+    place), the Settings list's **Panel** line (*Text font*, *Font per place*) and *Text previews* (the viewer's two views
+    and the peek in the fonts picked), in all five languages;
+  - a font size per place, and a weight, if asked (the request named the font only);
+  - a font installed while the app runs is drawn after a restart (WinUI reads the fonts once per process); drawing it at
+    once, from its file say, was not tried;
+  - an open viewer, peek or editor could take a new font at once (today at its next text);
+  - see it with fonts installed for one user only, with Narrator on the lists, and on the owner's PC with its 233 families.
+- **FUZZ** (2026-12-04, §2.78; issue #11), next steps:
+  - the README, when the owner asks: the *Features* bullet on search (FUZZ: accents, typos, abbreviations, sounds and the
+    wrong keyboard layout, best matches first or weighed with recency), the search toggles and the keys table (Alt+F)
+    under *Use*, and *Search*, in all five languages;
+  - answer issue #11 once a release carries it (its author asked for `cafe` to find `café`);
+  - FUZZ in the Everything tab's stored half (pass `CurrentSearchOptions` to its query, §2.6.2's limits) and in `bclip
+    search` (a `--fuzzy` flag; the store takes the options already);
+  - a cold first page reads every entry: a folded text kept per entry (a column, or a side table the store fills as it
+    stores) would spare the folding, not the read; measure on the owner's real history before changing anything;
+  - highlighting what matched (the matcher folds and never maps back, so it would need positions in the original text);
+  - sounds alike for other languages (Metaphone is English), if asked;
+  - the label sits 1 px below Aa's and W's since the owner's "2px down" (it sat 1 px above them): 1 DIP down instead of
+    2 would put it level with them, if that was meant;
+  - run `probe_fuzz_blend.cs` on the owner's history again to see what the length rule changes there (its numbers in
+    this section are from before it).
+- **Peek on hover** (2026-12-04, §2.77), next steps:
+  - the README, when the owner asks: the *Use* keys table's rows on resting the mouse on an image and on a long text
+    (the drawn picture only; the long texts' peek off by default, with 2 s of its own since 2026-12-05; Settings ›
+    Panel › Peek on hover), *Image previews* and *Text previews*, a *Features* line and the Settings list's **Panel**
+    line, and the guide `docs/website-src/guides/text-previews.md`, in all five languages;
+  - peeks for other kinds of card (a file list's files, a link, a color), when the owner wants them ("None for now");
+  - listen to Narrator on the sliders' help texts; a key other than Shift, if asked.
+- **The search's wait** (2026-12-04, §2.76), next steps:
+  - the README, when the owner asks: the tagline ("searches instantly"), the Settings paragraph under *Use* (its search
+    box "filters the page as you type") and *Search* ("Type to search."), in all five languages;
+  - Ctrl+1…9 could wait for a pending search as Enter does (today they pick from the list as shown);
+  - an announcement for screen readers when a waiting search shows its results.
+- **Ctrl+A and the search box's caret** (2026-11-27, §2.74), next steps:
+  - the README, when the owner asks: the *Use* keys table (Ctrl+A in the search while the panel leaves the keyboard with
+    your app: the whole search selected, or with an empty search the app's own Ctrl+A) and the *Features* bullet of the
+    panel that leaves the keyboard with your app (a blinking caret where typing goes), in all five languages;
+  - the caret inverted like WinUI's, which darkens both pixel columns it straddles at 125 % where the drawn one is gray: it
+    would need a composition effect over what lies beneath (not tried);
+  - every character's direction exact outside the right-to-left blocks (a shipped table of Unicode's bidi classes; the
+    test already reads .NET's own data), and rule W2 (European digits after an Arabic letter);
+  - see it in the dark theme, with a thicker text cursor, with blinking switched off, and with Arabic and Persian
+    keyboards;
+  - WinUI's own caret in a pinned panel waiting behind the app (§2.59's limit): a way to give up the island's focus that
+    does not close the pin's tip.
+- **Card titles** (2026-11-27, §2.73), next steps:
+  - the README, when the owner asks: a *Features* bullet (a title on any card, at the start or the end of its first row or
+    on a line of its own, with the app it came from or instead of it, bold unless switched off, found by the search), the
+    keys table (Ctrl+T), the menu row's *Title…*, and the Settings list's **Panel** line (*Card titles*), in all five
+    languages;
+  - a card whose title changes while a search shows could be checked against the search again (today it stays listed
+    until the next load, as an edited card does);
+  - a titled card kept like a pinned one, `bclip title ID TEXT`, titles in `bclip grep` and in `bclip`'s table, if the
+    owner wants them;
+  - see an archived prompt and an Everything pick titled live (the same path as a PowerShell command's, which was).
+- **The tab that changed by itself on an unpin** (2026-11-27, §2.72): not reproduced. The fix undoes such a change and
+  logs it. Once the owner has the build, read their log for "The tab strip selected … by itself": the focus it names
+  tells WinUI's path. A panel that still leaves its tab with no such line changed another way (a tab's flag, or the
+  app's own code), and §2.72's limits apply.
+- **Editing a card** (2026-11-27, §2.71), next steps:
+  - the README, when the owner asks: a *Features* bullet (Edit, F2: in place or as a new card, drafts kept), the keys
+    table (F2; Ctrl+S, Ctrl+Shift+S and Esc in the editor), the menu row's *Edit*, and *Text previews* (the viewer's
+    *Edit* button), in all five languages;
+  - the editor's header could follow an outside change (it keeps the caption from when it opened);
+  - editing a formatted copy's formatting (its HTML or RTF), and pictures, if the owner wants them (both left out by
+    their choice of kinds);
+  - `bclip edit` and a *Save and paste*, if asked;
+  - see archived prompts and Everything picks edited live, and a right-to-left language's editor.
 - **Keep the panel in memory** (2026-11-25, §2.69), next steps:
   - the README, when the owner asks: a *Features* bullet next to the memory one and the Settings list's **App** line, in
     all five languages;
@@ -10996,10 +12980,21 @@ kit by a scratch generator, session 66cdd808):
   - redirects for renamed README headings, so old page addresses keep working.
 - ~~**The translated READMEs follow the restyle of 2026-11-15** and the short *Install* of 2026-11-16, and their
   *Privacy* paragraph on the Store edition~~: done 2026-11-20 on `release/0.2.12` (§5).
-- **Two loose lists in the Hebrew README lay out left to right on GitHub** (bullets on the left; their text still reads
-  right to left, §4): ShareX's *Where it looks* list and the *Code signing policy* list, whose items hold a paragraph
-  after a nested list, which Markdown writes only as a loose list. A list written as raw HTML (`<ul>` with no `dir`)
-  would follow the page's `<div dir="rtl">`, at the cost of the checker's comparison of list items; not done.
+- **A loose list in the Hebrew README lays out left to right on GitHub** (bullets on the left; its text still reads
+  right to left, §4): ShareX's *Where it looks* list, whose items hold a paragraph after a nested list, which Markdown
+  writes only as a loose list. (Until 2026-12-05 the *Code signing policy* list did too; it went with its section.) A
+  list written as raw HTML (`<ul>` with no `dir`) would follow the page's `<div dir="rtl">`, at the cost of the
+  checker's comparison of list items; not done.
+- **Facts the README's kept text has wrong** (the shortening of 2026-12-05 kept the owner's option-1 sections word for
+  word, §4; changed only on the owner's word, in all five READMEs): *Features* says "10,000 items of up to 64 MB each by
+  default" (no item limit and a 16 GB budget since §2.60); the tagline's "searches instantly" and the bullet "Instant
+  search" (the search waits 0.4 s, §2.76; the bullet names no FUZZ, §2.78, which only the *Every key* fold
+  mentions); *ShareX screenshots* and *Snipping Tool and Win+PrtScn* say a catch-up
+  imports "up to the 100 newest" (every one by default since §2.62); the *Text previews* guide (moved to the docs site
+  as it was) names *Settings › Shortcut › Lines per card*, which is under *Settings › Panel* since §2.65. Older §6
+  entries that name README lines (*Search*, *Text previews*, the keys table, the Settings list) describe the layout
+  before the shortening: such lines now go into a Features bullet, the *Every key* or *Settings* fold under *Use*, or
+  a guide on the docs site.
 - **Left from the hunt for bugs like the reviving pin** (2026-11-14, §5):
   - Windows' own clipboard history service (`cbdhsvc`) still competes for the clipboard. Copies it holds are now read late
     (logged with the wait and the holder) instead of lost. Turning Windows' history off would end the contention, but
@@ -11038,6 +13033,10 @@ kit by a scratch generator, session 66cdd808):
   (§2.48). A refused `NIM_ADD` is followed by a `NIM_MODIFY` that finds an icon Explorer added late, and a real refusal is
   retried on a timer. Copies up to 0.2.10 still have the dead icon after a slow sign-in.
 - **The Microsoft Store edition** (2026-11-13, §2.47, §3.5), next steps:
+  - **the Store page rewrite the owner approved on 2026-12-02** (§3.5, Open 8–10): the import and the Properties page
+    on their word, and the headline frames' upload (drawn 2026-12-02); the rating banner is built (§2.75), and Windows'
+    real rating dialog is still to be seen with a Store-installed copy and a signed-in account. Read the owner's review
+    answers there before changing any of it: the name, the category and the privacy address were kept on purpose;
   - ~~**certification**~~: the first report failed one search term ("Win+V", policy 10.1.3); fixed, resubmitted,
     certified and published on 2026-11-15 at 19:51 UTC (§3.5). A later failure is fixed and resubmitted the same way;
   - ~~waiting for the owner's word~~ and ~~replace the listing's screenshots~~: done 2026-11-13 (v0.2.11 released;
@@ -11266,7 +13265,7 @@ kit by a scratch generator, session 66cdd808):
   - the Menu key in the groups column for the group's own menu, and a key that creates a group;
   - an announcement for screen readers when the arrow keys step through the groups;
   - save the tab last chosen also when the app exits while the panel is open;
-  - optional: remember the groups shown, and a Settings switch for "always open in All";
+  - optional: remember the groups shown (the Settings switch for "always open in All" is built, §2.70);
   - the newest copy under the pins (2026-11-08): check whether the first summon of a session, with more pins than the
     list's top shows, draws one frame at the top before the measured scroll (its list is never laid out while cloaked);
     with more pins than a page (60) the list starts on its top pin, which loading on to the first copy would fix.
@@ -11303,9 +13302,22 @@ kit by a scratch generator, session 66cdd808):
   - the Settings remove button could offer a released Win+letter key back (today only a stray Win+V is offered);
   - an interactive shortcut picker in the installer when `-NoTakeOverWinV` comes without `-Hotkey` (today: Alt+Win+V).
 - Export/backup with a user password (re-seal the DEK; the database itself need not be re-encrypted).
-- Code signing through the SignPath Foundation (§3.3, [`docs/code-signing.md`](docs/code-signing.md)). The
-  repository is prepared; the application waits for reputation: posts and directory listings first, judged by
-  GitHub's own numbers; Chocolatey later. After acceptance: the signing step in `release.yml`.
+- Code signing (§3.3, [`docs/code-signing.md`](docs/code-signing.md)). The SignPath Foundation declined the
+  application of 2026-12-01 (reported by the owner on 2026-12-05), and signing is paused: `release.yml`'s
+  `SIGNPATH_PAUSED: 'true'` builds every release unsigned, whatever `SIGNPATH_*` settings exist, and the wiring stays.
+  Next, if the owner wants signing again:
+  - a signing service that accepts the project (the doc's §5 lists SignPath again, Certum, Azure Artifact Signing and
+    an OV certificate), then the doc's §5 steps to resume: the README section, the release footer and the nuspec link
+    from `v0.2.13`, the settings, the switch, and a test-signed pre-release first;
+  - **Smart App Control:** test on a claude-desktops Windows desktop with it on whether it blocks the unsigned release
+    today, and whether a signed `BetterClipboard.exe` still trips on the unsigned SQLite3MC, SQLitePCLRaw and
+    ZstdSharp files it loads (unknown: Microsoft's FAQ speaks only of "apps");
+  - **`-UIAccess` with a signed release** (§2.63): the installer rewrites the manifest and signs the program with a
+    certificate of each PC's own, which would replace a public signature. A second, signed copy of the program that
+    asks for UI access, shipped in the release, would let a copy in Program Files keep a public signature;
+  - the posts and directory listings of the doc's §2.1, for a new application to SignPath;
+  - the published release pages of v0.1.0–v0.2.13 keep the footer that links the README's removed section: rewriting
+    them is the owner's call.
 - winget manifest for the installer's copy. (The Store edition installs through winget already:
   `winget install 9PHL574X9BF9 --source msstore`, which the README's *Install* names; winget's msstore source listed
   "BetterClipboard 9PHL574X9BF9" by Nucs on 2026-11-16. The in-app update check against GitHub releases is built:

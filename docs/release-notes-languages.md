@@ -310,6 +310,12 @@ translation". Three questions settled the rest:
   2026-11-20: README changes only when asked).
 - **Proven** with this report's probe on the composed 0.2.12 body: the block is hidden in v0.2.6–v0.2.11's dialogs, at
   HEAD and on GitHub; and live, in a claude-desktops Windows desktop with a stand-in feed (`CLAUDE.md` §5).
+- **No footer since 2026-12-05.** The SignPath Foundation declined code signing (reported by the owner that day), and
+  signing was paused (`docs/code-signing.md` §5). The composer no longer writes the code-signing footer after the
+  English notes, and a translation file no longer ends with a translated footer after a `---` line: the two bullets
+  above describe what was built on 2026-11-21. A body is now the language line, the English notes and the hidden
+  blocks, and a translation file is its language line, its stamp and its notes. The files of 0.2.12 and 0.2.13 keep
+  their footers; they are never composed again, and the composer still reads them.
 
 ## 6. What would change where
 

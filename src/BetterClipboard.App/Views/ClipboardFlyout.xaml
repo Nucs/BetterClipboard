@@ -17,6 +17,7 @@
     xmlns:loc="using:BetterClipboard.App.Localization"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:views="using:BetterClipboard.App.Views"
     xmlns:vm="using:BetterClipboard.App.ViewModels"
     mc:Ignorable="d">
 
@@ -26,6 +27,72 @@
         Background="Transparent"
         PreviewKeyDown="Root_PreviewKeyDown"
         RowSpacing="8">
+        <Grid.Resources>
+            <!--
+                The title dialog's live preview (ClipboardFlyout.Title.cs, CLAUDE.md §2.73): the card's first rows as they will
+                look, drawn with the card template's own pieces. A template rather than code, so its colors are theme resources
+                and follow the panel's theme (the flyout takes its target's theme), where a brush looked up in code would follow
+                Windows' instead.
+            -->
+            <DataTemplate x:Key="TitlePreviewTemplate" x:DataType="vm:TitlePreviewViewModel">
+                <Border
+                    Padding="12,9,12,10"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6">
+                    <StackPanel Spacing="6">
+                        <Grid ColumnSpacing="6">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                Glyph="{x:Bind Card.KindGlyph}" />
+                            <TextBlock
+                                Grid.Column="1"
+                                views:CaptionInlines.Line="{x:Bind Line, Mode=OneWay}"
+                                views:CaptionInlines.TitleWeight="{x:Bind Card.TitleWeight}"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Tag="{ThemeResource TextFillColorPrimaryBrush}"
+                                TextTrimming="CharacterEllipsis" />
+                            <TextBlock
+                                Grid.Row="1"
+                                Grid.ColumnSpan="2"
+                                Margin="0,3,0,0"
+                                FontSize="13"
+                                FontWeight="{x:Bind Card.TitleWeight}"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                MaxLines="1"
+                                Text="{x:Bind Line.SecondLine, Mode=OneWay}"
+                                TextReadingOrder="DetectFromContent"
+                                TextTrimming="CharacterEllipsis"
+                                Visibility="{x:Bind SecondLineVisibility, Mode=OneWay}" />
+                        </Grid>
+                        <TextBlock
+                            FontFamily="{x:Bind BodyFont}"
+                            FontSize="13.5"
+                            MaxLines="1"
+                            Text="{x:Bind BodyText}"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind BodyVisibility}" />
+                        <Image
+                            MaxHeight="48"
+                            HorizontalAlignment="Left"
+                            Source="{x:Bind Card.Thumbnail, Mode=OneWay}"
+                            Stretch="Uniform"
+                            Visibility="{x:Bind Card.ImageVisibility}" />
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+        </Grid.Resources>
         <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="GroupsColumn" Width="0" />
             <ColumnDefinition Width="*" />
@@ -38,13 +105,20 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!--  Header (spans the groups column: its logo is the column's top icon, "the regular view")  -->
+        <!--
+            Header (spans the groups column: its logo is the column's top icon, "the regular view"). Its second row holds the
+            rating banner, which takes no room while collapsed.
+        -->
         <Grid Grid.ColumnSpan="2" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <!--  24 wide when the column is closed (the old logo spot), 36 when open (code-behind)  -->
             <Button
                 x:Name="LogoButton"
@@ -235,6 +309,60 @@
                     Style="{StaticResource IconButtonStyle}"
                     ToolTipService.ToolTip="{loc:Tr Text='Settings'}" />
             </StackPanel>
+
+            <!--
+                The rating banner (ClipboardFlyout.Rating.cs, CLAUDE.md §2.75): only in the Microsoft Store edition, once 100
+                pastes were counted over at least two weeks (RatingPrompt), and shown or hidden only while the panel is
+                concealed or about to be presented, never under the mouse of a panel on screen. "Rate it" opens Windows' own
+                Store rating dialog; "Another time" asks again after 100 more pastes; "Nah, let's not" never again. The same
+                question for everyone, with no "Do you like it?" step first: the Store counts steering reviews as manipulation.
+                Tinted with the user's accent color (two layers, so the tint's opacity does not fade the text), which tells it
+                apart from the cards below. Its buttons take no keyboard (the search box keeps it, CLAUDE.md §2.66); a screen
+                reader invokes them.
+            -->
+            <Grid
+                x:Name="RatingBanner"
+                Grid.Row="1"
+                Grid.ColumnSpan="3"
+                Margin="0,8,0,0"
+                Visibility="Collapsed">
+                <Border
+                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                    CornerRadius="6"
+                    Opacity="0.14" />
+                <Border
+                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Opacity="0.55" />
+                <StackPanel Margin="12,10,12,12" Spacing="8">
+                    <TextBlock
+                        FontSize="13"
+                        Text="{loc:Tr Text='Would you rate BetterClipboard in the Microsoft Store? It helps other people find it.'}"
+                        TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button
+                            x:Name="RateItButton"
+                            Padding="10,4,10,5"
+                            Click="RateItButton_Click"
+                            Content="{loc:Tr Text='Rate it'}"
+                            FontSize="13"
+                            Style="{StaticResource AccentButtonStyle}" />
+                        <Button
+                            x:Name="AnotherTimeButton"
+                            Padding="10,4,10,5"
+                            Click="AnotherTimeButton_Click"
+                            Content="{loc:Tr Text='Another time'}"
+                            FontSize="13" />
+                        <Button
+                            x:Name="NeverAskButton"
+                            Padding="10,4,10,5"
+                            Click="NeverAskButton_Click"
+                            Content="{loc:Tr Text=&quot;Nah, let's not&quot;}"
+                            FontSize="13" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
         </Grid>
 
         <!--
@@ -296,19 +424,26 @@
         </Grid>
 
         <!--
-            Search. The match-case / whole-word / regex toggles sit inside the box, at its right end: they are the box's
-            Description, which SearchBoxTextBoxStyle (App.xaml) shows in a column of its own instead of below.
-            Order as in VS Code and Rider (case, word, pattern); Alt+C / Alt+W / Alt+E toggle them from the keyboard
-            (Root_PreviewKeyDown), since they never take focus. Alt+E, Visual Studio's key, not VS Code's Alt+R: GPU
+            Search. The match-case / whole-word / regex / FUZZ toggles sit inside the box, at its right end: they are the
+            box's Description, which SearchBoxTextBoxStyle (App.xaml) shows in a column of its own instead of below.
+            Order as in VS Code and Rider (case, word, pattern), then FUZZ next to the pattern (the owner's place for it,
+            issue #11); Alt+C / Alt+W / Alt+E / Alt+F toggle them from the keyboard (Root_PreviewKeyDown), since they
+            never take focus. Alt+F was free on the owner's PC (probed 2026-12-04 with RegisterHotKey, CLAUDE.md §2.78). Alt+E, Visual Studio's key, not VS Code's Alt+R: GPU
             overlays register Alt+R globally (NVIDIA's performance overlay, AMD's Radeon overlay), so on such PCs it
             never reaches the panel (measured 2026-10-01: RegisterHotKey(Alt+R) fails with 1409 here).
             No QueryIcon, so no magnifier (the owner's request, 2026-11-21; CLAUDE.md §2.6.2): the list follows the
-            text as it is typed (FlyoutViewModel, 120 ms after the last key), and the query button a QueryIcon brings
+            text as it is typed (FlyoutViewModel, 0.4 s after the last change; CLAUDE.md §2.76), and the query button a QueryIcon brings
             only raises QuerySubmitted, which nothing here handles (Enter pastes through the panel's own key
             handling: Root_PreviewKeyDown, or HandleKeyWithoutFocus while the app keeps the keyboard). Without a
             QueryIcon, WinUI collapses that button and its column takes no room, so the text gets the 34 DIPs it
             held. Don't add one back as decoration: a button that does nothing is what was removed. Settings' search
             box keeps its magnifier (the owner chose the panel only).
+            TabIndex 0: the search box comes first in the tab order, before the list (TabIndex 1). Where nothing has
+            WinUI's focus yet, WinUI gives it to the first element in that order: at the first click into a panel that
+            leaves the keyboard with the app (CLAUDE.md §2.59), and at a window's first activation. With the list first,
+            that was the list's top row, a pin, scrolled into view: the first click of a session (on a tab, a button,
+            the rating banner) brought the pins into view above the newest copy (§2.28; found 2026-12-02, §2.75).
+            The search box keeps the focus anyway (ClipboardFlyout.SearchFocus.cs), so it may as well be first.
         -->
         <AutoSuggestBox
             x:Name="SearchBox"
@@ -316,16 +451,19 @@
             Grid.Column="1"
             AutomationProperties.Name="{loc:Tr Text='Search clipboard history'}"
             PlaceholderText="{x:Bind ViewModel.SearchPlaceholder, Mode=OneWay}"
+            TabIndex="0"
             Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
             TextBoxStyle="{StaticResource SearchBoxTextBoxStyle}">
             <AutoSuggestBox.Description>
                 <StackPanel Orientation="Horizontal" Spacing="2">
+                    <!--  Grayed out under FUZZ, which folds case anyway (FlyoutViewModel.MatchCaseEnabled); its state is kept.  -->
                     <ToggleButton
                         x:Name="MatchCaseToggle"
                         AutomationProperties.AcceleratorKey="Alt+C"
                         AutomationProperties.Name="{loc:Tr Text='Match case'}"
                         Content="Aa"
                         IsChecked="{x:Bind ViewModel.MatchCase, Mode=TwoWay}"
+                        IsEnabled="{x:Bind ViewModel.MatchCaseEnabled, Mode=OneWay}"
                         Style="{StaticResource SearchOptionToggleStyle}"
                         ToolTipService.ToolTip="{loc:Tr Text='Match case (Alt+C)'}" />
                     <ToggleButton
@@ -345,9 +483,46 @@
                         IsChecked="{x:Bind ViewModel.UseRegex, Mode=TwoWay}"
                         Style="{x:Bind RegexToggleStyle(ViewModel.HasPatternError), Mode=OneWay}"
                         ToolTipService.ToolTip="{loc:Tr Text='Use regular expression (Alt+E)'}" />
+                    <!--
+                        FUZZ (CLAUDE.md §2.78; issue #11): three states, off → FUZZ (best matches first) → FUZZ with its ↑
+                        (one order from match and recency) → off, by a click or Alt+F (FlyoutViewModel.FuzzyState; null is the
+                        ↑, WinUI's indeterminate). Its label stays English like Aa, W and .*; the tooltip says the state and what
+                        the next click does, and the item status tells screen readers which "on" it is (a toggle's own state
+                        would read "mixed" for the ↑). Turning it on turns ".*" off, and the other way round.
+                    -->
+                    <ToggleButton
+                        x:Name="FuzzyToggle"
+                        AutomationProperties.AcceleratorKey="Alt+F"
+                        AutomationProperties.ItemStatus="{x:Bind ViewModel.FuzzyStatus, Mode=OneWay}"
+                        AutomationProperties.Name="{loc:Tr Text='Fuzzy search'}"
+                        Content="FUZZ"
+                        IsChecked="{x:Bind ViewModel.FuzzyState, Mode=TwoWay}"
+                        IsThreeState="True"
+                        Style="{StaticResource FuzzyToggleStyle}"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.FuzzyToolTip, Mode=OneWay}" />
                 </StackPanel>
             </AutoSuggestBox.Description>
         </AutoSuggestBox>
+
+        <!--
+            The search box's caret while the panel leaves the keyboard with the app (CLAUDE.md §2.74;
+            ClipboardFlyout.SearchCaret.cs). WinUI draws a text box's caret only while the box has the keyboard, which it
+            never has then, yet typing goes to the end of the search: the panel draws the caret there, in the text's own
+            color, in this layer over the box. A polygon, not a rectangle: with a right-to-left keyboard the caret carries
+            WinUI's small flag at its top (SearchCaret.Shape). The layer takes no input (a click goes to the box below) and is
+            no part of what screen readers read: the caret's place is the end of the box's value, which they read.
+        -->
+        <Canvas
+            x:Name="SearchCaretLayer"
+            Grid.Row="1"
+            Grid.Column="1"
+            AutomationProperties.AccessibilityView="Raw"
+            IsHitTestVisible="False">
+            <Polygon
+                x:Name="SearchCaretBar"
+                Fill="{ThemeResource TextControlForeground}"
+                Visibility="Collapsed" />
+        </Canvas>
 
         <!--
             Filters: a carousel (code-behind: ClipboardFlyout.TabStrip.cs). The SelectorBar sits in a ScrollViewer that
@@ -522,16 +697,21 @@
             </ListView.ItemContainerTransitions>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="vm:ClipItemViewModel">
-                    <Grid AutomationProperties.Name="{x:Bind AutomationName}" RowSpacing="6">
+                    <Grid AutomationProperties.Name="{x:Bind AutomationName, Mode=OneWay}" RowSpacing="6">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <Grid ColumnSpacing="6">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
@@ -540,15 +720,36 @@
                                 Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                 Glyph="{x:Bind KindGlyph}"
                                 ToolTipService.ToolTip="{x:Bind KindLabel}" />
+                            <!--
+                                The first row: source app · time · details, and the title the user gave the card at its start
+                                or its end (ClipItemViewModel.Line, CLAUDE.md §2.73). Runs of one text block, so the title can
+                                be bold and in the primary color while the row stays one line of text, laid out right to left
+                                as a whole in a right-to-left language and cut with … at its end. CaptionInlines makes the runs
+                                in code: runs bound with x:Bind here ended the app at the first card (its remarks). Tag carries
+                                the title's color as a theme resource, so it follows the panel's own theme.
+                            -->
                             <TextBlock
                                 Grid.Column="1"
+                                views:CaptionInlines.Line="{x:Bind Line, Mode=OneWay}"
+                                views:CaptionInlines.TitleWeight="{x:Bind TitleWeight, Mode=OneWay}"
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="{x:Bind Caption, Mode=OneWay}"
+                                Tag="{ThemeResource TextFillColorPrimaryBrush}"
                                 TextTrimming="CharacterEllipsis" />
+                            <!--
+                                An edit of this card left unsaved (a page with a pencil, E932, checked by rendering): Edit or F2
+                                brings it back (ClipItemViewModel.HasDraft, ClipboardFlyout.Edit.cs, CLAUDE.md §2.71).
+                            -->
+                            <FontIcon
+                                Grid.Column="2"
+                                FontSize="12"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                Glyph="&#xE932;"
+                                ToolTipService.ToolTip="{loc:Tr Text='Unsaved edit: Edit (F2) brings it back'}"
+                                Visibility="{x:Bind DraftVisibility, Mode=OneWay}" />
                             <!--  The icons of the groups this card is in (symbol-font text)  -->
                             <TextBlock
-                                Grid.Column="2"
+                                Grid.Column="3"
                                 VerticalAlignment="Center"
                                 FontFamily="{ThemeResource SymbolThemeFontFamily}"
                                 FontSize="12"
@@ -557,12 +758,30 @@
                                 ToolTipService.ToolTip="{x:Bind GroupBadgesTooltip, Mode=OneWay}"
                                 Visibility="{x:Bind GroupBadgesVisibility, Mode=OneWay}" />
                             <FontIcon
-                                Grid.Column="3"
+                                Grid.Column="4"
                                 FontSize="12"
                                 Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                 Glyph="&#xE842;"
                                 ToolTipService.ToolTip="{loc:Tr Text='Pinned'}"
                                 Visibility="{x:Bind PinVisibility, Mode=OneWay}" />
+                            <!--
+                                The title on a line of its own, under the first row and above the copied text (the owner's
+                                "2nd line (below 1st row of the card not clipboard text)", CLAUDE.md §2.73). Collapsed, its
+                                row takes no room: the header grid has no row spacing. It reads its direction from its first
+                                letter, so a Hebrew title in an English panel starts at its right.
+                            -->
+                            <TextBlock
+                                Grid.Row="1"
+                                Grid.ColumnSpan="5"
+                                Margin="0,3,0,0"
+                                FontSize="13"
+                                FontWeight="{x:Bind TitleWeight, Mode=OneWay}"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                MaxLines="1"
+                                Text="{x:Bind Line.SecondLine, Mode=OneWay}"
+                                TextReadingOrder="DetectFromContent"
+                                TextTrimming="CharacterEllipsis"
+                                Visibility="{x:Bind SecondLineVisibility, Mode=OneWay}" />
                         </Grid>
 
                         <!--
@@ -588,7 +807,7 @@
                             </Grid.RowDefinitions>
                             <TextBlock
                                 DataContextChanged="CardText_DataContextChanged"
-                                FontFamily="{x:Bind BodyFontFamily}"
+                                FontFamily="{x:Bind BodyFontFamily, Mode=OneWay}"
                                 FontSize="13.5"
                                 IsTextTrimmedChanged="CardText_IsTextTrimmedChanged"
                                 MaxLines="{x:Bind CardLines, Mode=OneWay}"
@@ -621,22 +840,28 @@
                         </Grid>
 
                         <!--
-                            Image thumbnail. Resting the mouse on it opens a full-screen peek after a short delay, gone the
-                            instant the mouse moves (ClipboardFlyout.ImagePreview.cs); the eye button opens the zoom/pan
-                            viewer. The pointer handlers are on the Border so they cover the letterboxing around the image too.
+                            Image thumbnail. Resting the mouse on the picture itself opens a full-screen peek after a short
+                            delay, gone the instant the mouse moves (ClipboardFlyout.ImagePreview.cs; Settings › Panel › Peek on
+                            hover can switch it off, change the delay, or ask for Shift); the eye button opens the zoom/pan
+                            viewer. The pointer handlers are on the Image, not on the Border, since 2026-12-04 (the owner: "show
+                            only when user hovers/points on the image, not when user hovers on the entire panel row", CLAUDE.md
+                            §2.77): a picture with Stretch Uniform is laid out at its drawn size, centered in the box, so the
+                            gray letterbox beside a narrow picture, and the eye (a sibling drawn over it), start no peek.
+                            VerticalAlignment Center says what WinUI does anyway with an image smaller than its slot.
                         -->
                         <Border
                             Grid.Row="1"
                             Height="128"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                             CornerRadius="6"
-                            PointerEntered="ImageCard_PointerEntered"
-                            PointerExited="ImageCard_PointerExited"
-                            PointerMoved="ImageCard_PointerMoved"
                             Visibility="{x:Bind ImageVisibility}">
                             <Grid>
                                 <Image
                                     HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    PointerEntered="ImageCard_PointerEntered"
+                                    PointerExited="ImageCard_PointerExited"
+                                    PointerMoved="ImageCard_PointerMoved"
                                     Source="{x:Bind Thumbnail, Mode=OneWay}"
                                     Stretch="Uniform" />
                                 <!--  Opens the zoom/pan viewer. A scrim background keeps the eye legible over any picture.  -->
@@ -664,9 +889,10 @@
                                 BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                                 BorderThickness="1"
                                 CornerRadius="16" />
+                            <!--  The color's code, in the cards' font (Settings › Panel › Text font): it is text the user copied.  -->
                             <TextBlock
                                 VerticalAlignment="Center"
-                                FontFamily="{StaticResource MonoFontFamily}"
+                                FontFamily="{x:Bind CardFontFamily, Mode=OneWay}"
                                 FontSize="14"
                                 IsTextSelectionEnabled="False"
                                 Text="{x:Bind Preview}" />

@@ -4,12 +4,20 @@ using static BetterClipboard.Windows.Interop.NativeMethods;
 namespace BetterClipboard.Windows.Tests;
 
 /// <summary>
-/// Tests for how the tray icon gets into the notification area (<see cref="TrayIcon"/>), against a stand-in for Explorer's
-/// <c>Shell_NotifyIcon</c>: no icon ever reaches the real notification area.
+/// Tests for how the tray icon gets into the notification area (<see cref="TrayIcon"/>), and for Windows' request to close
+/// the app that its hidden window hears, against a stand-in for Explorer's <c>Shell_NotifyIcon</c>: no icon ever reaches the
+/// real notification area.
 /// </summary>
 /// <remarks>
-/// The case these guard (CLAUDE.md §6, 2026-11-13): a busy Explorer answers <c>NIM_ADD</c> with FALSE although it adds the
-/// icon. Before the fix the icon was never set up for version-4 callbacks, so clicks and the menu did nothing.
+/// <para>
+/// The case the first tests guard (CLAUDE.md §6, 2026-11-13): a busy Explorer answers <c>NIM_ADD</c> with FALSE although it
+/// adds the icon. Before the fix the icon was never set up for version-4 callbacks, so clicks and the menu did nothing.
+/// </para>
+/// <para>
+/// The close requests (CLAUDE.md §2.82): before a package update or removal Windows sends <c>WM_QUERYENDSESSION</c> and
+/// <c>WM_ENDSESSION</c> as these tests do, and ends a process that stays about 30 s later, which the Microsoft Store counts
+/// as a hang. A <c>WM_CLOSE</c> to the icon's window counts as the same request.
+/// </para>
 /// </remarks>
 public sealed class TrayIconTests
 {
@@ -18,6 +26,12 @@ public sealed class TrayIconTests
 
     /// <summary>An icon file that does not exist: the icon then has no picture, which the stand-in does not mind.</summary>
     private static readonly string NoIcon = Path.Combine(Path.GetTempPath(), "BetterClipboard.Tests", "no-icon.ico");
+
+    /// <summary>
+    /// <c>ENDSESSION_LOGOFF</c>, the lParam of <c>WM_ENDSESSION</c> at a sign-out: the whole session ends, not this app
+    /// alone. Built at run time: an <see cref="nint"/> constant cannot hold a value past <see cref="int.MaxValue"/>.
+    /// </summary>
+    private static readonly nint EndSessionLogoff = new(0x8000_0000L);
 
     /// <summary>Explorer accepts the icon at once: added, then set up for version-4 callbacks, nothing else.</summary>
     [Fact]
@@ -136,6 +150,97 @@ public sealed class TrayIconTests
         {
             Assert.Single(clicks);
         }
+    }
+
+    /// <summary>
+    /// Windows' request to close the app before a package update or removal (CLAUDE.md §2.82): the question is answered yes
+    /// and closes nothing, the end of a whole session (sign-out) and an end called off are no request, the request raises
+    /// <see cref="TrayIcon.CloseRequested"/> once (also when <c>WM_CLOSE</c> follows), and the icon's window stays: only the
+    /// app's exit disposes it.
+    /// </summary>
+    [Fact]
+    public void CloseRequest_FromWindows_RaisedOnce_WindowStays()
+    {
+        var shell = new FakeShell((_, _) => true);
+        using var tray = new TrayIcon(NoIcon, "BC-TEST", startHidden: false, shell.Notify, retryAddInterval: TimeSpan.FromMilliseconds(30));
+        var requests = new List<string>();
+        tray.CloseRequested += (_, reason) =>
+        {
+            lock (requests)
+            {
+                requests.Add(reason);
+            }
+        };
+
+        Assert.Equal(1, Send(tray.HostWindow, WM_QUERYENDSESSION, 0, ENDSESSION_CLOSEAPP));
+        Assert.Equal(0, Send(tray.HostWindow, WM_ENDSESSION, 1, EndSessionLogoff));
+        Assert.Equal(0, Send(tray.HostWindow, WM_ENDSESSION, 0, ENDSESSION_CLOSEAPP));
+        Assert.Null(tray.CloseRequest);
+        lock (requests)
+        {
+            Assert.Empty(requests);
+        }
+
+        Assert.Equal(0, Send(tray.HostWindow, WM_ENDSESSION, 1, ENDSESSION_CLOSEAPP));
+        Assert.Equal(0, Send(tray.HostWindow, WM_CLOSE, 0, 0));
+        Assert.Equal("WM_ENDSESSION for this app alone", tray.CloseRequest);
+        lock (requests)
+        {
+            Assert.Equal(["WM_ENDSESSION for this app alone"], requests);
+        }
+
+        // The window stays, and still handles Explorer's callbacks (a click on the icon).
+        Assert.True(IsWindow(tray.HostWindow));
+        int selects = 0;
+        tray.Invoked += (_, _) => Interlocked.Increment(ref selects);
+        Barrier(tray, () => Volatile.Read(ref selects));
+    }
+
+    /// <summary>
+    /// A request that comes before anyone listens (to a silent restart's icon, while the new process still starts) waits in
+    /// <see cref="TrayIcon.CloseRequest"/> for the subscriber, a later one is not raised again, and a handler that throws
+    /// does not take the icon's window down with it.
+    /// </summary>
+    [Fact]
+    public void CloseRequest_BeforeAnyoneListens_Waits_AndAFailingHandlerLeavesTheWindow()
+    {
+        var shell = new FakeShell((_, _) => true);
+        using var tray = new TrayIcon(NoIcon, "BC-TEST", startHidden: true, shell.Notify, retryAddInterval: TimeSpan.FromMilliseconds(30));
+        Assert.Equal(0, Send(tray.HostWindow, WM_CLOSE, 0, 0));
+        Assert.Equal("WM_CLOSE", tray.CloseRequest);
+        Assert.True(IsWindow(tray.HostWindow));
+
+        int raised = 0;
+        tray.CloseRequested += (_, _) => Interlocked.Increment(ref raised);
+        Assert.Equal(0, Send(tray.HostWindow, WM_ENDSESSION, 1, ENDSESSION_CLOSEAPP));
+        Assert.Equal(0, Volatile.Read(ref raised));
+
+        using var second = new TrayIcon(NoIcon, "BC-TEST", startHidden: true, shell.Notify, retryAddInterval: TimeSpan.FromMilliseconds(30));
+        second.CloseRequested += FailingCloseHandler;
+        Assert.Equal(0, Send(second.HostWindow, WM_CLOSE, 0, 0));
+        Assert.Equal("WM_CLOSE", second.CloseRequest);
+        Assert.True(IsWindow(second.HostWindow));
+    }
+
+    /// <summary>A <see cref="TrayIcon.CloseRequested"/> handler that fails, as a buggy subscriber would.</summary>
+    /// <param name="sender">The icon.</param>
+    /// <param name="reason">What Windows sent.</param>
+    /// <exception cref="InvalidOperationException">Always: the failure under test.</exception>
+    private static void FailingCloseHandler(object? sender, string reason) =>
+        throw new InvalidOperationException("BC-TEST handler failure");
+
+    /// <summary>
+    /// Sends a window a message the way Windows does (and waits for its answer, at most five seconds).
+    /// </summary>
+    /// <param name="window">The window.</param>
+    /// <param name="message">The message.</param>
+    /// <param name="wParam">Its wParam.</param>
+    /// <param name="lParam">Its lParam.</param>
+    /// <returns>The window procedure's answer.</returns>
+    internal static nint Send(nint window, uint message, nint wParam, nint lParam)
+    {
+        Assert.NotEqual(0, SendMessageTimeout(window, message, wParam, lParam, SMTO_ABORTIFHUNG, 5000, out nint result));
+        return result;
     }
 
     /// <summary>Sends the tray window the click event Windows sends for a notification (version-4 callback).</summary>

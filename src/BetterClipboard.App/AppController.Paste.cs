@@ -297,6 +297,10 @@ public sealed partial class AppController
         {
             LogPaste(timeline);
         }
+
+        // The item is on the clipboard: one more paste toward the Store edition's rating banner (CLAUDE.md §2.75), also
+        // for a choice that only copied. After the panel's put-away, so the banner never changes a panel on screen.
+        NoteRatedPaste();
     }
 
     /// <summary>

@@ -124,7 +124,8 @@ public enum GroupPickAction
 /// <summary>
 /// The rules of the panel's arrow keys: Up and Down move through the rows, Left and Right through the tabs in a circle, and
 /// Up from the top row walks into the groups column, where Up and Down then move through the groups until Right goes back
-/// to the list. Also where the keys start: the row a load selects (<see cref="ArmedRow{T}"/>).
+/// to the list. Also where the keys start: the row a load selects (<see cref="ArmedRow{T}"/>), and the tab the panel
+/// remembers once it closed (<see cref="TabAfterClose"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -209,6 +210,29 @@ public static class PanelNavigation
 
         return current > 0 ? current - 1 : isRepeat ? current : last;
     }
+
+    /// <summary>
+    /// The tab the panel remembers once it closed — where the next summon, and the hidden panel prepared for it, starts:
+    /// All while <see cref="Settings.AppSettings.AlwaysOpenInAll"/> is on, the tab it remembered otherwise (the one the user
+    /// last chose, <see cref="Settings.AppSettings.LastTab"/>).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Asked whenever the panel closes, whatever closed it — a paste, a copy, a command run, Esc, the shortcut again, a click
+    /// on another window (the owner's "anything that closes the panel", 2026-11-27) — and when the panel is built, since the
+    /// app may have exited while a tab showed. Never while the panel shows: a pinned panel stays open after a paste and keeps
+    /// its tab until it closes, so items can be pasted from one tab one after another.
+    /// </para>
+    /// <para>
+    /// All is never hidden and always shows (<see cref="TabArrangement"/>), so the answer is always a tab the next summon can
+    /// open in.
+    /// </para>
+    /// </remarks>
+    /// <param name="remembered">The tab the panel remembers now.</param>
+    /// <param name="alwaysOpenInAll">The setting <see cref="Settings.AppSettings.AlwaysOpenInAll"/>.</param>
+    /// <returns>The tab to remember from now on.</returns>
+    public static Storage.ClipFilter TabAfterClose(Storage.ClipFilter remembered, bool alwaysOpenInAll) =>
+        alwaysOpenInAll ? Storage.ClipFilter.All : remembered;
 
     /// <summary>
     /// Decides what a Left or Right arrow key does: switch tabs, leave the groups column, or nothing because the search
