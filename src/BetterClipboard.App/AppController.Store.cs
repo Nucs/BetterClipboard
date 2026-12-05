@@ -304,8 +304,11 @@ public sealed partial class AppController
             if (LanguageChoice.ShouldAsk(settings.Current.LanguageChosen, settings.Current.InterfaceLanguage))
             {
                 setupWindow.Conceal();
-                await PickLanguageAsync(afterUpdate: historyExisted || dataBroughtOver);
-                if (exiting)
+
+                // Not on to the welcome past a picker that Windows closed (an update or removal while it showed): no tray
+                // icon exists yet, and the picker asked for the exit itself; it is queued, so nothing else may show first.
+                bool goOn = await PickLanguageAsync(afterUpdate: historyExisted || dataBroughtOver);
+                if (!goOn || exiting)
                 {
                     return;
                 }

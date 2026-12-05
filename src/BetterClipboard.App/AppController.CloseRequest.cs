@@ -31,9 +31,16 @@ namespace BetterClipboard.App;
 /// lost, as they would be when Windows ends the process.
 /// </para>
 /// <para>
-/// <b>Not covered.</b> The Microsoft Store edition's setup window (its welcome, the move from another copy) shows before the
-/// tray icon exists: a request then reaches only that window, which this change leaves as it was (what Windows' request
-/// does to it was not tried). A process that Modern Standby keeps suspended cannot answer at all.
+/// <b>Before the tray icon exists</b> (the Microsoft Store edition's setup: its welcome, the move from another copy, the
+/// language picker) a request reaches only those windows. WinUI closes them on it [verified 2026-12-05 on Windows 11
+/// 26200, updates by <c>Add-AppxPackage -ForceApplicationShutdown</c>]: the welcome counts that as "Not now" and the setup
+/// quits (exit code 0, 2 to 3 s into the update, no hang event). The language picker counted it as the user's answer and
+/// saved the language; it now tells Windows' close apart (<c>LanguageWindow.ClosedByWindows</c>), saves nothing, and
+/// asks for the exit here itself (<see cref="TakeCloseRequest"/>, which takes it once whoever asks).
+/// </para>
+/// <para>
+/// <b>Not covered.</b> A move from another copy under way when Windows asks (not tried). A process that Modern Standby
+/// keeps suspended cannot answer at all.
 /// </para>
 /// </remarks>
 public sealed partial class AppController
@@ -71,6 +78,7 @@ public sealed partial class AppController
 
     /// <summary>
     /// Takes Windows' close request once: starts the deadline and queues the exit to the UI thread. Any thread; never blocks.
+    /// Asked by the tray icon (its thread) and by the language picker that Windows closed (the UI thread).
     /// </summary>
     /// <param name="reason">What Windows sent (content-free), for the log.</param>
     /// <param name="cameEarlier">

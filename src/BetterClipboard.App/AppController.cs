@@ -578,8 +578,9 @@ public sealed partial class AppController
     /// <returns>A task completing once startup continued; failures are logged, never thrown (the app then follows Windows' language).</returns>
     private async Task AskForLanguageAsync(bool showSettingsAfter, bool afterUpdate)
     {
-        await PickLanguageAsync(afterUpdate);
-        if (exiting)
+        // Not past a picker that Windows closed: the exit it asked for is queued, and Settings must not open meanwhile.
+        bool goOn = await PickLanguageAsync(afterUpdate);
+        if (!goOn || exiting)
         {
             return;
         }
@@ -598,18 +599,27 @@ public sealed partial class AppController
     /// </summary>
     /// <param name="afterUpdate">Whether a history existed before this start; only the log line says it.</param>
     /// <returns>
-    /// A task completing once the picker closed and the choice is saved. Failures are logged, never thrown (the app then
-    /// follows Windows' language and asks again at the next start); check the exiting state afterwards, because closing
-    /// the picker through an exit saves nothing.
+    /// A task giving whether the start goes on: <see langword="true"/> once the choice is saved, and also after a failure
+    /// (logged, never thrown: the app then follows Windows' language and asks again at the next start);
+    /// <see langword="false"/> when the picker closed through an exit, or because Windows ended the app or the session
+    /// while it showed. Neither saves anything, and both leave an exit under way that the caller must not run ahead of
+    /// (check the exiting state too).
     /// </returns>
-    private async Task PickLanguageAsync(bool afterUpdate)
+    /// <remarks>
+    /// <b>Windows' close is no answer</b> (CLAUDE.md §2.82): before an update or removal of the Microsoft Store edition, or a
+    /// sign-out, WinUI closes the picker like its close button, which counts as a choice. The picker tells the two apart
+    /// (<see cref="LanguageWindow.ClosedByWindows"/>); this method then saves nothing, so the question stays unanswered,
+    /// and asks for the exit itself, because during the Store edition's setup no tray icon exists yet to hear Windows.
+    /// </remarks>
+    private async Task<bool> PickLanguageAsync(bool afterUpdate)
     {
         try
         {
             var suggested = LanguageChoice.Suggest(CultureInfo.CurrentUICulture.Name);
-            languageWindow = new LanguageWindow(this, suggested);
-            languageWindow.Present();
-            var chosen = await languageWindow.Choice;
+            var picker = new LanguageWindow(this, suggested);
+            languageWindow = picker;
+            picker.Present();
+            var chosen = await picker.Choice;
             languageWindow = null;
 
             // The picker's window and its flags are garbage now: given back once it is torn down (AppController.Memory.cs).
@@ -619,7 +629,17 @@ public sealed partial class AppController
             // question stays unanswered: the next start asks again.
             if (exiting)
             {
-                return;
+                return false;
+            }
+
+            // Closed by Windows ending the app or the session: nobody chose, so nothing is saved either. The exit is asked
+            // for here as well (taken once, whoever asks first): the tray icon may not exist yet, or may hear Windows only
+            // after WinUI closed this window. Its queued exit runs next; the caller must not show anything meanwhile.
+            if (picker.ClosedByWindows)
+            {
+                AppLog.Info("Windows closed the language picker (it is ending BetterClipboard or the session: an update, a removal, a sign-out): nothing was chosen, so nothing is saved, and the next start asks again.");
+                TakeCloseRequest("the language picker's window", cameEarlier: false);
+                return false;
             }
 
             // Applied before saving: the settings change below raises events that may word things already.
@@ -632,6 +652,7 @@ public sealed partial class AppController
 
             // The tray icon was made before the choice; word its tooltip again.
             tray?.SetTooltip(TrayTooltip(Settings.Current));
+            return true;
         }
         catch (Exception ex)
         {
@@ -639,6 +660,7 @@ public sealed partial class AppController
             // again.
             languageWindow = null;
             AppLog.Error("The language picker failed; the interface follows Windows' language.", ex);
+            return true;
         }
     }
 

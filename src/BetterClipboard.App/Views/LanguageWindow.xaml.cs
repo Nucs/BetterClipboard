@@ -1,7 +1,10 @@
+using System.ComponentModel;
 using BetterClipboard.App.Interop;
 using BetterClipboard.App.ViewModels;
+using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Windows.Input;
+using BetterClipboard.Windows.Shell;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -31,6 +34,12 @@ namespace BetterClipboard.App.Views;
 /// the interface language, which nobody has chosen yet: someone who does not read English reads their own language the
 /// moment their row is selected.
 /// </para>
+/// <para>
+/// <b>Closed by Windows.</b> When Windows ends the app or the session while the picker shows (an update or removal of the
+/// Microsoft Store edition, an installer, a sign-out), WinUI closes the window as if its close button had been pressed.
+/// That is nobody's answer: <see cref="ClosedByWindows"/> says so, and the caller saves nothing, so the next start asks
+/// again (CLAUDE.md §2.82). The window hears Windows' question through an <see cref="EndSessionWatch"/>.
+/// </para>
 /// </remarks>
 public sealed partial class LanguageWindow : Window
 {
@@ -56,6 +65,13 @@ public sealed partial class LanguageWindow : Window
     private readonly nint hwnd;
 
     /// <summary>
+    /// Notes Windows' question before it ends the app or the session (<see cref="ClosedByWindows"/>);
+    /// <see langword="null"/> when the window could not be watched (the picker then works as before, and such a close
+    /// counts as the user's).
+    /// </summary>
+    private readonly EndSessionWatch? endSession;
+
+    /// <summary>
     /// Creates the picker (not yet shown; call <see cref="Present"/>).
     /// </summary>
     /// <param name="controller">App controller (theme and icon).</param>
@@ -68,6 +84,17 @@ public sealed partial class LanguageWindow : Window
         Options = [.. UiText.Languages.Select(language => new LanguageOptionViewModel(language))];
         InitializeComponent();
         hwnd = WindowNative.GetWindowHandle(this);
+
+        // Before anything can show it: Windows may ask its question the moment the window exists. The constructor runs on
+        // the window's own thread, which subclassing needs. A failure only costs telling Windows' close from the user's.
+        try
+        {
+            endSession = new EndSessionWatch(hwnd);
+        }
+        catch (Win32Exception ex)
+        {
+            AppLog.Warn($"The language picker cannot tell Windows' close from the user's (error {ex.NativeErrorCode}); a close counts as the user's choice.");
+        }
 
         Title = "BetterClipboard";
         AppWindow.SetIcon(AppController.IconPath);
@@ -93,7 +120,8 @@ public sealed partial class LanguageWindow : Window
         LanguageList.SelectedIndex = Math.Max(0, start);
         ApplyLanguage(Options[LanguageList.SelectedIndex].Language ?? UiText.English);
 
-        // Closing the window (its close button, Alt+F4, the app exiting) is a choice too: the selected row.
+        // Closing the window (its close button, Alt+F4, the app exiting) is a choice too: the selected row. Unless Windows
+        // closed it (ClosedByWindows): the caller then takes it as no answer.
         Closed += OnClosed;
     }
 
@@ -101,9 +129,17 @@ public sealed partial class LanguageWindow : Window
     public List<LanguageOptionViewModel> Options { get; }
 
     /// <summary>
-    /// The chosen language: completes once, when the user finishes or the window closes. Never faults or cancels.
+    /// The chosen language: completes once, when the user finishes or the window closes. Never faults or cancels. Read
+    /// <see cref="ClosedByWindows"/> before taking it as the user's answer.
     /// </summary>
     public Task<UiLanguage> Choice => choice.Task;
+
+    /// <summary>
+    /// Whether the window closed because Windows was ending the app or the session (it had asked
+    /// <c>WM_QUERYENDSESSION</c> and not called it off): the selected row is then no answer, and the caller saves nothing.
+    /// Set before <see cref="Choice"/> completes; <see langword="false"/> for every close of the user's, and while open.
+    /// </summary>
+    public bool ClosedByWindows { get; private set; }
 
     /// <summary>Shows the picker in front and puts the keyboard on the selected row (arrows move, Enter finishes).</summary>
     public void Present()
@@ -174,14 +210,20 @@ public sealed partial class LanguageWindow : Window
 
     /// <summary>
     /// The window closed (its close button, Alt+F4, the app exiting, or <see cref="FinishAndClose"/>): that is a choice too,
-    /// the selected row's. The handler takes itself off: a <see cref="Window"/> is outside WinUI's reference tracking, so a
-    /// handler left on it that holds this window would keep the closed picker in memory for good (CLAUDE.md §2.45).
+    /// the selected row's, unless Windows closed it to end the app or the session (<see cref="ClosedByWindows"/>). The
+    /// handler takes itself off: a <see cref="Window"/> is outside WinUI's reference tracking, so a handler left on it that
+    /// holds this window would keep the closed picker in memory for good (CLAUDE.md §2.45).
     /// </summary>
     /// <param name="sender">This window.</param>
     /// <param name="args">Close data.</param>
     private void OnClosed(object sender, WindowEventArgs args)
     {
         Closed -= OnClosed;
+
+        // Read before Choice completes: its continuation decides what to save. The watch heard Windows' question before
+        // WinUI closed the window (EndSessionWatch updates its state ahead of the window's own procedure).
+        ClosedByWindows = endSession?.IsEnding == true;
+        endSession?.Dispose();
         Finish();
     }
 
