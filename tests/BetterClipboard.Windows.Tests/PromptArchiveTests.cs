@@ -81,7 +81,12 @@ public sealed class PromptArchiveTests : IAsyncLifetime
         // Claude Code opens, appends and closes: the watcher sees it without any poll or catch-up.
         AppendLines(Path.Combine(ClaudeRoot, "history.jsonl"), ClaudeLine("BC-TEST live", 3_000, "s-2"));
         await WaitFor(() => store.GetPromptStats(PromptAgent.ClaudeCode).Sends == 3);
-        Assert.Equal(3, reader.AddedThisSession);
+
+        // The store shows the prompt before the reader's thread has counted it: the reader counts once IngestPromptsAsync
+        // has returned (CLAUDE.md section 4, "Read a counter only after waiting for it"). So wait for the count instead of
+        // reading it at once; the v0.2.14 release run's first attempt read 2 here on a busy runner. TrackedFiles is written
+        // before the count on the same thread, so it is current once the count is.
+        await WaitFor(() => reader.AddedThisSession == 3);
         Assert.Equal(1, reader.TrackedFiles);
     }
 
