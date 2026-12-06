@@ -4401,6 +4401,44 @@ with your app, the history's and the integrations' limits with the budget's noti
 **Verified** (rows in §5): Core 2,345 and Windows 660 (3,005: 2,997 passed, 8 skipped, 0 failed) on `7991bec` plus the
 change.
 
+**The third audit, before 0.2.14 (2026-12-06).** User request: "Go over all the draft PR and find what needs
+translation, translate and commit. Leave the release notes for now." Draft PR #15 (`release/0.2.14`, head `226c29e`)
+against GitHub's `main` (0.2.13): card titles, the editor, Always open in All, the drawn caret, the rating banner, the
+search's wait, Peek on hover, FUZZ, the text font, the group icons. **Nothing needed translating**: every gap check
+came back clean.
+- **The catalogs:** 414 new strings (329 of them the group icons', §2.81), every one translated in all four languages.
+  Eleven equal the English and are the language's own word, no copies: Spanish *Beta*, *Editor*, *Hardware*,
+  *original*, *PC*, *Personal*, *Terminal*, *TV* and *USB*, Russian *VR* and *Wi-Fi*. No translation of an older string
+  changed. `catalog.py check`: 0 missing and 0 to review in every language.
+- **The sources** (only what is new since `origin/main`, compared by file and text): the XAML adds two literal texts,
+  `FUZZ` and `Alt+F`, both English on purpose. None of the 821 new C# literals reaches the screen without `UiText`: they
+  are log lines, keys, font names, constants, and 12 exception messages that are logged, never shown. All 393 word
+  literals of `GroupIconCatalog.cs` are `en.json` keys.
+- **Runtime** (a pseudo-translated build of `226c29e`, `0.2.14-l10n.1`, Spanish chosen, in a worker test desktop):
+  - Settings, every card: Always open in All, Card titles with its list of places, Text font and Font per place with
+    their font lists and marks (*default*, *original*, *monospace*), and Peek on hover with both sliders' words;
+  - the panel: the FUZZ toggle's name, both item statuses and its tooltip, and the fuzzy search's empty state;
+  - the card menu, the title dialog and a titled card's two lines;
+  - the editor: its status line with *Unsaved changes*, the bar of a draft brought back, the draft mark's tooltip, and
+    an edited card's caption;
+  - the text viewer's *Edit*, the group icon picker (its 192 icon names, its sections, a search that finds nothing) and
+    *Change icon*.
+
+  Nothing of the app's was unmarked. Unmarked were names, keys, the user's own content, WinUI's own Spanish ("Buscar",
+  "Cerrar", "Icono informativo", "Elemento emergente"), and the text size "100 %" of the text viewer and the editor: a
+  number, written alike in every language, as the text viewer's has been since 0.2.11 (§6 has Hebrew's spacing).
+- **Not seen at runtime** (the catalogs and the code only): the rating banner (the Microsoft Store edition), a font
+  installed while the app runs (its *after restart* mark and *Restart now*), the editor's refusals and its bar for a
+  card changed outside it, a file list's edit.
+- **The rest of the PR:**
+  - the README's four translations follow README.md (`check-translations.py`, GitHub's rendering included);
+  - the six topics README.md moved to new guides of the docs site are links to English pages in every translation: the
+    site is English only (the owner's "We only do one language first", §2.51);
+  - the Store kit's texts are complete in all five languages (its screenshot frames English by design, §3.5);
+  - the release notes were left, as asked.
+- **Docs:** `docs/localization.md` names FUZZ among the search box's English words and the icons' search words among the
+  strings that need care, and records this run of its checks.
+
 ### 2.38 Where the panel opens: next to the text cursor, next to the mouse, or centered on the main or the current screen (built 2026-11-08)
 
 User request (2026-11-08): "Add setting that chooses where the BetterClipboard menu will appear 1. Near cursor (like now,
@@ -12435,6 +12473,7 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
 
 | Feature | How | Result |
 |---|---|---|
+| **The third translation audit, before 0.2.14** (2026-12-06, §2.37; the owner: "Go over all the draft PR and find what needs translation, translate and commit. Leave the release notes for now."). Draft PR #15 at `226c29e` against `origin/main`. **The catalogs:** 414 new strings (329 the group icons'), each with a value in zh-Hans, ru, es and he; 11 values equal the English, all the language's own word (Spanish Beta, Editor, Hardware, original, PC, Personal, Terminal, TV, USB; Russian VR, Wi-Fi); 0 changed translations; `catalog.py check` 0 missing and 0 to review. **The sources** (new since `origin/main`, by file and text): XAML 2 literal texts (`FUZZ`, `Alt+F`); C# 821 new literals (53 log lines, 89 through `UiText`, 25 attributes, 12 exception messages that are logged, the rest keys, names and constants), none on its way to the screen without `UiText`; the 393 word literals of `GroupIconCatalog.cs` all `en.json` keys. **Runtime:** a pseudo-translated build (`es.json` wrapped as ⟦…⟧ for the package only, the real catalog put back and the worktree clean afterwards), `0.2.14-l10n.1`, installed with its own `install.ps1 -Package` in a worker claude-desktops Windows 11 desktop (`bc-l10n3`, 1600×900; deleted afterwards with its persist folder, the worker's gateway checked up), Spanish chosen, BC-TEST items through `bclip`; every window, popup and tooltip read through UI Automation after each step: Settings whole (566 texts; the Text font list and a place's list opened, the title places' list opened, Font per place expanded), the panel with FUZZ off, on and with its arrow (the two item statuses, the tooltip, the fuzzy search's empty state with its "(⟦búsqueda aproximada⟧)"), the card menu, the title dialog (a title saved on a second line instead of the source), the editor (status line, *Cambios sin guardar*, a draft kept with Esc and brought back with F2: its bar and the card's draft mark, Ctrl+S: "⟦editado ⟦hace un momento⟧⟧"), the text viewer with *Editar*, the icon picker (192 icon names, a search that finds nothing: "⟦Ningún icono coincide con …⟧") and *Change icon* ("⟦Icono de ⟦Estrella⟧⟧"). Unmarked: names, keys, BC-TEST content, WinUI's own Spanish (Buscar, Cerrar, Icono informativo, Elemento emergente), the text size "100 %". **The rest:** `check-translations.py` ok for the four README translations (GitHub's rendering included), the six new guides linked from every README in English (the site is English only), the Store kit complete in five languages; the release notes left, as asked | `new_rows.py`, `scan_xaml.py`, `scan_cs.py`, `icons_in_catalog.py`, `english_runs.py`, `make_pseudo.py`, guest scripts `setup.ps1`, `uiadump.ps1`, `uiact.ps1` (session 54d8258f's scratchpad); claude-desktops MCP tools | ✅ nothing to translate. Not seen at runtime: the rating banner (Store edition), a font installed while the app runs, the editor's refusals and outside-change bar, a file list's edit |
 | **0.2.14's release notes chosen** (2026-12-06; the owner: "Now that you have went over all the PR's changes, you are to prepare to release, read previous release notes and inspired by them create new one. Show me variations to pick via html questions tool"). Five variants, written after reading 0.2.8's to 0.2.13's notes, each linted (no line over 117 columns outside the table, no link, code span or emphasis broken by a wrap, no other version named), its Store "What's new" made by `submit-store.ps1`'s own `ConvertTo-StoreNotes`, and drawn by GitHub's renderer in gfm mode, as release pages draw: **A** the draft as it was (1,088 words of changes and fixes; the Store 1,461 of 1,500 characters), **B** benefit-first lead-ins, biggest first (1,045; 1,413, its first sentences cut from 1,660, which would have left the Store the lead-ins alone), **C** short like 0.2.13 (403; 1,390), **D** three highlights and then one "Also new." list (834; 756), **E** grouped by theme (707; 594). One AskUserHtmlQuestion with three questions and a page per option (the same comparison table, the release page as GitHub draws it, the Store text; both themes checked in a headless Chrome). The owner chose **C · Short**, the pull request title "Fuzzy search first" ("BetterClipboard 0.2.14: fuzzy search, editable cards with titles, and a font of your choice"), and the language picker's fix as a fifth **Fixed** bullet (§2.82). Found on the way: a paragraph about the shorter README would push A, B and C over 1,500 characters, and the Store would get the lead-ins alone. **The notes now:** 59 lines, 431 words of changes and fixes; the Chinese file rewritten to match, with a new stamp (sha256 `e9fc1c81…`); `release_notes.py check`: "zh-Hans: translated from these notes", a release body of 6,709 characters; GitHub's renderer: 6 list items and 12 bold runs in each language, `Win+Space` in code, no Markdown left as text, the stamp hidden; the Store's "What's new" 1,390 characters in English and 607 in Chinese, the long form in both ("Fixed: 5 fixes."). Pull request #15 carries the chosen title, and the notes plus "Refs #11" as its description | scripts in session 9f1d69ca's scratchpad, `notes-pick/` (`assemble_lint.py`, `store_all.ps1`, `render.py`, `build_pages.py`, `make_zh.py`); `release_notes.py stamp` and `check`; `gh api markdown` | ✅ chosen; the tag waits for the owner's word |
 | **The editor's buttons wait for the text, live** (2026-12-05, §2.71; found in 0.2.14's second QA pass, the rows below). A text the editor refuses showed an empty, disabled accent pill where *Save* belongs: the button got its label only once the text was in the box, and a refusal never got there (the same pill showed during every load). After the fix, in the same desktop (`0.2.14-qa.p2fix2`, its own `install.ps1 -Package` over the running copy, 20 s): F2 on the 1,050,000-character text showed its reason ("Too long to edit here: 1,050,000 characters (at most 1,000,000)." in Hebrew) beside *Wrap* and the size buttons only; F2 on the 999,009-character text showed the same two while it loaded, then *Save*, *Save as copy* and *Discard changes*, labelled and disabled until a change | claude-desktops MCP tools (`press_keys`, `type_text`, region screenshots) | ✅ |
 | **An open editor's change kept at the app's exit, live** (2026-12-05, §2.71, §2.82; found in 0.2.14's second QA pass). Before: `--exit` with an edited Claude Code prompt open in the editor logged "Exiting." and then "Writing the unsaved edits failed: The history service is shutting down." (21:58:42Z), and the change was gone after a restart: the editor closed with the panel's window, after the history had stopped. After (`0.2.14-qa.p2fix1`): `--exit` logged "Exiting." and "Kept an unsaved edit (1 kept)." 2 ms later; after a restart, "Unsaved edits: 1 kept from before.", and F2 showed the change with the caret at its end. Windows' request to close (`WM_QUERYENDSESSION`, then `WM_ENDSESSION` with `ENDSESSION_CLOSEAPP`, to each of the process's top-level windows, as Windows sends them before it updates a package): every window answered yes, "Exiting." and then the draft kept 2 ms later, the process gone 232 ms after the first message, and the change (" + closeapp" added) back after a restart, 0 WRN/ERR. The same two messages without `ENDSESSION_CLOSEAPP` (a sign-out's): the app and its editor stayed open, nothing logged. Earlier in the pass a real restart of Windows with the editor open kept its draft. `ClipHistoryServiceTests.StateWrite_QueuedBeforeDispose_IsWritten_OneAfterIsRefused` (new): a write queued before the history stops is written, one after it is refused | claude-desktops; guest script `endsession.ps1` (session 9f1d69ca's scratchpad, `guest/`); the test executable | ✅ |
@@ -13231,11 +13270,16 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
     lands: the guards fail until they have them (`catalog.py add -d "…"`, or `add-file` for many), each with its
     description, and with Russian, Spanish and Hebrew too;
   - a native speaker's review of Russian, Spanish and Hebrew (translated by Claude on 2026-11-09, §2.37);
-  - the pseudo-translated check (§2.37, run 2026-11-16 and 2026-11-21) as a tool in the repository, so the next release
-    runs it in minutes (today: scratch scripts of session 08299f81 that write a pseudo `es.json`, scan and compare the
-    sources, and dump the windows through UI Automation in a test desktop); and its blind spots, seen in the code only:
-    the hover peek's menu, the language picker, the Microsoft Store edition's setup window, and failures that need a
-    broken PC (an update that fails to install). The second run saw a tray notification (the budget's warning);
+  - the pseudo-translated check (§2.37, run 2026-11-16, 2026-11-21 and 2026-12-06) as a tool in the repository, so the
+    next release runs it in minutes (today: scratch scripts of sessions 08299f81 and 54d8258f that write a pseudo
+    `es.json`, scan and compare the sources, list the catalogs' new strings with the copies among them, and dump the
+    windows through UI Automation in a test desktop); and its blind spots, seen in the code only: the hover peek's menu,
+    the language picker, the Microsoft Store edition's setup window and rating banner, a font installed while the app
+    runs, and failures that need a broken PC (an update that fails to install). The second run saw a tray notification
+    (the budget's warning);
+  - the text size of the text viewer and the editor is written "100 %" and the image viewer's zoom "173%" in every
+    language (`$"{… * 100:0} %"` in code), where Hebrew's catalog writes a percentage without the space ("92%"): a
+    catalog template (`"{0:0} %"`) would let each language place the sign;
   - right-aligned right-to-left paragraphs, if the owner wants Hebrew's lines to start flush at the right
     (`TextAlignment="DetectFromContent"` on the text blocks): today they are aligned left with the rest of the
     left-to-right layout, so a wrapped Hebrew sentence's lines start ragged;
