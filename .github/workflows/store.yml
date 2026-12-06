@@ -9,6 +9,11 @@
 #   draft   The same up to the upload, without the commit: the submission stays pending in Partner Center, to look at
 #           (not to edit: a submission the API made cannot be committed by the API after an edit there) or to delete.
 #
+# submit and draft send each package with its symbols (a .msixupload: the package and a .appxsym of its PDBs, with
+# which the Store's crash and hang reports can name the app's own functions). no_symbols sends the plain packages,
+# should Partner Center ever refuse a submission because of them. A tag whose scripts predate the symbols (0.2.14 and
+# older) sends plain packages anyway.
+#
 # What no mode can do: an app's first submission. Microsoft's API only updates an app that has a published
 # submission; the first one is made in Partner Center (docs/microsoft-store.md).
 name: Microsoft Store
@@ -26,6 +31,11 @@ on:
         description: Released version to send, e.g. 0.2.11 (its tag v0.2.11 must exist). Not needed for check
         required: false
         type: string
+      no_symbols:
+        description: Send the plain packages, without their symbols. Only if Partner Center refused a submission because of them
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -124,12 +134,16 @@ jobs:
         shell: pwsh
         run: tools/release/package-msix.ps1 -Version ${{ steps.plan.outputs.version }} -ForStore -OutputDirectory artifacts/store
 
+      # The .msixupload files (each package with its symbols) exist only for a tag whose package-msix.ps1 writes them;
+      # if-no-files-found looks at both patterns together, so an older tag's plain packages are kept alone.
       - name: Keep the Microsoft Store packages
         if: ${{ steps.plan.outputs.mode != 'check' }}
         uses: actions/upload-artifact@v4
         with:
           name: store-packages
-          path: artifacts/store/*.msix
+          path: |
+            artifacts/store/*.msix
+            artifacts/store/*.msixupload
           if-no-files-found: error
           retention-days: 90
           compression-level: 0
@@ -141,6 +155,7 @@ jobs:
           PARTNER_CENTER_TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
           PARTNER_CENTER_CLIENT_ID: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
           PARTNER_CENTER_CLIENT_SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+          INPUT_NO_SYMBOLS: ${{ inputs.no_symbols }}
         run: |
           $version = '${{ steps.plan.outputs.version }}'
           $mode = if ('${{ steps.plan.outputs.mode }}' -eq 'draft') { 'Draft' } else { 'Submit' }
@@ -148,10 +163,16 @@ jobs:
           $translated = '${{ steps.notes.outputs.translated }}'
           # A hashtable: array splatting does not bind a "-Name" string to a script run in this PowerShell (CLAUDE.md section 4).
           $more = if ($translated) { @{ TranslatedNotesDirectory = $translated } } else { @{} }
+          # Without the symbols only when asked, and only to a script that knows the switch: an unknown parameter would end
+          # an older tag's script before its first line, and that script sends plain packages anyway.
+          if (([string] $env:INPUT_NO_SYMBOLS).Trim() -eq 'true') {
+            if (Select-String -LiteralPath tools/release/submit-store.ps1 -Pattern '\[switch\] \$NoSymbols' -Quiet) { $more['NoSymbols'] = $true }
+            else { Write-Host "::notice title=Microsoft Store::The script of v$version sends its plain packages anyway: no_symbols changes nothing." }
+          }
           tools/release/submit-store.ps1 -Mode $mode -Version $version -PackageDirectory artifacts/store -ReleaseNotesFile '${{ steps.notes.outputs.file }}' @more
           switch ($LASTEXITCODE) {
             0 { "BetterClipboard ${version}: $(if ($mode -eq 'Draft') { 'a draft submission is in Partner Center; it was not committed' } else { 'submitted to the Microsoft Store; certification follows' })." >> $env:GITHUB_STEP_SUMMARY }
             3 { throw 'The PARTNER_CENTER_* secrets are not set in this repository (docs/microsoft-store.md).' }
             4 { throw 'The app has no published submission yet. The first submission is made in Partner Center, with the packages of this run''s artifact "store-packages" (docs/microsoft-store.md).' }
-            default { throw "The Microsoft Store submission failed (exit code $LASTEXITCODE); the lines above say why." }
+            default { throw "The Microsoft Store submission failed (exit code $LASTEXITCODE); the lines above say why. If Partner Center refused the packages' symbols, run it again with no_symbols ticked." }
           }

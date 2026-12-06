@@ -69,9 +69,10 @@
     WindowsPackageType=MSIX and passes:
       StoreAppxManifest    the manifest it filled in from packaging/msix/Package.appxmanifest (identity, version,
                            architecture);
-      StoreExtraFilesDir   a folder of files that ride along in the package root: bclip (the package declares it as a
-                           second application with a console alias) and install.ps1, which that edition runs in its
-                           uninstall mode to remove a copy of BetterClipboard it replaces.
+      StoreExtraFilesDir   a folder of files that ride along in the package root: bclip (the app's console alias, an
+                           execution alias with an executable of its own), its portable symbols (bclip.pdb), and
+                           install.ps1, which that edition runs in its uninstall mode to remove a copy of
+                           BetterClipboard it replaces.
     The package's logos are the files in packaging/msix/Assets (tools/make_store_assets.py draws them); they are
     linked to Assets\Store, where the manifest names them, and Windows picks by the qualifiers in their names.
   -->
@@ -79,10 +80,23 @@
     <!-- The Store signs what it publishes; a test package is signed by the script after the build. -->
     <AppxPackageSigningEnabled Condition="'$(AppxPackageSigningEnabled)' == ''">false</AppxPackageSigningEnabled>
 
-    <!-- One flat package per architecture: no bundle (a bundle could never go back to flat packages), no installer file, no symbols package. -->
+    <!--
+      One flat package per architecture: no bundle (a bundle could never go back to flat packages), no installer file,
+      and no symbols package from the build itself: the script makes the Store's symbol upload (below).
+    -->
     <AppxBundle>Never</AppxBundle>
     <GenerateAppInstallerFile>false</GenerateAppInstallerFile>
     <AppxSymbolPackageEnabled>false</AppxSymbolPackageEnabled>
+
+    <!--
+      Symbols (CLAUDE.md §3.5). The script publishes with portable PDBs and crossgen2's native ones
+      (PublishReadyToRunEmitSymbols). The small portable PDBs of the app's own assemblies go into the package, so an
+      exception's stack trace in the app's log names its source file and line; without this property the packaging
+      leaves every .pdb out. The native PDBs (about 58 MB for one architecture) stay out of the package
+      (LeaveNativeSymbolsOutOfThePackage): the script puts them, with the portable ones, into the .appxsym the Store's
+      crash analysis reads.
+    -->
+    <AppxPackageIncludePrivateSymbols>true</AppxPackageIncludePrivateSymbols>
     <StoreAssetsDir Condition="'$(StoreAssetsDir)' == ''">$(MSBuildThisFileDirectory)..\..\packaging\msix\Assets\</StoreAssetsDir>
 
     <!--
@@ -99,4 +113,28 @@
   <ItemGroup Condition="'$(WindowsPackageType)' == 'MSIX' And '$(StoreExtraFilesDir)' != ''">
     <Content Include="$(StoreExtraFilesDir)**\*" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!--
+    crossgen2's native PDBs (<name>.ni.pdb) are published next to the binaries, and the packaging takes every published
+    file. They are removed from its inputs here, before it computes the package's files: they belong in the Store's
+    symbol upload, which tools/release/package-msix.ps1 makes from the publish folder, not in every user's download.
+    Hooked like the Windows App SDK's own payload filter for Native AOT (WinAppSdkRemoveLinkedFilesFromPayload).
+  -->
+  <Target Name="LeaveNativeSymbolsOutOfThePackage" AfterTargets="GetPackagingOutputs" BeforeTargets="_ComputeAppxPackagePayload" Condition="'$(WindowsPackageType)' == 'MSIX'">
+    <ItemGroup>
+      <PackagingOutputs Remove="@(PackagingOutputs)" Condition="'%(Extension)' == '.pdb' And $([System.String]::Copy('%(Filename)').ToLowerInvariant().EndsWith('.ni'))" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    The packaging also runs Visual Studio's own symbol-package step whenever the package holds a .pdb, whatever
+    AppxSymbolPackageEnabled says: it needs mspdbcmf.exe from Visual Studio's C++ tools, warns where that is missing
+    (a plain `dotnet publish` never finds it), and would leave crossgen2's native PDBs out of what it makes. The script
+    makes the symbol upload instead, so that step gets nothing to do.
+  -->
+  <Target Name="LeaveTheSymbolPackageToTheScript" AfterTargets="_CalculateInputsForGenerateAppxPackageRecipe" Condition="'$(WindowsPackageType)' == 'MSIX'">
+    <ItemGroup>
+      <PDBPayload Remove="@(PDBPayload)" />
+    </ItemGroup>
+  </Target>
 </Project>

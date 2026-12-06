@@ -17,9 +17,21 @@
          and the submission's notes for certification from the listing kit (docs/store-listing.md), so that field
          says what is true for this version instead of what the copy brought along (the notes Partner Center's
          pages show testers are a product page of their own, kept by hand: see -ListingKit);
-      5. uploads the packages (one ZIP, in blocks) to the address the Store gave;
+      5. uploads the packages, each with its symbols (one ZIP, in blocks) to the address the Store gave;
       6. commits the submission and waits until the Store accepted or refused it. Certification itself takes hours
          or days and is not waited for.
+
+    Symbols (CLAUDE.md section 3.5). package-msix.ps1 writes BetterClipboard-<version>-store-<arch>.msixupload next to
+    each package: the .msix and its .appxsym (the symbol files of the app's code) in one ZIP, the form Visual Studio's
+    own Store packaging makes. Partner Center keeps the symbols for that version's crash and hang analysis, so a frame
+    in BetterClipboard's own code can be named (Microsoft, of the .appxsym: without it "no crash analytic or debugging
+    information will be available for your app"); frames in Microsoft's DLLs (Windows, WinUI, .NET) are named from
+    Microsoft's own symbols either way. Versions up to 0.2.14 went without. The upload goes through this API like a
+    package: Microsoft's own Store command line puts a .msixupload into the upload ZIP under its own name, as a package
+    of the submission (msstore publish --inputFile, MSStore.CLI's IStorePackagedAPIExtensions.PrepareBundleAsync). Each
+    one is checked before anything is sent (the package and its symbols inside, nothing else, and the package the
+    Store's); without one (a build from before symbols) the plain .msix goes, with a warning. -NoSymbols sends the plain
+    .msix on purpose.
 
     What it cannot do, by Microsoft's rules: the very first submission of an app. That one is made in Partner Center,
     by hand, with the age ratings questionnaire; from then on this script updates the app. Until then it ends with
@@ -46,7 +58,9 @@
     The release version (X.Y.Z, as package-msix.ps1 got it). Names the package files. Not needed for -Mode Check.
 
 .PARAMETER PackageDirectory
-    The folder with BetterClipboard-<version>-store-<arch>.msix (package-msix.ps1 -ForStore). Default: artifacts/store.
+    The folder with each architecture's BetterClipboard-<version>-store-<arch>.msixupload (the package with its
+    symbols) and .msix (package-msix.ps1 -ForStore writes both). Default: artifacts/store. The .msixupload is sent;
+    without it, the .msix, with a warning.
 
 .PARAMETER Architectures
     Which packages to send. Default: x64 and arm64. Every one must exist; a submission with a missing architecture
@@ -91,6 +105,11 @@
 
 .PARAMETER KeepPending
     Fail instead of deleting a submission that is still pending (for example one somebody is preparing by hand).
+
+.PARAMETER NoSymbols
+    Send the plain .msix packages, without their symbols. The way out should Partner Center ever refuse a submission
+    because of its symbols: the release still reaches the Store, and that version's crash and hang reports name none
+    of BetterClipboard's own functions. Each plain .msix must be there.
 
 .PARAMETER CommitTimeoutMinutes
     How long to wait for the Store to accept or refuse the commit. Default: 15.
@@ -145,6 +164,8 @@ param(
     [switch] $KeepCertificationNotes,
 
     [switch] $KeepPending,
+
+    [switch] $NoSymbols,
 
     [ValidateRange(1, 240)]
     [int] $CommitTimeoutMinutes = 15,
@@ -221,6 +242,34 @@ function Assert-Endpoint {
     return $parsed
 }
 
+function Read-MsixIdentity {
+    <#
+    .SYNOPSIS
+        Reads a package's own identity from the manifest inside a package that is open already.
+    .PARAMETER Zip
+        The package, as a System.IO.Compression.ZipArchive open for reading (from its file, or from inside an upload).
+        The caller owns it and disposes it.
+    .PARAMETER Name
+        The package in the errors' words: its file name, or where inside an upload it is.
+    .OUTPUTS
+        A hashtable: Name, Publisher, Version, Architecture, Signed (whether the package carries a signature).
+        Throws a StoreExit with code 2 when the archive holds no package manifest.
+    #>
+    param($Zip, [string] $Name)
+    $entry = $Zip.GetEntry('AppxManifest.xml')
+    if (-not $entry) { throw [StoreExit]::new(2, "$Name is not an MSIX package: it has no AppxManifest.xml.") }
+    $reader = [IO.StreamReader]::new($entry.Open())
+    try { $manifest = [xml] $reader.ReadToEnd() } finally { $reader.Dispose() }
+    $identity = $manifest.Package.Identity
+    return @{
+        Name         = [string] $identity.Name
+        Publisher    = [string] $identity.Publisher
+        Version      = [string] $identity.Version
+        Architecture = [string] $identity.ProcessorArchitecture
+        Signed       = [bool] $Zip.GetEntry('AppxSignature.p7x')
+    }
+}
+
 function Get-MsixIdentity {
     <#
     .SYNOPSIS
@@ -229,25 +278,69 @@ function Get-MsixIdentity {
         The .msix file.
     .OUTPUTS
         A hashtable: Name, Publisher, Version, Architecture, Signed (whether the package carries a signature).
+        Throws a StoreExit with code 2 when the file is no MSIX package.
     #>
     param([string] $Path)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::OpenRead($Path)
-    try {
-        $entry = $zip.GetEntry('AppxManifest.xml')
-        if (-not $entry) { throw [StoreExit]::new(2, "$(Split-Path $Path -Leaf) is not an MSIX package: it has no AppxManifest.xml.") }
-        $reader = [IO.StreamReader]::new($entry.Open())
-        try { $manifest = [xml] $reader.ReadToEnd() } finally { $reader.Dispose() }
-        $identity = $manifest.Package.Identity
-        return @{
-            Name         = [string] $identity.Name
-            Publisher    = [string] $identity.Publisher
-            Version      = [string] $identity.Version
-            Architecture = [string] $identity.ProcessorArchitecture
-            Signed       = [bool] $zip.GetEntry('AppxSignature.p7x')
-        }
-    }
+    try { return Read-MsixIdentity -Zip $zip -Name (Split-Path $Path -Leaf) }
     finally { $zip.Dispose() }
+}
+
+function Get-UploadIdentity {
+    <#
+    .SYNOPSIS
+        Checks a package upload (.msixupload) and reads the identity of the package inside it, without unpacking
+        anything to disk.
+    .DESCRIPTION
+        A .msixupload, as tools/release/package-msix.ps1 makes it (and Visual Studio's Store packaging does), is a ZIP
+        holding exactly two files at its root: <name>.msix, the package, and <name>.appxsym, a ZIP of symbol files
+        (.pdb) at its own root, where <name> is the upload's own name. Anything else is refused here, before a request
+        is made: Partner Center would refuse it only after the upload, with a submission left pending.
+        The two are read through copies in memory, because a stored entry's stream cannot seek and a ZIP archive must:
+        for a moment, about the package's size (90 MB for x64).
+    .PARAMETER Path
+        The .msixupload file.
+    .OUTPUTS
+        A hashtable: the package's Name, Publisher, Version, Architecture and Signed (as Get-MsixIdentity gives them),
+        and Symbols, the number of symbol files. Throws a StoreExit with code 2 for an upload that is not as described.
+    #>
+    param([string] $Path)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $name = Split-Path $Path -Leaf
+    $base = [IO.Path]::GetFileNameWithoutExtension($Path)
+    $hint = 'Build it with tools/release/package-msix.ps1 -ForStore, or pass -NoSymbols to send the plain .msix. Nothing was sent.'
+    # PowerShell matches a catch's type against the exception a .NET call threw, inside the MethodInvocationException
+    # it wraps it in; a file that is no ZIP throws InvalidDataException.
+    try { $upload = [IO.Compression.ZipFile]::OpenRead($Path) }
+    catch [IO.InvalidDataException] { throw [StoreExit]::new(2, "$name is not a ZIP archive ($($_.Exception.GetBaseException().Message)). $hint") }
+    try {
+        $names = @($upload.Entries | ForEach-Object FullName)
+        $expected = @("$base.msix", "$base.appxsym")
+        if ($names.Count -ne 2 -or @($expected | Where-Object { $names -cnotcontains $_ }).Count -gt 0) {
+            throw [StoreExit]::new(2, "$name must hold exactly $base.msix and $base.appxsym, at its root; it holds: $(if ($names.Count -gt 0) { $names -join ', ' } else { 'nothing' }). $hint")
+        }
+
+        # The symbols: Partner Center matches each file to its DLL by the identity in both, so only .pdb files at the
+        # archive's root, and at least one.
+        try { $symbols = [IO.Compression.ZipArchive]::new($upload.GetEntry("$base.appxsym").Open(), [IO.Compression.ZipArchiveMode]::Read) }
+        catch [IO.InvalidDataException] { throw [StoreExit]::new(2, "$base.appxsym inside $name is not a ZIP archive of symbol files. $hint") }
+        try {
+            $others = @($symbols.Entries | Where-Object { $_.FullName -notmatch '^[^/\\]+\.pdb$' } | ForEach-Object FullName)
+            if ($others.Count -gt 0) { throw [StoreExit]::new(2, "$base.appxsym inside $name holds more than symbol files at its root: $($others -join ', '). $hint") }
+            $symbolCount = $symbols.Entries.Count
+            if ($symbolCount -eq 0) { throw [StoreExit]::new(2, "$base.appxsym inside $name holds no symbol files. $hint") }
+        }
+        finally { $symbols.Dispose() }
+
+        try { $package = [IO.Compression.ZipArchive]::new($upload.GetEntry("$base.msix").Open(), [IO.Compression.ZipArchiveMode]::Read) }
+        catch [IO.InvalidDataException] { throw [StoreExit]::new(2, "$base.msix inside $name is not an MSIX package. $hint") }
+        try { $identity = Read-MsixIdentity -Zip $package -Name "$base.msix inside $name" }
+        finally { $package.Dispose() }
+        $identity['Symbols'] = $symbolCount
+        return $identity
+    }
+    finally { $upload.Dispose() }
 }
 
 function ConvertTo-StoreNotes {
@@ -631,18 +724,32 @@ try {
         $directory = if ([IO.Path]::IsPathRooted($PackageDirectory)) { $PackageDirectory } else { Join-Path $root $PackageDirectory }
         $versions = @{}
         foreach ($architecture in $Architectures) {
-            $file = Join-Path $directory "BetterClipboard-$Version-store-$architecture.msix"
-            if (-not (Test-Path -LiteralPath $file)) {
-                throw [StoreExit]::new(2, "The $architecture package is missing: $file (build it with tools/release/package-msix.ps1 -Version $Version -ForStore).")
+            # The package with its symbols when it is there (see the description), the plain package otherwise.
+            $plain = Join-Path $directory "BetterClipboard-$Version-store-$architecture.msix"
+            $withSymbols = Join-Path $directory "BetterClipboard-$Version-store-$architecture.msixupload"
+            if (-not $NoSymbols -and (Test-Path -LiteralPath $withSymbols)) {
+                $file = $withSymbols
+                $own = Get-UploadIdentity $withSymbols
             }
-            $own = Get-MsixIdentity $file
+            elseif (Test-Path -LiteralPath $plain) {
+                if (-not $NoSymbols) {
+                    Write-Warning "$(Split-Path $withSymbols -Leaf) is not in $directory, so the $architecture package goes without its symbols: the Store's crash and hang reports of this version will not name the functions of BetterClipboard's own code. package-msix.ps1 writes it next to the package; -NoSymbols sends the plain package on purpose."
+                }
+                $file = $plain
+                $own = Get-MsixIdentity $plain
+                $own['Symbols'] = 0
+            }
+            else {
+                throw [StoreExit]::new(2, "The $architecture package is missing: $plain (build it with tools/release/package-msix.ps1 -Version $Version -ForStore).")
+            }
+            $label = Split-Path $file -Leaf
             if ($own.Name -cne [string] $identity.name -or $own.Publisher -cne [string] $identity.publisher) {
-                throw [StoreExit]::new(2, "$(Split-Path $file -Leaf) is not the Store's package: its identity is $($own.Name) / $($own.Publisher), the Store's is $($identity.name) / $($identity.publisher). A test-signed package cannot be submitted; build with -ForStore.")
+                throw [StoreExit]::new(2, "$label is not the Store's package: its identity is $($own.Name) / $($own.Publisher), the Store's is $($identity.name) / $($identity.publisher). A test-signed package cannot be submitted; build with -ForStore.")
             }
-            if ($own.Signed) { throw [StoreExit]::new(2, "$(Split-Path $file -Leaf) is signed. The Store signs what it publishes; build with -ForStore.") }
-            if ($own.Architecture -ne $architecture) { throw [StoreExit]::new(2, "$(Split-Path $file -Leaf) is built for $($own.Architecture), not $architecture.") }
+            if ($own.Signed) { throw [StoreExit]::new(2, "$label is signed. The Store signs what it publishes; build with -ForStore.") }
+            if ($own.Architecture -ne $architecture) { throw [StoreExit]::new(2, "$label is built for $($own.Architecture), not $architecture.") }
             $versions[$own.Version] = $true
-            $packages += [pscustomobject]@{ Path = $file; Name = (Split-Path $file -Leaf); Version = $own.Version; Architecture = $architecture }
+            $packages += [pscustomobject]@{ Path = $file; Name = $label; Version = $own.Version; Architecture = $architecture; Symbols = [int] $own.Symbols }
         }
         if ($versions.Count -ne 1) { throw [StoreExit]::new(2, "The packages disagree about their version: $($versions.Keys -join ', ').") }
 
@@ -825,11 +932,19 @@ try {
         $testerNotes = "from the listing kit ($($certificationNotes.Length) characters)"
     }
 
-    Write-Step "Updating submission $submissionId`: $($packages.Count) package(s) of version $newVersion, ""What's new"" characters: $whatsNewSummary, notes for certification $testerNotes"
+    # Whether the Store's reports of this version will name functions, said where a release run's log shows it.
+    $packagesWithSymbols = @($packages | Where-Object { $_.Symbols -gt 0 })
+    $symbolsSummary = if ($NoSymbols) { 'without symbols (-NoSymbols)' }
+    elseif ($packagesWithSymbols.Count -eq $packages.Count) { 'each with its symbols (' + (@($packages | ForEach-Object { "$($_.Symbols) files for $($_.Architecture)" }) -join ', ') + ')' }
+    elseif ($packagesWithSymbols.Count -eq 0) { 'without symbols' }
+    else { "$($packagesWithSymbols.Count) of them with symbols" }
+
+    Write-Step "Updating submission $submissionId`: $($packages.Count) package(s) of version $newVersion, $symbolsSummary, ""What's new"" characters: $whatsNewSummary, notes for certification $testerNotes"
     $submissionUri = [Uri]::new($api, "/v1.0/my/applications/$ProductId/submissions/$submissionId")
     [void] (Invoke-Store -Http $http -Token $token -Method PUT -Uri $submissionUri -Body $submission.ToJsonString())
 
-    # One ZIP with the packages at its root, as the submission names them. MSIX is compressed already.
+    # One ZIP with the packages at its root, as the submission names them: each .msixupload (or .msix) as a whole,
+    # under its own name. Both are compressed already.
     $archive = Join-Path ([IO.Path]::GetTempPath()) "betterclipboard-store-$([Guid]::NewGuid().ToString('N')).zip"
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::Open($archive, [IO.Compression.ZipArchiveMode]::Create)
@@ -839,7 +954,7 @@ try {
         }
     }
     finally { $zip.Dispose() }
-    Write-Step "Uploading the packages ($([math]::Round((Get-Item -LiteralPath $archive).Length / 1MB, 1)) MB)"
+    Write-Step "Uploading the packages$(if ($packagesWithSymbols.Count -gt 0) { ' and their symbols' }) ($([math]::Round((Get-Item -LiteralPath $archive).Length / 1MB, 1)) MB)"
     Send-PackageArchive -Http $http -UploadUri $upload -Path $archive
 
     if ($Mode -eq 'Draft') {

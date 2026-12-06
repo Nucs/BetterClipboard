@@ -37,6 +37,7 @@ jobs:
       # checks that each reports the product version a signing request names ("<version>+<commit>", docs/code-signing.md
       # section 4), so a change that breaks it shows here and not in a release; then archive the unsigned files. Kept
       # while signing is paused (release.yml's SIGNPATH_PAUSED, since 2026-12-05): resuming then needs no repair.
+      # Publish and Archive also check the four portable PDBs that ship, each the symbols of the DLL next to it.
       - name: Package smoke test (x64)
         shell: pwsh
         run: |
@@ -70,8 +71,9 @@ jobs:
           tools/release/test-chocolatey.ps1 -Version 0.0.0-ci -Architectures x64 -PackageDirectory artifacts/ci -AllUsersStartup
 
       # The Microsoft Store edition's package (tools/release/package-msix.ps1), built with a throw-away test certificate
-      # and checked by the script itself (identity, version, architecture, the app, bclip and install.ps1 inside), so
-      # a change that breaks the package shows before a release. The release builds the same package unsigned.
+      # and checked by the script itself (identity, version, architecture, the app, bclip and install.ps1 inside, and
+      # its symbols: each PDB in the package and in the .appxsym the one of its DLL), so a change that breaks the
+      # package shows before a release. The release builds the same package unsigned, with the same symbol upload.
       - name: Microsoft Store package smoke test (x64)
         shell: pwsh
         run: tools/release/package-msix.ps1 -Version 0.0.0-ci -Architectures x64 -NewTestCertificate -OutputDirectory artifacts/ci-store

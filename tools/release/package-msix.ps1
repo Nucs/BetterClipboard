@@ -7,21 +7,37 @@
     The Microsoft Store edition (CLAUDE.md §2.47, docs/microsoft-store.md) is the same app as a full-trust MSIX
     package. For every architecture this script:
 
-      1. publishes bclip (the command line) self-contained and takes its own four files: the package declares bclip as
-         the app's console alias (an app execution alias with an executable of its own), and its runtime files are
-         the app's own;
+      1. publishes bclip (the command line) self-contained and takes its own four files and its portable symbols: the
+         package declares bclip as the app's console alias (an app execution alias with an executable of its own),
+         and its runtime files are the app's own;
       2. fills in the manifest (packaging/msix/Package.appxmanifest) with the identity, the version and the
          architecture;
       3. publishes the app with WindowsPackageType=MSIX, which makes the package: the app, bclip, the logos
          (packaging/msix/Assets) and install.ps1, which that edition runs in its uninstall mode to remove a copy of
          BetterClipboard it replaces;
       4. checks the package (its manifest says what was asked, and declares nothing the Store refuses at upload: one
-         application, none hidden from Start, bclip as its console alias; the app, bclip, the installer script and
-         the resource index are in it; everything bclip needs is in it; it is under the Store's size limit);
-      5. with a test certificate, signs it.
+         application, none hidden from Start, bclip as its console alias; the app, bclip, the installer script, the
+         resource index and the app's own portable symbols are in it, those symbols are the ones of the binaries
+         next to them, and no native symbols are; everything bclip needs is in it; it is under the Store's size
+         limit);
+      5. with a test certificate, signs it;
+      6. makes the symbol upload (below): the .appxsym, checked against the binaries in the package, and the
+         .msixupload that holds the package and the .appxsym.
 
-    Output: BetterClipboard-<version>-store-<arch>.msix in -OutputDirectory, and with a new test certificate its
-    .pfx and .cer next to them.
+    Output in -OutputDirectory: BetterClipboard-<version>-store-<arch>.msix, .appxsym and .msixupload, and with a new
+    test certificate its .pfx and .cer.
+
+    Symbols (CLAUDE.md §3.5). Partner Center names the frames of the app's own code in a crash or a hang only with the
+    symbols of the build that ran: "You can omit this file, but if you do, no crash analytic or debugging information
+    will be available for your app" (Microsoft's app package requirements, of the .appxsym). The app and bclip are
+    published precompiled (ReadyToRun), so a crash in their code is in native code compiled at publish time, which only
+    crossgen2's native PDBs (<name>.ni.pdb) describe; the portable PDBs (<name>.pdb) describe the methods' source files
+    and lines. The .appxsym holds both, for every precompiled assembly of the package, as Visual Studio would make it (a
+    zip of the PDBs at its root); the .msixupload is what a Store submission sends (submit-store.ps1): a zip,
+    uncompressed, of the package and the .appxsym, as Visual Studio's "Store upload" packages are. The package itself
+    carries only the app's own portable PDBs (about 1 MB), so the app's log names a file and line in an exception's
+    stack trace. Every symbol file is checked against the binary it belongs to (tools/release/symbols.ps1): a symbol
+    file of another build is ignored by every tool without a word, so a mismatch fails the build instead.
 
     Two kinds of package:
 
@@ -151,6 +167,18 @@ $bclipOwnFiles = @('bclip.exe', 'bclip.dll', 'bclip.deps.json', 'bclip.runtimeco
 
 # Files that ride along in the package root next to bclip (see the description).
 $extraRootFiles = @('install.ps1', 'LICENSE', 'THIRD-PARTY-NOTICES.md')
+
+# The portable PDBs of this project's own assemblies: in the package (file and line in the app's stack traces) and in
+# the symbol upload. bclip's comes from its own publish, the others from the app's.
+$ownPortableSymbols = @('BetterClipboard.pdb', 'BetterClipboard.Core.pdb', 'BetterClipboard.Windows.pdb', 'bclip.pdb')
+
+# crossgen2's native PDBs of the same assemblies: the symbol upload must hold them, or a crash in their precompiled code
+# has no name in Partner Center. The upload holds the native PDBs of every other precompiled assembly too, when the
+# publish has them; these are the ones whose absence fails the build.
+$ownNativeSymbols = @('BetterClipboard.ni.pdb', 'BetterClipboard.Core.ni.pdb', 'BetterClipboard.Windows.ni.pdb', 'bclip.ni.pdb')
+
+# Reads which symbols a binary asks for and which binary a symbol file belongs to (Get-SymbolMismatch and its kin).
+. (Join-Path $PSScriptRoot 'symbols.ps1')
 
 function Get-SdkTool {
     <#
@@ -427,6 +455,133 @@ function Get-ManifestStoreProblems {
     return $found
 }
 
+function Test-PackageSymbols {
+    <#
+    .SYNOPSIS
+        Checks symbol files against the binaries inside a built package: each must be the symbols of the DLL of its
+        name, as built for this very package.
+    .DESCRIPTION
+        Opens the package once and, for every symbol file, reads the DLL it belongs to (X.pdb and X.ni.pdb belong to
+        X.dll, Get-SymbolImageName) from the package's root and compares the identities both carry (Get-SymbolMismatch).
+        A symbol file whose DLL is not in the package is reported apart: it describes nothing the package ships.
+    .PARAMETER PackagePath
+        The .msix file.
+    .PARAMETER Symbols
+        The symbol files to check: a hashtable of each one's name to its path on disk, or to $null for a symbol file
+        that is read from the package itself.
+    .OUTPUTS
+        PSCustomObject: Matched (string[], the names that belong to their DLL), Problems (string[], one sentence fragment
+        per symbol file that does not), Orphans (string[], the names whose DLL is not in the package).
+    .NOTES
+        Throws when the package cannot be opened, or a symbol file cannot be read as one (Get-PdbIdentity).
+    #>
+    param(
+        [Parameter(Mandatory = $true)] [string] $PackagePath,
+        [Parameter(Mandatory = $true)] [hashtable] $Symbols
+    )
+
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($PackagePath)
+    try {
+        # Entry names are percent-encoded in a package; the binaries and the symbols this checks are at its root.
+        $byName = @{}
+        foreach ($entry in $zip.Entries) { $byName[[Uri]::UnescapeDataString($entry.FullName).ToLowerInvariant()] = $entry }
+
+        $readEntry = {
+            param($entry)
+            $stream = $entry.Open()
+            $memory = New-Object IO.MemoryStream
+            try {
+                $stream.CopyTo($memory)
+                # The leading comma keeps the array one object on its way out of the script block.
+                return , $memory.ToArray()
+            }
+            finally {
+                $memory.Dispose()
+                $stream.Dispose()
+            }
+        }
+
+        $matched = @()
+        $problems = @()
+        $orphans = @()
+        foreach ($name in @($Symbols.Keys | Sort-Object)) {
+            $imageName = Get-SymbolImageName $name
+            $imageEntry = $byName[$imageName.ToLowerInvariant()]
+            if (-not $imageEntry) {
+                $orphans += $name
+                continue
+            }
+
+            if ($Symbols[$name]) {
+                $symbolBytes = Get-SymbolBytes -Path $Symbols[$name]
+            }
+            else {
+                $symbolEntry = $byName[$name.ToLowerInvariant()]
+                if (-not $symbolEntry) { $problems += "$name is not in the package"; continue }
+                $symbolBytes = & $readEntry $symbolEntry
+            }
+
+            $why = Get-SymbolMismatch -ImageBytes (& $readEntry $imageEntry) -ImageName $imageName -SymbolBytes $symbolBytes -SymbolName $name
+            if ($why) { $problems += $why } else { $matched += $name }
+        }
+
+        return [pscustomobject] @{ Matched = $matched; Problems = $problems; Orphans = $orphans }
+    }
+    finally {
+        $zip.Dispose()
+    }
+}
+
+function New-FlatZip {
+    <#
+    .SYNOPSIS
+        Writes a zip whose entries are the given files at its root, under their own names: how Visual Studio's MSIX
+        tooling writes an .appxsym and an .msixupload.
+    .DESCRIPTION
+        Visual Studio's tooling (WinAppSdkGenerateAppxSymbolPackage, WinAppSdkCreateAppStoreContainer) makes both with
+        System.IO.Compression's ZipArchive: every file at the root under its file name, the symbols compressed
+        (Optimal) and the upload not (NoCompression: its two files are compressed already). This does the same. A zip
+        left half-written by a failure is deleted, so no partial file looks like a finished one.
+    .PARAMETER Path
+        The zip to write (replaced when it exists).
+    .PARAMETER Files
+        The files to put in it, in this order.
+    .PARAMETER Compression
+        'Optimal' or 'NoCompression'.
+    .OUTPUTS
+        None.
+    .NOTES
+        Throws when a file cannot be read or the zip cannot be written.
+    #>
+    param(
+        [Parameter(Mandatory = $true)] [string] $Path,
+        [Parameter(Mandatory = $true)] [string[]] $Files,
+        [Parameter(Mandatory = $true)] [ValidateSet('Optimal', 'NoCompression')] [string] $Compression
+    )
+
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
+    $level = [IO.Compression.CompressionLevel]::$Compression
+    try {
+        $zip = [IO.Compression.ZipFile]::Open($Path, [IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($file in $Files) {
+                [void] [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, [IO.Path]::GetFileName($file), $level)
+            }
+        }
+        finally {
+            $zip.Dispose()
+        }
+    }
+    catch {
+        if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue }
+        throw
+    }
+}
+
 # --- The identity ----------------------------------------------------------------------------------------------------
 $identityPath = if ([IO.Path]::IsPathRooted($IdentityFile)) { $IdentityFile } else { Join-Path $root $IdentityFile }
 $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
@@ -485,6 +640,7 @@ if (@($numbers | Where-Object { $_ -gt 65535 }).Count -gt 0) {
 $packageVersion = '{0}.{1}.{2}.0' -f $numbers[0], $numbers[1], $numbers[2]
 $platforms = @{ x64 = 'x64'; arm64 = 'ARM64' }
 $packages = @()
+$uploads = @()
 
 foreach ($arch in $Architectures) {
     $stage = Join-Path $work $arch
@@ -492,13 +648,19 @@ foreach ($arch in $Architectures) {
     $bclipFull = Join-Path $stage 'bclip'
     $extras = Join-Path $stage 'extras'
     $appx = Join-Path $stage 'appx'
-    New-Item -ItemType Directory -Path $bclipFull, $extras, $appx -Force | Out-Null
+    $appPublish = Join-Path $stage 'publish'
+    New-Item -ItemType Directory -Path $bclipFull, $extras, $appx, $appPublish -Force | Out-Null
+
+    # How both publishes make their symbols (see the description): portable PDBs, written with the repository's paths
+    # mapped to /_/ (ContinuousIntegrationBuild) so neither the PDBs nor a stack trace carry the build machine's
+    # folders, and crossgen2's native PDBs of the precompiled code for the symbol upload.
+    $symbolOptions = @('-p:DebugType=portable', '-p:ContinuousIntegrationBuild=true', '-p:PublishReadyToRunEmitSymbols=true')
 
     # 1. bclip, self-contained like the app, so it runs on the app's own runtime files in the package.
     Write-Host "==> Publishing bclip win-$arch $Version" -ForegroundColor Cyan
-    & dotnet publish $cliProject -c Release -r "win-$arch" --self-contained true "-p:Version=$Version" -p:DebugType=none -o $bclipFull --nologo -v q
+    & dotnet publish $cliProject -c Release -r "win-$arch" --self-contained true "-p:Version=$Version" @symbolOptions -o $bclipFull --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish of bclip failed for win-$arch (exit $LASTEXITCODE)." }
-    foreach ($file in $bclipOwnFiles) {
+    foreach ($file in $bclipOwnFiles + @('bclip.pdb')) {
         Copy-Item -LiteralPath (Join-Path $bclipFull $file) -Destination $extras
     }
 
@@ -529,12 +691,14 @@ foreach ($arch in $Architectures) {
     [IO.File]::WriteAllText($manifest, $text, (New-Object System.Text.UTF8Encoding($false)))
 
     # 3. The app as a package: PublishAppxPackage makes the package after the publish step, from the published files.
-    #    The trailing backslashes belong to the folder properties; "\\" keeps them from escaping the closing quote of
-    #    the argument.
+    #    The publish folder is named, because step 6 takes the native symbols from it (the project leaves them out of
+    #    the package). The trailing backslashes belong to the folder properties; "\\" keeps them from escaping the
+    #    closing quote of the argument.
     Write-Host "==> Packaging win-$arch $packageVersion ($name)" -ForegroundColor Cyan
     & dotnet publish $project -c Release -r "win-$arch" --self-contained true "-p:Platform=$($platforms[$arch])" `
-        "-p:Version=$Version" -p:DebugType=none -p:WindowsPackageType=MSIX -p:PublishAppxPackage=true `
-        "-p:StoreAppxManifest=$manifest" "-p:StoreExtraFilesDir=$extras\\" "-p:AppxPackageDir=$appx\\" --nologo -v q
+        "-p:Version=$Version" @symbolOptions -p:WindowsPackageType=MSIX -p:PublishAppxPackage=true `
+        "-p:StoreAppxManifest=$manifest" "-p:StoreExtraFilesDir=$extras\\" "-p:AppxPackageDir=$appx\\" `
+        "-p:PublishDir=$appPublish\\" --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "Packaging failed for win-$arch (exit $LASTEXITCODE)." }
 
     $built = @(Get-ChildItem -LiteralPath $appx -Recurse -Filter '*.msix')
@@ -557,8 +721,23 @@ foreach ($arch in $Architectures) {
     $entries = Get-PackageEntries -PackagePath $package
     $have = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($entry in $entries) { [void] $have.Add($entry) }
-    foreach ($needed in @('BetterClipboard.exe', 'resources.pri', 'AppxManifest.xml') + $bclipOwnFiles + $extraRootFiles) {
+    foreach ($needed in @('BetterClipboard.exe', 'resources.pri', 'AppxManifest.xml') + $bclipOwnFiles + $extraRootFiles + $ownPortableSymbols) {
         if (-not $have.Contains($needed)) { $problems += "$needed is missing" }
+    }
+
+    # The package carries this project's portable symbols and no others: the native ones are big and belong in the
+    # symbol upload (the project leaves them out), and any other PDB means the packaging took files nobody chose.
+    $strayPdbs = @($entries | Where-Object { $_ -match '(?i)\.pdb$' -and $_ -notin $ownPortableSymbols })
+    if ($strayPdbs.Count -gt 0) { $problems += "the package holds symbols that belong in the symbol upload only: $($strayPdbs -join ', ')" }
+
+    # Those in it must be the ones of the binaries next to them, or .NET ignores them and the stack traces lose their
+    # lines without a word.
+    $inPackage = @{}
+    foreach ($symbol in @($ownPortableSymbols | Where-Object { $have.Contains($_) })) { $inPackage[$symbol] = $null }
+    if ($inPackage.Count -gt 0) {
+        $check = Test-PackageSymbols -PackagePath $package -Symbols $inPackage
+        $problems += @($check.Problems)
+        $problems += @($check.Orphans | ForEach-Object { "$_ has no $(Get-SymbolImageName $_) next to it" })
     }
 
     # bclip runs on what is in the package: every file of its own self-contained publish must be there. Documentation
@@ -588,12 +767,51 @@ foreach ($arch in $Architectures) {
     $packages += Get-Item -LiteralPath $package
     $hash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
     Write-Host ("    {0} ({1:N1} MB, {2} files, {3} logos, sha256 {4})" -f $package, ($size / 1MB), $entries.Count, $logos.Count, $hash)
+
+    # 6. The symbol upload (see the description): every PDB of the app's publish (its own portable ones and the
+    #    native ones of every precompiled assembly) and bclip's two from its own publish (bclip.dll in the package is
+    #    that publish's), each checked against the DLL in the finished package. Made after signing on purpose: a
+    #    signature leaves the files in the package as they are, and the check reads what ships.
+    Write-Host "==> Symbol upload for win-$arch" -ForegroundColor Cyan
+    $symbolFiles = @{}
+    foreach ($file in @(Get-ChildItem -LiteralPath $appPublish -Filter '*.pdb' -File)) {
+        if ($file.Name -notlike 'bclip.*') { $symbolFiles[$file.Name] = $file.FullName }
+    }
+    foreach ($file in @('bclip.pdb', 'bclip.ni.pdb')) {
+        $path = Join-Path $bclipFull $file
+        if (Test-Path -LiteralPath $path) { $symbolFiles[$file] = $path }
+    }
+
+    $missingSymbols = @($ownPortableSymbols + $ownNativeSymbols | Where-Object { -not $symbolFiles.ContainsKey($_) })
+    if ($missingSymbols.Count -gt 0) {
+        throw "The publish for win-$arch made no $($missingSymbols -join ', '): without them Partner Center cannot name a crash in that code."
+    }
+
+    $check = Test-PackageSymbols -PackagePath $package -Symbols $symbolFiles
+    if (@($check.Problems).Count -gt 0) {
+        throw "The symbols for win-$arch do not belong to the package's binaries: $(@($check.Problems) -join '; ')."
+    }
+
+    # A symbol file of a DLL the package does not ship describes nothing a user runs: left out, and said.
+    foreach ($orphan in @($check.Orphans)) {
+        Write-Warning "$orphan is left out of the symbol upload for win-${arch}: the package has no $(Get-SymbolImageName $orphan)."
+    }
+
+    $symbolPackage = Join-Path $output "BetterClipboard-$Version-store-$arch.appxsym"
+    $upload = Join-Path $output "BetterClipboard-$Version-store-$arch.msixupload"
+    New-FlatZip -Path $symbolPackage -Files @(@($check.Matched) | ForEach-Object { $symbolFiles[$_] }) -Compression Optimal
+    New-FlatZip -Path $upload -Files @($package, $symbolPackage) -Compression NoCompression
+
+    $uploads += Get-Item -LiteralPath $upload
+    $symbolBytes = (@($check.Matched) | ForEach-Object { (Get-Item -LiteralPath $symbolFiles[$_]).Length } | Measure-Object -Sum).Sum
+    Write-Host ("    {0} ({1:N1} MB: {2} symbol files, {3:N1} MB unpacked)" -f $symbolPackage, ((Get-Item -LiteralPath $symbolPackage).Length / 1MB), @($check.Matched).Count, ($symbolBytes / 1MB))
+    Write-Host ("    {0} ({1:N1} MB)" -f $upload, ((Get-Item -LiteralPath $upload).Length / 1MB))
 }
 
 $kind = if ($ForStore) { 'for the Store (unsigned: the Store signs them)' }
 elseif ($pfx) { "signed with the test certificate ($publisherSubject)" }
 else { 'unsigned test packages' }
-Write-Host "==> $($packages.Count) package(s) $kind in $output" -ForegroundColor Cyan
+Write-Host "==> $($packages.Count) package(s) $kind, and $($uploads.Count) symbol upload(s) (.msixupload), in $output" -ForegroundColor Cyan
 if (-not $reserved) {
     Write-Warning "These packages carry the placeholder identity ($name). They cannot be submitted to the Store: see docs/microsoft-store.md for the owner's steps."
 }

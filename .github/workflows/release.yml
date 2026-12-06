@@ -19,13 +19,15 @@
 # already released version is chocolatey.yml's job (run by hand). See docs/chocolatey.md.
 #
 # Microsoft Store (stable versions only: the Store's customers get every published version): the two unsigned MSIX
-# packages of the Store edition are built before anything is published, kept as this run's artifact "store-packages",
-# and sent to the Store after the GitHub release exists (tools/release/submit-store.ps1: a new submission made from the
-# published one, with these packages and "What's new" from the tag's notes, committed for certification). That step
-# needs the PARTNER_CENTER_TENANT_ID, PARTNER_CENTER_CLIENT_ID and PARTNER_CENTER_CLIENT_SECRET secrets (the Microsoft
-# Entra application that the developer account trusts). Without them, or while the app's first submission (which only
-# Partner Center can make) is not published yet, the step warns and the release is still complete. A release whose
-# submission was skipped or failed is sent again by store.yml (run by hand). See docs/microsoft-store.md.
+# packages of the Store edition are built before anything is published, each with its symbols (a .msixupload holds the
+# package and a .appxsym of its PDBs, with which the Store's crash and hang reports can name the app's own functions),
+# kept as this run's artifact "store-packages", and sent to the Store after the GitHub release exists
+# (tools/release/submit-store.ps1: a new submission made from the published one, with these packages and "What's new"
+# from the tag's notes, committed for certification). That step needs the PARTNER_CENTER_TENANT_ID,
+# PARTNER_CENTER_CLIENT_ID and PARTNER_CENTER_CLIENT_SECRET secrets (the Microsoft Entra application that the developer
+# account trusts). Without them, or while the app's first submission (which only Partner Center can make) is not
+# published yet, the step warns and the release is still complete. A release whose submission was skipped or failed is
+# sent again by store.yml (run by hand). See docs/microsoft-store.md.
 #
 # Code signing (docs/code-signing.md sections 4 and 5) is PAUSED: the SignPath Foundation declined the application (the
 # owner reported it on 2026-12-05), and SIGNPATH_PAUSED below keeps every release unsigned whatever settings exist. The
@@ -250,21 +252,26 @@ jobs:
           "betterclipboard ${{ steps.version.outputs.version }} was installed, upgraded with the app running and uninstalled on windows-latest in this run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >> $env:GITHUB_STEP_SUMMARY
 
       # The Microsoft Store edition's packages, unsigned (the Store signs what it publishes), with the identity Partner
-      # Center assigned (packaging/msix/identity.json). Built before anything is published: a release whose Store
-      # package cannot be built must not go out half. package-msix.ps1 checks each package after the build.
+      # Center assigned (packaging/msix/identity.json), and each one's symbols: package-msix.ps1 also writes a .appxsym
+      # (the PDBs that let the Store's crash and hang reports name the app's own functions) and a .msixupload holding
+      # the package and the .appxsym, which is what the submission sends. Built before anything is published: a release
+      # whose Store package cannot be built must not go out half. package-msix.ps1 checks each package, and each PDB
+      # against its DLL.
       - name: Microsoft Store packages
         if: ${{ !contains(steps.version.outputs.version, '-') }}
         shell: pwsh
         run: tools/release/package-msix.ps1 -Version ${{ steps.version.outputs.version }} -ForStore -OutputDirectory artifacts/store
 
       # Kept with the run, not attached to the release: an unsigned package installs nowhere, so it is of no use to a
-      # visitor of the release page. The app's first submission uploads these files by hand in Partner Center.
+      # visitor of the release page. Partner Center takes these files by hand too: the .msixupload ones carry the symbols.
       - name: Keep the Microsoft Store packages
         if: ${{ !contains(steps.version.outputs.version, '-') }}
         uses: actions/upload-artifact@v4
         with:
           name: store-packages
-          path: artifacts/store/*.msix
+          path: |
+            artifacts/store/*.msix
+            artifacts/store/*.msixupload
           if-no-files-found: error
           retention-days: 90
           compression-level: 0
@@ -297,7 +304,8 @@ jobs:
 
       # Last, because it cannot be taken back: a committed submission goes to certification and then to every customer.
       # The script's exit code says what happened: 0 submitted; 3 the secrets are not set; 4 the app has no published
-      # submission yet (Microsoft's API cannot make the first one); anything else is a failure worth a red run.
+      # submission yet (Microsoft's API cannot make the first one); anything else is a failure worth a red run. It sends
+      # each package with its symbols (the .msixupload); store.yml's no_symbols sends them again without.
       - name: Submit to the Microsoft Store
         if: ${{ !contains(steps.version.outputs.version, '-') }}
         shell: pwsh
@@ -309,7 +317,7 @@ jobs:
           $version = '${{ steps.version.outputs.version }}'
           tools/release/submit-store.ps1 -Version $version -PackageDirectory artifacts/store -ReleaseNotesFile '${{ steps.notes.outputs.file }}' -TranslatedNotesDirectory '${{ steps.notes.outputs.translated }}'
           $code = $LASTEXITCODE
-          $again = 'Send it later with Actions > Microsoft Store > Run workflow (mode "submit", this version), or upload the packages of this run''s artifact "store-packages" in Partner Center.'
+          $again = 'Send it later with Actions > Microsoft Store > Run workflow (mode "submit", this version; tick "no_symbols" if Partner Center refused the symbols), or upload the .msixupload files of this run''s artifact "store-packages" in Partner Center (each holds a package with its symbols).'
           switch ($code) {
             0 { "BetterClipboard $version was submitted to the Microsoft Store; certification follows, and Partner Center mails the result." >> $env:GITHUB_STEP_SUMMARY }
             3 {

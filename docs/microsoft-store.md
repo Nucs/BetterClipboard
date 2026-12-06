@@ -346,9 +346,29 @@ For each architecture [`package-msix.ps1`](../tools/release/package-msix.ps1) pu
 manifest, publishes the app with `WindowsPackageType=MSIX` (which makes the package: the app, `bclip`, the logos,
 `install.ps1`), and then checks the package: identity, version and architecture as asked; nothing in the manifest
 that the Store refuses at upload (one application, none hidden from Start, `bclip` as its console alias; §2); the
-app, `bclip`, the installer script and the resource index inside; everything `bclip` needs inside; under 250 MB
-(the Store's limit is 25 GB; a package that size means something else got in). Output:
-`artifacts/store/BetterClipboard-<version>-store-<arch>.msix` (70.6 MB for x64).
+app, `bclip`, the installer script and the resource index inside; the project's own portable symbols inside, each
+the one of the DLL next to it, and no other; everything `bclip` needs inside; under 250 MB (the Store's limit is
+25 GB; a package that size means something else got in). Then it makes the package's symbol upload (below).
+Output: `artifacts/store/BetterClipboard-<version>-store-<arch>.msix`, `.appxsym` and `.msixupload` (x64 on
+2026-12-06: 86.7, 12.1 and 98.8 MB).
+
+**Symbols** (since 2026-12-06). Partner Center names a frame of the app's own code in a crash or hang report only
+with the symbols of the build that ran ("You can omit this file, but if you do, no crash analytic or debugging
+information will be available for your app", Microsoft's app package requirements, of the `.appxsym` **[docs]**);
+frames in Microsoft's DLLs are named from Microsoft's own symbols either way. The app and `bclip` are published
+precompiled (ReadyToRun), so the build makes two kinds: portable PDBs (source files and lines; .NET reads them when
+it writes a stack trace) and crossgen2's native PDBs (`<name>.ni.pdb`: the precompiled code, which the Store's crash
+analysis reads).
+
+- **The package** carries the project's own four portable PDBs (about 1 MB), so the app's log names a file and line
+  in an exception's stack trace, with the repository's paths written as `/_/`. The release zips carry the same four.
+- **The `.appxsym`** holds every PDB of the publish, the native ones included (x64: 39 files, 55.4 MB unpacked,
+  12.1 MB compressed), at its root, as Visual Studio makes one.
+- **The `.msixupload`** holds the `.msix` and the `.appxsym` at its root, uncompressed: what a submission sends (§7),
+  and what Partner Center takes by hand.
+- **Every symbol file is checked against its DLL** ([`symbols.ps1`](../tools/release/symbols.ps1): the identity the
+  binary's debug directory and the symbol file both carry). Every tool ignores a symbol file of another build
+  without a word, so a mismatch fails the build instead.
 
 - **For the Store** the package is unsigned: the Store signs what it publishes. `-ForStore` refuses a placeholder
   identity and a test certificate.
@@ -405,6 +425,7 @@ data only. Each was deleted afterwards.
 | **The shared data folder in the app** (2026-11-14, a Store package of 0.2.12 test-signed for the Store's publisher, in a disposable desktop on this PC) | 1.2.11 installed first, with BC-TEST copies and a pin in its own folder. 1.2.12 installed over it as an update: "Made the shared data folder", "written for real on this Windows build (10.0.26200.7171)", "Moved this edition's history …", "… settings into the shared data folder"; the same store and key ("new key: False"), no language picker, no welcome; *Settings › Data folder* named the shared folder with its note. The released 0.2.11, installed with `install.ps1`, warned that the two use the same history, ran on it and added a copy. The Store edition's setup offered the move with the shared wording and two check lines; *Move to this edition* uninstalled the installer copy ("Your history was kept"), and the Store edition went on with the same store |
 | Removing the package, and installing it again (the same desktop) | The package and its own folders were gone, the record included; `%LOCALAPPDATA%\BetterClipboard` stayed with its store, key, settings and logs. Installed again over that history with the welcome not accepted (an installer copy's settings): the proof ran again, no picker, no move, and the welcome said "Your history and settings from the BetterClipboard you used before are kept…". After *Start*: the same store, the panel with all four copies (the installer copy's among them), the pin. `bclip status` started the app by itself and listed the same four |
 | **The release pipeline's connection** (2026-11-15, on GitHub: *Microsoft Store › check* with the repository's three secrets) | Signed in to the Store's submission API as the application and read app `9PHL574X9BF9`: "nothing is published yet, and a submission is pending", then "The credentials and the product id work. Nothing was changed." The first run (43719040350) was red with an empty exit code: the script's Check mode ended with a `return` (§7). With `8939afe` the run (43719877269) was green, and so was the run from `main` after the push (43754741556). `test-submit-store.ps1`: 45 of 45; the unfixed script fails exactly its two new checks that run the script in the caller's PowerShell |
+| **The symbols** (2026-12-06, on this PC: `package-msix.ps1 -Version 0.2.15 -Architectures x64 -NewTestCertificate`) | The package 86.7 MB with the four portable PDBs and no native one; the `.appxsym` 12.1 MB, 39 symbol files, every one matched to its DLL in the package; the `.msixupload` 98.8 MB, both files stored and equal to the ones next to it. An exception thrown in the precompiled `BetterClipboard.Core.dll` printed `in /_/src/BetterClipboard.Core/Content/ForgetFingerprint.cs:line 106`. `test-submit-store.ps1`: 84 of 84 |
 
 The other editions share the changed start-up code, so the unpackaged build was run once more after the change, as
 an isolated instance on the owner's PC while nobody used it: it started in the tray and ended on `--exit` with 0
@@ -429,7 +450,8 @@ failed.
 pages were not seen); the Windows App Certification Kit; ARM64 on a device (the package builds); a standard user
 account and UAC on; a real GPU; a
 package served by the Store (signing, updates, the restart after an update); Spanish and Chinese setup pages on
-screen (English, Russian and Hebrew were); the release pipeline's Store step against the real service (§7).
+screen (English, Russian and Hebrew were); Partner Center's processing of the symbols (§7: the first release after
+0.2.14 is the first submission with them).
 
 ## 7. The release pipeline
 
@@ -437,11 +459,13 @@ A release tag (`v*`, stable versions only) builds the Store packages and sends t
 release is published ([`release.yml`](../.github/workflows/release.yml)):
 
 1. **Packages**: `package-msix.ps1 -ForStore`, before anything is published; a release whose Store package cannot
-   be built does not go out half. They are kept as the run's artifact `store-packages` for 90 days. An unsigned
-   package installs nowhere, so it is not attached to the release page.
+   be built does not go out half. They are kept, each with its `.msixupload` (the package and its symbols, §5.5),
+   as the run's artifact `store-packages` for 90 days. An unsigned package installs nowhere, so it is not attached
+   to the release page.
 2. **Submission**: [`submit-store.ps1`](../tools/release/submit-store.ps1), the release's last step, with
    Microsoft's Store submission API **[docs]**. A new submission is made as a copy of the published one; its
-   packages are replaced by the two new ones; "What's new" in the English listing gets the tag's notes, cut to the
+   packages are replaced by the two new ones, each with its symbols (below); "What's new" in the English listing
+   gets the tag's notes, cut to the
    Store's 1,500 characters (each lead-in with its first sentence, the fixes as a count); since 0.2.12 each listing
    whose language has a translation of the notes (`docs/release-notes/<version>/<tag>.md`, passed as
    `-TranslatedNotesDirectory`) gets that translation, cut the same way with its own punctuation (the Chinese for
@@ -458,10 +482,21 @@ release is published ([`release.yml`](../.github/workflows/release.yml)):
      0.2.12 that text says the history stays in the shared folder (§4.4, policy 10.2.7).
      `-KeepCertificationNotes` keeps the published field as it is.
 3. **What the step refuses**, before it changes anything: packages whose identity is not the reserved one, signed
-   or missing packages, a pre-release version, a version that is not higher than the published one, and a listing
+   or missing packages, an upload that is not a package with its symbols, a pre-release version, a version that is
+   not higher than the published one, and a listing
    kit without notes for certification or with notes over 2,000 characters (every line break counted as two: the
    limit is not documented, developers who publish there report it). A pending
    submission in Partner Center is deleted first (the Store allows one), unless `-KeepPending` is given.
+
+**Symbols.** For each architecture the step sends the `.msixupload` when it is there (since 2026-12-06): a package of
+the submission under its own name, as Microsoft's own Store command line sends one (`msstore publish --inputFile`
+with a `.msixupload`: MSStore.CLI's `IStorePackagedAPIExtensions.PrepareBundleAsync` puts it into the upload archive
+as it is). It is checked before any request: exactly `<name>.msix` and `<name>.appxsym` at its root, the `.appxsym`
+only `.pdb` files and at least one, and the package inside held to every check of a plain one. Without it (a build
+from before) the plain `.msix` goes, with a warning. `-NoSymbols` sends the plain packages on purpose: the way out
+should Partner Center ever refuse a submission because of its symbols. By hand that is `store.yml`'s `no_symbols`,
+which reaches only a tag whose script knows the switch; a tag up to 0.2.14 sends plain packages anyway. The first
+release after 0.2.14 is the first submission with symbols.
 
 **What it needs, and what happens without it.** Three repository secrets, `PARTNER_CENTER_TENANT_ID`,
 `PARTNER_CENTER_CLIENT_ID` and `PARTNER_CENTER_CLIENT_SECRET`: a Microsoft Entra application that the developer
@@ -566,10 +601,13 @@ client ID cannot be read back from its secret; `az ad app list --display-name "B
 The script's Check mode ran against the real service on 2026-11-15, and again from `release/0.2.12` on 2026-11-20
 (the published submission and its notes, §8). Submitting meets the real service first with 0.2.12's release. It is
 tested against a stand-in that answers like the documented API and records every request
-([`test-submit-store.ps1`](../tools/release/test-submit-store.ps1), 58 checks, run by CI): the order of the calls,
+([`test-submit-store.ps1`](../tools/release/test-submit-store.ps1), 84 checks, run by CI): the order of the calls,
 what is sent, the upload in blocks, every refusal, the retry of a failed block, that neither the secret, the token
 nor the upload address is ever printed, since `8939afe` that every ending reaches a caller that runs the script in
-its own PowerShell, as the workflows do, and since 2026-11-20 the notes for certification from the kit.
+its own PowerShell, as the workflows do, since 2026-11-20 the notes for certification from the kit, since 0.2.12
+the translated "What's new", and since 2026-12-06 the symbol uploads (sent under their own names, byte for byte;
+the plain packages with a warning, or with `-NoSymbols`; eight kinds of malformed upload refused before any
+request).
 
 ## 8. Where the submission stands, and the owner's steps
 
@@ -693,9 +731,9 @@ BetterClipboard", the name chosen for code signing (CLAUDE.md §3.3).
 - **The move needs Windows PowerShell and script files that run.** On a PC whose policy blocks scripts, the check
   says so, and the other copy has to be uninstalled in Windows' Installed apps.
 - **The package version differs from the release version** by one in its first number (§5.3).
-- **The release's Store step has not submitted anything yet** (§7). The secrets are set, its sign-in works
-  (*check*, 2026-11-15), and the app is published, so 0.2.12's release run is its first real submission: the
-  stand-in service of `test-submit-store.ps1` is all it has met so far.
+- **The symbols have not met the Store yet** (§5.5, §7). The release runs of 0.2.12, 0.2.13 and 0.2.14 submitted
+  plain packages; the first release after 0.2.14 sends its `.msixupload` files. Should Partner Center refuse them,
+  *Actions › Microsoft Store › submit* with `no_symbols` ticked sends the plain packages.
 - **The pipeline signs in with a stored key**, which runs out on 2027-11-15 (§7). A sign-in without one, with
   GitHub's OpenID Connect token and a federated credential on the application, would spare the renewal. Not built
   yet; now that the connection exists, it can be tried with *check*.

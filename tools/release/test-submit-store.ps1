@@ -16,6 +16,10 @@
         -KeepCertificationNotes), everything else sent back as it came (dates stay text);
       - the listing kit read before anything is sent: a kit without notes, notes over Partner Center's 2,000
         characters with line breaks counted as two, or no kit at all stop the script without a request;
+      - the packages with their symbols: each architecture's .msixupload listed and uploaded when it is there; the
+        plain .msix with a warning when it is not, and without one under -NoSymbols; uploads that are not the
+        package and its symbols (a file missing or extra, no symbols, symbols that are no ZIP or hold other files,
+        a package of another publisher inside, a file that is no ZIP) refused before any request;
       - the upload in blocks, put together again and compared byte for byte with the packages;
       - the commit and the wait for its outcome, accepted or refused;
       - what must not happen: a request without credentials, a first submission, a package that is not the Store's,
@@ -297,11 +301,116 @@ function New-TestPackage {
     finally { $zip.Dispose() }
 }
 
+function New-TestUpload {
+    <#
+    .SYNOPSIS
+        Writes a stand-in .msixupload next to a stand-in package: the package and a ZIP of stand-in symbol files, as
+        package-msix.ps1 makes it, or broken on purpose.
+    .PARAMETER Package
+        The .msix to put inside. The upload is written next to it, under its name with .msixupload, and its entries
+        are named after it (<name>.msix, <name>.appxsym).
+    .PARAMETER SymbolFiles
+        The names of the stand-in files in the .appxsym, a few bytes each. Empty for symbols without a symbol file.
+    .PARAMETER SymbolsNotZip
+        Write the .appxsym as plain text instead of a ZIP.
+    .PARAMETER WithoutSymbols
+        Leave the .appxsym out of the upload.
+    .PARAMETER Extra
+        Also put a stray file at the upload's root.
+    .OUTPUTS
+        System.String. The .msixupload's path.
+    #>
+    param(
+        [string] $Package,
+        [string[]] $SymbolFiles = @('BetterClipboard.pdb', 'BetterClipboard.ni.pdb', 'bclip.pdb'),
+        [switch] $SymbolsNotZip,
+        [switch] $WithoutSymbols,
+        [switch] $Extra
+    )
+    $base = [IO.Path]::GetFileNameWithoutExtension($Package)
+    $path = Join-Path (Split-Path -Parent $Package) "$base.msixupload"
+    $symbols = [IO.MemoryStream]::new()
+    if ($SymbolsNotZip) {
+        $bytes = [Text.Encoding]::ASCII.GetBytes('BC-TEST: these are no symbols')
+        $symbols.Write($bytes, 0, $bytes.Length)
+    }
+    else {
+        # leaveOpen: the stream is copied into the upload after the archive wrote its end.
+        $archive = [IO.Compression.ZipArchive]::new($symbols, [IO.Compression.ZipArchiveMode]::Create, $true)
+        foreach ($name in $SymbolFiles) {
+            $stream = $archive.CreateEntry($name).Open()
+            $bytes = [Text.Encoding]::ASCII.GetBytes("BC-TEST symbols of $name")
+            $stream.Write($bytes, 0, $bytes.Length); $stream.Dispose()
+        }
+        $archive.Dispose()
+    }
+    $zip = [IO.Compression.ZipFile]::Open($path, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        [void] [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $Package, "$base.msix", [IO.Compression.CompressionLevel]::NoCompression)
+        if (-not $WithoutSymbols) {
+            $stream = $zip.CreateEntry("$base.appxsym", [IO.Compression.CompressionLevel]::NoCompression).Open()
+            $symbols.Position = 0
+            $symbols.CopyTo($stream); $stream.Dispose()
+        }
+        if ($Extra) { $zip.CreateEntry('readme.txt').Open().Dispose() }
+    }
+    finally { $zip.Dispose() }
+    return $path
+}
+
 $good = Join-Path $work 'good'
 New-Item -ItemType Directory -Path $good | Out-Null
 # 5.5 MB in one package: the archive is larger than one 4 MiB block, so the upload needs at least two.
 New-TestPackage -Path (Join-Path $good 'BetterClipboard-9.9.9-store-x64.msix') -Architecture x64 -PayloadBytes 5500000
 New-TestPackage -Path (Join-Path $good 'BetterClipboard-9.9.9-store-arm64.msix') -Architecture arm64 -PayloadBytes 300000
+
+# What package-msix.ps1 writes since symbols (CLAUDE.md section 3.5): each package, and next to it its upload with the
+# symbols. The folder above stands for a build from before them.
+$withSymbols = Join-Path $work 'with-symbols'
+New-Item -ItemType Directory -Path $withSymbols | Out-Null
+foreach ($architecture in 'x64', 'arm64') {
+    $package = Join-Path $withSymbols "BetterClipboard-9.9.9-store-$architecture.msix"
+    Copy-Item -LiteralPath (Join-Path $good (Split-Path $package -Leaf)) -Destination $package
+    [void] (New-TestUpload -Package $package)
+}
+
+function New-UploadCase {
+    <#
+    .SYNOPSIS
+        Writes a folder of packages whose x64 upload is broken one way, and whose arm64 package and upload are fine.
+    .PARAMETER Name
+        The folder's name under the test's temp folder.
+    .PARAMETER Broken
+        New-TestUpload's parameters that break the x64 upload (splatted); empty for a whole one.
+    .PARAMETER Publisher
+        The x64 package's publisher (the package the upload holds).
+    .PARAMETER NotZip
+        Replace the x64 upload with a text file.
+    .PARAMETER Renamed
+        Make the x64 upload from a package of another name, then give the upload the release's name: its entries then
+        do not carry the upload's name.
+    .OUTPUTS
+        System.String. The folder.
+    #>
+    param([string] $Name, [hashtable] $Broken = @{}, [string] $Publisher = 'CN=TEST-PUBLISHER', [switch] $NotZip, [switch] $Renamed)
+    $folder = Join-Path $work $Name
+    New-Item -ItemType Directory -Path $folder | Out-Null
+    $x64 = Join-Path $folder 'BetterClipboard-9.9.9-store-x64.msix'
+    New-TestPackage -Path $x64 -Architecture x64 -Publisher $Publisher
+    if ($Renamed) {
+        $other = Join-Path $folder 'BetterClipboard-9.9.8-store-x64.msix'
+        Copy-Item -LiteralPath $x64 -Destination $other
+        $upload = New-TestUpload -Package $other @Broken
+        Move-Item -LiteralPath $upload -Destination ([IO.Path]::ChangeExtension($x64, '.msixupload'))
+        Remove-Item -LiteralPath $other
+    }
+    elseif ($NotZip) { Set-Content -LiteralPath ([IO.Path]::ChangeExtension($x64, '.msixupload')) -Value 'BC-TEST: no ZIP' -Encoding utf8 }
+    else { [void] (New-TestUpload -Package $x64 @Broken) }
+    $arm64 = Join-Path $folder 'BetterClipboard-9.9.9-store-arm64.msix'
+    New-TestPackage -Path $arm64 -Architecture arm64
+    [void] (New-TestUpload -Package $arm64)
+    return $folder
+}
 
 $wrongPublisher = Join-Path $work 'wrong-publisher'
 New-Item -ItemType Directory -Path $wrongPublisher | Out-Null
@@ -539,9 +648,50 @@ function Get-SentSubmission {
     return ($updates[0].Body | ConvertFrom-Json -AsHashtable)
 }
 
+function Get-ListedUploads {
+    <#
+    .SYNOPSIS
+        The file names the last run's update listed for upload, in order, joined by commas.
+    .OUTPUTS
+        System.String. Empty when no update was sent.
+    #>
+    $sent = Get-SentSubmission
+    if ($null -eq $sent) { return '' }
+    return (@($sent.applicationPackages | Where-Object { $_.fileStatus -eq 'PendingUpload' } | ForEach-Object { $_.fileName }) -join ',')
+}
+
+function Test-Uploaded {
+    <#
+    .SYNOPSIS
+        What the last run uploaded: the archive's file names, and whether each is the file of that name in a folder,
+        byte for byte.
+    .PARAMETER Folder
+        Where the files the upload should hold are.
+    .OUTPUTS
+        An object: Names (the archive's entries in order, joined by commas; empty when nothing was uploaded) and Same
+        (true when every entry equals the folder's file of its name).
+    #>
+    param([string] $Folder)
+    if ($null -eq $state.Archive) { return [pscustomobject]@{ Names = ''; Same = $false } }
+    $zip = [IO.Compression.ZipArchive]::new([IO.MemoryStream]::new([byte[]] $state.Archive), [IO.Compression.ZipArchiveMode]::Read)
+    try {
+        $same = $true
+        foreach ($entry in $zip.Entries) {
+            $copy = [IO.MemoryStream]::new()
+            $stream = $entry.Open(); $stream.CopyTo($copy); $stream.Dispose()
+            $original = Join-Path $Folder $entry.FullName
+            if (-not (Test-Path -LiteralPath $original)) { $same = $false; continue }
+            if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($copy.ToArray())) -ne [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($original)))) { $same = $false }
+        }
+        return [pscustomobject]@{ Names = (@($zip.Entries | ForEach-Object FullName) -join ','); Same = $same }
+    }
+    finally { $zip.Dispose() }
+}
+
 try {
-    # The test kit, so the checks do not follow the real kit's text; one run below reads the real one.
-    $submit = @('-Version', '9.9.9', '-PackageDirectory', $good, '-ReleaseNotesFile', $notesFile, '-ListingKit', $kitFile)
+    # The test kit, so the checks do not follow the real kit's text; one run below reads the real one. The packages
+    # are a release's since symbols: each with its upload.
+    $submit = @('-Version', '9.9.9', '-PackageDirectory', $withSymbols, '-ReleaseNotesFile', $notesFile, '-ListingKit', $kitFile)
 
     Write-Host 'No credentials'
     Reset-StandIn
@@ -580,7 +730,8 @@ try {
     $sent = $update | ConvertFrom-Json -AsHashtable
     $byStatus = $sent.applicationPackages | Group-Object { $_.fileStatus } -AsHashTable -AsString
     Assert-That 'the published packages are marked for removal' (@($byStatus['PendingDelete']).Count -eq 2 -and (@($byStatus['PendingDelete'].fileName) -join ',') -match 'old-store-x64.*old-store-arm64') ($sent.applicationPackages | ConvertTo-Json -Compress)
-    Assert-That 'the new packages are listed for upload' ((@($byStatus['PendingUpload'].fileName) -join ',') -eq 'BetterClipboard-9.9.9-store-x64.msix,BetterClipboard-9.9.9-store-arm64.msix' -and @($byStatus['PendingUpload'] | Where-Object { $_.minimumDirectXVersion -ne 'None' -or $_.minimumSystemRam -ne 'None' }).Count -eq 0) ($sent.applicationPackages | ConvertTo-Json -Compress)
+    Assert-That 'the new packages are listed for upload, each as its upload with symbols' ((@($byStatus['PendingUpload'].fileName) -join ',') -eq 'BetterClipboard-9.9.9-store-x64.msixupload,BetterClipboard-9.9.9-store-arm64.msixupload' -and @($byStatus['PendingUpload'] | Where-Object { $_.minimumDirectXVersion -ne 'None' -or $_.minimumSystemRam -ne 'None' }).Count -eq 0) ($sent.applicationPackages | ConvertTo-Json -Compress)
+    Assert-That 'the progress line says each goes with its symbols, and nothing warns' ($run.Output -match '2 package\(s\) of version 1\.2\.11\.0, each with its symbols \(3 files for x64, 3 files for arm64\)' -and $run.Output -match 'Uploading the packages and their symbols' -and $run.Output -notmatch 'goes without its symbols') $run.Output
     Assert-That '"What''s new" is this release''s notes in English' ($sent.listings.'en-us'.baseListing.releaseNotes -ceq $expectedNotes) $sent.listings.'en-us'.baseListing.releaseNotes
     Assert-That '"What''s new" is emptied in the other languages' ($sent.listings.ru.baseListing.releaseNotes -eq '' -and $sent.listings.'zh-hans'.baseListing.releaseNotes -eq '') "ru: $($sent.listings.ru.baseListing.releaseNotes); zh-hans: $($sent.listings.'zh-hans'.baseListing.releaseNotes)"
     Assert-That 'the notes for certification are the listing kit''s, with LF line breaks' ($sent.notesForCertification -ceq $kitNotes) "$($sent.notesForCertification)"
@@ -600,12 +751,12 @@ try {
     $zip = [IO.Compression.ZipFile]::OpenRead($archive)
     try {
         $names = @($zip.Entries | ForEach-Object FullName)
-        Assert-That 'the upload is one archive with both packages at its root' (($names -join ',') -eq 'BetterClipboard-9.9.9-store-x64.msix,BetterClipboard-9.9.9-store-arm64.msix') ($names -join ',')
+        Assert-That 'the upload is one archive with both uploads at its root' (($names -join ',') -eq 'BetterClipboard-9.9.9-store-x64.msixupload,BetterClipboard-9.9.9-store-arm64.msixupload') ($names -join ',')
         $same = $true
         foreach ($entry in $zip.Entries) {
             $copy = [IO.MemoryStream]::new()
             $stream = $entry.Open(); $stream.CopyTo($copy); $stream.Dispose()
-            $original = [IO.File]::ReadAllBytes((Join-Path $good $entry.FullName))
+            $original = [IO.File]::ReadAllBytes((Join-Path $withSymbols $entry.FullName))
             if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($copy.ToArray())) -ne [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($original))) { $same = $false }
         }
         Assert-That 'the uploaded packages are the built ones, byte for byte' $same
@@ -650,6 +801,43 @@ try {
     Assert-That 'a missing package is refused without a request (exit code 2)' ($run.ExitCode -eq 2 -and $state.Requests.Count -eq 0) "exit $($run.ExitCode): $($run.Output)"
     $run = Invoke-Submit -Arguments @('-Version', '9.9.9-rc.1', '-PackageDirectory', $good)
     Assert-That 'a pre-release is refused without a request (exit code 2)' ($run.ExitCode -eq 2 -and $state.Requests.Count -eq 0) "exit $($run.ExitCode): $($run.Output)"
+
+    # A build from before symbols has no uploads: its plain packages still go, so a release never stops for them,
+    # and the log says what the Store's reports will lack.
+    Write-Host 'Packages without their symbols'
+    Reset-StandIn
+    $run = Invoke-Submit -Arguments @('-Version', '9.9.9', '-PackageDirectory', $good, '-ReleaseNotesFile', $notesFile, '-ListingKit', $kitFile)
+    $uploaded = Test-Uploaded $good
+    Assert-That 'the plain packages are listed, uploaded byte for byte and committed (exit code 0)' ($run.ExitCode -eq 0 -and (Get-ListedUploads) -eq 'BetterClipboard-9.9.9-store-x64.msix,BetterClipboard-9.9.9-store-arm64.msix' -and $uploaded.Names -eq (Get-ListedUploads) -and $uploaded.Same -and ((Get-Calls) -match 'commit$')) "exit $($run.ExitCode), listed $(Get-ListedUploads), uploaded $($uploaded.Names): $($run.Output)"
+    Assert-That 'with a warning for each architecture, and a progress line that says so' ([regex]::Matches($run.Output, 'goes without its symbols').Count -eq 2 -and $run.Output -match 'of version 1\.2\.11\.0, without symbols,' -and $run.Output -notmatch 'and their symbols') $run.Output
+
+    Write-Host '-NoSymbols'
+    Reset-StandIn
+    $run = Invoke-Submit -Arguments ($submit + '-NoSymbols')
+    $uploaded = Test-Uploaded $withSymbols
+    Assert-That 'sends the plain packages next to the uploads, byte for byte (exit code 0)' ($run.ExitCode -eq 0 -and (Get-ListedUploads) -eq 'BetterClipboard-9.9.9-store-x64.msix,BetterClipboard-9.9.9-store-arm64.msix' -and $uploaded.Names -eq (Get-ListedUploads) -and $uploaded.Same) "exit $($run.ExitCode), listed $(Get-ListedUploads), uploaded $($uploaded.Names): $($run.Output)"
+    Assert-That 'without a warning, and the progress line names the switch' ($run.Output -notmatch 'goes without its symbols' -and $run.Output -match 'without symbols \(-NoSymbols\)') $run.Output
+
+    # Every upload is opened before a request is made: Partner Center would refuse a broken one only after the
+    # upload, with a submission left pending.
+    Write-Host 'Uploads that are not a package with its symbols'
+    foreach ($case in @(
+            @{ Name = 'without its symbols inside'; Folder = (New-UploadCase -Name 'upload-without-symbols' -Broken @{ WithoutSymbols = $true }); Says = 'must hold exactly BetterClipboard-9.9.9-store-x64.msix and BetterClipboard-9.9.9-store-x64.appxsym, at its root; it holds: BetterClipboard-9.9.9-store-x64.msix.' },
+            @{ Name = 'with a stray file'; Folder = (New-UploadCase -Name 'upload-stray' -Broken @{ Extra = $true }); Says = 'it holds: BetterClipboard-9.9.9-store-x64.msix, BetterClipboard-9.9.9-store-x64.appxsym, readme.txt.' },
+            @{ Name = 'made for another name'; Folder = (New-UploadCase -Name 'upload-renamed' -Renamed); Says = 'it holds: BetterClipboard-9.9.8-store-x64.msix, BetterClipboard-9.9.8-store-x64.appxsym.' },
+            @{ Name = 'whose symbols hold no symbol file'; Folder = (New-UploadCase -Name 'upload-empty-symbols' -Broken @{ SymbolFiles = @() }); Says = 'holds no symbol files' },
+            @{ Name = 'whose symbols hold other files'; Folder = (New-UploadCase -Name 'upload-other-symbols' -Broken @{ SymbolFiles = @('BetterClipboard.pdb', 'notes.txt', 'sub/bclip.pdb') }); Says = 'holds more than symbol files at its root: notes.txt, sub/bclip.pdb.' },
+            @{ Name = 'whose symbols are no ZIP'; Folder = (New-UploadCase -Name 'upload-symbols-text' -Broken @{ SymbolsNotZip = $true }); Says = 'is not a ZIP archive of symbol files' },
+            @{ Name = 'that is no ZIP'; Folder = (New-UploadCase -Name 'upload-text' -NotZip); Says = 'BetterClipboard-9.9.9-store-x64.msixupload is not a ZIP archive' },
+            @{ Name = 'holding a package of another publisher'; Folder = (New-UploadCase -Name 'upload-wrong-publisher' -Publisher 'CN=BetterClipboard Test Package (not for distribution)'); Says = 'BetterClipboard-9.9.9-store-x64.msixupload is not the Store''s package' }
+        )) {
+        Reset-StandIn
+        $run = Invoke-Submit -Arguments @('-Version', '9.9.9', '-PackageDirectory', $case.Folder, '-ReleaseNotesFile', $notesFile, '-ListingKit', $kitFile)
+        Assert-That "an upload $($case.Name) is refused without a request (exit code 2)" ($run.ExitCode -eq 2 -and $state.Requests.Count -eq 0 -and $run.Output.Contains($case.Says)) "exit $($run.ExitCode): $($run.Output)"
+    }
+    Reset-StandIn
+    $run = Invoke-Submit -Arguments @('-Version', '9.9.9', '-PackageDirectory', (Join-Path $work 'upload-without-symbols'), '-ReleaseNotesFile', $notesFile, '-ListingKit', $kitFile, '-NoSymbols')
+    Assert-That 'and -NoSymbols still sends that folder''s plain packages (exit code 0)' ($run.ExitCode -eq 0 -and (Get-ListedUploads) -eq 'BetterClipboard-9.9.9-store-x64.msix,BetterClipboard-9.9.9-store-arm64.msix') "exit $($run.ExitCode): $($run.Output)"
 
     Write-Host 'Draft'
     Reset-StandIn

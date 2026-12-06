@@ -28,6 +28,15 @@
     signed copies back over the publish folders before anything is archived. The list of the six files lives only
     here ($ownFiles) and in the artifact configuration in docs/code-signing.md.
 
+    Symbols (CLAUDE.md §3.5). Both programs are published with portable PDBs, so the release carries the project's own
+    four (BetterClipboard.pdb, .Core.pdb, .Windows.pdb and bclip.pdb, about 1 MB): .NET reads them when an exception's
+    stack trace is written, so the app's log names the source file and line of every frame of this project's code. The
+    repository's paths are written as /_/ in them (ContinuousIntegrationBuild), so neither the PDBs nor a stack trace
+    carry the build machine's folders. crossgen2's native PDBs are not made here (they are big, and only the Store's
+    crash analysis reads them: package-msix.ps1). A PDB of another build than the DLL next to it is ignored without a
+    word, so every one is checked against its DLL (tools/release/symbols.ps1) when published and again right before
+    archiving, after any signing.
+
 .PARAMETER Version
     Semantic version without the leading 'v' (e.g. 0.1.0); stamped into the assemblies and the file names.
 
@@ -147,6 +156,15 @@ $ownFiles = @('BetterClipboard.exe', 'BetterClipboard.dll', 'BetterClipboard.Cor
 # The product name every one of those files reports (Directory.Build.props' <Product>), which SignPath's metadata
 # restriction holds the signed files to, next to their version.
 $productName = 'BetterClipboard'
+
+# The portable PDBs of the project's own assemblies, the only symbol files a release zip carries (see the description).
+$ownSymbols = @('BetterClipboard.pdb', 'BetterClipboard.Core.pdb', 'BetterClipboard.Windows.pdb', 'bclip.pdb')
+
+# How both publishes make their symbols: portable PDBs with the repository's paths written as /_/, and no native ones.
+$symbolOptions = @('-p:DebugType=portable', '-p:ContinuousIntegrationBuild=true', '-p:PublishReadyToRunEmitSymbols=false')
+
+# Reads which symbols a binary asks for and which binary a symbol file belongs to (Get-SymbolMismatch and its kin).
+. (Join-Path $PSScriptRoot 'symbols.ps1')
 
 function Get-SevenZip {
     <#
@@ -328,6 +346,53 @@ function Copy-SignedFiles {
     }
 }
 
+function Assert-OwnSymbols {
+    <#
+    .SYNOPSIS
+        Stops the script unless a publish folder holds the project's own portable PDBs, each the symbols of the DLL next
+        to it, and no other symbol file.
+    .DESCRIPTION
+        Asked after every publish and again right before the archives are made, after any signing: a PDB of another
+        build than its DLL (a stale file, a copy step that kept an older one, the other program's publish into the
+        same folder leaving a mismatched pair) is ignored by .NET without a word, and the app's stack traces would
+        lose their lines unnoticed. A signature leaves the identity both carry as it was, so the check holds for
+        signed files too. Any other .pdb in the folder (crossgen2's native ones, a library's) means the zip would ship
+        a file nobody chose.
+    .PARAMETER Folder
+        A publish folder, artifacts\publish\release-win-<arch>.
+    .PARAMETER Architecture
+        x64 or arm64; only used in the messages.
+    .OUTPUTS
+        None. Writes one line for the folder.
+    .NOTES
+        Throws, naming every problem, when a PDB is missing, belongs to another build, or is one of no own assembly;
+        and when a file cannot be read as a DLL or a PDB (Get-SymbolMismatch).
+    #>
+    param(
+        [Parameter(Mandatory = $true)] [string] $Folder,
+        [Parameter(Mandatory = $true)] [string] $Architecture
+    )
+
+    $problems = @()
+    foreach ($symbol in $ownSymbols) {
+        $symbolPath = Join-Path $Folder $symbol
+        $imageName = Get-SymbolImageName $symbol
+        $imagePath = Join-Path $Folder $imageName
+        if (-not (Test-Path -LiteralPath $symbolPath -PathType Leaf)) { $problems += "$symbol is missing"; continue }
+        if (-not (Test-Path -LiteralPath $imagePath -PathType Leaf)) { $problems += "$imageName is missing"; continue }
+        $why = Get-SymbolMismatch -ImageBytes (Get-SymbolBytes $imagePath) -ImageName $imageName -SymbolBytes (Get-SymbolBytes $symbolPath) -SymbolName $symbol
+        if ($why) { $problems += $why }
+    }
+
+    $others = @(Get-ChildItem -LiteralPath $Folder -Filter '*.pdb' -File | Where-Object { $_.Name -notin $ownSymbols } | ForEach-Object { $_.Name })
+    if ($others.Count -gt 0) { $problems += "symbol files of no own assembly would ship: $($others -join ', ')" }
+
+    if ($problems.Count -gt 0) {
+        throw "win-${Architecture}'s symbols are not right: $($problems -join '; ')."
+    }
+    Write-Host "    win-${Architecture}: $($ownSymbols.Count) portable PDBs, each the symbols of the DLL next to it"
+}
+
 function Publish-Architecture {
     <#
     .SYNOPSIS
@@ -336,13 +401,15 @@ function Publish-Architecture {
     .DESCRIPTION
         The folder is deleted first, so nothing of an earlier build (or an earlier signing) survives into this one.
         Both programs are self-contained; bclip goes into the same folder and shares the app's identical runtime files.
+        Both carry their portable PDBs (see the script's description), checked against their DLLs at the end.
     .PARAMETER Architecture
         x64 or arm64.
     .OUTPUTS
         None of its own: `dotnet publish`'s lines (warnings included) pass through to the console, as they did when
         this was the script's body. So call it without capturing its output.
     .NOTES
-        Throws when either `dotnet publish` fails, naming the architecture and the exit code.
+        Throws when either `dotnet publish` fails, naming the architecture and the exit code, and when the symbols are
+        not right (Assert-OwnSymbols).
     #>
     param([Parameter(Mandatory = $true)] [string] $Architecture)
 
@@ -351,19 +418,22 @@ function Publish-Architecture {
 
     Write-Host "==> Publishing win-$Architecture $Version" -ForegroundColor Cyan
     & dotnet publish $project -c Release -r "win-$Architecture" --self-contained true "-p:Platform=$($platforms[$Architecture])" `
-        "-p:Version=$Version" -p:DebugType=none -o $publish --nologo -v q
+        "-p:Version=$Version" @symbolOptions -o $publish --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for win-$Architecture (exit $LASTEXITCODE)." }
 
     # bclip (the command line) goes into the same folder: it is self-contained too and shares the app's
     # identical runtime files, so it adds only its own few hundred KB. The Settings "Add to PATH" button
-    # and install.ps1 -AddToPath put exactly this folder on PATH.
+    # and install.ps1 -AddToPath put exactly this folder on PATH. Its publish writes the libraries it shares with the
+    # app (Core among them) again, with their PDBs: the check below proves each pair is still one build's.
     & dotnet publish $cliProject -c Release -r "win-$Architecture" --self-contained true `
-        "-p:Version=$Version" -p:DebugType=none -o $publish --nologo -v q
+        "-p:Version=$Version" @symbolOptions -o $publish --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish of bclip failed for win-$Architecture (exit $LASTEXITCODE)." }
 
     foreach ($file in 'install.ps1', 'LICENSE', 'THIRD-PARTY-NOTICES.md') {
         Copy-Item (Join-Path $root $file) $publish
     }
+
+    Assert-OwnSymbols -Folder $publish -Architecture $Architecture
 }
 
 # Looked up only when the archives are made: a development build has no Chocolatey package and needs no 7-Zip, and the
@@ -409,6 +479,13 @@ else {
             Write-Host "==> Checking the signatures of win-$arch's own files" -ForegroundColor Cyan
             Assert-OwnFilesSigned -Folder (Join-Path $publishRoot "release-win-$arch") -Architecture $arch
         }
+    }
+
+    # Again right before archiving: the folders may have changed since the Publish stage (signed copies put in), and
+    # what is archived is what users get.
+    Write-Host "==> Checking the symbols" -ForegroundColor Cyan
+    foreach ($arch in $Architectures) {
+        Assert-OwnSymbols -Folder (Join-Path $publishRoot "release-win-$arch") -Architecture $arch
     }
 
     New-Item -ItemType Directory -Path $output -Force | Out-Null
