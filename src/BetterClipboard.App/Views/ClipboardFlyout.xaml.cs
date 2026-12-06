@@ -197,6 +197,7 @@ public sealed partial class ClipboardFlyout : Window
         Activated += OnActivated;
         AppWindow.Closing += OnClosing;
         controller.HistoryChanged += OnHistoryChanged;
+        controller.EditDraftsChanged += OnEditDraftsChanged;
         controller.ShareXStatusChanged += OnShareXStatusChanged;
         controller.SnippingStatusChanged += OnSnippingStatusChanged;
         controller.NotepadPlusPlusStatusChanged += OnNotepadPlusPlusStatusChanged;
@@ -238,6 +239,10 @@ public sealed partial class ClipboardFlyout : Window
         // ClipboardFlyout.SearchFocus.cs.
         InitializeSearchFocusGuard();
 
+        // The panel stays in the tab the user is in: a tab change WinUI makes by itself is undone, so the guard above
+        // refusing a focus move cannot come too late for the tab strip (ClipboardFlyout.TabChoice.cs).
+        InitializeTabChoice();
+
         // The selected card's formats are read ahead, so Enter pastes without waiting for the store: ClipboardFlyout.Paste.cs.
         InitializePaste();
         ViewModel.PropertyChanged += (_, e) =>
@@ -264,6 +269,19 @@ public sealed partial class ClipboardFlyout : Window
 
         // The panel that opens without taking the keyboard from the app (Settings › Panel): ClipboardFlyout.Focusless.cs.
         InitializeFocusless();
+
+        // The search box's caret, drawn by the panel while it leaves the keyboard with the app, and its Ctrl+A selection:
+        // ClipboardFlyout.SearchCaret.cs.
+        InitializeSearchCaret();
+
+        // The list follows the search 0.4 s after the text's last change: the arrow keys pressed meanwhile wait for its
+        // results, and Esc and the box's × clear at once (ClipboardFlyout.SearchDelay.cs).
+        InitializeSearchDelay();
+
+        // Settings › Panel › Peek on hover: which hover peeks open, after how long a rest, and whether only with Shift
+        // (ClipboardFlyout.HoverPeek.cs). Read whenever a hover asks; applied here only to log settings that are not the
+        // defaults, as the controller's call after each settings change logs a change.
+        ApplyHoverPeekSettings();
         ItemsList.Loaded += (_, _) => HookScrollViewer();
 
         // The very first summon runs ShowAt and OnActivated before the XAML tree is loaded, when Focus() is a silent no-op,
@@ -305,6 +323,11 @@ public sealed partial class ClipboardFlyout : Window
             {
                 ArmCard();
             }
+
+            // Up, Down, Page Up and Page Down pressed while this search waited act on its results now, from the card just
+            // armed (ClipboardFlyout.SearchDelay.cs). Before the load's task completes, so an Enter awaiting it pastes what
+            // they selected.
+            ReplayMovesForSearch();
         };
     }
 
@@ -502,6 +525,10 @@ public sealed partial class ClipboardFlyout : Window
             groupsPaneOpen = settings.ShowGroupsPane;
             ApplyGroupsPaneLayout();
 
+            // The rating banner as the controller says now (ClipboardFlyout.Rating.cs): a paste that made it due came after
+            // the last concealment's PrepareForNextSummon. Cheap; before the panel shows, never after.
+            ApplyRatingBanner();
+
             // Show and take focus FIRST, load after (and only if needed): keys typed right after the shortcut must land in
             // our search box. Loading first (even for a few ms, more on a cold start) lets fast typists' keys leak into the
             // document underneath. A list that is not current briefly shows its previous (near-identical) content.
@@ -532,6 +559,7 @@ public sealed partial class ClipboardFlyout : Window
             // A pinned panel follows the window the user is in from now on, for its pastes (ClipboardFlyout.KeepOpen.cs);
             // until another window takes the foreground, the target is the one the shortcut captured.
             UpdateForegroundTracking();
+            NoteRatingBannerOnScreen();
 
             // The end of the summon proper, for its log line: the page faults it took and its last stage (LogSummon).
             uint faultsOnScreen = ProcessMemory.PageFaults();
@@ -638,6 +666,7 @@ public sealed partial class ClipboardFlyout : Window
         DisposeSearchFocusGuard();
         sizeHook?.Dispose();
         controller.HistoryChanged -= OnHistoryChanged;
+        controller.EditDraftsChanged -= OnEditDraftsChanged;
         controller.ShareXStatusChanged -= OnShareXStatusChanged;
         controller.SnippingStatusChanged -= OnSnippingStatusChanged;
         controller.NotepadPlusPlusStatusChanged -= OnNotepadPlusPlusStatusChanged;
@@ -704,6 +733,15 @@ public sealed partial class ClipboardFlyout : Window
 
         if (args.WindowActivationState == WindowActivationState.Deactivated)
         {
+            // Windows' Microsoft Store rating dialog, opened by the rating banner's "Rate it", takes the keyboard: its
+            // frame is no window of the panel's, and the dialog closes itself once the panel, which owns its modal proxy
+            // window, is concealed (measured 2026-12-02). Nothing happens while it shows; once it closed, the panel looks
+            // who is in front (ClipboardFlyout.Rating.cs).
+            if (ratingDialogOpen)
+            {
+                return;
+            }
+
             if (openPopups == 0 && IsOpen && !StaysOpen)
             {
                 Conceal();
@@ -752,6 +790,10 @@ public sealed partial class ClipboardFlyout : Window
     /// <param name="change">What changed.</param>
     private async void OnHistoryChanged(object? sender, ClipChangedEventArgs change)
     {
+        // A change of the card being edited is the editor's to notice first: its text is never replaced from outside, a bar
+        // asks (ClipboardFlyout.Edit.cs).
+        NoteEditorHistoryChange(change);
+
         // Every change may leave the shown list stale, also one applied to a card in place (that card does not move up), so
         // the list counts as not current until a load that starts after it.
         ViewModel.MarkHistoryChanged();
@@ -780,8 +822,28 @@ public sealed partial class ClipboardFlyout : Window
             await Task.Delay(80);
             if (IsOpen)
             {
-                var selected = (ItemsList.SelectedItem as ClipItemViewModel)?.Id;
-                await ViewModel.ReloadAsync();
+                // A card an edit was just saved into is the one to select (the owner's "Save only": back to the list with
+                // the edited card selected; ClipboardFlyout.Edit.cs), else the card the user had selected — unless the list
+                // did not show the search box's text yet (CLAUDE.md §2.76): a card selected in the old list is no choice
+                // among the results this reload brings, which arms its own card and replays the arrow keys pressed meanwhile
+                // (ClipboardFlyout.SearchDelay.cs).
+                var savedEdit = pendingEditSelection;
+                bool searchPending = ViewModel.IsSearchPending;
+                var selected = savedEdit ?? (searchPending ? null : (ItemsList.SelectedItem as ClipItemViewModel)?.Id);
+
+                // While the user types, the reload waits for the typing to stop like the typed change it replaces: a copy
+                // landing mid-word must not search the half-typed text at once.
+                await ViewModel.ReloadAsync(debounce: ViewModel.IsWaitingForTyping);
+                if (savedEdit is not null && pendingEditSelection == savedEdit)
+                {
+                    pendingEditSelection = null;
+                    if (ViewModel.Items.All(i => i.Id != savedEdit))
+                    {
+                        // This tab does not list it (an edited Win+R command is no run): All does.
+                        _ = ShowSavedCardInAllAsync(savedEdit.Value);
+                    }
+                }
+
                 if (selected is { } id && ViewModel.Items.FirstOrDefault(i => i.Id == id) is { } again)
                 {
                     ItemsList.SelectedItem = again;
@@ -821,6 +883,15 @@ public sealed partial class ClipboardFlyout : Window
         // the peek at each of them, before the text or the menu saw the key: Ctrl+C after Select all copied nothing, and
         // Down on the menu closed it with the peek (QA, 2026-11-14).
         if (IsTextPeekKey(e.OriginalSource))
+        {
+            return;
+        }
+
+        // With Settings › Panel › Peek on hover › Only when Shift is held, Shift is what opens a peek: it must not close the
+        // peek it opened, nor end a rest that waits for it. Held, its key-down repeats every few dozen milliseconds, and each
+        // repeat came to the dismissal below. Shift alone does nothing else in the panel (NoteKeyLeftToText and
+        // TakeClickedTabForKey leave modifiers alone), so nothing is lost by leaving it here (ClipboardFlyout.HoverPeek.cs).
+        if (IsPeekShiftKey(e.Key))
         {
             return;
         }
@@ -918,7 +989,8 @@ public sealed partial class ClipboardFlyout : Window
             case VirtualKey.Escape:
                 if (!string.IsNullOrEmpty(ViewModel.SearchText))
                 {
-                    ViewModel.SearchText = string.Empty;
+                    // At once, not 0.4 s later: ending the search is no typing (ClipboardFlyout.SearchDelay.cs).
+                    ViewModel.ClearSearch();
                 }
                 else
                 {
@@ -955,17 +1027,38 @@ public sealed partial class ClipboardFlyout : Window
                 }
 
                 break;
+            case VirtualKey.F2:
+                // Edit: the selected card in the editor (the card menu's Edit; ClipboardFlyout.Edit.cs).
+                if (Selected is { } toEdit)
+                {
+                    EditCard(toEdit);
+                }
+
+                break;
+            case VirtualKey.T when ctrl:
+                // Title: the selected card's title dialog (the card menu's Title…; ClipboardFlyout.Title.cs).
+                TitleSelectedCard();
+                break;
 
             // The search box's toggles, with Visual Studio's keys. They never take focus, so this is their keyboard
             // route. Not VS Code's Alt+R for the pattern: GPU overlays (NVIDIA, AMD) own Alt+R globally (see the XAML).
+            // Alt+F walks FUZZ's three states like a click (CLAUDE.md §2.78); "Aa" is grayed out under FUZZ, and its key
+            // does nothing then, as a click would not (still handled: nothing else should act on it).
             case VirtualKey.C when altOnly:
-                ViewModel.MatchCase = !ViewModel.MatchCase;
+                if (ViewModel.MatchCaseEnabled)
+                {
+                    ViewModel.MatchCase = !ViewModel.MatchCase;
+                }
+
                 break;
             case VirtualKey.W when altOnly:
                 ViewModel.WholeWord = !ViewModel.WholeWord;
                 break;
             case VirtualKey.E when altOnly:
                 ViewModel.UseRegex = !ViewModel.UseRegex;
+                break;
+            case VirtualKey.F when altOnly:
+                ViewModel.CycleFuzzy();
                 break;
             case >= VirtualKey.Number1 and <= VirtualKey.Number9 when ctrl:
                 int index = e.Key - VirtualKey.Number1;
@@ -1249,6 +1342,9 @@ public sealed partial class ClipboardFlyout : Window
         if (!args.InRecycleQueue && args.Item is ClipItemViewModel item)
         {
             item.EnsureThumbnail();
+
+            // Cards are made in many places (every tab's loader); a row being shown is the one moment they all pass.
+            MarkDraft(item);
         }
     }
 
@@ -1260,15 +1356,32 @@ public sealed partial class ClipboardFlyout : Window
     /// <param name="args">Change data.</param>
     private void Filters_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (rearrangingTabs)
+        if (rearrangingTabs || restoringShownTab)
         {
             // The bar's items are being moved (ClipboardFlyout.TabArrangement.cs): a selection lost and found again on
-            // the way is no change of tab, and the move selects the shown tab again itself.
+            // the way is no change of tab, and the move selects the shown tab again itself. Likewise the strip going back
+            // to the tab shown after a selection nobody asked for (ClipboardFlyout.TabChoice.cs).
             return;
         }
 
-        if (sender.SelectedItem?.Tag is string tag && Enum.TryParse<ClipFilter>(tag, out var filter))
+        if (sender.SelectedItem is { Tag: string tag } selected && Enum.TryParse<ClipFilter>(tag, out var filter))
         {
+            // A change the panel, a click or UI Automation made stands; one WinUI made by itself while the panel shows —
+            // its selection following the keyboard focus between tabs, before the focus guard refuses the move — is
+            // undone, and the list never leaves the tab shown (ClipboardFlyout.TabChoice.cs; the owner's report of
+            // 2026-11-27: "Unpinning while at All causes you to jump to another tab").
+            var cause = ClassifyTabChange(selected);
+            if (!TabChange.IsKept(cause))
+            {
+                UndoTabChange(selected);
+                return;
+            }
+
+            if (cause == TabChangeCause.Automation)
+            {
+                NoteAutomationTabChange(selected);
+            }
+
             ViewModel.Filter = filter;
             if (!IsOpen)
             {
@@ -1384,10 +1497,17 @@ public sealed partial class ClipboardFlyout : Window
         };
     }
 
-    /// <summary>Tracks our own popups so their activation does not dismiss the flyout.</summary>
+    /// <summary>
+    /// Tracks our own popups so their activation does not dismiss the flyout. While one shows, the keys of a panel without
+    /// the keyboard are dropped, so the search box's drawn caret hides (ClipboardFlyout.SearchCaret.cs).
+    /// </summary>
     /// <param name="sender">Popup.</param>
     /// <param name="e">Event data.</param>
-    private void Popup_Opened(object? sender, object e) => openPopups++;
+    private void Popup_Opened(object? sender, object e)
+    {
+        openPopups++;
+        QueueSearchCaretUpdate(restartBlink: false);
+    }
 
     /// <summary>
     /// Tracks our own popups closing. The mouse may now lie over any row (a menu covers several): it selects none until it
@@ -1399,6 +1519,10 @@ public sealed partial class ClipboardFlyout : Window
     private void Popup_Closed(object? sender, object e)
     {
         openPopups = Math.Max(0, openPopups - 1);
+
+        // Typing reaches the search again once the last such popup is gone: its drawn caret comes back
+        // (ClipboardFlyout.SearchCaret.cs).
+        QueueSearchCaretUpdate(restartBlink: false);
 
         // A popup going away is not a move of the mouse, but WinUI reports "pointer entered" to the row it uncovers.
         SuspendPointerSelection();
@@ -1453,6 +1577,8 @@ public sealed partial class ClipboardFlyout : Window
 
         menu.Items.Add(MenuItem(UiText.Translate("Copy only"), "\uE8C8", null, () => _ = PasteItemAsync(item, plainText: false, paste: false)));
         AddViewItem(menu, item);
+        AddTitleItem(menu, item);
+        AddEditItem(menu, item);
         menu.Items.Add(MenuItem(item.IsPinned ? UiText.Translate("Unpin") : UiText.Translate("Pin"), item.IsPinned ? "\uE77A" : "\uE718", "Ctrl+P",
             () => _ = TogglePinAsync(item)));
 
@@ -1974,6 +2100,10 @@ public sealed partial class ClipboardFlyout : Window
         menu.Items.Add(MenuItem(pick.IsFolder ? UiText.Translate("Paste the folder") : UiText.Translate("Paste the file"), "\uE77F", "Enter", () => _ = PasteItemAsync(item, plainText: false)));
         menu.Items.Add(MenuItem(UiText.Translate("Paste the path as text"), "\uE8D2", "Shift+Enter", () => _ = PasteItemAsync(item, plainText: true)));
         menu.Items.Add(MenuItem(UiText.Translate("Copy only"), "\uE8C8", null, () => _ = PasteItemAsync(item, plainText: false, paste: false)));
+
+        // Its path, edited, becomes a file card of its own: nothing in Everything changes (ClipboardFlyout.Edit.cs).
+        AddTitleItem(menu, item);
+        AddEditItem(menu, item);
         menu.Items.Add(MenuItem(UiText.Translate("Pin (keep in history)"), "\uE718", "Ctrl+P", () => _ = TogglePinAsync(item)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(MenuItem(UiText.Translate("Open"), "\uE8E5", null, () => { Dismiss(false); OpenPath(pick.FullPath); }));
@@ -2536,96 +2666,6 @@ public sealed partial class ClipboardFlyout : Window
         menu.Opened += Popup_Opened;
         menu.Closed += Popup_Closed;
         menu.ShowAt(button, new FlyoutShowOptions { Position = position });
-    }
-
-    /// <summary>
-    /// The icon picker: a grid of <see cref="GroupIconCatalog"/> icons. For a new group it also asks for an
-    /// optional name (default: the icon's name). Picking an icon creates the group or changes its icon at once.
-    /// </summary>
-    /// <param name="anchor">Placement target.</param>
-    /// <param name="existing">The group whose icon changes, or <see langword="null"/> to create one.</param>
-    private void ShowIconPicker(FrameworkElement anchor, ClipGroup? existing)
-    {
-        var flyout = new Flyout { Placement = FlyoutPlacementMode.RightEdgeAlignedBottom };
-        var panel = new StackPanel { Width = 280, Spacing = 10 };
-        panel.Children.Add(new TextBlock
-        {
-            Text = existing is null ? UiText.Translate("New group") : UiText.Format($"Icon for {existing.Name}"),
-            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
-        });
-
-        TextBox? nameBox = null;
-        if (existing is null)
-        {
-            // No spelling checker (here and in the rename box): a group name is a label, and the checker, once a box with it
-            // had the keyboard, would stay loaded in the app for good (CLAUDE.md §2.45).
-            nameBox = new TextBox { PlaceholderText = UiText.Translate("Name (optional)"), MaxLength = ClipGroup.MaxNameLength, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false };
-            AutomationProperties.SetName(nameBox, UiText.Translate("Group name"));
-            panel.Children.Add(nameBox);
-        }
-
-        var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, MaximumRowsOrColumns = 7, ItemWidth = 38, ItemHeight = 38 };
-        foreach (var icon in GroupIconCatalog.All)
-        {
-            var choice = new Button { Style = GroupStyle(selected: existing?.Glyph == icon.Glyph), Content = icon.Glyph };
-            // The catalog's names are English; shown, and used as a new group's default name, in the interface language.
-            var iconName = UiText.Translate(icon.Name);
-            ToolTipService.SetToolTip(choice, iconName);
-            AutomationProperties.SetName(choice, iconName);
-            choice.Click += (_, _) =>
-            {
-                flyout.Hide();
-                _ = PickIconAsync(existing, icon, nameBox?.Text);
-            };
-            grid.Children.Add(choice);
-        }
-
-        panel.Children.Add(new ScrollViewer { Content = grid, MaxHeight = 228, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        if (existing is null)
-        {
-            panel.Children.Add(new TextBlock { Text = UiText.Translate("Then drag cards onto the new icon to add them."), Opacity = 0.7, TextWrapping = TextWrapping.Wrap, FontSize = 12 });
-        }
-
-        flyout.Content = panel;
-        flyout.Opened += (s, e) =>
-        {
-            Popup_Opened(s, e);
-
-            // A name is typed: a panel shown without the keyboard takes it now (ClipboardFlyout.Focusless.cs).
-            if (nameBox is not null)
-            {
-                TakeKeyboard("a group's name box");
-            }
-
-            nameBox?.Focus(FocusState.Programmatic);
-        };
-        flyout.Closed += Popup_Closed;
-        flyout.ShowAt(anchor);
-    }
-
-    /// <summary>Creates a group with the picked icon, or gives an existing one the new icon.</summary>
-    /// <param name="existing">The group to change, or <see langword="null"/> to create.</param>
-    /// <param name="icon">The picked icon.</param>
-    /// <param name="typedName">The name typed for a new group (blank = the icon's name).</param>
-    /// <returns>A task completing when stored (failures logged).</returns>
-    private async Task PickIconAsync(ClipGroup? existing, GroupIcon icon, string? typedName)
-    {
-        try
-        {
-            if (existing is null)
-            {
-                string name = string.IsNullOrWhiteSpace(typedName) ? UiText.Translate(icon.Name) : typedName.Trim();
-                await controller.History.CreateGroupAsync(name, icon.Glyph);
-            }
-            else if (existing.Glyph != icon.Glyph)
-            {
-                await controller.History.UpdateGroupAsync(existing.Id, name: null, glyph: icon.Glyph);
-            }
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"Saving a group icon failed: {ex.Message}");
-        }
     }
 
     /// <summary>Small flyout to rename a group (Enter or the button saves; Esc cancels).</summary>

@@ -10,17 +10,25 @@ broken copies of it:
     of 2026-11-13) with the kit's texts, in the right rows and columns, and leaves everything else as exported;
     pictures already uploaded for one language are copied to the others, and never a trailer;
     a text beyond a limit, a kit without one of its parts, a template of another product (other languages, another
-    row number) are refused, with the exit code the scripts document and without a file written.
+    row number) are refused, with the exit code the scripts document and without a file written;
+    the screenshots are the kit's headline frames: one picture and one capture per frame, each picture drawn from the
+    kit's words and its capture (its stamp, read here without Pillow), and a frames' block that cannot be read, or
+    that disagrees with the captions, is refused.
 
 No network and nothing outside a temporary folder. Usage:  python tools/release/test-store-listing.py
 Exit code 0 when every check passes, 1 otherwise (each failed check is printed with what was expected).
 """
 
 import csv
+import hashlib
 import io
+import json
+import re
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -31,6 +39,8 @@ import store_listing  # noqa: E402  (after the path line above, on purpose)
 
 KIT = ROOT / "docs" / "store-listing.md"
 TEMPLATE = ROOT / "packaging" / "msix" / "Listing" / "listings-template.csv"
+SCREENSHOTS = ROOT / "packaging" / "msix" / "Listing" / "Screenshots"
+CAPTURES = ROOT / "packaging" / "msix" / "Listing" / "Captures"
 CHECKER = HERE / "check-store-listing.py"
 GENERATOR = HERE / "make-store-listing-csv.py"
 
@@ -77,6 +87,43 @@ def read_rows(path):
     return list(csv.reader(io.StringIO(io.open(path, encoding="utf-8-sig", newline="").read())))
 
 
+def png_text(path):
+    """A PNG's text chunks, read without Pillow (CI's Python has none).
+
+    Args:
+        path: The PNG file.
+
+    Returns:
+        A dict from each tEXt or iTXt chunk's key to its text (Pillow writes iTXt for text that is not Latin-1).
+
+    Raises:
+        ValueError: When the file is not a PNG, or a chunk runs past the file's end.
+    """
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError(f"{path.name} is not a PNG")
+    texts, at = {}, 8
+    while at + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[at:at + 8])
+        if at + 12 + length > len(data):
+            raise ValueError(f"{path.name}: a {kind!r} chunk runs past the end of the file")
+        body = data[at + 8:at + 8 + length]
+        if kind == b"tEXt":
+            key, _, value = body.partition(b"\0")
+            texts[key.decode("latin-1")] = value.decode("latin-1")
+        elif kind == b"iTXt":
+            # key \0 compressed-flag method language \0 translated-key \0 text
+            key, _, rest = body.partition(b"\0")
+            compressed, rest = rest[0], rest[2:]
+            _, _, rest = rest.partition(b"\0")
+            _, _, value = rest.partition(b"\0")
+            texts[key.decode("latin-1")] = (zlib.decompress(value) if compressed else value).decode("utf-8")
+        elif kind == b"IEND":
+            break
+        at += 12 + length
+    return texts
+
+
 def cell(rows, field, column):
     """One cell of a listings file.
 
@@ -106,6 +153,32 @@ def main():
     check("the repository's kit fits every limit", not kit.problems(), str(kit.problems()))
     code, output = run(CHECKER)
     check("check-store-listing.py passes on the repository's kit", code == 0 and output.rstrip().endswith("ok"), output[-200:])
+
+    # --- the screenshots: the kit's headline frames (tools/readme/store-frames.py) ---------------------------------
+    # The Store gets the pictures in Screenshots. Each was drawn from the kit's words and a window capture and keeps a
+    # stamp of both, so a headline changed in the kit, or a capture cut again, without the pictures drawn again shows
+    # here (store-frames.py check says the same, with Pillow).
+    names = [frame.name for frame in kit.frames]
+    check("the kit lists a frame for every screenshot caption",
+          bool(names) and all(len(listing.captions) == len(names) for listing in kit.listings), str(names))
+    pictures = sorted(path.stem for path in SCREENSHOTS.glob("*.png"))
+    check("the Screenshots folder holds exactly the kit's frames", pictures == names, str(pictures))
+    captures = sorted(path.stem for path in CAPTURES.glob("*.png"))
+    check("the Captures folder holds exactly one capture per frame", captures == names, str(captures))
+    stale = []
+    for frame in kit.frames:
+        picture, capture = SCREENSHOTS / f"{frame.name}.png", CAPTURES / f"{frame.name}.png"
+        if not picture.exists() or not capture.exists():
+            continue  # named by the two checks above
+        try:
+            stamp = json.loads(png_text(picture).get(store_listing.FRAME_STAMP_KEY, "{}"))
+        except ValueError:
+            stamp = {}
+        drawn_from = (stamp.get("headline"), stamp.get("line"), stamp.get("capture"))
+        if drawn_from != (frame.headline, frame.line, hashlib.sha256(capture.read_bytes()).hexdigest()):
+            stale.append(frame.name)
+    check("every screenshot was drawn from the kit's words and its capture", not stale,
+          "draw again with tools/readme/store-frames.py draw: " + ", ".join(stale))
 
     # --- right-to-left listings: the signs that end a Latin word stay with it -------------------------------------
     # A Hebrew Store page showed "Notepad++" as "++Notepad" (seen 2026-11-13 in a render of the listing).
@@ -165,6 +238,9 @@ def main():
             check("the copyright line is in the default column only",
                   cell(rows, "CopyrightTrademarkInformation", "default") == kit.copyright
                   and cell(rows, "CopyrightTrademarkInformation", "en-us") == "")
+            check("\"Developed by\" is the kit's line, in the default column only",
+                  bool(kit.developed_by) and cell(rows, "DevStudio", "default") == kit.developed_by
+                  and cell(rows, "DevStudio", "he") == "", repr(cell(rows, "DevStudio", "default")))
             check("the title and the release notes stay as exported",
                   cell(rows, "Title", "en-us") == cell(before, "Title", "en-us")
                   and cell(rows, "ReleaseNotes", "en-us") == cell(before, "ReleaseNotes", "en-us"))
@@ -286,6 +362,15 @@ def main():
         code, output = run(GENERATOR, "--check", "--template", write_rows(folder / "edited.csv", edited), "--screenshots", 6)
         check("--check names a text that is not the kit's (exit 1)", code == 1 and "ru: Feature2" in output, output[-300:])
 
+        # "Developed by" set by hand on a listing page lands in a language's own cell, which wins over the default.
+        renamed = read_rows(folder / "r2.csv")
+        renamed_header = [name_.strip().lower() for name_ in renamed[0]]
+        next(row for row in renamed[1:] if row and row[0] == "DevStudio")[renamed_header.index("es")] = "Someone else"
+        code, output = run(GENERATOR, "--check", "--template", write_rows(folder / "renamed.csv", renamed), "--screenshots", 6)
+        check("--check names a language whose \"Developed by\" is not the kit's (exit 1)",
+              code == 1 and "es: \"Developed by\" is not the kit's" in output and "en-us: \"Developed by\"" not in output,
+              output[-300:])
+
         unmarked = [[value.replace(mark, "") for value in row] for row in read_rows(folder / "r2.csv")]
         code, output = run(GENERATOR, "--check", "--template", write_rows(folder / "unmarked.csv", unmarked), "--screenshots", 6)
         check("--check notices a right-to-left listing without its marks (exit 1)",
@@ -392,6 +477,23 @@ def main():
               and "notes for certification over" in output,
               f"{written} characters as written; {output[-200:]}")
 
+        developer_line = f"**Developed by:** `{kit.developed_by}`"
+        long_developer = broken("long-developer", developer_line, f"**Developed by:** `{kit.developed_by + ' x' * 130}`")
+        code, output = run(CHECKER, long_developer)
+        check("a \"Developed by\" over 255 characters fails the check (exit 1)",
+              code == 1 and "\"Developed by\" over 255" in output, output[-200:])
+
+        # Optional, and the kit is the source: a kit that names nobody empties a name an earlier import left.
+        with_name = read_rows(TEMPLATE)
+        name_header = [name_.strip().lower() for name_ in with_name[0]]
+        next(row for row in with_name[1:] if row and row[0] == "DevStudio")[name_header.index("default")] = "Old name"
+        nobody = broken("nobody", developer_line + "\n", "")
+        code, output = run(GENERATOR, "--kit", nobody, "--template", write_rows(folder / "with-name.csv", with_name),
+                           "--output", folder / "nobody.csv")
+        check("a kit without \"Developed by\" passes, and empties the field an earlier import filled",
+              code == 0 and cell(read_rows(folder / "nobody.csv"), "DevStudio", "default") == ""
+              and run(CHECKER, nobody)[0] == 0, output[-200:])
+
         long_feature = broken("long-feature", english.features[0], english.features[0] + " and more" * 30)
         code, output = run(CHECKER, long_feature)
         check("a feature over 200 characters fails the check", code == 1 and "English" in output, output[-200:])
@@ -403,6 +505,31 @@ def main():
         fewer_captions = broken("fewer-captions", hebrew.captions[-1] + "\n", "")
         code, output = run(CHECKER, fewer_captions)
         check("a language with fewer captions than the others fails the check", code == 1 and "captions" in output, output[-200:])
+
+        # The frames' block: one "<file name> | <headline> | <line>" per picture, names in the pictures' order.
+        block = re.search(r"\*\*Screenshot frames\*\*\s*```text\n(.*?)\n```", text, re.S)
+        frame_lines = block.group(1).split("\n")
+        no_line = broken("frame-no-line", frame_lines[0], frame_lines[0].rsplit("|", 1)[0])
+        code, output = run(CHECKER, no_line)
+        check("a frame without its line under the headline cannot be read (exit 2)",
+              code == 2 and "is not '<file name> | <headline> | <line under it>'" in output, output[-200:])
+        bad_name = broken("frame-bad-name", frame_lines[0], "1 Panel " + frame_lines[0][len(kit.frames[0].name):])
+        code, output = run(CHECKER, bad_name)
+        check("a frame's file name with a space or a capital cannot be read (exit 2)",
+              code == 2 and "lower-case letters, digits and dashes" in output, output[-200:])
+        fewer_frames = broken("fewer-frames", "\n" + frame_lines[-1] + "\n", "\n")
+        code, output = run(CHECKER, fewer_frames)
+        check("one frame fewer than there are captions fails the check (exit 1)",
+              code == 1 and "another number of captions" in output, output[-200:])
+        swapped = broken("frames-swapped", frame_lines[0] + "\n" + frame_lines[1], frame_lines[1] + "\n" + frame_lines[0])
+        code, output = run(CHECKER, swapped)
+        check("frames whose file names do not sort into their order fail the check (exit 1)",
+              code == 1 and "do not sort into their order" in output, output[-200:])
+        no_frames = broken("no-frames", block.group(0), "")
+        code, output = run(CHECKER, no_frames)
+        check("a kit without frames passes (they are optional), and lists none",
+              code == 0 and "screenshot frames: none" in output and not store_listing.read_kit(no_frames).frames,
+              output[-200:])
 
         no_sections = folder / "empty.md"
         no_sections.write_text("# nothing\n\n## 3. Listing texts\n\n## 4. Keeping it true\n", encoding="utf-8")

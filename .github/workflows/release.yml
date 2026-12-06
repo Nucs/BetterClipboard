@@ -4,8 +4,9 @@
 #   SHA256SUMS.txt                                                               (install.ps1 verifies it)
 #   install.ps1                                                                  (the installer itself)
 #   betterclipboard.<version>.nupkg                                              (Chocolatey, stable only)
-# Release notes are the annotated tag's message (git tag -a v1.2.3 -F notes.md), followed by a link to the README's
-# "Code signing policy": SignPath Foundation's terms ask for that term on every download/release page (docs/code-signing.md).
+# Release notes are the annotated tag's message (git tag -a v1.2.3 -F notes.md), as it is. Until 2026-12-05 a footer
+# linking the README's "Code signing policy" followed it, because SignPath Foundation's terms ask every download and
+# release page to name that policy; the section and the footer went when signing was paused (see "Code signing" below).
 # Translations of the notes (docs/release-notes/<version>/<tag>.md, e.g. zh-Hans.md) go into the same body as hidden
 # blocks under an "ENG / 简体中文" line (tools/release/release_notes.py, CLAUDE.md section 2.67); a translation made from
 # other notes than the tag's stops the release in seconds, before anything is built.
@@ -25,6 +26,14 @@
 # Entra application that the developer account trusts). Without them, or while the app's first submission (which only
 # Partner Center can make) is not published yet, the step warns and the release is still complete. A release whose
 # submission was skipped or failed is sent again by store.yml (run by hand). See docs/microsoft-store.md.
+#
+# Code signing (docs/code-signing.md sections 4 and 5) is PAUSED: the SignPath Foundation declined the application (the
+# owner reported it on 2026-12-05), and SIGNPATH_PAUSED below keeps every release unsigned whatever settings exist. The
+# wiring stays for the day signing resumes: the project's own six files are then signed through SignPath between
+# publishing and archiving, so the zips, the .7z archives, the Chocolatey package and SHA256SUMS.txt all carry the
+# signed files. Unpaused, it needs the SIGNPATH_API_TOKEN secret and the SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG
+# and SIGNPATH_SIGNING_POLICY_SLUG variables: without any of them the release is built unsigned, with only some the run
+# stops before the long steps. A release-signing policy waits for the Approver's approval in SignPath.
 name: Release
 
 on:
@@ -33,12 +42,28 @@ on:
 
 permissions:
   contents: write
+  # SignPath's step reads this run's job details and downloads the uploaded files with the run's own token: the
+  # action's documentation asks for actions: read (and contents: read, which contents: write includes). Kept while
+  # signing is paused, so that resuming changes nothing but SIGNPATH_PAUSED.
+  actions: read
+
+# The switch that pauses code signing (docs/code-signing.md section 5). The SignPath Foundation declined the
+# application (reported by the owner on 2026-12-05), so no release may wait for a signing request, and no SIGNPATH_*
+# setting left behind in the repository may start one: while this is 'true', "Code signing settings" answers
+# "sign=false" before it looks at those settings, writes a notice, and every release is built unsigned. The signing
+# steps below stay wired. To resume once a signing service has accepted the project: set it to 'false' (or delete it),
+# set the four SIGNPATH_* settings, and bring back the README's "Code signing policy" section and the release body's
+# footer from git history, as docs/code-signing.md section 5 lists. Any value other than 'true', 'false' or none stops
+# the run in seconds: a typo must neither resume signing nor pause it unnoticed.
+env:
+  SIGNPATH_PAUSED: 'true'
 
 jobs:
   release:
     runs-on: windows-latest
-    # The Store step may wait up to 15 minutes for the Store's answer to the commit.
-    timeout-minutes: 75
+    # The Store step may wait up to 15 minutes for the Store's answer to the commit, and the SignPath step, when
+    # signing is not paused, up to an hour for the Approver to approve the signing request.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
         with:
@@ -72,9 +97,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Fetching the tag object of '$tag' failed ($LASTEXITCODE)." }
           if ((git cat-file -t "refs/tags/$tag") -ne 'tag') { throw "Tag '$tag' is not annotated: release notes are the annotated tag's message (git tag -a $tag -F notes.md)." }
 
-          # The notes --notes-from-tag takes (the tag's whole message, its signature stripped, as gh does it), plus a
-          # footer linking the README's code signing policy, which SignPath Foundation's terms ask every download and
-          # release page to name (docs/code-signing.md).
+          # The notes --notes-from-tag takes: the tag's whole message, its signature stripped, as gh does it. (No footer
+          # since 2026-12-05: the one that linked the README's code signing policy went with that section when signing
+          # was paused, docs/code-signing.md section 5.)
           # git writes the message as UTF-8, but PowerShell decodes a native command's output with the console's code
           # page (an OEM one on Windows runners), which would garble every em dash and arrow of the notes; gh read the
           # bytes itself and never had that problem.
@@ -87,9 +112,9 @@ jobs:
 
           # The composer writes three things from the message and docs/release-notes/<version>/ (CLAUDE.md section 2.67):
           # the release page's body (the English with an "ENG / 简体中文" line and each translation in a hidden block, or
-          # without translations the notes and the code signing footer, as always); the English notes with the footer,
-          # which the Store's English listing reads; and each translation's notes, for its listing. A translation of
-          # other notes than this tag's message stops here, before the long steps.
+          # without translations the notes alone); the English notes, which the Store's English listing reads; and each
+          # translation's notes, for its listing. A translation of other notes than this tag's message stops here,
+          # before the long steps.
           # RUNNER_TEMP, not artifacts/: the package scripts own that folder.
           $messageFile = Join-Path $env:RUNNER_TEMP 'tag-message.md'
           [IO.File]::WriteAllText($messageFile, "$message`n", [Text.UTF8Encoding]::new($false))
@@ -102,12 +127,108 @@ jobs:
           "body=$bodyFile" >> $env:GITHUB_OUTPUT
           "translated=$translated" >> $env:GITHUB_OUTPUT
 
+      # Before the long steps, so a signing set up halfway fails in seconds. A secret cannot be named in an "if:", so
+      # the answer goes out as this step's output "sign", which the signing steps below ask. The pause switch
+      # (SIGNPATH_PAUSED, the workflow's env above) is read first and overrides the settings: while it is 'true' the
+      # answer is "sign=false" whatever SIGNPATH_* settings exist, and the halfway check is skipped, since nothing is
+      # signed anyway.
+      - name: Code signing settings
+        id: signing
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          # [string] first: an absent variable reads as $null, which counts as not paused, like 'false'. PowerShell
+          # compares strings without regard to case, so 'True' pauses too.
+          $paused = ([string] $env:SIGNPATH_PAUSED).Trim()
+          if ($paused -notin @('', 'true', 'false')) {
+            throw "SIGNPATH_PAUSED (release.yml's env) is '$paused': it must be 'true', 'false' or absent (docs/code-signing.md section 5)."
+          }
+          $names = @('SIGNPATH_API_TOKEN', 'SIGNPATH_ORGANIZATION_ID', 'SIGNPATH_PROJECT_SLUG', 'SIGNPATH_SIGNING_POLICY_SLUG')
+          $set = @($names | Where-Object { [Environment]::GetEnvironmentVariable($_) })
+          if ($paused -eq 'true') {
+            # The count (never a value) tells whoever resumes whether settings are left in the repository.
+            Write-Host "::notice title=Code signing::Code signing is paused: the SignPath Foundation declined the application, see docs/code-signing.md. This release is built unsigned, whatever SIGNPATH_* settings exist ($($set.Count) of the $($names.Count) are set)."
+            'sign=false' >> $env:GITHUB_OUTPUT
+          }
+          elseif ($set.Count -eq 0) {
+            Write-Host '::notice title=Code signing::Not signed: no SIGNPATH_* secret or variable is set, so this release is built unsigned (docs/code-signing.md section 4).'
+            'sign=false' >> $env:GITHUB_OUTPUT
+          }
+          elseif ($set.Count -lt $names.Count) {
+            $missing = @($names | Where-Object { $_ -notin $set })
+            throw "Code signing is set up halfway: $($missing -join ', ') missing. Set all four (docs/code-signing.md section 4), or none to release unsigned."
+          }
+          else {
+            # The SDK appends the commit to the version, and every one of our files reports the result as its product
+            # version: "+<commit>", or ".<commit>" after a version that already carries build metadata. SignPath holds
+            # each signed file to the value given here, and package.ps1 checks the files against it before the request.
+            $version = '${{ steps.version.outputs.version }}'
+            $sha = '${{ github.sha }}'
+            $separator = if ($version.Contains('+')) { '.' } else { '+' }
+            'sign=true' >> $env:GITHUB_OUTPUT
+            "productVersion=$version$separator$sha" >> $env:GITHUB_OUTPUT
+          }
+
       - name: Test
         run: dotnet test --solution BetterClipboard.sln -c Release
 
+      # Both architectures into artifacts/publish/release-win-<arch>: the release's files, not archived yet.
+      - name: Publish the binaries
+        shell: pwsh
+        run: tools/release/package.ps1 -Version ${{ steps.version.outputs.version }} -Stage Publish
+
+      # Only the project's own six files, after a check that each reports the product name and version SignPath will
+      # hold it to: artifacts/signing-request/release-win-<arch>, the layout of the artifact configuration.
+      - name: Files to sign
+        if: steps.signing.outputs.sign == 'true'
+        shell: pwsh
+        run: tools/release/package.ps1 -Version ${{ steps.version.outputs.version }} -Stage SigningRequest -ProductVersion '${{ steps.signing.outputs.productVersion }}'
+
+      # SignPath signs only what this run stored as a GitHub artifact. overwrite: a rerun of this job (after a request
+      # that was declined or not approved in time) uploads again under the same name.
+      - name: Upload the files to sign
+        id: unsigned
+        if: steps.signing.outputs.sign == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: files-to-sign
+          path: artifacts/signing-request
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+      # The request waits here for the Approver (the release-signing policy). SignPath's answer, the same files signed,
+      # is extracted into artifacts/signed/release-win-<arch>.
+      - name: Sign the project's own files (SignPath)
+        if: steps.signing.outputs.sign == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: artifacts/signed
+          parameters: |
+            version: ${{ toJSON(steps.signing.outputs.productVersion) }}
+
+      # Zips, .7z archives and SHA256SUMS.txt from the publish folders. When signing, the signed copies replace their
+      # originals first, and the archives are made only if every one of the six carries a signature matching its bytes.
       - name: Package
         shell: pwsh
-        run: tools/release/package.ps1 -Version ${{ steps.version.outputs.version }} -OutputDirectory artifacts/release
+        run: |
+          if ('${{ steps.signing.outputs.sign }}' -eq 'true') {
+            tools/release/package.ps1 -Version ${{ steps.version.outputs.version }} -Stage Archive -OutputDirectory artifacts/release -SignedDirectory artifacts/signed -RequireSignature
+          }
+          else {
+            tools/release/package.ps1 -Version ${{ steps.version.outputs.version }} -Stage Archive -OutputDirectory artifacts/release
+          }
 
       # The app's update button runs this release's own install.ps1 with a fixed command line (-Update -Package ...).
       # A release whose installer no longer accepts it could not be installed by any earlier version, so the exact zip

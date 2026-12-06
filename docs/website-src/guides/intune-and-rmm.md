@@ -1,12 +1,12 @@
 ---
 parent: install
-after: for-every-user-of-a-pc
+after: portable-zip
 ---
 # Intune, RMM tools and scripts
 
 Any tool that runs a PowerShell command as SYSTEM (Intune, an RMM agent, a scheduled task) installs BetterClipboard for
-every user of the PC: the installer sees that it does not run as the person at the PC and picks that by itself. What the
-users get is described in [For every user of a PC](for-every-user-of-a-pc.md).
+every user of the PC: the installer sees that it does not run as the person at the PC and picks that by itself. Everyone
+who signs in then gets BetterClipboard, with their own history.
 
 ## Install
 

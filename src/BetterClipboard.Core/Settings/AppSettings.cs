@@ -185,6 +185,12 @@ public sealed record AppSettings
     public const string DefaultTab = nameof(Storage.ClipFilter.All);
 
     /// <summary>
+    /// Where the title dialog puts a card's title until the user picks another default (<see cref="CardTitlePlace"/>): the
+    /// start of the card's first row, the owner's choice (2026-11-27, "start of the row is default").
+    /// </summary>
+    public const string DefaultCardTitlePlace = nameof(Model.TitlePlace.Start);
+
+    /// <summary>
     /// The settings file format this build writes (<see cref="SchemaVersion"/>): 2 since 2026-11-20, when the retention
     /// defaults changed and files from before move to the new ones once (<see cref="Normalize"/>).
     /// </summary>
@@ -520,12 +526,94 @@ public sealed record AppSettings
     public int LinesPerCard { get; init; } = DefaultLinesPerCard;
 
     /// <summary>
+    /// Whether resting the mouse on an image card's picture shows the picture big in the middle of the screen until the mouse
+    /// moves (Settings › Panel › Peek on hover › <i>Pictures</i>; on by default). Off, only the card's eye opens it (the
+    /// viewer), and hovering a picture no longer reads its full-size image ahead.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The owner's request of 2026-12-04, "add ability to disable auto-preview, have for images, for text" (CLAUDE.md §2.77).
+    /// The same day the peek's hit area became the picture itself: the gray box around a narrow picture and the eye no longer
+    /// start it (the owner: "show only when user hovers/points on the image, not when user hovers on the entire panel row").
+    /// </para>
+    /// <para>Footgun: a version from before this member drops it when it saves the file, and the peek opens again.</para>
+    /// </remarks>
+    public bool PeekPicturesOnHover { get; init; } = true;
+
+    /// <summary>
+    /// Whether resting the mouse on the text of a card that shows less than its text shows all of it in the middle of the
+    /// panel until the mouse moves (Settings › Panel › Peek on hover › <i>Long texts</i>; off by default, the owner's choice).
+    /// Off, the card's eye and F3 still open the text viewer, and hovering a card no longer reads its whole text ahead.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The owner's request of 2026-12-05 (CLAUDE.md §2.77): "The time it take to hover text and for it to appear should be
+    /// separate in settings and should be disabled by default and be 2s by default". Its delay is
+    /// <see cref="LongTextPeekDelayMs"/>, 2 s until the user picks another. The text peek had opened by itself after 450 ms
+    /// since it came (2026-11-13, §2.50).
+    /// </para>
+    /// <para>
+    /// <b>Renamed with its new default.</b> It was <c>PeekTextsOnHover</c>, on by default, in the development builds of
+    /// 2026-12-04 and 2026-12-05, which wrote that default into every settings file they saved. Under that name a file's
+    /// stored <c>true</c> (the old default, not a choice) would have kept the text peek on after the update; under the new
+    /// one it is ignored when the file is read and dropped at the next save, so the default applies there too. No release
+    /// had the old name.
+    /// </para>
+    /// <para>
+    /// Footgun: a version from before this member drops it when it saves the file, and a newer version then reads the text
+    /// peek as off again (its default).
+    /// </para>
+    /// </remarks>
+    public bool PeekLongTextsOnHover { get; init; }
+
+    /// <summary>
+    /// How long the mouse must rest on a picture before its peek opens, in milliseconds (Settings › Panel › Peek on hover, the
+    /// slider next to <i>Pictures</i>): <see cref="Presentation.HoverPeek.MinDelayMs"/> to
+    /// <see cref="Presentation.HoverPeek.MaxDelayMs"/> in steps of <see cref="Presentation.HoverPeek.DelayStepMs"/>,
+    /// <see cref="Presentation.HoverPeek.DefaultPictureDelayMs"/> until the user picks another. Also with
+    /// <see cref="PeekOnlyWithShift"/> on (the rest comes first).
+    /// </summary>
+    /// <remarks>
+    /// It was <c>HoverPeekDelayMs</c>, one delay for both peeks, in the development builds of 2026-12-04 and 2026-12-05;
+    /// renamed when the long texts got a delay of their own (<see cref="LongTextPeekDelayMs"/>). Footgun: a version from before
+    /// this member drops it when it saves the file, and the delay is 450 ms again.
+    /// </remarks>
+    public int PicturePeekDelayMs { get; init; } = Presentation.HoverPeek.DefaultPictureDelayMs;
+
+    /// <summary>
+    /// How long the mouse must rest on a long text before its peek opens, in milliseconds (Settings › Panel › Peek on hover,
+    /// the slider next to <i>Long texts</i>): the range and steps of <see cref="PicturePeekDelayMs"/>,
+    /// <see cref="Presentation.HoverPeek.DefaultLongTextDelayMs"/> (2 s) until the user picks another. It applies once
+    /// <see cref="PeekLongTextsOnHover"/> is on.
+    /// </summary>
+    /// <remarks>
+    /// The owner's "should be separate in settings … and be 2s by default" (2026-12-05, CLAUDE.md §2.77): a text is read
+    /// and a picture glanced at, so the two waits differ. Footgun: a version from before this member drops it when it saves
+    /// the file, and the delay is 2 s again.
+    /// </remarks>
+    public int LongTextPeekDelayMs { get; init; } = Presentation.HoverPeek.DefaultLongTextDelayMs;
+
+    /// <summary>
+    /// Whether a hover peek opens only when Shift is held (Settings › Panel › Peek on hover › <i>Only when Shift is held</i>;
+    /// off by default, the owner's choice): the mouse rests on a picture or a long text, then Shift opens the peek — held at
+    /// the end of the rest, or pressed while the mouse still rests there. Releasing Shift does not close it; the mouse moving
+    /// does, as always (<see cref="Presentation.HoverPeek"/>'s remarks).
+    /// </summary>
+    /// <remarks>
+    /// While it is on, Shift alone no longer closes a peek in the panel that has the keyboard (its repeats came every few
+    /// dozen milliseconds while it was held). Footgun: a version from before this member drops it when it saves the file,
+    /// and the peeks open by themselves again.
+    /// </remarks>
+    public bool PeekOnlyWithShift { get; init; }
+
+    /// <summary>
     /// The panel's tab (All, Pinned, Text, …) the user last chose, as the name of its <see cref="Storage.ClipFilter"/>:
     /// every Win+V opens the panel in it, also after a restart. <see cref="DefaultTab"/> until a tab was chosen.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Only a choice changes it: a click on a tab, the Left and Right keys, a screen reader's select. A tab that is not
+    /// Only a choice changes it: a click on a tab, the Left and Right keys, a screen reader's select — and, while
+    /// <see cref="AlwaysOpenInAll"/> is on, every close of the panel, which sends it back to All. A tab that is not
     /// there when the panel opens (ShareX was uninstalled, its setting is off, another app's tab is not ready yet) makes
     /// that summon start in All <i>without</i> changing this, so the panel is back in the remembered tab once it returns.
     /// Saved when the panel closes, not on every tab change: stepping through the tabs with the arrow keys must not write
@@ -546,6 +634,67 @@ public sealed record AppSettings
     /// </summary>
     [JsonIgnore]
     public Storage.ClipFilter LastTabFilter => ParseTab(LastTab);
+
+    /// <summary>
+    /// Whether every Win+V opens the panel in the All tab (Settings › Panel › <i>Always open in All</i>; off by default):
+    /// whatever closed the panel — a paste, <i>Copy only</i>, a command run, Esc, the shortcut again, a click on another
+    /// window — the tab it remembers (<see cref="LastTab"/>) goes back to All as it closes. Off, the panel opens in the tab
+    /// the user last chose.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The owner's request of 2026-11-27, "reset the tabs selection to All after pasting", and, asked which uses count,
+    /// "anything that closes the panel", Esc included (CLAUDE.md §2.70). A pinned panel (<see cref="KeepPanelOpen"/>) does
+    /// not close after a paste: it keeps the tab it shows while it stays open, so items can be pasted from one tab one after
+    /// another, and goes back to All when it closes (the owner's choice, "Next opening";
+    /// <see cref="Presentation.PanelNavigation.TabAfterClose"/>).
+    /// </para>
+    /// <para>
+    /// The reset is written to <see cref="LastTab"/>, not only applied when the panel opens: turning the setting off later
+    /// leaves the panel in All, where it was last left, instead of jumping back to a tab chosen long before. Footgun: a
+    /// version from before this member drops it when it saves the file, and the panel remembers its tab again.
+    /// </para>
+    /// </remarks>
+    public bool AlwaysOpenInAll { get; init; }
+
+    /// <summary>
+    /// Whether the titles users give cards are drawn bold (Settings › Panel › Card titles; on by default). Off, a title keeps
+    /// the normal weight and still reads in the primary text color, apart from the gray of the rest of the card's first row.
+    /// </summary>
+    /// <remarks>
+    /// The owner's request (2026-11-27, CLAUDE.md §2.73): "Titles are bold (checkable in config among other things such as
+    /// the defaults offered)". Applies to every card at once, also while the panel shows; each card's own title keeps its
+    /// place and whether it hides the source (<see cref="Model.CardTitle"/>), which the title dialog sets. Footgun: a version
+    /// from before this member drops it when it saves the file, and titles are bold again.
+    /// </remarks>
+    public bool BoldCardTitles { get; init; } = true;
+
+    /// <summary>
+    /// Where the title dialog offers to put a card's title when the card has none yet (Settings › Panel › Card titles): the
+    /// name of a <see cref="Model.TitlePlace"/>, <see cref="DefaultCardTitlePlace"/> until the user picks another. A card that
+    /// has a title opens the dialog with its own place.
+    /// </summary>
+    /// <remarks>
+    /// A name read leniently (<see cref="Model.CardTitles.ParsePlace"/>), for the reason <see cref="LastTab"/> gives: an enum
+    /// written by name would make the whole file unreadable for a version that does not know a later member. An unknown
+    /// name only costs the default. Footgun: a version from before this member drops it when it saves the file.
+    /// </remarks>
+    public string CardTitlePlace { get; init; } = DefaultCardTitlePlace;
+
+    /// <summary>
+    /// <see cref="CardTitlePlace"/> as a place: what the title dialog offers first. Derived, so it is never written to the file.
+    /// </summary>
+    [JsonIgnore]
+    public Model.TitlePlace CardTitlePlaceValue => Model.CardTitles.ParsePlace(CardTitlePlace);
+
+    /// <summary>
+    /// Whether the title dialog starts with <i>Instead of the app it came from</i> ticked for a card that has no title yet
+    /// (Settings › Panel › Card titles › <i>New titles show instead of the app the copy came from</i>; off by default): the
+    /// owner's "in exclusion to" the window the content came from, as
+    /// against "in addition to" it. A card that has a title opens the dialog with its own choice.
+    /// </summary>
+    /// <remarks>Footgun: a version from before this member drops it when it saves the file, and the dialog starts unticked again.</remarks>
+    public bool CardTitleHidesSource { get; init; }
 
     /// <summary>
     /// The panel's tabs in the order the user arranged them (right-click a tab › <i>Move left</i> / <i>Move right</i>), as
@@ -628,6 +777,22 @@ public sealed record AppSettings
     public bool SearchUseRegex { get; init; }
 
     /// <summary>
+    /// The panel search box's FUZZ toggle (CLAUDE.md §2.78; issue #11): words found however they are spelled, the best
+    /// matches first (<see cref="Storage.SearchOptions.Fuzzy"/>). Off by default; remembered (see <see cref="SearchMatchCase"/>).
+    /// </summary>
+    /// <remarks>
+    /// FUZZ and ".*" exclude each other in the panel (a pattern is not a spelling); a file that has both on (written by hand)
+    /// shows FUZZ on and ".*" off. Footgun: a version from before FUZZ drops this member when it saves the file.
+    /// </remarks>
+    public bool SearchFuzzy { get; init; }
+
+    /// <summary>
+    /// FUZZ's second state, its ↑: one score from how well an entry matched and how recently it was used, instead of the best
+    /// matches first (<see cref="Storage.SearchOptions.FuzzyBlend"/>). Means nothing while <see cref="SearchFuzzy"/> is off.
+    /// </summary>
+    public bool SearchFuzzyBlend { get; init; }
+
+    /// <summary>
     /// The text viewer's text size (the eye's viewer and the hover peek of a long text), as a factor of the normal size:
     /// 1 is 100 %. Changed with Ctrl+wheel, Ctrl+= and Ctrl+- in the viewer and remembered (the owner's choice,
     /// 2026-11-13); clamped to 0.5–3 by <see cref="Normalize"/>.
@@ -645,6 +810,33 @@ public sealed record AppSettings
     /// remembered.
     /// </summary>
     public bool TextViewerLineNumbers { get; init; } = true;
+
+    /// <summary>
+    /// The font copied text is drawn in (Settings › Panel › <i>Text font</i>, CLAUDE.md §2.79): the panel's cards, the text
+    /// viewer's Formatted and As copied views, the hover peek and the editor, unless a place has a font of its own
+    /// (<see cref="TextFontsByPlace"/>). <see langword="null"/>, the default, is the code font: Cascadia Mono where Windows
+    /// has it, else Consolas (<see cref="Presentation.TextFonts.DefaultFamily"/>).
+    /// </summary>
+    /// <remarks>
+    /// A family name as DirectWrite lists it (its English name), kept as it is while Windows does not have the font: the
+    /// default shows meanwhile, and the font again once it is installed. Kept usable by <see cref="Normalize"/>
+    /// (<see cref="Presentation.TextFonts.NormalizeName"/>). Footgun: a version from before this member drops it when it saves
+    /// the file, and the default font returns.
+    /// </remarks>
+    public string? TextFont { get; init; }
+
+    /// <summary>
+    /// Fonts of their own for some of the places copied text is drawn in (Settings › Panel › Text font › <i>Font per
+    /// place</i>): <see cref="Presentation.TextFontPlace"/> names mapped to family names. A place missing from it follows
+    /// <see cref="TextFont"/> (the owner's "default is one for all"). Empty by default.
+    /// </summary>
+    /// <remarks>
+    /// Place names, read leniently and kept canonical by <see cref="Normalize"/>
+    /// (<see cref="Presentation.TextFonts.NormalizePlaces"/>), never an enum written by name: a place a later version adds
+    /// must not make an older version set the whole file aside. Footgun: a version from before this member drops it when it
+    /// saves the file, and every place follows the text font again.
+    /// </remarks>
+    public IReadOnlyDictionary<string, string> TextFontsByPlace { get; init; } = new Dictionary<string, string>();
 
     /// <summary>Import Windows' current Win+V history (including its pinned items) at every startup.</summary>
     public bool ImportWindowsHistoryOnStartup { get; init; } = true;
@@ -1001,6 +1193,43 @@ public sealed record AppSettings
     public DateTimeOffset? UpdateReminderShownUtc { get; init; }
 
     /// <summary>
+    /// How many pastes the Microsoft Store edition counted toward its rating banner (<see cref="Presentation.RatingPrompt"/>):
+    /// since its first counted paste, or since the user chose "Another time". 0 by default; nothing else counts.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Written every <see cref="Presentation.RatingPrompt.SaveEvery"/> pastes and at exit, not at each paste: every write of
+    /// this file makes the app apply its settings again. An unclean end loses the pastes since the last write.
+    /// </para>
+    /// <para>
+    /// Footgun: a version from before this member drops it when it saves the file, and the count starts over.
+    /// </para>
+    /// </remarks>
+    public int RatingPromptPastes { get; init; }
+
+    /// <summary>
+    /// When the Microsoft Store edition counted its first paste toward the rating banner: the banner waits
+    /// <see cref="Presentation.RatingPrompt.WaitBeforeAsking"/> from here. <see langword="null"/> until that paste; "Another
+    /// time" keeps it (the wait is for the first question only).
+    /// </summary>
+    /// <remarks>
+    /// Footguns: a time far in the future (written while the clock was wrong) is replaced at the next counted paste
+    /// (<see cref="Presentation.RatingPrompt.AfterPaste"/>). A version from before this member drops it when it saves the
+    /// file, and the two weeks start again.
+    /// </remarks>
+    public DateTimeOffset? RatingPromptSinceUtc { get; init; }
+
+    /// <summary>
+    /// Whether the user settled the rating banner for good: "Rate it" (Windows' Microsoft Store rating dialog opened) or
+    /// "Nah, let's not". The banner never shows again and nothing more is counted. Off by default.
+    /// </summary>
+    /// <remarks>
+    /// Which of the two it was is in the log, not here: nothing depends on it. Footgun: a version from before this member
+    /// drops it when it saves the file, and the banner may ask once more after another 100 pastes.
+    /// </remarks>
+    public bool RatingPromptDone { get; init; }
+
+    /// <summary>
     /// Returns a copy whose shortcuts are <paramref name="hotkeys"/>: the first becomes <see cref="OpenHotkey"/>, the rest
     /// <see cref="ExtraOpenHotkeys"/>. Use it instead of setting the two members apart, which can leave the main shortcut
     /// duplicated among the extras.
@@ -1298,6 +1527,9 @@ public sealed record AppSettings
             // Canonical, so the file never keeps a name no tab answers to ("pinned" becomes "Pinned", a typo becomes "All").
             LastTab = ParseTab(LastTab).ToString(),
 
+            // Canonical too: "secondline" becomes "SecondLine", a typo the default.
+            CardTitlePlace = Model.CardTitles.PlaceName(Model.CardTitles.ParsePlace(CardTitlePlace)),
+
             // Known names only, each once (the hidden lists are worked out above).
             TabOrder = NormalizeTabNames(TabOrder),
             HiddenTabs = hiddenTabs,
@@ -1338,8 +1570,19 @@ public sealed record AppSettings
             // A hand-edited 0 would hide every card's text, and 1,000 lines more than any preview holds.
             LinesPerCard = Math.Clamp(LinesPerCard, MinLinesPerCard, MaxLinesPerCard),
 
+            // On one of their sliders' steps, so Settings shows what applies; a hand-edited 0 would open a peek at every
+            // twitch of the mouse, and a minute would make it no hover at all.
+            PicturePeekDelayMs = Presentation.HoverPeek.NormalizeDelay(PicturePeekDelayMs),
+            LongTextPeekDelayMs = Presentation.HoverPeek.NormalizeDelay(LongTextPeekDelayMs),
+
             // The viewer's text size within what its zoom allows; a hand-edited NaN or infinity is 100 %.
             TextViewerTextSize = double.IsFinite(TextViewerTextSize) ? Math.Clamp(TextViewerTextSize, TextView.TextViewStyle.MinScale, TextView.TextViewStyle.MaxScale) : 1,
+
+            // A font name only when a font can have it (a hand-edited blank or "a, b" is the default); each place by its
+            // canonical name, once, a typo dropped. Whether Windows has the font is the reader's question
+            // (TextFonts.Resolve): an uninstalled font stays picked.
+            TextFont = Presentation.TextFonts.NormalizeName(TextFont),
+            TextFontsByPlace = Presentation.TextFonts.NormalizePlaces(TextFontsByPlace),
             IgnoredApps = withCatalog,
             SeededIgnoredApps = seen,
 
@@ -1349,6 +1592,11 @@ public sealed record AppSettings
             // One spelling in the file whatever offset a hand edit used. Whether the time makes sense is the reader's
             // question (UpdateReminder.IsDue): this method has no clock.
             UpdateReminderShownUtc = UpdateReminderShownUtc?.ToUniversalTime(),
+
+            // The rating banner's count within what counting reaches (a hand-edited negative is none), and its start in
+            // one spelling; whether that start makes sense is RatingPrompt's question (this method has no clock).
+            RatingPromptPastes = Math.Clamp(RatingPromptPastes, 0, Presentation.RatingPrompt.MaxPastes),
+            RatingPromptSinceUtc = RatingPromptSinceUtc?.ToUniversalTime(),
             Placement = Enum.IsDefined(Placement) ? Placement : FlyoutPlacement.NearCaret,
             Theme = Enum.IsDefined(Theme) ? Theme : AppTheme.System,
         };

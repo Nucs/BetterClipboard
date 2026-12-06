@@ -219,7 +219,9 @@ public sealed record CliItem
     /// (a ShareX screenshot), <c>run</c> (a Win+R run seen live), <c>run-history</c> (a command Windows' Win+R
     /// history still held when it was first read), <c>everything</c>, <c>powershell</c> or <c>cmd</c> (pasted or kept from
     /// the panel's Everything, Pwsh or Cmd tab), <c>claude</c> or <c>codex</c> (a prompt pasted or kept from the panel's
-    /// Claude or Codex tab). The origin is where the item was first created from.
+    /// Claude or Codex tab), <c>screenshot</c>, <c>notepad++-tab</c> or <c>notepad++-file</c> (the Snipping and Notepad++
+    /// integrations), <c>edited</c> (saved from the panel's editor as a card of its own, CLAUDE.md §2.71; a card edited in
+    /// place keeps its origin and gains <see cref="Edited"/>). The origin is where the item was first created from.
     /// </summary>
     public string Origin { get; init; } = string.Empty;
 
@@ -268,6 +270,12 @@ public sealed record CliItem
     /// list); omitted for items never edited that way.
     /// </summary>
     public DateTimeOffset? Edited { get; init; }
+
+    /// <summary>
+    /// The title the user gave the item in the panel (its menu's <i>Title…</i>, CLAUDE.md §2.73); omitted when it has none.
+    /// The words only: where the panel shows it is the panel's business.
+    /// </summary>
+    public string? Title { get; init; }
 
     /// <summary>
     /// The file a picture was read from (a screenshot ShareX, Snipping Tool or Win+PrtScn saved) with its details as they were

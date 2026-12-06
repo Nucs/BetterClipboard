@@ -255,6 +255,10 @@ public sealed partial class ClipboardFlyout
         {
             updateDialogCounted = true;
             openPopups++;
+
+            // The dialog has the keys now (a panel without the keyboard drops them): the search box's drawn caret hides
+            // (ClipboardFlyout.SearchCaret.cs).
+            QueueSearchCaretUpdate(restartBlink: false);
         }
 
         // The dialog says everything the reminder says, and more: a reminder that waits or shows gives way to it. (The
@@ -276,6 +280,9 @@ public sealed partial class ClipboardFlyout
             {
                 updateDialogCounted = false;
                 openPopups = Math.Max(0, openPopups - 1);
+
+                // Typing reaches the search again: its drawn caret comes back (ClipboardFlyout.SearchCaret.cs).
+                QueueSearchCaretUpdate(restartBlink: false);
             }
 
             // Windows hands the foreground back to the panel a moment after the bubble's window is gone.

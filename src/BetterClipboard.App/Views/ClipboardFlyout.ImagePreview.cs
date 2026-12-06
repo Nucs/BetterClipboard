@@ -46,12 +46,14 @@ namespace BetterClipboard.App.Views;
 /// instant. The load is kicked off on hover, so the full image is usually ready by the time the peek's delay elapses or the
 /// eye is clicked.
 /// </para>
+/// <para>
+/// <b>Settings</b> (since 2026-12-04, CLAUDE.md §2.77): the peek starts only over the drawn picture, never over the gray box
+/// around it or the eye, and Settings › Panel › Peek on hover can switch it off, set how long the mouse rests first, or make
+/// it wait for Shift (ClipboardFlyout.HoverPeek.cs).
+/// </para>
 /// </remarks>
 public sealed partial class ClipboardFlyout
 {
-    /// <summary>How long the mouse must rest on an image before the peek opens (tooltip-like), in milliseconds.</summary>
-    private const double HoverPeekDelayMs = 450;
-
     /// <summary>
     /// How far the cursor must travel from where the peek opened before a mouse move dismisses it, in physical pixels.
     /// A few pixels absorb involuntary hand jitter while "resting", but the real reason it exists: the covering surface
@@ -74,8 +76,9 @@ public sealed partial class ClipboardFlyout
     private ClipItemViewModel? hoverCard;
 
     /// <summary>
-    /// The picture border of <see cref="hoverCard"/> the countdown started on, or <see langword="null"/>: the peek opens only
-    /// while Windows' cursor is still over it (<see cref="StillOverHoveredCard"/>). Set and forgotten with the card.
+    /// The picture of <see cref="hoverCard"/> the countdown started on (its <c>Image</c>, laid out at the drawn picture's size
+    /// since 2026-12-04; the gray box around it until then), or <see langword="null"/>: the peek opens only while Windows'
+    /// cursor is still over it (<see cref="StillOverHoveredCard"/>). Set and forgotten with the card.
     /// </summary>
     private FrameworkElement? hoverElement;
 
@@ -120,12 +123,17 @@ public sealed partial class ClipboardFlyout
     /// <summary>The most recently decoded full image, reused across a peek and the viewer (one-entry cache).</summary>
     private (long Id, BitmapImage Image)? imageCache;
 
-    /// <summary>Pointer rested on an image card: remember it, start loading the full image, and begin the peek countdown.</summary>
-    /// <param name="sender">The image card's border.</param>
+    /// <summary>Pointer rested on an image card's picture: remember it, start loading the full image, and begin the peek countdown.</summary>
+    /// <param name="sender">The card's picture (its <c>Image</c>: the drawn picture, not the gray box around it).</param>
     /// <param name="e">Pointer data.</param>
+    /// <remarks>
+    /// Nothing while Settings › Panel › Peek on hover › <i>Pictures</i> is off (ClipboardFlyout.HoverPeek.cs): no countdown, and
+    /// no full-size image read ahead (a 4K screenshot decodes to 33 MB) for a peek that cannot open; the eye's viewer reads it
+    /// when it opens.
+    /// </remarks>
     private void ImageCard_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
-        if (CardOf(sender) is not { Kind: ClipKind.Image } card)
+        if (CardOf(sender) is not { Kind: ClipKind.Image } card || !PeekOn(HoverPeekKind.Picture))
         {
             return;
         }
@@ -138,8 +146,8 @@ public sealed partial class ClipboardFlyout
         RestartHoverTimer(e.IsGenerated);
     }
 
-    /// <summary>The pointer moved over an image card: restart the rest timer (the peek only opens once the mouse settles).</summary>
-    /// <param name="sender">The image card's border.</param>
+    /// <summary>The pointer moved over an image card's picture: restart the rest timer (the peek only opens once the mouse settles).</summary>
+    /// <param name="sender">The card's picture.</param>
     /// <param name="e">Pointer data.</param>
     private void ImageCard_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
@@ -150,8 +158,11 @@ public sealed partial class ClipboardFlyout
         }
     }
 
-    /// <summary>The pointer left an image card before the peek appeared: stop waiting.</summary>
-    /// <param name="sender">The image card's border.</param>
+    /// <summary>
+    /// The pointer left an image card's picture before the peek appeared — onto the gray box beside a narrow picture, onto the
+    /// eye, off the card: stop waiting, for the rest and for Shift.
+    /// </summary>
+    /// <param name="sender">The card's picture.</param>
     /// <param name="e">Pointer data.</param>
     private void ImageCard_PointerExited(object sender, PointerRoutedEventArgs e)
     {
@@ -167,6 +178,7 @@ public sealed partial class ClipboardFlyout
         if (peekPopup is null)
         {
             StopHoverTimer();
+            StopShiftWait(HoverPeekKind.Picture);
             hoverCard = null;
             hoverElement = null;
         }
@@ -220,20 +232,38 @@ public sealed partial class ClipboardFlyout
     /// <see cref="drag"/> is the window move, <see cref="draggedClipIds"/> a card being dragged onto a group; a peek during
     /// either would be noise. <see cref="openPopups"/> being 0 rules out an open context menu or the viewer itself. Beside
     /// Start or Search (<see cref="besideSurface"/>) no peek opens: it covers the monitor, and Start would hide most of it.
+    /// Nor while Settings › Panel › Peek on hover › <i>Pictures</i> is off (<see cref="PeekOn"/>): a countdown that runs when
+    /// it is switched off ends in nothing.
     /// </remarks>
     private bool CanShowPeek() =>
         IsOpen && !besideSurface && peekPopup is null && viewerPopup is null && textPeekPopup is null && textViewer is null &&
-        drag is null && draggedClipIds is null && openPopups == 0 && hoverCard is { Kind: ClipKind.Image };
+        drag is null && draggedClipIds is null && openPopups == 0 && hoverCard is { Kind: ClipKind.Image } &&
+        PeekOn(HoverPeekKind.Picture);
 
-    /// <summary>(Re)starts the rest timer so the peek opens one <see cref="HoverPeekDelayMs"/> after the mouse last moved.</summary>
+    /// <summary>
+    /// (Re)starts the rest timer so the peek opens one picture delay (<see cref="PeekDelay(HoverPeekKind)"/>, the slider next to
+    /// <i>Pictures</i>) after the mouse last moved.
+    /// </summary>
     /// <param name="replayed">
     /// Whether the pointer event behind the call was one of WinUI's replays (<see cref="PointerRoutedEventArgs.IsGenerated"/>):
-    /// such an event may start a countdown, never restart one that runs (a replay is not a move; ClipboardFlyout.Leaving.cs).
+    /// such an event may start a countdown, never restart one that runs or end a wait for Shift (a replay is not a move;
+    /// ClipboardFlyout.Leaving.cs). Nor may a real event while the cursor is still where the rest started.
     /// </param>
     /// <remarks>
+    /// <para>
     /// Only once the mouse really moved since the panel last changed under it (<see cref="MouseMovedSincePanelChanged"/>):
     /// WinUI reports the pointer entering a card that a closing viewer or a summon uncovered under a mouse lying still, and
     /// the peek then opened by itself (CLAUDE.md §2.56).
+    /// </para>
+    /// <para>
+    /// A new rest ends a wait for Shift (ClipboardFlyout.HoverPeek.cs): the mouse moved, so Shift is asked about again at the
+    /// end of this rest. The delay is read at every start, so Settings' slider applies from the next rest.
+    /// </para>
+    /// <para>
+    /// A rest under way is restarted only by a real move of the cursor (<see cref="HoverPeek.StartsNewRest"/>): in the live
+    /// check of 2026-12-04 WinUI sent the picture a pointer move about a second into a rest, not marked as a replay, while the
+    /// mouse lay still, and the restarted countdown lost a Shift pressed during it (CLAUDE.md §2.77).
+    /// </para>
     /// </remarks>
     private void RestartHoverTimer(bool replayed)
     {
@@ -242,13 +272,20 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
+        // Neither a replay nor an event at the spot the rest started at is a move, so it ends neither a rest that runs nor a
+        // rest that waits for Shift: restarted, the wait would lose a tap of Shift made during the new countdown.
         hoverTimer ??= CreateHoverTimer();
-        if (replayed && hoverTimer.IsEnabled)
+        bool pending = hoverTimer.IsEnabled || WaitsForShift(HoverPeekKind.Picture);
+        if (!HoverPeek.StartsNewRest(pending, replayed, CursorStillAt(pictureRestSpot)))
         {
             return;
         }
 
+        // The spot this rest starts at: an event there later is no move.
+        pictureRestSpot = ScreenPointer.Cursor();
+        StopShiftWait(HoverPeekKind.Picture);
         hoverTimer.Stop();
+        hoverTimer.Interval = PeekDelay(HoverPeekKind.Picture);
         hoverTimer.Start();
     }
 
@@ -261,19 +298,23 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     private void ForgetHover()
     {
+        StopShiftWait(HoverPeekKind.Picture);
         hoverCard = null;
         hoverElement = null;
     }
 
-    /// <summary>Creates the one-shot rest timer that opens the peek.</summary>
+    /// <summary>
+    /// Creates the one-shot rest timer that ends the rest: the peek opens then, or waits for Shift
+    /// (<see cref="PeekRested"/>, ClipboardFlyout.HoverPeek.cs).
+    /// </summary>
     /// <returns>The timer.</returns>
     private DispatcherTimer CreateHoverTimer()
     {
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(HoverPeekDelayMs) };
+        var timer = new DispatcherTimer { Interval = PeekDelay(HoverPeekKind.Picture) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            _ = ShowPeekAsync();
+            PeekRested(HoverPeekKind.Picture);
         };
         return timer;
     }

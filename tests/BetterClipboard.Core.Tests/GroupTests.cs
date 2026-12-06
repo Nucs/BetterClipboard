@@ -461,21 +461,66 @@ public sealed class GroupServiceTests : IAsyncLifetime
     }
 }
 
-/// <summary>Tests for the group icon catalog.</summary>
+/// <summary>Tests for the group icon catalog (CLAUDE.md §2.11, §2.81): its icons, sections and search words.</summary>
 public sealed class GroupIconCatalogTests
 {
-    /// <summary>Every icon is one valid Private Use Area glyph; glyphs and names are unique; names are short.</summary>
+    /// <summary>
+    /// Every icon is one valid Private Use Area glyph; glyphs and names are unique; names are short; there are the 192 the
+    /// owner chose ("x3"); Star and Heart come first (other tests take them as two distinct glyphs, and Star is the default).
+    /// </summary>
     [Fact]
     public void Catalog_IsValidAndUnique()
     {
         var icons = GroupIconCatalog.All;
-        Assert.True(icons.Count >= 40);
+        Assert.Equal(192, icons.Count);
         Assert.All(icons, icon => Assert.True(ClipGroup.IsValidGlyph(icon.Glyph), icon.Name));
         Assert.All(icons, icon => Assert.InRange(icon.Name.Length, 1, 16));
         Assert.Equal(icons.Count, icons.Select(i => i.Glyph).Distinct().Count());
         Assert.Equal(icons.Count, icons.Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(["Star", "Heart"], icons.Take(2).Select(icon => icon.Name));
         Assert.Equal("Star", GroupIconCatalog.NameOf(GroupIconCatalog.Default.Glyph));
+        Assert.Equal("Coffee", GroupIconCatalog.NameOf("\uEC32"));
         Assert.Null(GroupIconCatalog.NameOf("x"));
+        Assert.Null(GroupIconCatalog.NameOf(null));
+    }
+
+    /// <summary>
+    /// The icons are listed section by section in the sections' order (the picker shows them so), every section holds icons,
+    /// and every section has a title of its own; a value that is no section is refused.
+    /// </summary>
+    [Fact]
+    public void Sections_HoldTheIconsInPickerOrder()
+    {
+        var icons = GroupIconCatalog.All;
+        var order = icons.Select(icon => icon.Section).ToList();
+        Assert.Equal(order.Order().ToList(), order);
+        Assert.Equal(Enum.GetValues<GroupIconSection>(), GroupIconCatalog.Sections);
+        Assert.All(GroupIconCatalog.Sections, section => Assert.Contains(icons, icon => icon.Section == section));
+
+        var titles = GroupIconCatalog.Sections.Select(GroupIconCatalog.TitleOf).ToList();
+        Assert.All(titles, title => Assert.False(string.IsNullOrWhiteSpace(title)));
+        Assert.Equal(titles.Count, titles.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal("Marks & status", GroupIconCatalog.TitleOf(GroupIconSection.Marks));
+        Assert.Throws<ArgumentOutOfRangeException>(() => GroupIconCatalog.TitleOf((GroupIconSection)99));
+    }
+
+    /// <summary>
+    /// Every icon has search words: a list of at least three, separated by a comma and one space, none empty, padded or
+    /// repeated; and no two icons share a list (each list is a catalog string of its own, keyed by its English text).
+    /// </summary>
+    [Fact]
+    public void Keywords_AreCleanLists()
+    {
+        var icons = GroupIconCatalog.All;
+        foreach (var icon in icons)
+        {
+            var words = icon.Keywords.Split(", ");
+            Assert.True(words.Length >= 3, icon.Name);
+            Assert.All(words, word => Assert.True(word.Length > 0 && word == word.Trim() && !word.Contains(','), $"{icon.Name}: '{word}'"));
+            Assert.Equal(words.Length, words.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        }
+
+        Assert.Equal(icons.Count, icons.Select(icon => icon.Keywords).Distinct(StringComparer.Ordinal).Count());
     }
 }
 

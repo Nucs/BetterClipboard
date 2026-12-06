@@ -22,8 +22,8 @@ It is the same program the installer installs.
    The hash shown must equal the zip's line in `SHA256SUMS.txt`.
 3. Extract the zip into a folder you can write to (your *Downloads* or *Documents*, a folder on a USB stick), so that
    updates can replace its files later.
-4. Run `BetterClipboard.exe`. Releases are not code-signed yet, so Windows may say *Windows protected your PC*: with the
-   hash checked, choose *More info › Run anyway* ([Code signing policy](code-signing-policy.md)).
+4. Run `BetterClipboard.exe`. Releases are not code-signed, so Windows may say *Windows protected your PC*: with the
+   hash checked, choose *More info › Run anyway*.
 
 At its first start BetterClipboard asks for your language, then opens Settings, and its icon appears in the
 notification area. Press Win+V.

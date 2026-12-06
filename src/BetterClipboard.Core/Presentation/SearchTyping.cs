@@ -4,14 +4,16 @@ using System.Text;
 namespace BetterClipboard.Core.Presentation;
 
 /// <summary>
-/// Edits the panel's search text without a caret: what typing does while the panel shows without the keyboard (it leaves
-/// the focus in the app the user types in, CLAUDE.md §2.59). Characters are added at the end, Backspace takes the last
-/// character away, Ctrl+Backspace the last word.
+/// Edits the panel's search text without a caret of its own: what typing does while the panel shows without the keyboard
+/// (it leaves the focus in the app the user types in, CLAUDE.md §2.59). Characters are added at the end, Backspace takes the
+/// last character away, Ctrl+Backspace the last word, and after Ctrl+A (the whole search selected, CLAUDE.md §2.74) what is
+/// typed replaces the search.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Why at the end only.</b> The search box has no keyboard focus then, so it shows no caret, and a caret the user cannot
-/// see cannot be moved on purpose: Left and Right switch tabs instead. Windows' emoji panel searches the same way.
+/// <b>Why at the end only.</b> The search box has no keyboard focus then, so WinUI draws no caret in it; the panel draws one
+/// of its own at the end of the text (<see cref="SearchCaret"/>), where typing goes, and it does not move: Left and Right
+/// switch tabs instead. Windows' emoji panel searches the same way.
 /// </para>
 /// <para>
 /// <b>What a character is.</b> Backspace removes one text element (<see cref="StringInfo"/>): a letter with its combining
@@ -64,6 +66,21 @@ public static class SearchTyping
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>
+    /// What replaces the whole search when it is all selected (Ctrl+A) and a key types <paramref name="typed"/>, as in a text
+    /// box: the typed characters alone, by <see cref="Append"/>'s rules.
+    /// </summary>
+    /// <param name="typed">What a key typed.</param>
+    /// <returns>
+    /// The new search text; <see langword="null"/> when nothing printable was typed, so the search and its selection stay as
+    /// they are (a key that types nothing does not touch a selection).
+    /// </returns>
+    public static string? ReplaceAll(string? typed)
+    {
+        string replacement = Append(string.Empty, typed);
+        return replacement.Length == 0 ? null : replacement;
     }
 
     /// <summary>The text without its last text element (Backspace).</summary>

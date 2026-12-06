@@ -78,21 +78,21 @@ public sealed partial class ClipItemViewModel
     }
 
     /// <summary>
-    /// "PowerShell · typed 3 times", "Command Prompt · 5 min ago · typed once": where it was typed, when (only cmd
-    /// commands have a time — PowerShell's file keeps none, and a made-up one would mislead), and how often.
+    /// The pieces of "PowerShell · typed 3 times", "Command Prompt · 5 min ago · typed once": where it was typed, when (only
+    /// cmd commands have a time — PowerShell's file keeps none, and a made-up one would mislead), and how often. Joined into
+    /// one line by <see cref="CardCaption.Compose(CardTitle?, IReadOnlyList{string}, IReadOnlyList{string})"/>, which in a
+    /// right-to-left language reads from the shell's name, at the right.
     /// </summary>
     /// <param name="command">The command.</param>
-    /// <returns>The caption.</returns>
-    private static string CommandCaption(ShellCommand command)
+    /// <returns>The shell's name (where it came from), and the rest.</returns>
+    private static (IReadOnlyList<string> Source, IReadOnlyList<string> Others) CommandCaptionParts(ShellCommand command)
     {
         var times = UiText.Plural(command.Count, $"typed once", $"typed {command.Count:N0} times");
 
         // The shell's name is BetterClipboard's own words ("Command Prompt", "PowerShell in VS Code"): shown translated.
         var source = SourceNames.Display(command.Source);
-
-        // One line of pieces: in a right-to-left language it reads from the shell's name, at the right.
         return command.LastSeen is { } seen
-            ? UiText.JoinLine(" · ", [source, RelativeTimeFormatter.Format(seen, DateTimeOffset.UtcNow), times])
-            : UiText.JoinLine(" · ", [source, times]);
+            ? ([source], [RelativeTimeFormatter.Format(seen, DateTimeOffset.UtcNow), times])
+            : ([source], [times]);
     }
 }

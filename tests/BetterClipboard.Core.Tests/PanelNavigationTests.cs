@@ -979,3 +979,82 @@ public sealed class LastTabSettingsTests : IDisposable
         Assert.Equal(78, loaded.MaxItems);
     }
 }
+
+/// <summary>
+/// Tests for Settings › Panel › Always open in All (<see cref="AppSettings.AlwaysOpenInAll"/>, CLAUDE.md §2.70): off by
+/// default, also for a settings file written before it existed; its round trip; and the tab the panel remembers once it
+/// closed (<see cref="PanelNavigation.TabAfterClose"/>), which must always be a tab the next summon can open in.
+/// </summary>
+public sealed class AlwaysOpenInAllTests : IDisposable
+{
+    private readonly TempDirectory temp = TestData.NewTempDirectory();
+
+    /// <summary>Every tab's filter: the tabs the panel can have been in when it closed.</summary>
+    public static TheoryData<ClipFilter> EveryTab
+    {
+        get
+        {
+            var data = new TheoryData<ClipFilter>();
+            foreach (var filter in Enum.GetValues<ClipFilter>())
+            {
+                data.Add(filter);
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>Deletes the temp directory.</summary>
+    public void Dispose() => temp.Dispose();
+
+    /// <summary>
+    /// Off by default — a new install, and a settings file written before the setting existed, keep remembering the tab
+    /// the user chose — and once switched on it persists by its name. Switching it on does not touch the remembered tab:
+    /// the panel sends that back to All when it closes.
+    /// </summary>
+    [Fact]
+    public void AlwaysOpenInAll_IsOffByDefault_AndPersists()
+    {
+        Assert.False(new AppSettings().AlwaysOpenInAll);
+
+        var path = Path.Combine(temp.Path, "settings.json");
+        File.WriteAllText(path, "{ \"LastTab\": \"ClaudeCode\", \"MaxItems\": 50 }");
+        var store = new SettingsStore(path);
+        var loaded = store.Load();
+        Assert.False(loaded.AlwaysOpenInAll);
+        Assert.Equal(ClipFilter.ClaudeCode, loaded.LastTabFilter);
+
+        store.Update(s => s with { AlwaysOpenInAll = true });
+        Assert.Contains("\"AlwaysOpenInAll\": true", File.ReadAllText(path));
+
+        var reloaded = new SettingsStore(path).Load();
+        Assert.True(reloaded.AlwaysOpenInAll);
+        Assert.True(reloaded.Normalize().AlwaysOpenInAll);
+        Assert.Equal(ClipFilter.ClaudeCode, reloaded.LastTabFilter);
+    }
+
+    /// <summary>
+    /// Once the panel closed, it remembers All while the setting is on — whatever tab it was in — and the tab it
+    /// remembered while the setting is off.
+    /// </summary>
+    /// <param name="remembered">The tab the panel was in when it closed.</param>
+    [Theory]
+    [MemberData(nameof(EveryTab))]
+    public void TabAfterClose_IsAllOnlyWhileTheSettingIsOn(ClipFilter remembered)
+    {
+        Assert.Equal(ClipFilter.All, PanelNavigation.TabAfterClose(remembered, alwaysOpenInAll: true));
+        Assert.Equal(remembered, PanelNavigation.TabAfterClose(remembered, alwaysOpenInAll: false));
+    }
+
+    /// <summary>
+    /// The tab the setting sends the panel back to always shows: All can be hidden neither from its menu nor by a
+    /// hand-edited settings file, so the next summon opens in it instead of falling back to another tab.
+    /// </summary>
+    [Fact]
+    public void TheTabItGoesBackTo_AlwaysShows()
+    {
+        string all = PanelNavigation.TabAfterClose(ClipFilter.Text, alwaysOpenInAll: true).ToString();
+        Assert.False(TabArrangement.CanHide(all));
+        Assert.DoesNotContain(all, new AppSettings { HiddenTabs = [all, "Text"] }.Normalize().HiddenTabs);
+    }
+}

@@ -26,6 +26,8 @@
     <bugTrackerUrl>https://github.com/Nucs/BetterClipboard/issues</bugTrackerUrl>
     <tags>clipboard clipboard-manager clipboard-history win-v productivity foss</tags>
     <summary>Persistent, searchable clipboard history that takes over Win+V</summary>
+    <!-- Its last line links Privacy only. The link to the README's "Code signing policy" went with that section on
+         2026-12-05, when code signing was paused: bring it back with signing (docs/code-signing.md section 5). -->
     <description><![CDATA[BetterClipboard replaces Windows' Win+V clipboard history, which keeps 25 items and forgets them at every restart. It records what you copy in a searchable history that survives restarts, encrypted on disk and bound to your PC and Windows account. Win+V opens it.
 
 ## Features
@@ -58,7 +60,7 @@ When uninstalling:
 - Upgrades close BetterClipboard first and start it again afterwards when it was running.
 - Your history stays in `%LOCALAPPDATA%\BetterClipboard`; uninstalling keeps it.
 - The package embeds the release's 7-Zip archives; `legal\VERIFICATION.txt` says how to check them.
-- Nothing is sent anywhere: see [Privacy](https://github.com/Nucs/BetterClipboard#privacy) for what BetterClipboard reads and keeps on your PC, and the [Code signing policy](https://github.com/Nucs/BetterClipboard#code-signing-policy) for how releases are signed.]]></description>
+- Nothing is sent anywhere: see [Privacy](https://github.com/Nucs/BetterClipboard#privacy) for what BetterClipboard reads and keeps on your PC.]]></description>
     <releaseNotes>https://github.com/Nucs/BetterClipboard/releases/tag/{{RELEASE_TAG}}</releaseNotes>
   </metadata>
   <files>

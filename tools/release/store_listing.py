@@ -9,6 +9,10 @@ The layout this module relies on (docs/store-listing.md):
   before "## 3. Listing texts", the two long answers of the submission pages:
     **Restricted capabilities: why runFullTrust** followed by a fenced ```text block (the 500-character justification)
     **Notes for certification**                   followed by a fenced ```text block
+  and the screenshots' headline frames (optional; tools/readme/store-frames.py draws them):
+    **Screenshot frames**                         followed by a fenced ```text block, one screenshot per line, in
+                                                  the pictures' order: "<file name> | <headline> | <line under it>",
+                                                  the file name without ".png" (packaging/msix/Listing/Screenshots)
 
   under "## 3. Listing texts", one section per language:
     ### <Language name> (<language code>)        e.g. "### Simplified Chinese (zh-Hans)"
@@ -19,6 +23,8 @@ The layout this module relies on (docs/store-listing.md):
     **Screenshot captions**                       followed by a fenced ```text block, one caption per line, in the
                                                   screenshots' order
     **Copyright and trademark info:** `text`      English section only; it serves every language
+    **Developed by:** `text`                      English section only; it serves every language. Optional: without
+                                                  it the page shows the publisher alone ("Published by")
 
 A right-to-left listing (Hebrew) is finished as it is read: its shown texts get a left-to-right mark after the signs
 that end a Latin word ("Notepad++"), so that the Store does not show "++Notepad" (keep_trailing_signs has the story).
@@ -49,6 +55,9 @@ SEARCH_TERMS_AT_MOST = 7            # terms per listing
 SEARCH_TERM_AT_MOST = 40
 SEARCH_TERM_WORDS_AT_MOST = 21      # separate words across all terms of one listing
 COPYRIGHT_AT_MOST = 200
+# "Developed by": "This field has a 255 character limit" (Microsoft's "Add additional information for MSIX app",
+# read 2026-12-02). The page shows it next to "Published by", which is always the account's publisher name.
+DEVELOPED_BY_AT_MOST = 255
 # "The justification must be 500 characters or fewer": Partner Center's own words when the first, 993-character
 # one was saved (2026-11-13). The page saves nothing and says so only in red under the box.
 JUSTIFICATION_AT_MOST = 500
@@ -58,6 +67,19 @@ JUSTIFICATION_AT_MOST = 500
 # pipeline sends these notes with every version (tools/release/submit-store.ps1), which checks the same before
 # sending.
 CERTIFICATION_NOTES_AT_MOST = 2000
+
+# The Store takes up to ten desktop screenshots per listing (Microsoft's "App screenshots, images, and trailers",
+# read 2026-11-12; docs/store-listing.md section 2): the most frames the kit may list.
+SCREENSHOTS_AT_MOST = 10
+
+# A frame's file name: what packaging/msix/Listing/Screenshots and Captures may hold, and what sorts into the
+# pictures' order ("1-panel"). Lower-case letters, digits and dashes only, so that it is the same file on every PC.
+FRAME_NAME = re.compile(r"[0-9a-z][0-9a-z-]*")
+
+# The PNG text chunk in which tools/readme/store-frames.py records what a screenshot was drawn from: JSON with the
+# drawing's version, the headline, the line and the capture's SHA-256. Kept here so that test-store-listing.py can read
+# it without Pillow and tell a picture drawn from older words or another capture.
+FRAME_STAMP_KEY = "BetterClipboard frame"
 
 # U+200E LEFT-TO-RIGHT MARK, built from its number on purpose: written as a character or as an escape it has ended up
 # in files as the raw, invisible character before, where no diff shows it.
@@ -174,6 +196,22 @@ class Listing:
 
 
 @dataclass
+class Frame:
+    """One screenshot's headline frame: which picture it is and the words drawn over it.
+
+    Attributes:
+        name: The picture's file name without ".png", in packaging/msix/Listing/Screenshots and in Captures (the
+            window it shows); the names sort into the pictures' order ("1-panel", "2-search").
+        headline: The large words at the top, English in every listing (the Store shows one set of pictures).
+        line: The smaller line under the headline.
+    """
+
+    name: str
+    headline: str
+    line: str
+
+
+@dataclass
 class Kit:
     """The whole kit: every language's listing, and what all of them share.
 
@@ -182,12 +220,18 @@ class Kit:
         copyright: The copyright and trademark line, which serves every language.
         justification: Why the package needs the restricted capability runFullTrust (Submission options page).
         certification_notes: The notes for the Store's testers (Additional Testing Information page).
+        developed_by: The "Developed by" line, which serves every language; empty when the kit names nobody, and
+            then an import empties the field too (the page shows the publisher alone).
+        frames: The screenshots' headline frames in the pictures' order; empty when the kit lists none (the
+            pictures are then plain screenshots, as before 2026-12-02).
     """
 
     listings: list
     copyright: str
     justification: str = ""
     certification_notes: str = ""
+    developed_by: str = ""
+    frames: list = field(default_factory=list)
 
     def by_code(self):
         """The listings by language code.
@@ -212,6 +256,9 @@ class Kit:
                           + ", ".join(f"{listing.code} {len(listing.captions)}" for listing in self.listings)))
         if not self.copyright or len(self.copyright) > COPYRIGHT_AT_MOST:
             found.append(("kit", f"copyright line missing, or over {COPYRIGHT_AT_MOST} characters"))
+        # Optional, unlike the copyright line: a kit without it leaves the page with "Published by" alone.
+        if len(self.developed_by) > DEVELOPED_BY_AT_MOST:
+            found.append(("kit", f"\"Developed by\" over {DEVELOPED_BY_AT_MOST} characters (it has {len(self.developed_by)})"))
         if not self.justification or len(self.justification) > JUSTIFICATION_AT_MOST:
             found.append(("kit", f"runFullTrust justification missing, or over {JUSTIFICATION_AT_MOST} characters "
                           f"(it has {len(self.justification)})"))
@@ -220,6 +267,19 @@ class Kit:
         elif counted_notes_length(self.certification_notes) > CERTIFICATION_NOTES_AT_MOST:
             found.append(("kit", f"notes for certification over {CERTIFICATION_NOTES_AT_MOST} characters with every "
                           f"line break counted as two (they have {counted_notes_length(self.certification_notes)})"))
+        if self.frames:
+            # One picture per frame, and one caption per picture in every language: a caption without its frame, or
+            # a frame without its caption, puts a caption under the wrong picture.
+            if len(self.frames) > SCREENSHOTS_AT_MOST:
+                found.append(("kit", f"{len(self.frames)} screenshot frames; the Store takes at most {SCREENSHOTS_AT_MOST}"))
+            mismatched = [listing.code for listing in self.listings if len(listing.captions) != len(self.frames)]
+            if mismatched:
+                found.append(("kit", f"{len(self.frames)} screenshot frames, but another number of captions in: "
+                              + ", ".join(mismatched)))
+            names = [frame.name for frame in self.frames]
+            if len(set(names)) != len(names) or names != sorted(names):
+                found.append(("kit", "the screenshot frames' file names repeat, or do not sort into their order "
+                              "(the Store and the folder list them by name): " + ", ".join(names)))
         return found
 
 
@@ -320,6 +380,7 @@ def read_kit(path=None):
 
     listings = []
     copyright_line = ""
+    developed_by = ""
     for section in sections:
         heading = section.split("\n", 1)[0].strip()
         match = re.fullmatch(r"(.+?)\s*\(([A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*)\)", heading)
@@ -340,14 +401,47 @@ def read_kit(path=None):
         stated = re.search(r"^\*\*Copyright and trademark info:\*\*[ \t]*`(.+?)`[ \t]*$", section, flags=re.M)
         if stated and not copyright_line:
             copyright_line = stated.group(1).strip()
+        # Like the copyright line: the first section that states it (English) speaks for every language.
+        developer = re.search(r"^\*\*Developed by:\*\*[ \t]*`(.+?)`[ \t]*$", section, flags=re.M)
+        if developer and not developed_by:
+            developed_by = developer.group(1).strip()
 
     # The two long answers of the submission pages stand before the listing texts. Missing ones come back empty and
     # Kit.problems() names them: a kit from before they were fenced blocks must fail the check, not the reading.
+    # The screenshot frames stand there too (section 2).
     pages = text.split("## 3. Listing texts", 1)[0]
     answers = dict(re.findall(
-        r"\*\*(Restricted capabilities: why runFullTrust|Notes for certification)\*\*[^\n]*\n\s*```text\n(.*?)\n```",
+        r"\*\*(Restricted capabilities: why runFullTrust|Notes for certification|Screenshot frames)\*\*[^\n]*\n\s*"
+        r"```text\n(.*?)\n```",
         pages, flags=re.S))
 
     return Kit(listings=listings, copyright=copyright_line,
                justification=answers.get("Restricted capabilities: why runFullTrust", "").strip(),
-               certification_notes=answers.get("Notes for certification", "").strip())
+               certification_notes=answers.get("Notes for certification", "").strip(),
+               developed_by=developed_by,
+               frames=_frames(answers.get("Screenshot frames", "")))
+
+
+def _frames(block):
+    """Reads the screenshot frames' block: one "<file name> | <headline> | <line under it>" per line.
+
+    Args:
+        block: The fenced block's text, without its fences; empty when the kit has no such block.
+
+    Returns:
+        The Frames in the block's order; an empty list for an empty block.
+
+    Raises:
+        KitError: When a line does not have exactly three parts, a part is empty, or a file name is not lower-case
+            letters, digits and dashes. A frame that cannot be read would be drawn wrong or not at all, and the
+            pictures are public.
+    """
+    frames = []
+    for line in _lines(block):
+        parts = [part.strip() for part in line.split("|")]
+        if len(parts) != 3 or not all(parts):
+            raise KitError(f"the screenshot frame '{line}' is not '<file name> | <headline> | <line under it>'")
+        if not FRAME_NAME.fullmatch(parts[0]):
+            raise KitError(f"the screenshot frame's file name '{parts[0]}' is not lower-case letters, digits and dashes")
+        frames.append(Frame(name=parts[0], headline=parts[1], line=parts[2]))
+    return frames

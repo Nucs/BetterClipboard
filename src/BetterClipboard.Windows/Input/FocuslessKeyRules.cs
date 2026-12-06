@@ -20,9 +20,17 @@ namespace BetterClipboard.Windows.Input;
 /// listen for them everywhere), the keys that switch an input method's mode, and the mask key BetterClipboard and others tap
 /// so that releasing Win or Alt opens nothing.
 /// </para>
+/// <para>
+/// <b>Ctrl+A depends on the search</b> (CLAUDE.md §2.74, the owner's request of 2026-11-27): with text in the panel's search
+/// it is the search's "select all" and is taken; with an empty search there is nothing of the panel's to select, so it goes
+/// on to the app — the rename box or the editor the user means to paste into selects its own text, ready to be replaced.
+/// </para>
 /// </remarks>
 public static class FocuslessKeyRules
 {
+    /// <summary>The virtual key of the A key (<c>'A'</c>), as Ctrl+A's.</summary>
+    private const uint KeyA = 0x41;
+
     /// <summary>The virtual key Windows reports for a character another program typed as Unicode (<c>VK_PACKET</c>).</summary>
     public const uint PacketKey = 0xE7;
 
@@ -34,13 +42,31 @@ public static class FocuslessKeyRules
         or (>= 0xA0 and <= 0xA5) // VK_LSHIFT .. VK_RMENU
         or 0x5B or 0x5C; // VK_LWIN, VK_RWIN
 
+    /// <summary>
+    /// Whether a key-down is "select all": Ctrl+A with nothing else held. Ctrl+Shift+A is another shortcut, and Ctrl+Alt+A is
+    /// AltGr+A, which types a letter on many layouts (ą in Polish).
+    /// </summary>
+    /// <param name="virtualKey">The virtual key of the key-down.</param>
+    /// <param name="held">The modifiers held at that moment.</param>
+    /// <returns><see langword="true"/> for Ctrl+A.</returns>
+    public static bool IsSelectAll(uint virtualKey, HotkeyModifiers held) => virtualKey == KeyA && held == HotkeyModifiers.Control;
+
     /// <summary>Whether the panel takes this key-down from the app (see the class remarks for the keys it leaves alone).</summary>
     /// <param name="virtualKey">The virtual key of the key-down.</param>
     /// <param name="held">The modifiers held at that moment.</param>
+    /// <param name="searchIsEmpty">
+    /// Whether the panel's search is known to be empty: Ctrl+A then goes on to the app (the class remarks). The default,
+    /// <see langword="false"/>, is the safe answer when it is not known — Ctrl+A is taken, and does nothing to the app.
+    /// </param>
     /// <returns><see langword="true"/> to take the key (the app never sees it); <see langword="false"/> to let it through.</returns>
-    public static bool Takes(uint virtualKey, HotkeyModifiers held)
+    public static bool Takes(uint virtualKey, HotkeyModifiers held, bool searchIsEmpty = false)
     {
         if (IsModifier(virtualKey) || (held & HotkeyModifiers.Win) != 0)
+        {
+            return false;
+        }
+
+        if (searchIsEmpty && IsSelectAll(virtualKey, held))
         {
             return false;
         }

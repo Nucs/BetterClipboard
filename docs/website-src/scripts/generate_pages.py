@@ -4,7 +4,9 @@
 Why the pages are generated: README.md is BetterClipboard's user manual (CLAUDE.md §4: a feature is not done until the
 README presents it), and four translations are kept in step with it. A second, hand-kept copy for the site would drift
 from it, so the site's manual is cut from the README at every docs build. Only what the README cannot hold - longer
-guides, such as every way to install - is written by hand, in guides/, and placed into the README's menu.
+guides, such as every way to install - is written by hand, in guides/, and placed into the README's menu. Since the
+README was shortened (2026-12-05), some sections live only here as guides at their old addresses (groups.md,
+how-it-works.md, ...); the README links them by their published address, which becomes "slug.md" again on the site.
 
 What it writes into docs/website-src/docs/ (all of it build output, ignored by git):
     <slug>.md     one page per "##" section and per "###" subsection of the README, named by the anchor GitHub gives
@@ -19,7 +21,8 @@ Usage:
     python docs/website-src/scripts/generate_pages.py [--readme PATH] [--out DIR] [--repo-url URL] [--branch NAME]
 
 Exit codes: 0 the pages were written; 1 the README or a guide has something the site cannot carry (a link to a heading
-that does not exist, a missing picture or file, a guide placed under an unknown section) - every problem is printed
+that does not exist, a link to a site page by an address no page has, a missing picture or file, a guide placed under
+an unknown section) - every problem is printed
 before the run fails, so one CI run shows them all; 2 bad usage (argparse).
 """
 
@@ -45,6 +48,11 @@ SITE_IMAGES_DIR = SITE_DIR / 'images'
 # fork builds a site that links to itself); these defaults are the project's.
 DEFAULT_REPO_URL = 'https://github.com/Nucs/BetterClipboard'
 DEFAULT_BRANCH = 'main'
+
+# The published address of the manual's pages. The README links some of them by this address (sections that live only
+# on the site since the README was shortened, 2026-12-05); on the site such a link becomes the page's own "slug.md",
+# so docfx checks it like any other page link and a wrong page name fails the build instead of shipping a 404.
+SITE_PAGES_URL = 'https://nucs.github.io/BetterClipboard/docs/'
 
 # Pictures a page shows are copied next to the pages; any other repository file a page links is linked on GitHub.
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp'}
@@ -460,6 +468,8 @@ def resolve_target(target: str, page: Page, ctx: Context, line_no: int) -> str:
         The target to write. A target that cannot be resolved is returned unchanged, and the problem is recorded.
     """
     where = f'{page.source}:{line_no}'
+    if target.startswith(SITE_PAGES_URL):
+        return site_page_target(target, ctx, where)
     if SCHEME.match(target) or target.startswith('//'):
         return target
     path_part, hash_sign, fragment = target.partition('#')
@@ -489,6 +499,30 @@ def resolve_target(target: str, page: Page, ctx: Context, line_no: int) -> str:
         return copy_image(resolved, ctx, where)
     kind = 'tree' if resolved.is_dir() else 'blob'
     return f'{ctx.repo_url}/{kind}/{ctx.branch}/{rel}' + (hash_sign + fragment if hash_sign else '')
+
+
+def site_page_target(target: str, ctx: Context, where: str) -> str:
+    """A link to a page of this very site written as its published address, turned into the page's own "slug.md".
+
+    The README links the pages that exist only on the site by their address, since GitHub shows the README without the
+    site. On the site the same link must stay inside it (and be checked): a slug no page has is a problem, because the
+    published address would answer 404.
+
+    Args:
+        target: the address as written: SITE_PAGES_URL + "<slug>.html", optionally with "#fragment".
+        ctx: the pages and the problem list.
+        where: "file:line" for messages.
+
+    Returns:
+        "<slug>.md" with the fragment, when a page has that slug; otherwise the target unchanged, with the problem
+        recorded (a folder, another file type, or a page that does not exist).
+    """
+    path_part, hash_sign, fragment = target[len(SITE_PAGES_URL):].partition('#')
+    slug = path_part[:-len('.html')] if path_part.endswith('.html') else ''
+    if not slug or '/' in slug or slug not in ctx.pages:
+        ctx.problems.append(f'{where}: "{target}" is not a page of this site (no page has the slug "{slug or path_part}")')
+        return target
+    return f'{slug}.md' + (hash_sign + fragment if hash_sign else '')
 
 
 def heading_anchors(page: Page) -> set[str]:

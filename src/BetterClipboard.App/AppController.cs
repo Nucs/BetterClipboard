@@ -401,9 +401,16 @@ public sealed partial class AppController
         appliedListLimits = ListLimitsOf(settings.Current);
         settings.Changed += OnSettingsChanged;
 
+        // The fonts copied text is drawn in (Settings › Panel › Text font): resolved at once, then checked against the fonts
+        // Windows has, read on the pool and again at every font change Windows broadcasts (AppController.Fonts.cs).
+        StartFonts();
+
         var store = preopened is null ? OpenMachineBoundStore() : NoteStoreOpened(preopened);
         history = new ClipHistoryService(store, new WinRtImageAnalyzer(), () => rules);
         history.Changed += (_, e) => ui.TryEnqueue(() => HistoryChanged?.Invoke(this, e));
+
+        // An unsaved edit of a card that left the history goes with it (AppController.Edit.cs).
+        history.Changed += (_, e) => ui.TryEnqueue(() => NoteHistoryChangeForDrafts(e));
         history.GroupsChanged += (_, _) => ui.TryEnqueue(() => GroupsChanged?.Invoke(this, EventArgs.Empty));
         history.ForgottenChanged += (_, _) => ui.TryEnqueue(() => ForgottenChanged?.Invoke(this, EventArgs.Empty));
 
@@ -430,6 +437,9 @@ public sealed partial class AppController
         });
         history.Start();
         _ = history.PruneAsync();
+
+        // The edits left unsaved before this start (the editor's drafts, AppController.Edit.cs): a read on the pool.
+        _ = LoadEditDraftsAsync();
 
         monitor = new ClipboardMonitor(CreateCaptureOptions, new SourceAppResolver());
         monitor.Captured += (_, capture) => history.TryEnqueueCapture(capture);
@@ -496,6 +506,10 @@ public sealed partial class AppController
         tray.Invoked += (_, _) => ui.TryEnqueue(() => ShowFlyout(ForegroundContext.CursorOnly()));
         tray.NotificationClicked += (_, tag) => ui.TryEnqueue(() => OnNotificationClicked(tag));
         tray.MenuProvider = BuildTrayMenu;
+
+        // Windows' request to close the app (a package update or removal, an installer through the Restart Manager) reaches
+        // the icon's hidden window: the app exits at once instead of being ended 30 s later (AppController.CloseRequest.cs).
+        WatchCloseRequests(tray);
 
         // Updates from GitHub's releases (AppController.Updates.cs). After the tray icon: the outcome of an update that
         // restarted the app is told through its notification. The first automatic check comes a minute later.
@@ -564,8 +578,9 @@ public sealed partial class AppController
     /// <returns>A task completing once startup continued; failures are logged, never thrown (the app then follows Windows' language).</returns>
     private async Task AskForLanguageAsync(bool showSettingsAfter, bool afterUpdate)
     {
-        await PickLanguageAsync(afterUpdate);
-        if (exiting)
+        // Not past a picker that Windows closed: the exit it asked for is queued, and Settings must not open meanwhile.
+        bool goOn = await PickLanguageAsync(afterUpdate);
+        if (!goOn || exiting)
         {
             return;
         }
@@ -584,18 +599,27 @@ public sealed partial class AppController
     /// </summary>
     /// <param name="afterUpdate">Whether a history existed before this start; only the log line says it.</param>
     /// <returns>
-    /// A task completing once the picker closed and the choice is saved. Failures are logged, never thrown (the app then
-    /// follows Windows' language and asks again at the next start); check the exiting state afterwards, because closing
-    /// the picker through an exit saves nothing.
+    /// A task giving whether the start goes on: <see langword="true"/> once the choice is saved, and also after a failure
+    /// (logged, never thrown: the app then follows Windows' language and asks again at the next start);
+    /// <see langword="false"/> when the picker closed through an exit, or because Windows ended the app or the session
+    /// while it showed. Neither saves anything, and both leave an exit under way that the caller must not run ahead of
+    /// (check the exiting state too).
     /// </returns>
-    private async Task PickLanguageAsync(bool afterUpdate)
+    /// <remarks>
+    /// <b>Windows' close is no answer</b> (CLAUDE.md §2.82): before an update or removal of the Microsoft Store edition, or a
+    /// sign-out, WinUI closes the picker like its close button, which counts as a choice. The picker tells the two apart
+    /// (<see cref="LanguageWindow.ClosedByWindows"/>); this method then saves nothing, so the question stays unanswered,
+    /// and asks for the exit itself, because during the Store edition's setup no tray icon exists yet to hear Windows.
+    /// </remarks>
+    private async Task<bool> PickLanguageAsync(bool afterUpdate)
     {
         try
         {
             var suggested = LanguageChoice.Suggest(CultureInfo.CurrentUICulture.Name);
-            languageWindow = new LanguageWindow(this, suggested);
-            languageWindow.Present();
-            var chosen = await languageWindow.Choice;
+            var picker = new LanguageWindow(this, suggested);
+            languageWindow = picker;
+            picker.Present();
+            var chosen = await picker.Choice;
             languageWindow = null;
 
             // The picker's window and its flags are garbage now: given back once it is torn down (AppController.Memory.cs).
@@ -605,7 +629,17 @@ public sealed partial class AppController
             // question stays unanswered: the next start asks again.
             if (exiting)
             {
-                return;
+                return false;
+            }
+
+            // Closed by Windows ending the app or the session: nobody chose, so nothing is saved either. The exit is asked
+            // for here as well (taken once, whoever asks first): the tray icon may not exist yet, or may hear Windows only
+            // after WinUI closed this window. Its queued exit runs next; the caller must not show anything meanwhile.
+            if (picker.ClosedByWindows)
+            {
+                AppLog.Info("Windows closed the language picker (it is ending BetterClipboard or the session: an update, a removal, a sign-out): nothing was chosen, so nothing is saved, and the next start asks again.");
+                TakeCloseRequest("the language picker's window", cameEarlier: false);
+                return false;
             }
 
             // Applied before saving: the settings change below raises events that may word things already.
@@ -618,6 +652,7 @@ public sealed partial class AppController
 
             // The tray icon was made before the choice; word its tooltip again.
             tray?.SetTooltip(TrayTooltip(Settings.Current));
+            return true;
         }
         catch (Exception ex)
         {
@@ -625,6 +660,7 @@ public sealed partial class AppController
             // again.
             languageWindow = null;
             AppLog.Error("The language picker failed; the interface follows Windows' language.", ex);
+            return true;
         }
     }
 
@@ -790,6 +826,9 @@ public sealed partial class AppController
 
         // Same for Notepad++: a copy installed or started meanwhile shows in its cards at once.
         RefreshNotepadPlusPlus();
+
+        // Same for the fonts: one installed by a program that did not tell Windows' windows shows in the font lists now.
+        _ = ReadInstalledFontsAsync("Settings opened");
     }
 
     /// <summary>
@@ -1200,9 +1239,10 @@ public sealed partial class AppController
 
     /// <summary>
     /// Restarts BetterClipboard: Settings' <em>Restart now</em>, after the interface language changed (XAML words a window
-    /// once, when it is built, so a new language needs new windows). Starts a new process that waits for this one
+    /// once, when it is built, so a new language needs new windows), or after a pick of a font Windows installed while the
+    /// app ran (WinUI reads Windows' fonts once per process, CLAUDE.md §2.79). Starts a new process that waits for this one
     /// (<see cref="StartupOptions.RestartSwitch"/>), then exits this one the usual way, queued captures drained. The new
-    /// process opens Settings, in the new language.
+    /// process opens Settings, in the new language and with the new fonts.
     /// </summary>
     /// <returns>
     /// Whether the new process started. When it did not, this one keeps running and the failure is logged: a restart that
@@ -1261,6 +1301,14 @@ public sealed partial class AppController
         // Release the shortcut first so Win+V instantly belongs to Windows again.
         hotkeys?.Dispose();
 
+        // An open editor's unsaved change is kept now, before anything stops: its write is queued at once and the history
+        // drains it below. The window closes only after the history has stopped, too late to keep it then (CLAUDE.md §2.71).
+        flyout?.KeepUnsavedEditForExit();
+
+        // The rating banner's count since its last write (at most nine pastes) would be lost otherwise; written while the
+        // settings can still be written (CLAUDE.md §2.75).
+        SaveRatingPromptAtExit();
+
         // No more requests to GitHub, and a download in flight is cancelled. An installer that asked for this exit keeps
         // running: it waits for this process to end before it replaces the files.
         await DisposeUpdatesAsync();
@@ -1297,6 +1345,9 @@ public sealed partial class AppController
         // Its reply window lives on its own thread; nothing it holds needs the history.
         everything?.Dispose();
         everything = null;
+
+        // The font watcher's window and thread too (AppController.Fonts.cs).
+        DisposeFonts();
         tray?.Dispose();
         monitor?.Dispose();
         if (history is not null)
@@ -1689,12 +1740,20 @@ public sealed partial class AppController
 
             // Idempotent too: the header's buttons follow Settings › Buttons in the panel, the pin its state, and a pinned
             // panel starts or stops following the window in front (ClipboardFlyout.KeepOpen.cs). The cards show the lines
-            // Settings › Lines per card asks for, also while the panel shows (ClipboardFlyout.TextPreview.cs). A panel not
-            // built yet reads both when it is.
+            // Settings › Lines per card asks for, and draw their titles bold or not as Settings › Card titles says, also while
+            // the panel shows (ClipboardFlyout.TextPreview.cs). Always open in All, turned on while the panel is closed, sends
+            // it back to All at once (ClipboardFlyout.Navigation.cs). A peek switched off in Settings › Panel › Peek on hover
+            // stops waiting at once, and the change is logged (ClipboardFlyout.HoverPeek.cs). The fonts copied text is drawn in
+            // follow Settings › Panel › Text font: the cards at once, the viewers at their next text (AppController.Fonts.cs).
+            // A panel not built yet reads them all when it is.
             if (!exiting)
             {
                 flyout?.ApplyHeaderButtons();
                 flyout?.ApplyCardLines();
+                flyout?.ApplyCardTitles();
+                flyout?.ApplyAlwaysOpenInAll();
+                flyout?.ApplyHoverPeekSettings();
+                ApplyTextFonts();
             }
         });
     }

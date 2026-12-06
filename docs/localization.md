@@ -303,9 +303,13 @@ reviewer can see them.
    placeholder that carries content; a translation may leave a value out, never add one. Give every plural string each
    form its rules name. Mind the room a description names (placeholders, buttons, tabs): the search box shows about
    290 pixels of text at the panel's default width and about 220 at its narrowest, and Russian ran past it before it
-   was shortened (when it had about 220 at the default width). Four kinds of string need care:
+   was shortened (when it had about 220 at the default width). Five kinds of string need care:
    - `d MMM` and `d MMM yyyy` are .NET custom date patterns, not words: write the language's own order (`M月d日`).
    - The group icons' names (`Star`, `Work`, …) become a new group's default name: keep them distinct (a test checks).
+   - The group icons' search words (`cafe, cup, drink, mug, espresso, tea, break`) are never shown: the icon picker's
+     search splits them at ASCII commas, so keep `, ` between the entries in every language, Chinese included
+     (`咖啡馆, 杯子`), and write what someone of that language types for the icon, not one word per English word (a list
+     may be shorter).
    - A string that starts with a space continues a sentence; drop the space where the language writes none.
    - A language that inflects nouns (Russian) cannot always set a translated word into another template in the right
      case: word such a template so the inserted piece stands in its basic form ("в группах: 4", not "в 4 группах").
@@ -326,7 +330,7 @@ Some words stay English in every language:
   names Pwsh, Cmd, Claude and Codex; the text viewer's names of formats (XML, JSON, Python, Diff, …), all but *Plain
   text* and the "(detected)" after one.
 - **Keys and shortcuts** (`Ctrl+Shift+V`, `PageDown`, `Enter` in a menu), as Windows itself writes them, and the search
-  box's `Aa`, `W` and `.*`.
+  box's `Aa`, `W`, `.*` and `FUZZ`.
 - **Text from outside the app,** shown as it came: Windows' own error messages, .NET's reason for a regular expression
   that does not parse ("Not enough )'s."), the network stack's reason for a failed update, the installer's report
   (a PowerShell script's English), and a release's notes from GitHub.
@@ -338,7 +342,8 @@ Some words stay English in every language:
 The tests check that every text handed to `UiText` or `{loc:Tr …}` has an entry in every catalog. They cannot see a
 text that never reaches either: a label typed into the XAML, a word built in code, a unit or a date .NET formats by
 itself. Such a text shows in English in every language, and only a reader of that language notices. These checks find
-them; they ran twice before 0.2.12 (2026-11-16 and, after five days of new features, 2026-11-21; CLAUDE.md §2.37):
+them; they ran twice before 0.2.12 (2026-11-16 and, after five days of new features, 2026-11-21) and once before 0.2.14
+(2026-12-06, when nothing needed translating; CLAUDE.md §2.37):
 
 - **A scan of the sources.** Every literal text attribute and element content in the XAML that is not a markup
   extension, and every C# string literal on its way to the screen that does not pass through `UiText`. Most findings
@@ -347,7 +352,9 @@ them; they ran twice before 0.2.12 (2026-11-16 and, after five days of new featu
   message BetterClipboard words itself reaches the screen wherever a sentence shows `{ex.Message}`, and the update
   dialog shows every update failure's message.
 - **The catalogs' new strings.** A translation copied from the English counts as present, so list the strings added
-  since the last check and compare each language's value with the English (none were copies on 2026-11-21).
+  since the last check and compare each language's value with the English (none were copies on 2026-11-21; on
+  2026-12-06 eleven values equaled the English, each the language's own word, such as Spanish *Terminal* and Russian
+  *Wi-Fi*).
 - **A pseudo-translated build.** Every value of one catalog (`es.json`) wrapped as `⟦English⟧`, the app packaged with
   it and run in a disposable Windows test desktop with that language chosen, and every window, menu, dialog and tab
   read through UI Automation. A visible text without the brackets bypassed the catalogs, unless it is a name, a key,

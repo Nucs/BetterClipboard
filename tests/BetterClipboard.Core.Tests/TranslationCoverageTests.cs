@@ -123,8 +123,8 @@ public sealed class TranslationCoverageTests
 
     /// <summary>
     /// Core's lists of texts that are worded in English and translated when shown: update failures, the source names
-    /// BetterClipboard makes up, the group icons' names, the third-party rows' uses and license names, and the reasons the
-    /// temporary pictures and the Microsoft Store edition's history move word themselves.
+    /// BetterClipboard makes up, the group icons' names, search words and picker sections, the third-party rows' uses and
+    /// license names, and the reasons the temporary pictures and the Microsoft Store edition's history move word themselves.
     /// </summary>
     [Fact]
     public void CoreTemplateLists_HaveEntries()
@@ -134,6 +134,8 @@ public sealed class TranslationCoverageTests
             .Concat(EditionDataMigrator.MessageTemplates)
             .Concat(SourceNames.Templates)
             .Concat(GroupIconCatalog.All.Select(icon => icon.Name))
+            .Concat(GroupIconCatalog.All.Select(icon => icon.Keywords))
+            .Concat(GroupIconCatalog.Sections.Select(GroupIconCatalog.TitleOf))
             .Concat(ThirdPartyCatalog.All.Select(project => project.Use))
             .Concat(ThirdPartyCatalog.All.Select(project => project.License).OfType<string>().Where(license => license.Contains(' ', StringComparison.Ordinal)));
         var missing = texts.Where(text => !HasEntry(text)).ToList();
