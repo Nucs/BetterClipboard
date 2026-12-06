@@ -567,6 +567,10 @@ cheap for LibreOffice (§2.3, §2.4); its cost for Office is unknown until §9's
 3. **The switch** (E): one switch made cheap; per app; or per size.
 4. **The Office check** (§9): run it on the owner's PC, or leave Office unmeasured.
 
+Asked on 2026-12-05 in one question form, which timed out after 24 hours unsubmitted:
+- **Question 1:** the owner had ticked A+B and C+D.
+- **Questions 2 to 4:** no answer.
+
 ---
 
 ## 9. Live check on the owner's PC (Word, Excel, PowerPoint, Outlook)

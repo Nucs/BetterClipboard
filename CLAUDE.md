@@ -9525,6 +9525,15 @@ and later decisions need. How it was learned:
 - **H.** The EMF.
 - **I.** Honest words, and tests.
 
+**The owner's answers** (asked 2026-12-05 in one AskUserQuestion of four questions; it timed out after 24 hours, unsubmitted):
+- **Build first:** A+B and C+D were ticked. F+G+H and I were not.
+- **Still open:**
+  - C's pictures of copied text: skip them for a list of apps, keep them, or skip them whenever a copy has text;
+  - E, the switch's future: one switch made cheap, per app, or per size;
+  - whether the owner runs the Office check.
+
+  Ask again before building C's picture rule or E.
+
 **Found on the way:**
 - A marker and an OLE stream format read the same: listed, and `GetClipboardData` answers 0.
 - Windows keeps rendered data for every later reader.
@@ -12909,8 +12918,9 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
     announced;
   - *Later*'s clock (E917) draws as a box on Windows 10: another clock that Segoe MDL2 Assets has, if a Windows 10 user
     reports it.
-- **Preserve app-specific formats** (researched 2026-12-05, §2.80, [`docs/app-formats.md`](docs/app-formats.md); nothing
-  built), the owner's call on what comes first. In the report's order of value:
+- **Preserve app-specific formats** (researched 2026-12-05, §2.80, [`docs/app-formats.md`](docs/app-formats.md); the report
+  shipped in v0.2.14, no app code built). The owner ticked A+B and C+D to come first; the question timed out unsubmitted,
+  so confirm before building. C's picture rule and E stay the owner's call (§2.80). In the report's order of value:
   - **A.** Keep small semantic formats in both modes: Borland's block type, Chromium's web custom data, the async
     clipboard's web formats.
   - **B.** Record Notepad++'s and Visual Studio's markers and give them back with a NULL handle, so a copied line pastes
