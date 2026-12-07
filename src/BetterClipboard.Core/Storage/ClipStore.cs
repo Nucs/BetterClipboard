@@ -1052,12 +1052,17 @@ public sealed partial class ClipStore
     /// starts from the index.
     /// </para>
     /// <para>
+    /// With <see cref="ClipQuery.TitleMatchesOnly"/> (the panel's rule, the owner's choice of 2026-12-07) the titled cards of the
+    /// slice are asked first (<see cref="AnyTitleMatches"/>): when one's title matches, the page lists only such cards, from
+    /// the titled cards' ids alone, and no text is tested or read.
+    /// </para>
+    /// <para>
     /// A FUZZ search (<see cref="SearchOptions.Fuzzy"/>; CLAUDE.md §2.78) takes another path: no index, every entry of the
     /// slice matched, the page ordered by how well each matched (see <c>QueryFuzzy</c> in ClipStore.Fuzzy.cs).
     /// </para>
     /// </remarks>
     /// <param name="query">Search text and toggles, filter, ordering and paging.</param>
-    /// <param name="cancellationToken">Stops a toggled search at the next entry it would test (e.g. superseded while typing).</param>
+    /// <param name="cancellationToken">Stops a toggled search, or the look at the titles, at the next entry it would test (e.g. superseded while typing).</param>
     /// <returns>The matching entries (possibly empty), without payloads.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="query"/> is <see langword="null"/>.</exception>
     /// <exception cref="SearchPatternException">The query is a regular expression (<see cref="SearchOptions.Regex"/>) that does not parse.</exception>
@@ -1087,51 +1092,10 @@ public sealed partial class ClipStore
         var sql = new StringBuilder($"SELECT {EntryColumns} FROM clips c");
         var predicates = new List<string>();
 
-        // The index answers the classic search on its own; with toggles it only narrows what the matcher must test.
-        var (fts, likes) = matcher is null
-            ? SearchQueryBuilder.Build(query.SearchText)
-            : SearchQueryBuilder.BuildPrefilter(query.SearchText, query.SearchOptions);
-        if (fts is not null)
-        {
-            // The index's hits and the titled cards whose title matches: one list of row ids that still drives the query (a
-            // compound subquery inside one IN, so SQLite never falls back to scanning every row because of an OR).
-            predicates.Add(titleMatcher is null
-                ? "c.id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH $fts)"
-                : $"c.id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH $fts UNION {TitledIds})");
-            command.Parameters.AddWithValue("$fts", fts);
-        }
-
-        // The text's other checks (short words, then the matcher, below): a card whose title matches needs none of them.
-        var textChecks = new List<string>();
-        for (int i = 0; i < likes.Count; i++)
-        {
-            textChecks.Add($"c.search_text LIKE $like{i} ESCAPE '{SearchQueryBuilder.LikeEscape}'");
-            command.Parameters.AddWithValue($"$like{i}", likes[i]);
-        }
-
-        AddSliceConditions(command, query, predicates);
-
-        // Last, so every cheaper predicate above has narrowed the rows before a text is tested.
+        // The matchers run inside SQLite, which carries only an exception's message back (as a generic error 1): the
+        // functions keep the exception itself, so the caller sees a cancellation as a cancellation and a slow pattern as
+        // SearchTooSlowException. Registered first: the look at the titles below already calls the title's.
         Exception? matchFailure = null;
-        if (matcher is not null)
-        {
-            connection.CreateFunction<string?, bool>(SearchMatchFunction, text =>
-            {
-                try
-                {
-                    return matcher.IsMatch(text, cancellationToken);
-                }
-                catch (Exception ex) when (ex is OperationCanceledException or SearchTooSlowException)
-                {
-                    // SQLite carries only the message back (as a generic error 1): keep the exception itself, so the
-                    // caller sees a cancellation as a cancellation and a slow pattern as SearchTooSlowException.
-                    matchFailure = ex;
-                    throw;
-                }
-            });
-            textChecks.Add($"{SearchMatchFunction}(c.search_text)");
-        }
-
         if (titleMatcher is not null)
         {
             connection.CreateFunction<string?, bool>(TitleMatchFunction, title =>
@@ -1142,22 +1106,88 @@ public sealed partial class ClipStore
                 }
                 catch (Exception ex) when (ex is OperationCanceledException or SearchTooSlowException)
                 {
-                    // As for the text above: SQLite would carry only the message back.
                     matchFailure = ex;
                     throw;
                 }
             });
+        }
 
-            // Every word in the text (the index above, these checks), or every word in the title: (F ∪ T) ∧ (C ∨ T) is F ∧ C
-            // or T. With nothing but long words the index's list above is the whole test.
-            if (textChecks.Count > 0)
-            {
-                predicates.Add($"(({string.Join(" AND ", textChecks)}) OR {TitledSet})");
-            }
+        // The panel's rule (ClipQuery.TitleMatchesOnly): the cards found by their title, alone, while the slice has any.
+        bool titlesOnly = false;
+        try
+        {
+            titlesOnly = query.TitleMatchesOnly && titleMatcher is not null && AnyTitleMatches(connection, query);
+        }
+        catch (SqliteException) when (matchFailure is not null)
+        {
+            ExceptionDispatchInfo.Throw(matchFailure);
+        }
+
+        if (titlesOnly)
+        {
+            // Every card listed is found by its title: the titled cards' ids drive the query (the partial index), and no
+            // card's text is tested, nor read.
+            predicates.Add(TitledSet);
+            AddSliceConditions(command, query, predicates);
         }
         else
         {
-            predicates.AddRange(textChecks);
+            // The index answers the classic search on its own; with toggles it only narrows what the matcher must test.
+            var (fts, likes) = matcher is null
+                ? SearchQueryBuilder.Build(query.SearchText)
+                : SearchQueryBuilder.BuildPrefilter(query.SearchText, query.SearchOptions);
+            if (fts is not null)
+            {
+                // The index's hits and the titled cards whose title matches: one list of row ids that still drives the query
+                // (a compound subquery inside one IN, so SQLite never falls back to scanning every row because of an OR).
+                predicates.Add(titleMatcher is null
+                    ? "c.id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH $fts)"
+                    : $"c.id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH $fts UNION {TitledIds})");
+                command.Parameters.AddWithValue("$fts", fts);
+            }
+
+            // The text's other checks (short words, then the matcher, below): a card whose title matches needs none of them.
+            var textChecks = new List<string>();
+            for (int i = 0; i < likes.Count; i++)
+            {
+                textChecks.Add($"c.search_text LIKE $like{i} ESCAPE '{SearchQueryBuilder.LikeEscape}'");
+                command.Parameters.AddWithValue($"$like{i}", likes[i]);
+            }
+
+            AddSliceConditions(command, query, predicates);
+
+            // Last, so every cheaper predicate above has narrowed the rows before a text is tested.
+            if (matcher is not null)
+            {
+                connection.CreateFunction<string?, bool>(SearchMatchFunction, text =>
+                {
+                    try
+                    {
+                        return matcher.IsMatch(text, cancellationToken);
+                    }
+                    catch (Exception ex) when (ex is OperationCanceledException or SearchTooSlowException)
+                    {
+                        // As for the title above: SQLite would carry only the message back.
+                        matchFailure = ex;
+                        throw;
+                    }
+                });
+                textChecks.Add($"{SearchMatchFunction}(c.search_text)");
+            }
+
+            if (titleMatcher is not null)
+            {
+                // Every word in the text (the index above, these checks), or every word in the title: (F ∪ T) ∧ (C ∨ T) is
+                // F ∧ C or T. With nothing but long words the index's list above is the whole test.
+                if (textChecks.Count > 0)
+                {
+                    predicates.Add($"(({string.Join(" AND ", textChecks)}) OR {TitledSet})");
+                }
+            }
+            else
+            {
+                predicates.AddRange(textChecks);
+            }
         }
 
         if (predicates.Count > 0)
@@ -1180,7 +1210,7 @@ public sealed partial class ClipStore
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
-                result.Add(ReadEntry(reader));
+                result.Add(ReadEntry(reader, foundByTitle: titlesOnly));
             }
         }
         catch (SqliteException) when (matchFailure is not null)
@@ -2839,8 +2869,9 @@ public sealed partial class ClipStore
     /// <summary>Materializes the current row of a reader selecting <see cref="EntryColumns"/>.</summary>
     /// <param name="reader">A reader positioned on a row.</param>
     /// <param name="searchQuality">How well the row matched a FUZZ search (<see cref="ClipEntry.SearchQuality"/>), or <see langword="null"/>.</param>
+    /// <param name="foundByTitle">The query listed only cards found by their title (<see cref="ClipEntry.FoundByTitle"/>).</param>
     /// <returns>The entry snapshot.</returns>
-    private static ClipEntry ReadEntry(SqliteDataReader reader, double? searchQuality = null) => new()
+    private static ClipEntry ReadEntry(SqliteDataReader reader, double? searchQuality = null, bool foundByTitle = false) => new()
     {
         Id = reader.GetInt64(0),
         Kind = (ClipKind)reader.GetInt32(1),
@@ -2879,6 +2910,7 @@ public sealed partial class ClipStore
             reader.IsDBNull(27) ? null : reader.GetInt64(27),
             reader.IsDBNull(28) ? null : reader.GetInt64(28)),
         SearchQuality = searchQuality,
+        FoundByTitle = foundByTitle,
     };
 
     /// <summary>Parses <c>group_concat</c>'s comma list (unspecified order) into ascending ids.</summary>

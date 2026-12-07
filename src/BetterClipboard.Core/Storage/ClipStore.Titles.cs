@@ -24,6 +24,12 @@ namespace BetterClipboard.Core.Storage;
 /// <b>Search.</b> A search finds a card by its text or by its title (<see cref="TitledIds"/>), each with the search box's
 /// toggles: every word in the text, or every word in the title (a card with one word in each is not a match).
 /// </para>
+/// <para>
+/// <b>Titles first, in the panel.</b> With <see cref="ClipQuery.TitleMatchesOnly"/>, which the panel sets and <c>bclip</c>
+/// does not, a search whose words are in the title of some card of the slice lists only the cards whose titles match
+/// (<see cref="AnyTitleMatches"/> asks first); the cards found by their text come back once no title matches. The owner's
+/// choice of 2026-12-07: two letters of a title list the cards with that title, not every text that holds the letters.
+/// </para>
 /// </remarks>
 public sealed partial class ClipStore
 {
@@ -49,6 +55,30 @@ public sealed partial class ClipStore
 
     /// <summary>The SQL condition over the outer <c>clips c</c> of a search: the card is one of <see cref="TitledIds"/>.</summary>
     private static readonly string TitledSet = $"c.id IN ({TitledIds})";
+
+    /// <summary>
+    /// Whether the search matches the title of some card in the query's slice (its tab, groups, time and hidden rows): what
+    /// <see cref="ClipQuery.TitleMatchesOnly"/> asks before its search runs, in the usual search and in FUZZ's.
+    /// </summary>
+    /// <remarks>
+    /// The titled cards' ids come from the partial index (<see cref="TitledSet"/>), each looked up by its row id for the
+    /// slice's conditions, and the question stops at the first card that answers: it costs the few titled cards of the
+    /// history, however long the history is. The caller registered <see cref="TitleMatchFunction"/> on
+    /// <paramref name="connection"/> with the search's matcher, and turns the error SQLite reports for a failing matcher
+    /// back into the matcher's own exception.
+    /// </remarks>
+    /// <param name="connection">The query's connection, with <see cref="TitleMatchFunction"/> registered.</param>
+    /// <param name="query">The query, whose slice is asked about.</param>
+    /// <returns><see langword="true"/> when at least one card of the slice has a title the search matches.</returns>
+    /// <exception cref="SqliteException">The read failed, or the title matcher threw (its exception's message only).</exception>
+    private static bool AnyTitleMatches(SqliteConnection connection, ClipQuery query)
+    {
+        using var probe = connection.CreateCommand();
+        var predicates = new List<string> { TitledSet };
+        AddSliceConditions(probe, query, predicates);
+        probe.CommandText = $"SELECT 1 FROM clips c WHERE {string.Join(" AND ", predicates)} LIMIT 1;";
+        return probe.ExecuteScalar() is not null;
+    }
 
     /// <summary>
     /// Gives a card a title, changes it, or takes it away. The card's place in the list (<c>last_used_utc</c>) is not touched.

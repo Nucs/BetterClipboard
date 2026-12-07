@@ -91,11 +91,16 @@ public sealed partial class FlyoutViewModel
             Filter = Filter,
             PinnedFirst = pinnedFirst,
             HiddenRows = HiddenRows,
+            TitleMatchesOnly = true, // the panel's rule (see CreateQuery)
         }, cancellationToken);
+
+        // While a kept prompt's title matches, the tab lists the cards found by their title alone (ClipQuery.TitleMatchesOnly):
+        // an archived prompt carries no title, so the archive is not asked at all.
+        bool byTitle = stored.Any(e => e.FoundByTitle);
 
         // The archive is not told to leave the kept texts out: a kept text's archive row is where the merge learns that it
         // was sent again later, and places the kept card there (one card per text either way).
-        var rows = await history.QueryPromptsAsync(new PromptQuery
+        IReadOnlyList<PromptSummary> rows = byTitle ? [] : await history.QueryPromptsAsync(new PromptQuery
         {
             Agent = agent,
             SearchText = SearchText,
@@ -116,7 +121,9 @@ public sealed partial class FlyoutViewModel
         var order = new MergedTabOrder<PromptSummary>(
             stored, pinnedFirst, p => p.TextHash, p => p.LastSentUtc, ranking, ranking is null ? null : p => p.SearchQuality ?? 0);
         nextPromptCardId = -1;
-        bool last = rows.Count < PageSize;
+
+        // Without the archive, the kept prompts are the whole list: the merge's last page places every one.
+        bool last = byTitle || rows.Count < PageSize;
 
         // Built first, then swapped in card by card: a cleared list leaves a stale selection bar (ReplaceItems).
         ReplaceItems(PromptCards(order.Next(rows, last)));
@@ -126,6 +133,7 @@ public sealed partial class FlyoutViewModel
         promptOffset = rows.Count;
         loaded = Items.Count;
         hasMore = !last;
+        titleMatches = byTitle ? (Items.Count, false) : null;
         HasPatternError = false;
         UpdateEmptyState();
         RaiseReloaded();

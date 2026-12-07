@@ -124,6 +124,14 @@ public sealed class ClipEntry
     /// </summary>
     public double? SearchQuality { get; init; }
 
+    /// <summary>
+    /// The search listed this card for its title, with only the cards whose titles match
+    /// (<see cref="Storage.ClipQuery.TitleMatchesOnly"/>; CLAUDE.md §2.73): a merged tab then leaves its other rows out (archived
+    /// prompts, live commands and Everything's picks carry no titles), and the panel's footer says why the list is short.
+    /// <see langword="false"/> for every other query's cards, a titled card found by its text included.
+    /// </summary>
+    public bool FoundByTitle { get; init; }
+
     /// <summary>Whether any rich text format (HTML/RTF) is stored, i.e. "paste as plain text" differs from paste.</summary>
     public bool HasRichFormats =>
         FormatNames.Contains(ClipFormatNames.Html) || FormatNames.Contains(ClipFormatNames.Rtf);

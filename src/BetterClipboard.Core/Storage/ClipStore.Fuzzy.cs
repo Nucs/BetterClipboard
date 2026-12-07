@@ -79,9 +79,15 @@ public sealed partial class ClipStore
     /// remembered qualities of the same search), the page ordered by <see cref="SearchRanking"/> unless the query asks for the
     /// largest first, each entry carrying its quality (<see cref="ClipEntry.SearchQuality"/>).
     /// </summary>
+    /// <remarks>
+    /// With <see cref="ClipQuery.TitleMatchesOnly"/> and a title of the slice that FUZZ matches, only the cards whose titles
+    /// match are listed, ranked by how well their titles matched: the titled cards' ids drive the query, no text is read, and
+    /// the qualities go into a memo of this query's own (a few titled rows need none), so the history's memo of the search
+    /// stays for the tabs that list texts.
+    /// </remarks>
     /// <param name="query">The query (its search, toggles, slice, order and page).</param>
     /// <param name="matcher">The query's FUZZ matcher (<see cref="SearchMatcher.IsFuzzy"/>).</param>
-    /// <param name="cancellationToken">Stops the scan at the next entry it would match.</param>
+    /// <param name="cancellationToken">Stops the scan, or the look at the titles, at the next entry it would match.</param>
     /// <returns>The page.</returns>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled during the scan.</exception>
     /// <exception cref="SqliteException">The read failed.</exception>
@@ -91,13 +97,48 @@ public sealed partial class ClipStore
             query.SearchOptions.HasFlag(SearchOptions.FuzzyBlend),
             query.PinnedFirst,
             query.RankedAt ?? DateTimeOffset.UtcNow);
-        var memo = HistoryMemoFor(FuzzySearchKey(query.SearchText, query.SearchOptions, query.SearchAlternates));
+        var key = FuzzySearchKey(query.SearchText, query.SearchOptions, query.SearchAlternates);
         using var connection = Open();
         using var command = connection.CreateCommand();
         var predicates = new List<string>();
+
+        // The panel's rule (ClipQuery.TitleMatchesOnly): asked first, with the title function the probe needs (FUZZ's IsMatch
+        // is a quality above 0). SQLite would carry only an exception's message back: the function keeps the exception.
+        Exception? matchFailure = null;
+        connection.CreateFunction<string?, bool>(TitleMatchFunction, title =>
+        {
+            try
+            {
+                return matcher.IsMatch(title, cancellationToken);
+            }
+            catch (OperationCanceledException ex)
+            {
+                matchFailure = ex;
+                throw;
+            }
+        });
+
+        bool titlesOnly = false;
+        try
+        {
+            titlesOnly = query.TitleMatchesOnly && AnyTitleMatches(connection, query);
+        }
+        catch (SqliteException) when (matchFailure is not null)
+        {
+            ExceptionDispatchInfo.Throw(matchFailure);
+        }
+
+        // The titled cards' ids drive a titles-only query (the partial index); otherwise the slice is scanned.
+        if (titlesOnly)
+        {
+            predicates.Add(TitledSet);
+        }
+
         AddSliceConditions(command, query, predicates);
 
-        Exception? matchFailure = null;
+        // A titles-only query ranks its few titled rows with a memo of its own: the history's memo of this search keeps the
+        // qualities of text and title together, which a tab without a matching title pages through.
+        var memo = titlesOnly ? new FuzzyMemo(key) : HistoryMemoFor(key);
         connection.CreateFunction<long, string, string, string, double>(FuzzyMatchFunction, (id, hash, text, title) =>
         {
             try
@@ -105,9 +146,11 @@ public sealed partial class ClipStore
                 // Checked on every row, also a remembered one: a superseded search stops at the next row either way.
                 cancellationToken.ThrowIfCancellationRequested();
 
-                // The text or the title (CLAUDE.md §2.73), whichever matched better: every word in one of them.
-                return memo.Get(id, FuzzyMemo.StampOf(hash, title), () =>
-                    Math.Max(matcher.Quality(text, cancellationToken), matcher.Quality(title, cancellationToken)));
+                // The text or the title (CLAUDE.md §2.73), whichever matched better: every word in one of them. A titles-only
+                // query weighs the title alone (its text is not even read: the SQL hands an empty one).
+                return memo.Get(id, FuzzyMemo.StampOf(hash, title), () => titlesOnly
+                    ? matcher.Quality(title, cancellationToken)
+                    : Math.Max(matcher.Quality(text, cancellationToken), matcher.Quality(title, cancellationToken)));
             }
             catch (OperationCanceledException ex)
             {
@@ -135,10 +178,12 @@ public sealed partial class ClipStore
 
         // Last, so every cheaper condition above has narrowed the rows before a text is matched; the memo first, so a row an
         // earlier page matched is not read again (the class remarks). A title is never NULL to the functions (an empty title
-        // matches nothing), and both see the same one, so their stamps agree.
-        predicates.Add(
-            $"coalesce({FuzzyKnownFunction}(c.id, c.content_hash, coalesce(c.title, '')), "
-            + $"{FuzzyMatchFunction}(c.id, c.content_hash, c.search_text, coalesce(c.title, ''))) > 0");
+        // matches nothing), and both see the same one, so their stamps agree. A titles-only query's memo is new: nothing to
+        // ask first, and no text to read.
+        predicates.Add(titlesOnly
+            ? $"{FuzzyMatchFunction}(c.id, c.content_hash, '', coalesce(c.title, '')) > 0"
+            : $"coalesce({FuzzyKnownFunction}(c.id, c.content_hash, coalesce(c.title, '')), "
+              + $"{FuzzyMatchFunction}(c.id, c.content_hash, c.search_text, coalesce(c.title, ''))) > 0");
 
         var sql = new StringBuilder($"SELECT {EntryColumns} FROM clips c WHERE ").AppendJoin(" AND ", predicates);
         sql.Append(
@@ -156,7 +201,7 @@ public sealed partial class ClipStore
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
-                result.Add(ReadEntry(reader, memo.QualityOf(reader.GetInt64(0))));
+                result.Add(ReadEntry(reader, memo.QualityOf(reader.GetInt64(0)), titlesOnly));
             }
         }
         catch (SqliteException) when (matchFailure is not null)

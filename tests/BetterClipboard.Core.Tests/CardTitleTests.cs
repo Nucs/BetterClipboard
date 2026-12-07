@@ -18,8 +18,9 @@ namespace BetterClipboard.Core.Tests;
 /// Titles users give cards (CLAUDE.md §2.73): what a title may hold, where it goes in the card's first row (its start, its
 /// end, or a line of its own) and whether it shows instead of the app the content came from, including right-to-left lines;
 /// the store's columns, what keeps a title (a copy made again, an edit in place, a merge, an edited copy), an older store
-/// gaining the columns; the search that finds a card by its title, with and without the search toggles; the history
-/// service's update; the settings and bclip's JSON.
+/// gaining the columns; the search that finds a card by its title, with and without the search toggles, and the panel's rule
+/// that lists the cards found by their title alone while any title of the slice matches; the history service's update; the
+/// settings and bclip's JSON.
 /// </summary>
 public sealed class CardTitleTests : IAsyncLifetime
 {
@@ -532,6 +533,141 @@ public sealed class CardTitleTests : IAsyncLifetime
         Assert.Throws<SearchPatternException>(() => Ids("Quart(", options: SearchOptions.Regex));
     }
 
+    // ---- Titles first, in the panel ----
+
+    /// <summary>
+    /// The panel's rule (<see cref="ClipQuery.TitleMatchesOnly"/>, the owner's choice of 2026-12-07): when the search's words
+    /// are in the title of some card, only the cards whose titles match are listed, newest first and each marked as found by
+    /// its title, also for two letters that texts hold too; once no title matches, the cards found by their text come back,
+    /// unmarked. Without the rule (bclip, and the default) both are listed together and nothing is marked.
+    /// </summary>
+    [Fact]
+    public async Task TitlesOnly_ListsTheTitledCardsAlone()
+    {
+        var quarterly = await AddAsync("BC-TEST alpha text", TestData.Now);
+        var quiet = await AddAsync("BC-TEST quiet text", TestData.Now.AddMinutes(1));
+        var quarter = await AddAsync("BC-TEST gamma", TestData.Now.AddMinutes(2));
+        var report = await AddAsync("BC-TEST quarterly report", TestData.Now.AddMinutes(3));
+        store.SetTitle(quarterly.Id, new CardTitle("Quarterly numbers", TitlePlace.Start, false));
+        store.SetTitle(quarter.Id, new CardTitle("Quarter end", TitlePlace.End, false));
+
+        // Two letters, in both titles and in two texts besides: the titled cards alone, each marked.
+        var found = TitlesFirst("qu");
+        Assert.Equal([quarter.Id, quarterly.Id], found.Select(entry => entry.Id));
+        Assert.All(found, entry => Assert.True(entry.FoundByTitle));
+
+        // Without the rule: everything that holds them, the titled cards unmarked although found by their title.
+        Assert.Equal([report.Id, quarter.Id, quiet.Id, quarterly.Id], Ids("qu"));
+        Assert.All(store.Query(new ClipQuery { SearchText = "qu" }), entry => Assert.False(entry.FoundByTitle));
+
+        // A long word: the titled card alone, not the text that holds the same word.
+        Assert.Equal([quarterly.Id], TitlesFirst("quarterly").Select(entry => entry.Id));
+        Assert.Equal([report.Id, quarterly.Id], Ids("quarterly"));
+
+        // No title holds the word: the cards found by their text, unmarked.
+        var byText = TitlesFirst("text");
+        Assert.Equal([quiet.Id, quarterly.Id], byText.Select(entry => entry.Id));
+        Assert.All(byText, entry => Assert.False(entry.FoundByTitle));
+
+        // Words split between a title and a text still find nothing, by either way.
+        Assert.Empty(TitlesFirst("quarterly alpha"));
+
+        // A title taken away no longer takes the list over.
+        store.SetTitle(quarter.Id, null);
+        store.SetTitle(quarterly.Id, null);
+        Assert.Equal([report.Id, quiet.Id], TitlesFirst("qu").Select(entry => entry.Id));
+    }
+
+    /// <summary>
+    /// Only a title of the query's own slice counts: a title in another tab, in hidden rows, outside the groups shown, or of a
+    /// card last used before the time asked for does not take the list over, and the slice's cards found by their text are
+    /// listed instead.
+    /// </summary>
+    [Fact]
+    public async Task TitlesOnly_TheSliceDecides()
+    {
+        var site = await AddAsync("https://example.com/bc-test", TestData.Now);
+        var plan = await AddAsync("BC-TEST work plan", TestData.Now.AddMinutes(1));
+        store.SetTitle(site.Id, new CardTitle("Work site", TitlePlace.Start, false));
+        Assert.Equal(ClipKind.Link, site.Kind);
+
+        // All and the Links tab hold the titled link: it alone. The Text tab holds no title: its text found by its text.
+        Assert.Equal([site.Id], TitlesFirst("work").Select(entry => entry.Id));
+        Assert.Equal([site.Id], TitlesFirst("work", ClipFilter.Links).Select(entry => entry.Id));
+        var inText = Assert.Single(TitlesFirst("work", ClipFilter.Text));
+        Assert.Equal(plan.Id, inText.Id);
+        Assert.False(inText.FoundByTitle);
+
+        // The Links tab hidden with its rows: the hidden card's title counts no more.
+        Assert.Equal([plan.Id], Search("work", new ClipQuery { HiddenRows = [ClipFilter.Links] }).Select(entry => entry.Id));
+
+        // A group view: only its cards' titles count, and a group of the titled card lists it alone.
+        var plans = store.CreateGroup("Plans", "\uE8EC", TestData.Now);
+        Assert.True(store.AddToGroup(plan.Id, plans.Id, TestData.Now));
+        Assert.Equal([plan.Id], Search("work", new ClipQuery { GroupIds = [plans.Id] }).Select(entry => entry.Id));
+        Assert.True(store.AddToGroup(site.Id, plans.Id, TestData.Now));
+        Assert.Equal([site.Id], Search("work", new ClipQuery { GroupIds = [plans.Id] }).Select(entry => entry.Id));
+
+        // A time asked for: the link was last used before it.
+        var since = Search("work", new ClipQuery { UsedSince = TestData.Now.AddSeconds(30) });
+        Assert.Equal([plan.Id], since.Select(entry => entry.Id));
+        Assert.False(Assert.Single(since).FoundByTitle);
+    }
+
+    /// <summary>
+    /// The titles are asked with the search box's toggles, so a title the toggles do not match leaves the list to the texts
+    /// they do match: match case, whole word, a regular expression.
+    /// </summary>
+    [Fact]
+    public async Task TitlesOnly_FollowTheToggles()
+    {
+        var titled = await AddAsync("BC-TEST alpha", TestData.Now);
+        var report = await AddAsync("BC-TEST quarterly Quarter report", TestData.Now.AddMinutes(1));
+        store.SetTitle(titled.Id, new CardTitle("Quarterly numbers", TitlePlace.Start, false));
+
+        Assert.Equal([titled.Id], TitlesFirst("Quarterly", options: SearchOptions.MatchCase).Select(entry => entry.Id));
+        Assert.Equal([report.Id], TitlesFirst("quarterly", options: SearchOptions.MatchCase).Select(entry => entry.Id));
+        Assert.Equal([titled.Id], TitlesFirst("Quarterly", options: SearchOptions.WholeWord).Select(entry => entry.Id));
+        Assert.Equal([report.Id], TitlesFirst("Quarter", options: SearchOptions.WholeWord).Select(entry => entry.Id));
+        Assert.Equal([titled.Id], TitlesFirst("^Quart", options: SearchOptions.Regex).Select(entry => entry.Id));
+        Assert.Equal([report.Id], TitlesFirst("report$", options: SearchOptions.Regex).Select(entry => entry.Id));
+        Assert.Throws<SearchPatternException>(() => TitlesFirst("Quart(", options: SearchOptions.Regex));
+    }
+
+    /// <summary>Without a search there is nothing to find by a title: the rule lists the whole slice, unmarked.</summary>
+    [Fact]
+    public async Task TitlesOnly_WithoutASearch_ListsEverything()
+    {
+        var titled = await AddAsync("BC-TEST alpha", TestData.Now);
+        var other = await AddAsync("BC-TEST beta", TestData.Now.AddMinutes(1));
+        store.SetTitle(titled.Id, new CardTitle("Work", TitlePlace.Start, false));
+
+        foreach (string? blank in new[] { null, string.Empty, "   " })
+        {
+            var all = TitlesFirst(blank);
+            Assert.Equal([other.Id, titled.Id], all.Select(entry => entry.Id));
+            Assert.All(all, entry => Assert.False(entry.FoundByTitle));
+        }
+    }
+
+    /// <summary>
+    /// A failure in the look at the titles keeps its own type, as a failure in the scan does (SQLite carries only a message
+    /// back): a pattern that runs out of time on a title, and a cancelled search.
+    /// </summary>
+    [Fact]
+    public async Task TitlesOnly_FailuresKeepTheirType()
+    {
+        var titled = await AddAsync("BC-TEST alpha", TestData.Now);
+        store.SetTitle(titled.Id, new CardTitle(new string('a', 40) + "!", TitlePlace.Start, false));
+
+        Assert.Throws<SearchTooSlowException>(() => TitlesFirst("(?=a)(a+)+b", options: SearchOptions.Regex));
+
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        Assert.Throws<OperationCanceledException>(() =>
+            store.Query(new ClipQuery { SearchText = "aaa", TitleMatchesOnly = true }, cancelled.Token));
+    }
+
     /// <summary>
     /// The history service saves a title through its worker and raises the card's update with the new entry, also when the
     /// title is taken away; a card that is gone answers null and raises nothing.
@@ -603,6 +739,25 @@ public sealed class CardTitleTests : IAsyncLifetime
     /// <returns>The ids.</returns>
     private long[] Ids(string search, ClipFilter filter = ClipFilter.All, SearchOptions options = SearchOptions.None) =>
         [.. store.Query(new ClipQuery { SearchText = search, Filter = filter, SearchOptions = options }).Select(entry => entry.Id)];
+
+    /// <summary>A search the way the panel asks it: the cards found by their title alone while any title matches.</summary>
+    /// <param name="search">The search text (<see langword="null"/> or blank: no search).</param>
+    /// <param name="filter">The tab.</param>
+    /// <param name="options">The search toggles.</param>
+    /// <returns>The entries, in the list's order.</returns>
+    /// <exception cref="SearchPatternException">The toggles ask for a regular expression that does not parse.</exception>
+    /// <exception cref="SearchTooSlowException">The regular expression ran out of time on a title or a text.</exception>
+    private IReadOnlyList<ClipEntry> TitlesFirst(string? search, ClipFilter filter = ClipFilter.All, SearchOptions options = SearchOptions.None) =>
+        Search(search, new ClipQuery { Filter = filter, SearchOptions = options });
+
+    /// <summary>A search the way the panel asks it, over the slice a query describes (its groups, time or hidden rows).</summary>
+    /// <param name="search">The search text.</param>
+    /// <param name="slice">The query whose slice is searched; its search and the rule are set here.</param>
+    /// <returns>The entries, in the list's order.</returns>
+    /// <exception cref="SearchPatternException">The toggles ask for a regular expression that does not parse.</exception>
+    /// <exception cref="SearchTooSlowException">The regular expression ran out of time on a title or a text.</exception>
+    private IReadOnlyList<ClipEntry> Search(string? search, ClipQuery slice) =>
+        store.Query(slice with { SearchText = search, TitleMatchesOnly = true }, TestContext.Current.CancellationToken);
 
     /// <summary>Stores a live copy of a text through the history service.</summary>
     /// <param name="text">The text.</param>

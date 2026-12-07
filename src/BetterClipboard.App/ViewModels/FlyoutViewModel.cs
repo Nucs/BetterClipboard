@@ -68,6 +68,15 @@ public sealed partial class FlyoutViewModel : ObservableObject
     private EverythingPicksResult? lastPicks;
 
     /// <summary>
+    /// Set while the shown list holds only cards found by their title (<see cref="ClipQuery.TitleMatchesOnly"/>, the owner's
+    /// rule of 2026-12-07; CLAUDE.md §2.73): how many cards it lists, and whether the history has more pages of them (the
+    /// merged tabs hold every row at once). <see langword="null"/> while the list shows the search's matches as usual, or no
+    /// search. Written only by a load that shows its list (a superseded one never touches it), and read by the footer
+    /// (<see cref="FoundByTitleStatusText"/>), which says it instead of the counts it shows otherwise.
+    /// </summary>
+    private (int Count, bool More)? titleMatches;
+
+    /// <summary>
     /// The Everything tab's merged rows of its last load, handed out as cards a page at a time as the list scrolls
     /// (<see cref="LoadMoreAsync"/>); empty outside that tab. Every pick and every stored entry since 2026-11-21 (CLAUDE.md
     /// §2.62), where the tab used to merge the 200 newest of each and had no paging.
@@ -752,6 +761,9 @@ public sealed partial class FlyoutViewModel : ObservableObject
                 ReplaceItems(EverythingCards(everythingPages.Next(PageSize)));
                 loaded = Items.Count;
                 hasMore = everythingPages.HasMore;
+
+                // Every row is merged already: a list of cards found by their title counts them all (no "+").
+                titleMatches = rows.Any(r => r.Entry is { FoundByTitle: true }) ? (rows.Count, false) : null;
                 HasPatternError = false;
                 UpdateEmptyState();
                 MarkLoaded(cancellation, view, version);
@@ -770,6 +782,9 @@ public sealed partial class FlyoutViewModel : ObservableObject
             ApplyEntries(entries);
             loaded = entries.Count;
             hasMore = entries.Count == PageSize;
+
+            // The store marks every card of a titles-only page (ClipQuery.TitleMatchesOnly), and none of another page.
+            titleMatches = entries.Any(e => e.FoundByTitle) ? (entries.Count, hasMore) : null;
             HasPatternError = false;
             UpdateEmptyState();
             MarkLoaded(cancellation, view, version);
@@ -865,6 +880,13 @@ public sealed partial class FlyoutViewModel : ObservableObject
 
             loaded += entries.Count;
             hasMore = entries.Count == PageSize;
+
+            // A list of cards found by their title counts the pages it has now (its footer's "+" goes with the last one).
+            if (titleMatches is not null)
+            {
+                titleMatches = (Items.Count, hasMore);
+                StatusText = FoundByTitleStatusText();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -1332,6 +1354,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
             Filter = ClipFilter.Everything,
             PinnedFirst = false, // the merge orders both sources together
             HiddenRows = HiddenRows,
+            TitleMatchesOnly = true, // the panel's rule (see CreateQuery)
         }, cancellationToken);
 
         // int.MaxValue asks Everything for every pick (its query takes a count, and no history holds that many).
@@ -1339,10 +1362,15 @@ public sealed partial class FlyoutViewModel : ObservableObject
             ? await everything.GetPicksAsync(SearchText, int.MaxValue, cancellationToken)
             : new EverythingPicksResult([], EverythingPicksSource.None, null);
         var stored = await storedTask;
+
+        // While a kept item's title matches, the tab lists the cards found by their title alone (ClipQuery.TitleMatchesOnly):
+        // a pick carries no title. Everything is asked all the same, at the same time as the store: waiting for the store's
+        // answer first would make every other search of the tab slower.
+        IReadOnlyList<EverythingPick> shownPicks = stored.Any(e => e.FoundByTitle) ? [] : picks.Picks;
         var hidden = EverythingTab.ParseHidden(await history.GetStateValueAsync(EverythingTab.HiddenStateName));
-        var forgotten = await history.FindForgottenAsync(picks.Picks.Select(p => p.FilesHash).ToList());
+        var forgotten = await history.FindForgottenAsync(shownPicks.Select(p => p.FilesHash).ToList());
         lastPicks = picks;
-        return EverythingTab.Merge(stored, picks.Picks, hidden, forgotten, controller.Settings.Current.PinnedOnTop);
+        return EverythingTab.Merge(stored, shownPicks, hidden, forgotten, controller.Settings.Current.PinnedOnTop);
     }
 
     /// <summary>
@@ -1407,6 +1435,11 @@ public sealed partial class FlyoutViewModel : ObservableObject
 
         // In every tab, group view and search: the rows of tabs hidden with them (grouped entries excepted, by the store).
         HiddenRows = HiddenRows,
+
+        // The panel's rule (the owner's choice, 2026-12-07; CLAUDE.md §2.73): while the search's words are in the title of
+        // some card of the view, the list holds the cards found by their title alone; their texts' matches come back once
+        // no title matches. The command line keeps listing both.
+        TitleMatchesOnly = true,
     };
 
     /// <summary>
@@ -1464,6 +1497,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
         ReplaceItems([]);
         loaded = 0;
         hasMore = false;
+        titleMatches = null;
         UpdateEmptyState();
         EmptyTitle = title;
         EmptyMessage = message;
@@ -1628,6 +1662,21 @@ public sealed partial class FlyoutViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// The footer of a list that holds only cards found by their title (<see cref="titleMatches"/>), in every view: how many,
+    /// and that it is their titles — why a search lists so few cards, where the texts of hundreds hold its letters.
+    /// </summary>
+    /// <returns>E.g. "2 cards found by their titles", or "60+ cards found by their titles" while more pages wait.</returns>
+    private string FoundByTitleStatusText()
+    {
+        var (count, more) = titleMatches ?? (0, false);
+
+        // "60+" is a sentence of its own, as the prompt tabs' "60+ matching" is: a language may place the "+" differently.
+        return more
+            ? UiText.Plural(count, $"{count:N0}+ card found by its title", $"{count:N0}+ cards found by their titles")
+            : UiText.Plural(count, $"{count:N0} card found by its title", $"{count:N0} cards found by their titles");
+    }
+
     /// <summary>The Everything tab's footer: how many picks, where from, and how many kept items.</summary>
     /// <returns>E.g. "37 opened in Everything · 2 kept" or "12 from Everything's saved history (not running)".</returns>
     private string EverythingStatusText()
@@ -1651,6 +1700,13 @@ public sealed partial class FlyoutViewModel : ObservableObject
     {
         try
         {
+            // A list of cards found by their title says so, in every view: it explains why a search lists so few cards.
+            if (titleMatches is not null)
+            {
+                StatusText = FoundByTitleStatusText();
+                return;
+            }
+
             var groups = SelectedGroups;
             if (groups.Count == 1)
             {

@@ -206,4 +206,26 @@ public sealed record ClipQuery
     /// one load so the pages agree; <see langword="null"/> = now. Ignored without FUZZ.
     /// </summary>
     public DateTimeOffset? RankedAt { get; init; }
+
+    /// <summary>
+    /// List only the cards found by their title, when there are any: when the search matches the title of some card in the
+    /// query's slice (its <see cref="Filter"/>, <see cref="GroupIds"/>, <see cref="UsedSince"/> and <see cref="HiddenRows"/>),
+    /// the result holds those cards alone, each marked <see cref="Model.ClipEntry.FoundByTitle"/>; the cards found by their
+    /// text come back once no title in the slice matches. Off (the default), a search lists both together, as
+    /// <c>bclip search</c> does.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The panel's rule (the owner's choice, 2026-12-07: "When the letters are in some card's title, list only the cards with
+    /// that title; text matches appear only when no title matches"; CLAUDE.md §2.73). Two letters of a title then list the
+    /// cards with that title, instead of burying them among the hundreds of texts that hold those two letters.
+    /// </para>
+    /// <para>
+    /// The footgun: a short search matches many titles' letters, so while any titled card of the slice holds the letters, no
+    /// card is found by its text at all. The slice decides: a tab without a matching title lists its text matches as before.
+    /// Asked once per query, over the titled cards alone (the partial index <c>ix_clips_title</c>), so the price is the few
+    /// titled rows of the history; ignored without a search. Under FUZZ the cards are ranked by how well their titles matched.
+    /// </para>
+    /// </remarks>
+    public bool TitleMatchesOnly { get; init; }
 }

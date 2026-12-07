@@ -79,6 +79,9 @@ public sealed partial class FlyoutViewModel
         ReplaceItems(ShellCards(shellPages.Next(PageSize)));
         loaded = Items.Count;
         hasMore = shellPages.HasMore;
+
+        // Every row is merged already: a list of cards found by their title counts them all (no "+").
+        titleMatches = rows.Any(r => r.Entry is { FoundByTitle: true }) ? (rows.Count, false) : null;
         HasPatternError = false;
         UpdateEmptyState();
         RaiseReloaded();
@@ -151,6 +154,7 @@ public sealed partial class FlyoutViewModel
             Filter = Filter,
             PinnedFirst = false, // the merge orders them
             HiddenRows = HiddenRows,
+            TitleMatchesOnly = true, // the panel's rule (see CreateQuery)
         }, cancellationToken);
 
         var all = await controller.GetShellCommandsAsync(shell, cancellationToken);
@@ -166,13 +170,20 @@ public sealed partial class FlyoutViewModel
         var hidden = ShellTab.ParseHidden(await history.GetStateValueAsync(ShellTab.HiddenStateName(shell)));
         var forgotten = await history.FindForgottenAsync(matching.Select(c => c.Fingerprint).ToList());
         var stored = await storedTask;
+
+        // Kept whatever the list shows: a Delete on a kept command hides its live twin, found here (FindLiveCommand).
         lastShellCommands = matching;
+
+        // While a kept command's title matches, the tab lists the cards found by their title alone (ClipQuery.TitleMatchesOnly):
+        // a live command carries no title. The shell is read all the same, at the same time as the store: waiting for the
+        // store's answer first would make every other search of the tab slower.
+        IReadOnlyList<ShellCommand> shown = stored.Any(e => e.FoundByTitle) ? [] : matching;
 
         // Under FUZZ the merge orders both halves by one key (the stored half's qualities come from the store's own query);
         // otherwise newest first, as always.
         var ranking = qualities is null ? null : SearchRanking.For(options, pinnedFirst, rankedAt);
         return ShellTab.Merge(
-            stored, matching, hidden, forgotten, pinnedFirst, newestTyped, ranking, ranking is null ? null : c => qualities!.GetValueOrDefault(c));
+            stored, shown, hidden, forgotten, pinnedFirst, newestTyped, ranking, ranking is null ? null : c => qualities!.GetValueOrDefault(c));
     }
 
     /// <summary>

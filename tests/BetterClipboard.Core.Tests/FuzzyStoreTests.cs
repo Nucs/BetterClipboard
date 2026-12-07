@@ -116,6 +116,61 @@ public sealed class FuzzyStoreTests : IDisposable
         Assert.Equal([invoice], Ids(Fuzzy("invoce")));
     }
 
+    /// <summary>
+    /// The panel's rule under FUZZ (<see cref="ClipQuery.TitleMatchesOnly"/>, CLAUDE.md §2.73): while a title matches, only
+    /// the cards whose titles match are listed, weighed and ranked by their titles alone and marked as found by their title;
+    /// once no title matches, the cards found by their text come back, unmarked. The two kinds of query keep their qualities
+    /// apart in either order: the history's memo of a search never holds a title's quality for a card whose text matched
+    /// better, nor the other way round.
+    /// </summary>
+    [Fact]
+    public void Query_TitlesOnly_RanksByTheTitleAlone()
+    {
+        // Its text matches as typed, its long title only by a close spelling.
+        long both = Add("BC-TEST invoce", TimeSpan.FromMinutes(-1));
+        long untitled = Add("BC-TEST invoice", TimeSpan.FromMinutes(-2));
+        // Its text matches nothing, its short title by a close spelling closer in length.
+        long titled = Add("BC-TEST zebra", TimeSpan.FromMinutes(-3));
+        store.SetTitle(both, new CardTitle("Invoices due and overdue soon", TitlePlace.Start, HidesSource: false));
+        store.SetTitle(titled, new CardTitle("Invoice", TitlePlace.Start, HidesSource: false));
+
+        var matcher = SearchMatcher.Create("invoce", SearchOptions.Fuzzy)!;
+        double bothText = matcher.Quality("BC-TEST invoce");
+        double bothTitle = matcher.Quality("Invoices due and overdue soon");
+        double titledTitle = matcher.Quality("Invoice");
+        Assert.True(bothText > titledTitle && titledTitle > bothTitle && bothTitle > 0);
+
+        // Titles first, then the whole history, then titles first again: each sees its own qualities.
+        for (int round = 0; round < 2; round++)
+        {
+            var byTitle = store.Query(FuzzyQuery("invoce") with { TitleMatchesOnly = true }, TestContext.Current.CancellationToken);
+            Assert.Equal([titled, both], Ids(byTitle));
+            Assert.Equal([titledTitle, bothTitle], byTitle.Select(e => e.SearchQuality));
+            Assert.All(byTitle, e => Assert.True(e.FoundByTitle));
+
+            if (round == 0)
+            {
+                var everything = Fuzzy("invoce");
+                Assert.Equal(both, everything[0].Id);
+                Assert.Equal(new[] { both, titled, untitled }.Order(), Ids(everything).Order());
+                Assert.Equal(bothText, everything[0].SearchQuality);
+                Assert.All(everything, e => Assert.False(e.FoundByTitle));
+            }
+        }
+
+        // No title holds the word: the card found by its text, unmarked, weighed as always.
+        var byText = Assert.Single(store.Query(FuzzyQuery("zebra") with { TitleMatchesOnly = true }, TestContext.Current.CancellationToken));
+        Assert.Equal(titled, byText.Id);
+        Assert.False(byText.FoundByTitle);
+        Assert.Equal(SearchMatcher.Create("zebra", SearchOptions.Fuzzy)!.Quality("BC-TEST zebra"), byText.SearchQuality);
+
+        // A cancelled search stops in the look at the titles, as a cancellation (SQLite carries only a message back).
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.Throws<OperationCanceledException>(() =>
+            store.Query(FuzzyQuery("invoce") with { TitleMatchesOnly = true }, cancelled.Token));
+    }
+
     /// <summary>The pages of one search, read with the same ranking moment, add up to the whole list in the same order.</summary>
     [Fact]
     public void Query_PagesAgree()
