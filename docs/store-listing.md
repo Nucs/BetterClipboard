@@ -138,15 +138,17 @@ Uninstall: Windows removes the package and its folders. The history folder stays
 
 ## 2. Screenshots and logos
 
-- **Screenshots**: the eight headline frames in
+- **Screenshots**: the ten headline frames in
   [`packaging/msix/Listing/Screenshots`](../packaging/msix/Listing/Screenshots) (PNG, 2560 × 1440), in the order of
-  their file names: the panel, a search with the regular expression toggle on, a group shown in the groups column, a
-  long Markdown copy in the text viewer, a screenshot in the image viewer with its file, the Claude tab,
-  Settings › Privacy, the welcome window. Each is the window of one scene, enlarged on the app icon's gradient under
-  a headline and a line, so that the carousel reads without a click (approved on 2026-12-02, drawn the same day from
-  0.2.13). The Store takes PNG of 1366 × 768 or larger, at most 50 MB each, up to ten; at least one per language, four
-  or more recommended. All five listings show the same eight uploads. **Not uploaded yet:** Partner Center shows the
-  plain screenshots of 2026-11-13 until the owner says to upload (§4, "Replacing the pictures").
+  their file names: the panel, a fuzzy search (its search box shows the match case, whole word, regular expression and
+  FUZZ toggles), a group shown in the groups column, a card with a title of its own, a long Markdown copy in the text
+  viewer, the editor, a screenshot in the image viewer with its file, the Claude tab, Settings › Privacy, the welcome
+  window. Each is the window of one scene, enlarged on the app icon's gradient under a headline and a line, so that
+  the carousel reads without a click. The frames were approved on 2026-12-02 and drawn from 0.2.13; on 2026-12-07 the
+  owner chose these ten ("set A"), drawn from 0.2.14: fuzzy search took the regular-expression search's place, and
+  card titles and the editor were added. The Store takes PNG of 1366 × 768 or larger, at most 50 MB each, up to ten;
+  at least one per language, four or more recommended. All five listings show the same ten uploads. **Not uploaded
+  yet:** Partner Center shows the plain screenshots of 2026-11-13 until they are (§4, "Replacing the pictures").
 - **Headline frames**: the headline and the line of each picture are in the block below, in the pictures' order,
   each after the picture's file name. The headlines stay English in every listing. `tools/readme/store-frames.py
   draw` reads the block and draws the pictures from it.
@@ -154,18 +156,21 @@ Uninstall: Windows removes the package and its folders. The history folder stays
 **Screenshot frames**
 
 ```text
-1-panel    | Win+V that never forgets            | Every copy, kept after a restart
-2-search   | Find any copy as you type           | Match case, whole words, regular expressions
-3-groups   | Pin it. Group it.                   | Keep what you reuse one keystroke away
-4-text     | Long texts, in full                 | Markdown drawn, code colored, JSON and XML formatted
-5-picture  | Screenshots keep their file         | Zoom in, copy the path, open the folder
-6-prompts  | What you did in other apps          | Claude Code and Codex prompts, Win+R, PowerShell, screenshots
-7-settings | Private by design                   | Encrypted on your PC. Nothing is sent anywhere.
-8-welcome  | Nothing is kept until you say Start | Win+V goes back to Windows when you close it
+01-panel    | Win+V that never forgets            | Every copy, kept after a restart
+02-fuzzy    | Find it however you spell it        | Typos, accents, abbreviations, even the wrong keyboard layout
+03-groups   | Pin it. Group it.                   | Keep what you reuse one keystroke away
+04-titles   | Name the copies you reuse           | A title of your own on any card
+05-text     | Long texts, in full                 | Markdown drawn, code colored, JSON and XML formatted
+06-editor   | Fix a copy before you paste it      | Save it in place, or as a new card
+07-picture  | Screenshots keep their file         | Zoom in, copy the path, open the folder
+08-prompts  | What you did in other apps          | Claude Code and Codex prompts, Win+R, PowerShell, screenshots
+09-settings | Private by design                   | Encrypted on your PC. Nothing is sent anywhere.
+10-welcome  | Nothing is kept until you say Start | Win+V goes back to Windows when you close it
 ```
 
 - **How they were made** (repeat it when the panel, Settings or the welcome change visibly; the plain screenshots
-  were retaken on 0.2.11 on 2026-11-13, the frames' captures on 0.2.13 on 2026-12-02): the released Store package,
+  were retaken on 0.2.11 on 2026-11-13, the frames' captures on 0.2.13 on 2026-12-02 and on 0.2.14 on 2026-12-07,
+  all but the image viewer's, which had not changed): the released Store package,
   test-signed with a certificate made for the Store's own publisher (so it installs with the Store's identity), in a
   claude-desktops Windows desktop at 3840 × 2160, dark theme, never the owner's screen; at 200 % for the panel,
   Settings and the welcome, which then enter their frames at about their own size, and at 300 % for the two viewers,
@@ -213,10 +218,12 @@ Windows' own clipboard history keeps 25 items and empties at every restart. Bett
 Find any copy
 • Press Win+V, or any shortcut you choose: the panel opens next to your text cursor with your newest copy selected.
 • Type to search. Match case, whole words and regular expressions are one click away.
+• Fuzzy search finds a word however it is spelled: typos, accents, abbreviations, even the wrong keyboard layout.
 • Press Enter to paste into the app you were in. A rename or an address bar you were typing in stays open.
 
 Keep what you reuse
 • Pin items and sort them into groups.
+• Give a copy a title of your own, and edit it before you paste: in place, or as a new card.
 • Pin the panel open to paste one item after another.
 • Pictures open in a zoomable viewer, and screenshots keep their file. Long texts open in full, with Markdown drawn and code colored.
 
@@ -236,6 +243,7 @@ Private by design
 • The Store lists it as "Uses all system resources": a clipboard manager has to see every copy and answer Win+V, which only a full desktop app can do.
 
 Also
+• Copied text in a font of your choice.
 • bclip, a command line for scripts and AI assistants. Off until you turn it on.
 • In English, Simplified Chinese, Russian, Spanish and Hebrew.
 • Free and open source (MIT license).
@@ -250,9 +258,12 @@ Works with ShareX, Everything, Notepad++, PowerShell, Claude Code and Codex
 Keeps Snipping Tool and Win+PrtScn screenshots, and Command Prompt and Win+R commands
 Encrypted on your PC; the app makes no network requests
 Pin items, sort them into groups, or keep the panel open to paste one after another
+Give any copy a title of your own, and edit it before you paste
 Search with match case, whole word and regular expressions
+Fuzzy search: typos, accents, abbreviations and the wrong keyboard layout forgiven
 Your rename or address bar stays open while you pick a copy
 Pictures, long texts and code open in full, with zoom, Markdown and colors
+Copied text in a font of your choice
 Screenshots keep their file: paste it as a file or open its folder
 Skips what password managers mark as private; Forget forever keeps a text out for good
 bclip, a command line for scripts and AI assistants (off by default)
@@ -265,9 +276,11 @@ English, Simplified Chinese, Russian, Spanish and Hebrew
 
 ```text
 Win+V opens your whole clipboard history, right where you type.
-Search as you type: match case, whole words, regular expressions.
+Fuzzy search finds a copy however you spell it: typos, accents, abbreviations, even the wrong keyboard layout.
 Pin what you need again and sort it into groups.
+Give any copy a title of your own: at the start or end of its first row, or on a line of its own.
 Long copies open in full: Markdown drawn, code colored, XML and JSON formatted.
+Edit a copy before you paste it, and save it in place or as a new card.
 Screenshots keep their file: copy its path, open it, or view it at full size.
 Tabs for what you did in other apps: Claude Code and Codex prompts, Win+R and PowerShell commands, screenshots.
 You decide what is kept: ignored apps, limits, Forget forever.
@@ -298,10 +311,12 @@ Windows 自带的剪贴板历史只保留 25 项，每次重启都会清空。Be
 找到任何复制内容
 • 按 Win+V 或你选择的任意快捷键：面板会在文本光标旁边打开，并选中最新复制的内容。
 • 输入即可搜索。区分大小写、全字匹配和正则表达式，点一下即可开启。
+• 模糊搜索不在乎拼写：拼写错误、重音符号、全角半角、缩写，甚至用错的键盘布局，都能找到。
 • 按 Enter 粘贴到你刚才所在的应用。你正在输入的重命名框或地址栏会保持打开。
 
 留住常用内容
 • 固定条目，并把它们整理到分组中。
+• 给复制内容加上你自己的标题；粘贴前还可以编辑，直接保存或另存为新卡片。
 • 固定面板，让它保持打开，逐个粘贴多项内容。
 • 图片在可缩放的查看器中打开，截图保留原文件。长文本可完整打开：Markdown 排版显示，代码着色。
 
@@ -321,6 +336,7 @@ Windows 自带的剪贴板历史只保留 25 项，每次重启都会清空。Be
 • 应用商店将它标为“使用全部系统资源”：剪贴板管理器必须看到每一次复制并响应 Win+V，只有完整的桌面应用才能做到。
 
 此外
+• 复制的文本可以使用你选择的字体。
 • bclip：面向脚本和 AI 助手的命令行，默认关闭，由你决定是否开启。
 • 界面语言：英语、简体中文、俄语、西班牙语和希伯来语。
 • 免费、开源（MIT 许可证）。
@@ -335,9 +351,12 @@ Windows 自带的剪贴板历史只保留 25 项，每次重启都会清空。Be
 保留截图工具和 Win+PrtScn 的截图，以及命令提示符和 Win+R 的命令
 加密保存在你的电脑上；应用不发出任何网络请求
 固定条目、整理到分组中，或让面板保持打开以逐个粘贴
+给任何复制内容加上自己的标题，并在粘贴前编辑
 支持区分大小写、全字匹配和正则表达式的搜索
+模糊搜索：容忍拼写错误、重音符号、全角半角、缩写和用错的键盘布局
 挑选复制内容时，你的重命名框或地址栏保持打开
 图片、长文本和代码可完整打开，支持缩放、Markdown 排版和代码着色
+复制的文本使用你选择的字体
 截图保留原文件：可作为文件粘贴，或打开所在文件夹
 跳过密码管理器标记为私密的内容；“永久忘记”让某段内容永不再被记录
 bclip：面向脚本和 AI 助手的命令行（默认关闭）
@@ -350,9 +369,11 @@ bclip：面向脚本和 AI 助手的命令行（默认关闭）
 
 ```text
 按 Win+V，就在你输入的位置打开完整的剪贴板历史。
-边输入边搜索：区分大小写、全字匹配、正则表达式。
+模糊搜索，怎么拼都能找到：拼写错误、重音符号、缩写，甚至用错的键盘布局。
 固定常用内容，并整理到分组中。
+给任何复制内容起个标题：放在第一行的开头或末尾，或单独占一行。
 长内容可完整打开：Markdown 排版显示，代码着色，XML 和 JSON 自动格式化。
+粘贴前先编辑：直接保存，或另存为新卡片。
 截图保留原文件：复制路径、打开文件，或以完整尺寸查看。
 其他应用中的操作也有标签页：Claude Code 和 Codex 提示词、Win+R 和 PowerShell 命令、截图。
 保留什么由你决定：忽略的应用、数量限制、永久忘记。
@@ -379,10 +400,12 @@ BetterClipboard — менеджер буфера обмена, который �
 Любая копия под рукой
 • Нажмите Win+V или любое выбранное вами сочетание клавиш: панель откроется рядом с текстовым курсором, а последняя копия уже будет выбрана.
 • Начните печатать, чтобы искать. Учёт регистра, слово целиком и регулярные выражения включаются одним щелчком.
+• Нечёткий поиск находит слово, как бы оно ни было написано: с опечатками, без диакритики, сокращённо и даже в другой раскладке клавиатуры.
 • Нажмите Enter, чтобы вставить в приложение, в котором вы были. Поле переименования или адресная строка, в которых вы печатали, остаются открытыми.
 
 То, что нужно снова
 • Закрепляйте элементы и раскладывайте их по группам.
+• Дайте копии собственный заголовок, а перед вставкой измените её и сохраните — в ту же карточку или как новую.
 • Закрепите панель открытой, чтобы вставлять элементы один за другим.
 • Изображения открываются в просмотрщике с масштабированием, а снимки экрана помнят свой файл. Длинные тексты открываются целиком: Markdown с оформлением, код с подсветкой.
 
@@ -402,6 +425,7 @@ BetterClipboard — менеджер буфера обмена, который �
 • Магазин указывает «Использует все системные ресурсы»: менеджер буфера обмена должен видеть каждую копию и отвечать на Win+V, а это под силу только полноценному настольному приложению.
 
 А ещё
+• Скопированный текст — шрифтом, который вы выберете.
 • bclip — командная строка для скриптов и ИИ-помощников. Выключена, пока вы её не включите.
 • На английском, упрощённом китайском, русском, испанском и иврите.
 • Бесплатно, с открытым исходным кодом (лицензия MIT).
@@ -416,9 +440,12 @@ BetterClipboard — менеджер буфера обмена, который �
 Сохраняет снимки экрана «Ножниц» и Win+PrtScn, команды командной строки и Win+R
 Зашифровано на вашем компьютере; приложение не делает сетевых запросов
 Закрепляйте элементы, раскладывайте их по группам или оставьте панель открытой, чтобы вставлять один за другим
+Собственный заголовок для любой копии и правка перед вставкой
 Поиск с учётом регистра, по слову целиком и с регулярными выражениями
+Нечёткий поиск прощает опечатки, диакритику, сокращения и чужую раскладку клавиатуры
 Поле переименования или адресная строка остаются открытыми, пока вы выбираете копию
 Изображения, длинные тексты и код открываются целиком: с масштабом, Markdown и подсветкой
+Скопированный текст — шрифтом по вашему выбору
 Снимки экрана помнят свой файл: вставьте его как файл или откройте его папку
 Пропускает то, что менеджеры паролей помечают как личное; «Забыть навсегда» больше не даст сохранить текст
 bclip — командная строка для скриптов и ИИ-помощников (по умолчанию выключена)
@@ -431,9 +458,11 @@ bclip — командная строка для скриптов и ИИ-пом
 
 ```text
 Win+V открывает весь журнал буфера обмена прямо там, где вы печатаете.
-Поиск по мере ввода: с учётом регистра, слово целиком, регулярные выражения.
+Нечёткий поиск находит копию, как её ни напиши: опечатки, диакритика, сокращения, даже другая раскладка клавиатуры.
 Закрепляйте нужное и раскладывайте по группам.
+Дайте любой копии свой заголовок: в начале или в конце первой строки или отдельной строкой.
 Длинные копии открываются целиком: Markdown с оформлением, код с подсветкой, XML и JSON отформатированы.
+Измените копию перед вставкой и сохраните её в ту же карточку или как новую.
 Снимки экрана помнят свой файл: скопируйте путь, откройте его или посмотрите в полном размере.
 Вкладки для того, что вы делали в других приложениях: запросы Claude Code и Codex, команды Win+R и PowerShell, снимки экрана.
 Вы решаете, что хранить: игнорируемые приложения, ограничения, «Забыть навсегда».
@@ -460,10 +489,12 @@ El historial del portapapeles de Windows guarda 25 elementos y se vacía en cada
 Encuentra cualquier copia
 • Pulsa Win+V o el atajo que elijas: el panel se abre junto al cursor de texto, con tu copia más reciente seleccionada.
 • Escribe para buscar. Mayúsculas y minúsculas, palabras completas y expresiones regulares están a un clic.
+• La búsqueda aproximada encuentra una palabra la escribas como la escribas: con errores, sin acentos, abreviada o incluso con la distribución de teclado equivocada.
 • Pulsa Enter para pegar en la aplicación en la que estabas. Si estabas cambiando un nombre o escribiendo en una barra de direcciones, no se cierra.
 
 Ten a mano lo que reutilizas
 • Ancla elementos y ordénalos en grupos.
+• Ponle a una copia un título propio y edítala antes de pegarla: guárdala en su lugar o como una tarjeta nueva.
 • Ancla el panel abierto para pegar un elemento tras otro.
 • Las imágenes se abren en un visor con zoom, y las capturas conservan su archivo. Los textos largos se abren completos, con Markdown con formato y código en colores.
 
@@ -483,6 +514,7 @@ Privado por diseño
 • Microsoft Store indica «Usa todos los recursos del sistema»: un gestor de portapapeles tiene que ver cada copia y responder a Win+V, algo que solo puede hacer una aplicación de escritorio completa.
 
 Además
+• El texto copiado, en la fuente que elijas.
 • bclip, una línea de comandos para scripts y asistentes de IA. Desactivada hasta que la actives.
 • En inglés, chino simplificado, ruso, español y hebreo.
 • Gratis y de código abierto (licencia MIT).
@@ -497,9 +529,12 @@ Funciona con ShareX, Everything, Notepad++, PowerShell, Claude Code y Codex
 Guarda las capturas de Recortes y Win+PrtScn, y los comandos del Símbolo del sistema y Win+R
 Cifrado en tu PC; la aplicación no hace ninguna solicitud de red
 Ancla elementos, ordénalos en grupos o deja el panel abierto para pegar uno tras otro
+Ponle un título propio a cualquier copia y edítala antes de pegarla
 Búsqueda con mayúsculas y minúsculas, palabras completas y expresiones regulares
+Búsqueda aproximada: perdona errores, acentos, abreviaturas y la distribución de teclado equivocada
 Tu cambio de nombre o tu barra de direcciones siguen abiertos mientras eliges una copia
 Imágenes, textos largos y código se abren completos, con zoom, Markdown y colores
+El texto copiado, en la fuente que elijas
 Las capturas conservan su archivo: pégalo como archivo o abre su carpeta
 Omite lo que los gestores de contraseñas marcan como privado; Olvidar para siempre impide que un texto vuelva a guardarse
 bclip, una línea de comandos para scripts y asistentes de IA (desactivada de forma predeterminada)
@@ -512,9 +547,11 @@ En inglés, chino simplificado, ruso, español y hebreo
 
 ```text
 Win+V abre todo tu historial del portapapeles, justo donde escribes.
-Búsqueda mientras escribes: mayúsculas y minúsculas, palabras completas, expresiones regulares.
+La búsqueda aproximada encuentra una copia la escribas como la escribas: errores, acentos, abreviaturas, incluso otra distribución de teclado.
 Ancla lo que vuelves a necesitar y ordénalo en grupos.
+Ponle un título propio a cualquier copia: al principio o al final de su primera fila, o en una línea aparte.
 Las copias largas se abren completas: Markdown con formato, código en colores, XML y JSON ordenados.
+Edita una copia antes de pegarla y guárdala en su lugar o como una tarjeta nueva.
 Las capturas conservan su archivo: copia su ruta, ábrelo o míralo a tamaño completo.
 Pestañas para lo que haces en otras apps: prompts de Claude Code y Codex, comandos de Win+R y PowerShell, capturas.
 Tú decides qué se guarda: aplicaciones ignoradas, límites, Olvidar para siempre.
@@ -541,10 +578,12 @@ BetterClipboard הוא מנהל לוח שמשתלט על Win+V ולא שוכח �
 מוצאים כל העתקה
 • לוחצים על Win+V או על כל קיצור מקשים שתבחרו: החלונית נפתחת ליד סמן הטקסט, כשההעתקה האחרונה כבר מסומנת.
 • מקלידים כדי לחפש. התאמת רישיות, מילה שלמה וביטויים רגולריים במרחק לחיצה.
+• חיפוש מקורב מוצא מילה איך שלא תכתבו אותה: עם שגיאות הקלדה, בלי ניקוד, מקוצרת, ואפילו בפריסת מקלדת שגויה.
 • לוחצים Enter כדי להדביק באפליקציה שבה הייתם. שינוי שם או שורת כתובת שבהם הקלדתם נשארים פתוחים.
 
 שומרים את מה שחוזרים אליו
 • מצמידים פריטים וממיינים אותם לקבוצות.
+• נותנים להעתקה כותרת משלכם, ועורכים אותה לפני ההדבקה: שומרים במקום או ככרטיס חדש.
 • מצמידים את החלונית כדי שתישאר פתוחה, ומדביקים פריט אחרי פריט.
 • תמונות נפתחות במציג עם זום, וצילומי מסך זוכרים את הקובץ שלהם. טקסטים ארוכים נפתחים במלואם, עם Markdown מעוצב וקוד צבעוני.
 
@@ -564,6 +603,7 @@ BetterClipboard הוא מנהל לוח שמשתלט על Win+V ולא שוכח �
 • החנות מציגה ״משתמש בכל משאבי המערכת״: מנהל לוח חייב לראות כל העתקה ולענות ל-Win+V, ורק אפליקציית שולחן עבודה מלאה יכולה לעשות זאת.
 
 ועוד
+• הטקסט המועתק בגופן שתבחרו.
 • bclip, שורת פקודה לסקריפטים ולעוזרי בינה מלאכותית. כבויה עד שתפעילו אותה.
 • באנגלית, סינית מפושטת, רוסית, ספרדית ועברית.
 • חינמי ובקוד פתוח (רישיון MIT).
@@ -578,9 +618,12 @@ BetterClipboard הוא מנהל לוח שמשתלט על Win+V ולא שוכח �
 שומר צילומי מסך של כלי החיתוך ו-Win+PrtScn, ופקודות של שורת הפקודה ו-Win+R
 מוצפן במחשב שלכם; האפליקציה לא שולחת שום בקשת רשת
 הצמדת פריטים, מיון לקבוצות, או חלונית שנשארת פתוחה להדבקה של פריט אחרי פריט
+כותרת משלכם לכל העתקה, ועריכה לפני ההדבקה
 חיפוש עם התאמת רישיות, מילה שלמה וביטויים רגולריים
+חיפוש מקורב שסולח על שגיאות הקלדה, ניקוד, קיצורים ופריסת מקלדת שגויה
 שינוי השם או שורת הכתובת נשארים פתוחים בזמן שבוחרים העתקה
 תמונות, טקסטים ארוכים וקוד נפתחים במלואם, עם זום, Markdown וצבעים
+הטקסט המועתק בגופן שתבחרו
 צילומי מסך זוכרים את הקובץ שלהם: מדביקים אותו כקובץ או פותחים את התיקייה שלו
 מדלג על מה שמנהלי סיסמאות מסמנים כפרטי; ״שכח לצמיתות״ מונע מטקסט להישמר שוב
 bclip: שורת פקודה לסקריפטים ולעוזרי בינה מלאכותית (כבויה כברירת מחדל)
@@ -593,9 +636,11 @@ bclip: שורת פקודה לסקריפטים ולעוזרי בינה מלאכו
 
 ```text
 Win+V פותח את כל היסטוריית הלוח, בדיוק במקום שבו מקלידים.
-חיפוש תוך כדי הקלדה: התאמת רישיות, מילה שלמה, ביטויים רגולריים.
+חיפוש מקורב מוצא העתקה איך שלא תכתבו: שגיאות הקלדה, ניקוד, קיצורים, ואפילו פריסת מקלדת אחרת.
 מצמידים את מה שצריך שוב וממיינים לקבוצות.
+נותנים לכל העתקה כותרת משלכם: בתחילת השורה הראשונה או בסופה, או בשורה נפרדת.
 העתקות ארוכות נפתחות במלואן: Markdown מעוצב, קוד צבעוני, XML ו-JSON מסודרים.
+עורכים העתקה לפני ההדבקה ושומרים אותה במקום או ככרטיס חדש.
 צילומי מסך זוכרים את הקובץ שלהם: מעתיקים את הנתיב, פותחים אותו או צופים בו בגודל מלא.
 כרטיסיות למה שעשיתם באפליקציות אחרות: הנחיות ל-Claude Code ול-Codex, פקודות Win+R ו-PowerShell, צילומי מסך.
 אתם מחליטים מה נשמר: אפליקציות מוחרגות, מגבלות, ״שכח לצמיתות״.
@@ -622,13 +667,13 @@ description, description, features, search terms and captions against the Store'
 
 1. On the app's overview page in Partner Center, *Export listings* saves a `.csv` with one column per listing
    language and one row per field. That file is the template: its first three columns must stay as they are.
-2. `python tools/release/make-store-listing-csv.py --template <exported.csv> --output <import.csv> --screenshots 8`
+2. `python tools/release/make-store-listing-csv.py --template <exported.csv> --output <import.csv> --screenshots 10`
    fills it from this kit: descriptions, short descriptions, features, search terms, the copyright line, and each
    screenshot's caption. Everything else in the file stays as exported (pictures that are already uploaded appear
    there as web addresses and are kept).
 3. *Import listings* › *Upload .csv* takes the result. Partner Center saves nothing unless the whole file is valid.
 4. **Export again and check:** `python tools/release/make-store-listing-csv.py --check --template <new export.csv>
-   --screenshots 8` compares what Partner Center now holds with this kit: every text, every caption under its
+   --screenshots 10` compares what Partner Center now holds with this kit: every text, every caption under its
    picture, and every language's screenshots in the order of §2. It names what differs.
 5. **Put the screenshots in order** in the languages the check names (below), then repeat step 4 until it says
    that the export is what the kit says.

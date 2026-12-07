@@ -9,9 +9,15 @@ corners at its own radius scaled the same way, like the README's other photos.
 
 The gallery as committed was cut on 2026-11-15 from the listing's whole-screen screenshots of 2026-11-13 (0.2.11),
 which are headline frames since 2026-12-02. Running this script draws the gallery again from the captures of
-2026-12-02 (0.2.13), so its pictures change: do it when the README is to show them (the owner's call). The file names
-must stay unique among every picture the README shows: the docs site copies them all into one folder
-(docs/website-src/scripts/generate_pages.py refuses two pictures of the same name).
+2026-12-07 (0.2.14; the image viewer's from 0.2.13), so its pictures change: do it when the README is to show them
+(the owner's call). The file names must stay unique among every picture the README shows: the docs site copies them
+all into one folder (docs/website-src/scripts/generate_pages.py refuses two pictures of the same name).
+
+Footgun: since 2026-12-07 the listing has no regular-expression search frame (the owner chose fuzzy search in its
+place), so 'regex-search' is drawn from the fuzzy search capture. Its search box shows the same match case, whole word
+and regular-expression toggles, plus FUZZ, but its search is a fuzzy one: when the gallery is drawn again, the README's
+caption of that picture (in every translation) must say fuzzy search, or the picture must come from a capture of a
+regular-expression search made for it.
 """
 
 from __future__ import annotations
@@ -34,11 +40,11 @@ _spec.loader.exec_module(store_frames)
 # name: (capture, width to scale to). The panel's captures go to 75 % (the panel at 150 %, as the gallery showed it
 # until now): 838 -> 626, and 926 -> 692 with the groups column; the viewers to 1,200 pixels wide.
 PICTURES = {
-    'regex-search': ('2-search', 626),
-    'group-view':   ('3-groups', 692),
-    'claude-tab':   ('6-prompts', 626),
-    'text-viewer':  ('4-text', 1200),
-    'image-viewer': ('5-picture', 1200),
+    'regex-search': ('02-fuzzy', 626),
+    'group-view':   ('03-groups', 692),
+    'claude-tab':   ('08-prompts', 626),
+    'text-viewer':  ('05-text', 1200),
+    'image-viewer': ('07-picture', 1200),
 }
 
 
