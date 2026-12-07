@@ -10,8 +10,8 @@ On 2026-12-02 the owner reviewed the whole Store page and approved a rewrite: th
 description, the features, the search terms, the copyright line and *Developed by* below (§3), and on the Properties
 page the website and the keyboard (§1). On 2026-12-07 the owner chose ten headline frames drawn from 0.2.14 (§2) and
 the 0.2.14 features in every language's texts, and all of it went into Partner Center the same day: the pictures, one
-import of the texts and captions (§4), the Properties page, and **Submission 5, sent for certification** (it
-publishes itself once certified). Until then the Store page shows the listing of 2026-11-15.
+import of the texts and captions (§4), the Properties page, and **Submission 5, live in the Store since 08:39 UTC**
+that day; read back, the live page matched this kit in all five languages (§4, "Checking the live page").
 This file is the source: change a text here, check it, and import it (§4). The notes for certification (§1) need no
 import: every release sends them, and the product's own notes page is kept the same text by hand.
 
@@ -149,7 +149,7 @@ Uninstall: Windows removes the package and its folders. The history folder stays
   owner chose these ten ("set A"), drawn from 0.2.14: fuzzy search took the regular-expression search's place, and
   card titles and the editor were added. The Store takes PNG of 1366 × 768 or larger, at most 50 MB each, up to ten;
   at least one per language, four or more recommended. All five listings show the same ten uploads. **Uploaded on
-  2026-12-07** in Submission 5 (§4, "Replacing the pictures"); the Store shows them once it is published.
+  2026-12-07** in Submission 5 (§4, "Replacing the pictures"), live since 08:39 UTC that day.
 - **Headline frames**: the headline and the line of each picture are in the block below, in the pictures' order,
   each after the picture's file name. The headlines stay English in every listing. `tools/readme/store-frames.py
   draw` reads the block and draws the pictures from it.
@@ -713,6 +713,19 @@ exchanges put it right).
 every language's own cell instead of the `default` column, and gives every other language's pictures addresses of
 their own listing (the same uploads). The import file and the next export therefore differ in those cells (52 on
 2026-12-07); `--check` reads both forms as the kit's.
+
+**Checking the live page** (2026-12-07): once a submission is published, Microsoft's public product data shows what
+the Store page draws, without signing in. The storefront's answer, one language per locale,
+`https://storeedgefd.dsx.mp.microsoft.com/v9.0/products/9PHL574X9BF9?market=US&locale=<en-US|zh-CN|ru-RU|es-ES|he-IL>&deviceFamily=Windows.Desktop`,
+holds the short description, the description, the features, the copyright line (`PublisherCopyrightInformation`),
+*Developed by*, the website, the minimum hardware and the screenshots in the page's order. The display catalog,
+`https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9PHL574X9BF9&market=US&languages=<one locale>`, says
+when the submission went live (`LastModifiedDate`) and gives each screenshot's caption, size and place. Take a
+screenshot's place from its `ImagePositionInfo` ("Desktop/N"), not from the array: on 2026-12-07 the array listed the
+Russian 9th and 10th the other way round. Compare each text with §3, and the downloaded pictures with the frames of §2
+(small grayscale copies, correlated after taking out the frames' common mean: the frames share the icon's gradient,
+so their average colours cannot tell them apart). On 2026-12-07, 20 minutes after the submit, all of it matched in
+every language.
 
 **Right-to-left listings** (Hebrew): the scripts add a left-to-right mark (U+200E) after the signs that end a Latin
 word, as the app does for its own Hebrew texts. Without it a right-to-left Store page shows "Notepad++" as

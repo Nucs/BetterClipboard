@@ -636,8 +636,10 @@ owner's Chrome in a tab of its own: **Submission 5** (id `1152921505702621686`, 
 submission; its packages, 1.2.14.0, unchanged), the eight old screenshots deleted and the ten frames uploaded in the
 English listing, one import of the texts, captions and pictures for every language, the English screenshots put back
 in order (nine exchanges), `--check` against the next export, the Properties page (the website, the keyboard), and
-*Submit for certification* at about 08:19 UTC. The overview then read "Product update: In certification"; it
-publishes itself once certified. The kit is again what is entered, word for word.
+*Submit for certification* at about 08:19 UTC. The overview then read "Product update: In certification". It was
+certified and live at 08:39 UTC, and the live page, read back from Microsoft's public product data, matched the kit in
+all five languages, pictures included ([`store-listing.md`](store-listing.md) §4, "Checking the live page"). The kit
+is again what is entered, word for word.
 
 **The notes for certification are a product page** (read 2026-11-20). *Supplemental info › Additional Testing
 Information* sits in the product's left navigation next to *Product management*, at
@@ -713,9 +715,10 @@ Left:
 8. ~~The notes for certification of 0.2.12~~: done 2026-11-20. The product's notes page held 1.2.11's text (the
    history leaves with the app) and holds the kit's now (above); the pipeline also sends the kit's text in each
    submission's own field (§7). A later change of the kit's notes goes onto that page by hand before the next tag.
-9. ~~The rewrite of 2026-12-02 and the headline frames~~: entered and submitted on 2026-12-07 (above). **No release
-   tag, and no *Microsoft Store › submit* run, until Submission 5 is published:** the Store step deletes a pending
-   submission before it makes its own (§7; `-KeepPending` makes it fail instead).
+9. ~~The rewrite of 2026-12-02 and the headline frames~~: entered and submitted on 2026-12-07, live at 08:39 UTC the
+   same day (above). A later listing change made by hand waits the same way: no release tag, and no *Microsoft Store ›
+   submit* run, until its submission is published, because the Store step deletes a pending submission before it
+   makes its own (§7; `-KeepPending` makes it fail instead).
 
 **The name.** "Better Clipboard", in two words, is the title of other products: a Store app (PAST-E Clipboard,
 `9NR75C5JPVVX`) and a Mac app (betterclipboard.com). Partner Center reserved "BetterClipboard" without objection;
