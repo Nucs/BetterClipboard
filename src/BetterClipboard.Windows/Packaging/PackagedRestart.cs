@@ -8,9 +8,16 @@ namespace BetterClipboard.Windows.Packaging;
 /// clipboard history until they sign in again or open the app by hand, and nothing would tell them.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Microsoft's packaging guidance: an app that the Store updates while it runs is closed, and is restarted afterwards
-/// only when it registered for a restart (<c>RegisterApplicationRestart</c>). Windows restarts only a process that ran
-/// for at least 60 seconds, so an app that fails right after starting cannot loop.
+/// only when it registered for a restart (<c>RegisterApplicationRestart</c>). The documentation adds that Windows restarts
+/// only a process that ran for at least 60 seconds, so an app that fails right after starting cannot loop.
+/// </para>
+/// <para>
+/// That minimum did not hold for an update in a Windows 11 test desktop (2026-12-07): a process that had run for about
+/// 23 seconds was started again 0.7 s after the update closed it. Registering early is therefore worth it, also for the
+/// Microsoft Store edition's setup, which can show for only a few seconds before an update arrives.
+/// </para>
 /// </remarks>
 public static class PackagedRestart
 {

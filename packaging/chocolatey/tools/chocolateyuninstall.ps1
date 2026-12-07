@@ -5,8 +5,9 @@
 .DESCRIPTION
     Runs on "choco uninstall", after the installed version's chocolateyBeforeModify.ps1 closed the app. Chocolatey
     itself deletes the shims and the files it recorded at install; this script removes the rest:
-      - the state file before-modify just wrote: Chocolatey deletes only the files it recorded right after the
-        install, and this one would keep the package folder alive (docs/chocolatey.md section 3.3);
+      - the state file and the relaunch file before-modify just wrote: Chocolatey deletes only the files it recorded
+        right after the install, and these would keep the package folder alive (docs/chocolatey.md section 3.3);
+        nothing is started again for the users the relaunch file names, since the app is going;
       - the Start menu shortcut, from every user's and from this user's Start menu, if it points into this package
         (install.ps1's shortcut points elsewhere and stays);
       - this user's "Start with Windows" entry, if it points into this package: removed, or, while install.ps1's copy
@@ -32,6 +33,7 @@ $appDir = Join-Path $toolsDir $BetterClipboardAppFolderName
 $pp = Get-PackageParameters
 
 Remove-Item -LiteralPath (Join-Path $toolsDir $BetterClipboardStateFileName) -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $toolsDir $BetterClipboardRelaunchFileName) -Force -ErrorAction SilentlyContinue
 
 foreach ($programs in @([Environment]::GetFolderPath('CommonPrograms'), [Environment]::GetFolderPath('Programs'))) {
     # An account without a profile folder gets '' here, which Join-Path refuses.

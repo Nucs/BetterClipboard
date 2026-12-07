@@ -241,6 +241,8 @@ public sealed partial class AppController
     {
         try
         {
+            // First of all: a Store update can arrive while any page of the setup shows, the language picker included.
+            RegisterRestartDuringSetup();
             ApplySetupLook();
             var model = new StoreSetupViewModel();
             setupWindow = new StoreSetupWindow(this, model);
@@ -1248,6 +1250,35 @@ public sealed partial class AppController
         if (result != 0)
         {
             AppLog.Info($"The restart after a Store update could not be registered (0x{result:X8}); the app then comes back at the next sign-in.");
+        }
+    }
+
+    /// <summary>
+    /// Asks Windows to start this edition again with a plain start when it closes it to install a Store update while the
+    /// setup's window shows (CLAUDE.md §2.47, §2.82): the restarted process is a start by hand, so the setup shows again
+    /// where the user was - its pages for other copies, the language picker, the welcome. Once the setup is done and the
+    /// app runs, <see cref="StartUpdates"/> replaces this registration with the tray's (<c>--background</c>).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Until 2026-12-07 nothing was registered before the setup ended, so an update that arrived while the welcome or the
+    /// language picker showed closed the app for good: measured in a test desktop, the process ended about 2 s into the
+    /// update and nothing started again until the user opened the app by hand.
+    /// </para>
+    /// <para>
+    /// A plain start and not <c>--background</c>: a start into the tray ends at once while the welcome was not accepted
+    /// (<c>Program.ContinueStoreEditionInBackground</c>), which would end the user's setup as surely as no restart at all.
+    /// Nothing starts twice: a setup the user leaves (Not now, its window closed) ends normally, and Windows restarts only
+    /// a process it closed itself; a move cut short by the update is rolled back at that start, as at any other
+    /// (<see cref="EditionDataMigrator"/>).
+    /// </para>
+    /// </remarks>
+    private static void RegisterRestartDuringSetup()
+    {
+        int result = PackagedRestart.RegisterAfterUpdate(arguments: null);
+        if (result != 0)
+        {
+            AppLog.Info($"The restart after a Store update during the setup could not be registered (0x{result:X8}); an update then ends the setup until the app is opened again.");
         }
     }
 }

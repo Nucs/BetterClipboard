@@ -32,7 +32,8 @@ Once the package is published, the `--source` part goes away.
 - **"Start with Windows"** for the user at the PC who installs it. Installed as SYSTEM or with another account's
   credentials (or with `/AllUsersStartup`), it is for every user of the PC instead, and each user can turn it off for
   themselves.
-- **It starts BetterClipboard** without administrator rights, for the user at the PC.
+- **It starts BetterClipboard** without administrator rights, for the user at the PC. Run as SYSTEM or under another
+  account, it starts it for no one at a first install: each user's next sign-in, or the Start menu, does.
 - **Win+V is answered by BetterClipboard's keyboard hook** while it runs: the package does not release Win+V from
   Explorer (that would restart Explorer during every unattended install). *Settings › Shortcut › Release from
   Explorer* does it on request ([Taking over Win+V](taking-over-winv.md)).
@@ -48,15 +49,18 @@ choco install betterclipboard --source C:\Packages --params "'/NoStartup /NoShor
 | `/NoStartup` | No "Start with Windows" entry. |
 | `/AllUsersStartup` | Start BetterClipboard at every user's sign-in (needs administrator rights). |
 | `/NoShortcut` | No Start menu shortcut. |
-| `/NoLaunch` | Do not start BetterClipboard after installing. |
+| `/NoLaunch` | Do not start BetterClipboard after installing or upgrading, for anyone. |
 | `/KeepWinVReleased` | For `choco uninstall`: leave the shortcuts released from Explorer as they are. |
 
 ## Updates
 
 A Chocolatey copy is updated by Chocolatey: `choco upgrade betterclipboard` (with `--source` until the package is
-published) closes BetterClipboard, replaces it, and starts it again when it was running. The app never asks GitHub for
-updates by itself; *Settings › Updates › Check now* still says whether a newer release exists, and its update dialog
-copies the upgrade command.
+published) closes BetterClipboard, replaces it, and starts it again when it was running: for every user it was running
+for, each in their own session and with their normal rights, also when the upgrade runs as SYSTEM (Intune, an RMM agent)
+or under another account. Other users get theirs back from an upgrade of a package of 0.2.15 or newer: the package being
+replaced notes who ran BetterClipboard, and older ones did not. The app never asks GitHub for updates by itself;
+*Settings › Updates › Check now* still says whether a newer release exists, and its update dialog copies the upgrade
+command.
 
 ## Uninstall
 

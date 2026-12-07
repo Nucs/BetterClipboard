@@ -55,6 +55,11 @@ The `HKLM` values are written in the registry's 64-bit view. Win+V is released f
 who runs the installer on their own desktop (in their own `DisabledHotkeys`, as above). Every other user's copy answers
 Win+V with its keyboard hook, and each user can release it in *Settings › Shortcut*.
 
+For a moment while it starts BetterClipboard again for another user whose copy it closed (in their own session, with
+their normal rights), the installer keeps a scheduled task named `BetterClipboard start <id>`, which runs as that user,
+and a folder `%ProgramData%\BetterClipboard-start-<id>` with the one shortcut the task opens, which only administrators
+may change. Both are removed once BetterClipboard runs for that user, or after 20 seconds.
+
 ## The portable zip
 
 Nothing, until you change it in Settings: *Start with Windows* writes the same `Run` value as the installer (naming
@@ -68,6 +73,10 @@ this copy), and *Release from Explorer* writes `DisabledHotkeys`.
 | `%ChocolateyInstall%\bin\` | Chocolatey's shims for `bclip` and `BetterClipboard`. |
 | The Start menu | The shortcut: every user's when Chocolatey runs as administrator. |
 | The `Run` key | "Start with Windows": the installing user's `Run` value, or the PC's (`HKLM`) when SYSTEM or another account installs it, or with `/AllUsersStartup`. |
+| `%ChocolateyInstall%\lib\betterclipboard\tools\upgrade-state.txt`, `upgrade-relaunch.txt` | Only during an upgrade: whether BetterClipboard ran, and for which users, so the new version starts it again for them. The upgrade removes both. |
+
+An upgrade starts BetterClipboard again for other users the way the PowerShell installer does: through a moment's
+`BetterClipboard start <id>` task and `%ProgramData%\BetterClipboard-start-<id>` folder, removed again at once.
 
 ## The Microsoft Store edition
 

@@ -5,7 +5,7 @@
     must pick the install for every user by itself.
 
 .DESCRIPTION
-    The installer under test is the install.ps1 inside the zip, as it ships. Three passes:
+    The installer under test is the install.ps1 inside the zip, as it ships. Four passes:
 
       1. As this account, which owns the desktop: install.ps1 -AllUsers -Package <zip> -NoLaunch -AddToPath.
          Checked: exit code 0; the app in Program Files\BetterClipboard with the package's version; the folder's rights
@@ -20,8 +20,16 @@
          who uses the PC; nothing installed.
       3. As SYSTEM, without -AllUsers: the install for every user all the same (the folder, the entry for every user,
          the PC's Installed-apps entry, the shortcut for every user), nothing of SYSTEM's own (no Run value in its
-         registry), this user's DisabledHotkeys untouched and Explorer not restarted (its process id unchanged). Then
-         install.ps1 -Uninstall as SYSTEM: everything gone again.
+         registry), this user's DisabledHotkeys untouched and Explorer not restarted (its process id unchanged).
+      4. As SYSTEM again, without -NoLaunch, while this account runs the copy (how Intune or an RMM agent updates it
+         under someone at work): exit code 0; that copy closed; BetterClipboard from the install folder running again
+         as this account, in the same Windows session, in the notification area (--background); no scheduled task and
+         no folder of the restart left behind; the log naming whom it started again. Only where this account has a
+         desktop in this script's session (Explorer of this account there, not session 0), no BetterClipboard runs as
+         this account there yet, and the copy keeps running: a CI runner's service session may not run the app, and
+         Windows' task scheduler starts nothing for an account without an interactive session. Elsewhere the pass says
+         that it was skipped and why, and checks nothing.
+         Then install.ps1 -Uninstall as SYSTEM: everything gone again.
 
     It changes the machine - Program Files, the PC's Run key, Installed-apps entries and PATH, every user's Start menu,
     this user's Explorer settings (put back), a scheduled task (removed), Explorer restarts - so it refuses to run
@@ -265,6 +273,53 @@ function Invoke-InstallerAsSystem([string] $Name, [string] $Arguments) {
     }
 }
 
+function Get-AppCopies {
+    <#
+    .SYNOPSIS
+        Every running BetterClipboard.exe with what the relaunch pass compares: process id, Windows session, owner's
+        SID, program and command line.
+    .DESCRIPTION
+        Read through WMI, which gives an administrator every process's program and owner whoever runs it.
+    .OUTPUTS
+        PSCustomObject[] with Id (System.Int32), Session (System.Int32), Sid, Path and CommandLine (System.String; Sid
+        is '' when Windows would not say).
+    #>
+    foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name='BetterClipboard.exe'" -ErrorAction SilentlyContinue)) {
+        $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+        [pscustomobject]@{
+            Id          = [int] $process.ProcessId
+            Session     = [int] $process.SessionId
+            Sid         = if ($owner -and $owner.ReturnValue -eq 0) { [string] $owner.Sid } else { '' }
+            Path        = [string] $process.ExecutablePath
+            CommandLine = [string] $process.CommandLine
+        }
+    }
+}
+
+function Test-OwnDesktop([int] $Session) {
+    <#
+    .SYNOPSIS
+        Whether this account has a desktop in a Windows session: Explorer of this account runs there, and it is not
+        session 0 (services).
+    .DESCRIPTION
+        The relaunch pass needs one: install.ps1 starts a closed copy again through a scheduled task of the copy's user
+        with an interactive logon, which Windows runs only in a session where that user is signed in, and through
+        Explorer, which opens the program's shortcut there.
+    .PARAMETER Session
+        The Windows session to ask about.
+    .OUTPUTS
+        System.Boolean.
+    #>
+    if ($Session -le 0) { return $false }
+    $mine = $identity.User.Value
+    foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe' AND SessionId=$Session" -ErrorAction SilentlyContinue)) {
+        $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+        if ($owner -and $owner.ReturnValue -eq 0 -and $owner.Sid -eq $mine) { return $true }
+    }
+
+    return $false
+}
+
 function Test-FolderRights {
     <#
     .SYNOPSIS
@@ -382,6 +437,58 @@ try {
     Add-Check 'system install' 'Explorer not restarted' (($explorerBefore -join ',') -eq ($explorerAfter -join ',')) "$($explorerBefore -join ',') -> $($explorerAfter -join ',')"
     $log = Join-Path $work 'system-install.log'
     Add-Check 'system install' 'the log says why it is for every user' ((Test-Path -LiteralPath $log) -and (((Get-Content -LiteralPath $log -Raw) -replace '\s+', ' ') -match 'runs as SYSTEM'))
+
+    # 4. As SYSTEM again while this account runs the copy: the copy is closed for the change and started again for this
+    #    account, as it ran, once the new files are in place (found 2026-12-07: until then it stayed closed until the
+    #    user signed in again). The copy runs elevated here, as this script does; the restart runs it as the account
+    #    with its ordinary rights, which the checks below do not tell apart.
+    $mine = $identity.User.Value
+    $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    $running = $null
+    # Asked before anything starts: a copy started where it cannot run may crash, and a crashed copy's error-reporting
+    # clone can keep the program's files mapped, so the uninstall below could not remove the folder (CLAUDE.md,
+    # section 4).
+    $why = if (-not (Test-OwnDesktop $session)) {
+        "this account has no desktop in session $session"
+    }
+    elseif (@(Get-AppCopies | Where-Object { $_.Sid -eq $mine -and $_.Session -eq $session }).Count -gt 0) {
+        # A second start would find the instance lock taken and end at once.
+        "BetterClipboard already runs as this account in session $session"
+    }
+    else { '' }
+    if (-not $why) {
+        $running = Start-Process -FilePath $exe -ArgumentList '--background' -PassThru
+        $null = $running.Handle
+        # A WinUI app that cannot run here ends within a few seconds: give it that long before judging.
+        Start-Sleep -Seconds 8
+        if ($running.HasExited) { $why = "BetterClipboard did not keep running in session $session (exit code $($running.ExitCode))" }
+    }
+
+    if (-not $why) {
+        $code = Invoke-InstallerAsSystem 'system-relaunch' "-Package `"$zip`""
+        Add-Check 'system relaunch' 'exit code 0' ($code -eq 0) "$code"
+        Add-Check 'system relaunch' 'this account''s copy closed for the change' $running.HasExited "process $($running.Id)"
+        # The restart's scheduled task has ended when the installer has; the app itself may take a moment to show up.
+        $deadline = (Get-Date).AddSeconds(20)
+        do {
+            $back = @(Get-AppCopies | Where-Object { $_.Id -ne $running.Id -and $_.Sid -eq $mine -and $_.Session -eq $session -and $_.Path -eq $exe })
+            if ($back.Count -gt 0) { break }
+            Start-Sleep -Milliseconds 500
+        } while ((Get-Date) -lt $deadline)
+        $command = if ($back.Count -gt 0) { $back[0].CommandLine } else { 'none' }
+        Add-Check 'system relaunch' 'started again as this account, in its session, in the notification area' ($back.Count -eq 1 -and $command -match '--background') "session $session, $command"
+        $tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'BetterClipboard start *' })
+        $folders = @(Get-ChildItem -LiteralPath $env:ProgramData -Directory -Filter 'BetterClipboard-start-*' -ErrorAction SilentlyContinue)
+        Add-Check 'system relaunch' 'no task or folder of the restart left behind' ($tasks.Count -eq 0 -and $folders.Count -eq 0) "tasks $($tasks.Count), folders $($folders.Count)"
+        $log = Join-Path $work 'system-relaunch.log'
+        Add-Check 'system relaunch' 'the log names whom it started again' ((Test-Path -LiteralPath $log) -and (((Get-Content -LiteralPath $log -Raw) -replace '\s+', ' ') -match 'Starting BetterClipboard again for'))
+        # The uninstall below starts from no running copy, as before this pass existed.
+        $back | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+    }
+    else {
+        Write-Host "skip system relaunch: $why, so the restart for a user cannot be seen here; it is checked where it can run."
+        if ($running -and -not $running.HasExited) { Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue }
+    }
 
     $code = Invoke-InstallerAsSystem 'system-uninstall' "-Uninstall -InstallDir `"$installDir`""
     Add-Check 'system uninstall' 'exit code 0' ($code -eq 0) "$code"

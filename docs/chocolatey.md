@@ -203,7 +203,8 @@ supports has it (the install script refuses anything older than Windows 10 2004)
 **Files written after install:**
 - A file that before-modify writes into the package folder is not in the snapshot, so step 4 keeps it and the new
   install script finds it (probe: "marker found (from 9.9.1)"). The package hands over "the app was running"
-  this way: `tools\upgrade-state.txt`.
+  this way: `tools\upgrade-state.txt`; and since 2026-12-07 the users whose copy it closed elsewhere:
+  `tools\upgrade-relaunch.txt` (section 4.2).
 - Uninstall also runs before-modify first, and then deletes only the snapshot's files. Such a file stays, and
   with it `lib\<id>`, while Chocolatey reports "successfully uninstalled". A later fresh install would then find
   the old file. The uninstall script deletes it; verified with the real package, whose folder was gone after
@@ -231,7 +232,9 @@ What `--exit` cannot reach, and only a forced stop as administrator can:
 - another user in the same session (over-the-shoulder elevation), whom the event's DACL refuses;
 - other sessions.
 
-A copy the script cannot close is reported, never fatal.
+A copy the script cannot close is reported, never fatal. Every user whose copy it closed that way is written to
+`upgrade-relaunch.txt`, and the new install script starts BetterClipboard again for them (since 2026-12-07, section 4.2:
+until then an upgrade run as SYSTEM left them without it until they signed in again).
 
 **Exit codes** [source, `chocolateyScriptRunner.ps1`]: Chocolatey fails a script when PowerShell's `$?` is false
 after it, i.e. when its last statement failed, or when `$env:ChocolateyExitCode` is set. `$LASTEXITCODE` is only
@@ -315,9 +318,9 @@ We are the vendor and the license is MIT, so the package embeds. The only obstac
 |---|---|
 | [`packaging/chocolatey/betterclipboard.nuspec`](../packaging/chocolatey/betterclipboard.nuspec) | Metadata template: `{{PACKAGE_VERSION}}` and `{{RELEASE_TAG}}`, comments for this repository's readers (stripped when packed). Owners and authors: Eli Belash. |
 | [`tools/chocolateyinstall.ps1`](../packaging/chocolatey/tools/chocolateyinstall.ps1) | Install and upgrade (section 4.2). |
-| [`tools/chocolateybeforemodify.ps1`](../packaging/chocolatey/tools/chocolateybeforemodify.ps1) | Closes the app; writes `upgrade-state.txt` (`running` / `stopped`). |
+| [`tools/chocolateybeforemodify.ps1`](../packaging/chocolatey/tools/chocolateybeforemodify.ps1) | Closes the app; writes `upgrade-state.txt` (`running` / `stopped`) and `upgrade-relaunch.txt` (the other users whose copy it closed). |
 | [`tools/chocolateyuninstall.ps1`](../packaging/chocolatey/tools/chocolateyuninstall.ps1) | Uninstall (section 4.2). |
-| [`tools/helpers.ps1`](../packaging/chocolatey/tools/helpers.ps1) | Shared names and functions: desktop user, other copies, shortcut and Run targets, starting the app unelevated, restarting Explorer. |
+| [`tools/helpers.ps1`](../packaging/chocolatey/tools/helpers.ps1) | Shared names and functions: desktop user, other copies (with their owners, through WMI), shortcut and Run targets, starting the app unelevated, the relaunch file, starting the app for another user in their session, restarting Explorer. |
 | [`legal/VERIFICATION.txt`](../packaging/chocolatey/legal/VERIFICATION.txt) | Template; the build adds each archive's URL and SHA-256. `legal/LICENSE.txt` is generated from `LICENSE`. |
 | [`tools/release/package-chocolatey.ps1`](../tools/release/package-chocolatey.ps1) | The build (section 5). |
 | [`tools/release/test-chocolatey.ps1`](../tools/release/test-chocolatey.ps1) | The end-to-end test for disposable machines (section 7). |
@@ -342,7 +345,20 @@ We are the vendor and the license is MIT, so the package embeds. The only obstac
      steps aside before its single-instance lock, CLAUDE.md §2.34). Before, such an install wrote nothing and warned.
 
    Neither is taken over when it already opens another existing copy, such as `install.ps1`'s.
-5. Starts the app (`/NoLaunch` skips it), through Explorer with a temporary shortcut, so it runs unelevated and
+5. **Starts the app again for every other user whose copy before-modify closed** (since 2026-12-07; `/NoLaunch` skips
+   it), read from `upgrade-relaunch.txt`: copies in other sessions, and in this one under another account (an upgrade
+   run as SYSTEM, by Intune or an RMM agent, or with an administrator's credentials typed in for a standard user).
+   - **How:** `Start-BetterClipboardForUser` registers a one-shot scheduled task as that user (`LogonType`
+     Interactive: their own token, no password, only while they are signed in; `RunLevel` Limited: their normal
+     rights), whose action is `explorer.exe "<shortcut>"`; the shortcut carries `--background` and lies in
+     `%ProgramData%\BetterClipboard-start-<id>`, a folder of its own that only administrators and SYSTEM may change
+     (a shortcut another user could change would start their program as this user). Task and folder go once the app
+     runs for that user, or after 20 s.
+   - **One start per user,** in a session the task scheduler picks; none for a user who runs a BetterClipboard again
+     already. The file is ignored when it is older than 30 minutes (a cancelled upgrade's leftover).
+   - **Before 2026-12-07:** the package wrote no such file, so the first upgrade *from* an older package starts nobody
+     else; every upgrade from a package with it does.
+6. Starts the app (`/NoLaunch` skips it), through Explorer with a temporary shortcut, so it runs unelevated and
    with arguments:
    - a plain start after a fresh install, which opens Settings like `install.ps1`;
    - `--background` after an upgrade, and only if before-modify closed it.
@@ -351,16 +367,19 @@ We are the vendor and the license is MIT, so the package embeds. The only obstac
    session (a start would only open that copy's window). The log then says whether the app starts at the next
    sign-in: only when this account's "Start with Windows" value or the value for every user starts this copy.
    Before 2026-10-03 it always promised the next sign-in, also after an install as SYSTEM, which then wrote no value.
-6. Warns when `install.ps1`'s copy is installed too.
-7. Ends with the shortcuts that open the app, read from its `settings.json` ("While it runs, Win+V opens it"; an
+   When step 5 started it for other users, the log says for how many, and where it starts for everyone else.
+7. Warns when `install.ps1`'s copy is installed too.
+8. Ends with the shortcuts that open the app, read from its `settings.json` ("While it runs, Win+V opens it"; an
    `install.ps1` copy may have set others, such as Alt+Win+V).
 
 An upgrade is recognized by `upgrade-state.txt`, with `ChocolateyPreviousPackageVersion` as a second signal.
 
-**Before-modify:** closes the app (section 3.3) and records whether it was running here.
+**Before-modify:** closes the app (section 3.3), records whether it was running here (`upgrade-state.txt`), and for
+which other users (`upgrade-relaunch.txt`: the time on its first line, then one SID per line).
 
 **Uninstall** (after before-modify):
-1. Deletes `upgrade-state.txt`, which would otherwise keep the package folder alive.
+1. Deletes `upgrade-state.txt` and `upgrade-relaunch.txt`, which would otherwise keep the package folder alive (an
+   uninstall starts nobody again).
 2. Removes the shortcut, from both Start menus, and the Run value, only where they point into the package. While
    `install.ps1`'s copy stays installed, the Run value is handed to that copy instead (since 2026-10-03): both copies
    share one history, one settings file and this one value, so the user's choice to start with Windows carries over.
@@ -531,7 +550,9 @@ both cases (the user then finds it by Win+V or the tray icon). That keeps decisi
 2. **Start with Windows by default** for the installing user; `/NoStartup` opts out. Since 2026-10-18: for every
    user when someone else installs (SYSTEM, another account) or with `/AllUsersStartup`, each user able to turn it off
    for themselves.
-3. **Start the app after install** (and restart it after an upgrade when it was running); `/NoLaunch` opts out.
+3. **Start the app after install** (and restart it after an upgrade when it was running; since 2026-12-07 also for
+   every other user whose copy the upgrade closed, the owner's "It has to work through all the techniques");
+   `/NoLaunch` opts out.
 4. **Give Win+V back on uninstall**, restarting Explorer, unless `/KeepWinVReleased` is given or `install.ps1`'s
    copy remains. Since 2026-10-03 also the other Win+letter shortcuts in BetterClipboard's settings, as
    `install.ps1 -Uninstall` does since shortcuts became a list.
@@ -570,6 +591,8 @@ both cases (the user then finds it by Win+V or the tray icon). That keeps decisi
 | **Second audit: both install channels together** (2026-10-03) | same VM, Windows PowerShell 5.1, the repository's `install.ps1` (downloading v0.2.5 from GitHub) and the package, in both orders, with real Explorer restarts | 26 of 26. Order A: `install.ps1`, package, `install.ps1 -Uninstall`: "Start with Windows" became `"C:\ProgramData\chocolatey\lib\betterclipboard\tools\app\BetterClipboard.exe" --background`, Win+V stayed released; the package's uninstall then gave everything back. Order B: package, `install.ps1`, package uninstall: the entry became `install.ps1`'s copy and Win+V stayed; `install.ps1 -Uninstall` then gave everything back. The VM was deleted |
 | **Second audit: `install.ps1`'s uninstall in the harness** (2026-10-03) | session 7579fd35's installer harness, copied with a `-SeedRun` option (scratch registry and folders, process calls stubbed) | 10 runs in PowerShell 5.1 and 7: the hand-over (own entry, stale entry), an entry of the Chocolatey copy kept, no entry left alone, no Chocolatey copy = removed; the peer's s16-s18; a full install of the local 0.2.4 zip. The user's real Run value, Installed-apps entry, `DisabledHotkeys`, shortcut, PATH and PIDs unchanged in every run |
 | **"Start with Windows" for every user** (2026-10-18) | A package of the working tree (`0.2.9-allusers`, x64) on a disposable claude-desktops VM: Windows 11 Pro 25H2 (26200), Chocolatey 2.7.4, Windows PowerShell 5.1, elevated. `test-chocolatey.ps1 -ConfirmMachineChanges` once plain and once with `-AllUsersStartup` (both now also seed and check a BC-TEST neighbor in `HKLM\…\Run`); then `choco install` and `choco uninstall` as SYSTEM through a scheduled task, with a reboot between them | 32 of 32 as the desktop user (its own entry, none for every user) and 32 of 32 with `/AllUsersStartup` (the entry for every user with `--all-users-startup`, none of the installing account's own; the upgrade keeps it; the uninstall removes it; every other entry of the user and of the PC kept). As SYSTEM: the entry for every user written by itself, nothing in SYSTEM's own registry, nothing started, and the log says "BetterClipboard starts when any user of this PC signs in…" and "It starts at the next sign-in, or from the Start menu."; after the reboot the package's copy ran in the user's session with `--background --all-users-startup`; the uninstall as SYSTEM stopped it and removed the entry and the package folder. The VM was deleted |
+
+| **Started again for every user an upgrade closes** (2026-12-07) | Packages `0.2.15` and `0.2.16` of the working tree on a disposable claude-desktops Windows 11 desktop (26200, Chocolatey 2.7.5, the administrator "Docker" signed in, UAC off). Install as Docker; upgrade as SYSTEM through a scheduled task while Docker's copy ran; a downgrade (`--allow-downgrade`) as Docker; an upgrade as a second local administrator started with `Start-Process -Credential` in Docker's session while Docker's copy ran; uninstall as SYSTEM | Install: started for Docker. Upgrade as SYSTEM: before-modify stopped Docker's copy ("it runs under another account"), and the install logged "Starting BetterClipboard again for …\Docker, whose copy was closed for this change." and started the new version in Docker's session 1, as Docker, with `--background`; `upgrade-state.txt` and `upgrade-relaunch.txt` gone, no `BetterClipboard start *` task or `%ProgramData%\BetterClipboard-start-*` folder left. Downgrade as Docker: started again (the desktop user's own path). Upgrade as the other administrator: Docker's copy closed and started again for Docker. Uninstall as SYSTEM: closed, nothing started again, the package folder gone |
 
 The probe's scenarios (Chocolatey CLI 2.3.0, not elevated):
 

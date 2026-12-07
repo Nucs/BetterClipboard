@@ -42,7 +42,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -AddToPath
    Nothing happens here when Win+V was released already. See [Taking over Win+V](taking-over-winv.md).
 6. **With `-AddToPath`,** puts the install folder on your user PATH, so terminals can run `bclip`.
 7. **Starts BetterClipboard.** Run from PowerShell as administrator, it still starts BetterClipboard without
-   administrator rights.
+   administrator rights. Another user whose copy step 3 closed (an install for every user closes it in every session)
+   gets it back too: started again in their own session, with their normal rights, in the notification area.
 
 It works from your temp folder, so it runs from any folder, also one you cannot write to, and it leaves your
 PowerShell in the folder it was in. It talks only to GitHub, for the release: nothing about you, your PC or your
@@ -62,7 +63,7 @@ clipboard is sent.
 | `-AddToPath` | Put the install folder on your user PATH (with `-AllUsers`, on the PATH of every user), so terminals can run `bclip`. The command line itself stays off until you turn it on in *Settings › Command line*. `-Uninstall` takes the entry out again. |
 | `-NoStartup` | Do not start BetterClipboard when you sign in. |
 | `-NoShortcut` | No Start menu shortcut. |
-| `-NoLaunch` | Do not start BetterClipboard after installing. |
+| `-NoLaunch` | Do not start BetterClipboard after installing, also not again for other users whose copy the installer closed. |
 | `-NoUpdateCheck` | Install with the daily update check off: BetterClipboard then never asks GitHub by itself. *Settings › Updates* has *Check now*, and the switch to turn the check on. Needs 0.2.6 or newer. |
 | `-Package <zip>` | Install from a release zip on disk instead of downloading one (see [Offline, or a pinned version](#offline-or-a-pinned-version)). |
 | `-PackageSha256 <hash>` | With `-Package`: the SHA-256 the zip must have. A zip with another hash is not installed. |
@@ -128,7 +129,7 @@ On-Screen Keyboard do. With `-UIAccess`, in PowerShell as administrator, the ins
   scripts altogether, the app's own update button cannot update (it runs the installer from a file): run the install
   command again instead.
 - **A program holds the install folder** (a terminal whose current folder is inside it, say): the installer retries
-  for a few seconds. If the folder stays in use, the previous version is left in place and started again, and the
-  installer says what to close.
+  for a few seconds. If the folder stays in use, the previous version is left in place and started again, also for the
+  other users whose copy it closed, and the installer says what to close.
 - **No "Windows protected your PC" warning:** that is expected. The installer downloads the release itself and unblocks
   the files it installs; the warning belongs to a zip downloaded with a browser ([The portable zip](portable-zip.md)).

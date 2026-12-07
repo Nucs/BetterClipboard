@@ -57,10 +57,13 @@ and its update dialog copies the command for an administrator.
 
 - **The program** goes to `%ProgramFiles%\BetterClipboard`, in a folder only administrators may change: every user's
   sign-in starts that program, so no user may replace it.
-- **Every user gets it at sign-in,** from the PC's "Start with Windows" entry. Run as SYSTEM, the installer starts it
-  for no one right away: it starts at each user's next sign-in, or from the Start menu.
-- **Running copies are closed:** installing or updating over a copy that runs closes it in every user's session.
-  Copies that were still queued in one are lost, and the installer says so.
+- **Every user gets it at sign-in,** from the PC's "Start with Windows" entry. A first install as SYSTEM starts it for
+  no one right away: it starts at each user's next sign-in, or from the Start menu.
+- **Running copies are closed, and started again:** installing or updating over a copy that runs closes it in every
+  user's session (copies that were still queued in one are lost, and the installer says so). Once the new version is in
+  place, every user whose copy it closed gets it back: started again in their own session, with their normal rights, in
+  the notification area, through a scheduled task of theirs that the installer removes again at once. `-NoLaunch`
+  starts it for no one. If the update fails, the previous version is started again for them instead.
 - **Each user decides for themselves:** turning off *Settings › App › Start with Windows* stops the start for that user
   only.
 - **Shortcuts are per user:** BetterClipboard answers Win+V with its keyboard hook for everyone, and each user can

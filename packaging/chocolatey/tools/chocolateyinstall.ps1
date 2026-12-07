@@ -16,7 +16,12 @@
          signed-in user installs; when someone else does - SYSTEM (Intune, an RMM agent), an administrator whose
          credentials were typed in for a standard user - or with /AllUsersStartup, it is the entry for every user of
          the PC, which each user can turn off for themselves in BetterClipboard's Settings.
-      5. Starts the app as the signed-in user: on a fresh install with a plain start (Settings opens, as with
+      5. Starts the app again for every user whose copy the installed version's before-modify closed in another
+         session, or in this one under their own account (an upgrade run by SYSTEM, as Intune and RMM agents do, or
+         with an administrator's credentials typed in for a standard user): in the tray, as that user and in their
+         session (Start-BetterClipboardForUser), from the relaunch file before-modify wrote. An upgrade from a version
+         whose before-modify writes no such file (before 2026-12-07) has none, and those users start it themselves.
+      6. Starts the app as the signed-in user: on a fresh install with a plain start (Settings opens, as with
          install.ps1), after an upgrade into the tray, and only if it was running before.
 
     Package parameters (choco install betterclipboard --params "'/NoStartup /NoShortcut'"):
@@ -24,7 +29,7 @@
       /AllUsersStartup  start BetterClipboard at every user's sign-in (the entry for every user), also when the
                         signed-in user installs it; chosen by itself when SYSTEM or another account installs it
       /NoShortcut       no Start menu shortcut
-      /NoLaunch         do not start the app
+      /NoLaunch         do not start the app, for anyone (steps 5 and 6)
     The design and every verified Chocolatey behavior behind it: docs/chocolatey.md.
 #>
 $ErrorActionPreference = 'Stop'
@@ -68,6 +73,12 @@ $statePath = Join-Path $toolsDir $BetterClipboardStateFileName
 $state = if (Test-Path -LiteralPath $statePath) { (Get-Content -LiteralPath $statePath -Raw).Trim() } else { '' }
 Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
 $isUpgrade = [bool] $state -or [bool] $env:ChocolateyPreviousPackageVersion
+
+# Also written by before-modify: the users whose copy it closed in another session, or in this one under their own
+# account, who get it back at the end of this script.
+$relaunchPath = Join-Path $toolsDir $BetterClipboardRelaunchFileName
+$relaunchFor = @(Read-BetterClipboardRelaunchFile $relaunchPath)
+Remove-Item -LiteralPath $relaunchPath -Force -ErrorAction SilentlyContinue
 
 # The only file given, so the helper uses it on every architecture (passing it as the 64-bit file fails on ARM64).
 Get-ChocolateyUnzip -FileFullPath $archive[0].FullName -Destination $appDir -PackageName $env:ChocolateyPackageName | Out-Null
@@ -153,6 +164,36 @@ if ($allUsersCopy) {
     Write-Warning "BetterClipboard is also installed for every user with install.ps1 at '$allUsersCopy'. Each user's history is shared by both copies; to keep only this copy, uninstall that one in Settings > Apps > Installed apps."
 }
 
+# Every user whose copy before-modify closed elsewhere gets it back now, in the notification area as it ran, in their own
+# session and as themselves (Start-BetterClipboardForUser); /NoLaunch asks for no start at all.
+$relaunched = 0
+if (-not $pp.NoLaunch) {
+    foreach ($sid in $relaunchFor) {
+        $account = $sid
+        try {
+            $account = (New-Object Security.Principal.SecurityIdentifier $sid).Translate([Security.Principal.NTAccount]).Value
+        }
+        catch {
+            # An account Windows cannot name (a deleted domain account) is named by its SID.
+            $account = $sid
+        }
+
+        if (@(Get-BetterClipboardCopy -Exe $exe | Where-Object { $_.Sid -eq $sid }).Count -gt 0) {
+            Write-Host "BetterClipboard runs again for $account already."
+            continue
+        }
+
+        Write-Host "Starting BetterClipboard again for $account, whose copy was closed for this change."
+        $problem = Start-BetterClipboardForUser -Exe $exe -Sid $sid
+        if ($problem) {
+            Write-Warning "BetterClipboard was not started again for $account ($problem). It starts at their next sign-in, or from the Start menu."
+        }
+        else {
+            $relaunched++
+        }
+    }
+}
+
 if (-not $pp.NoLaunch -and (-not $isUpgrade -or $state -eq 'running')) {
     if (-not $isDesktopUser) {
         # "At the next sign-in" only when an entry starts this copy: this account's own (the remote shell of the user
@@ -160,7 +201,14 @@ if (-not $pp.NoLaunch -and (-not $isUpgrade -or $state -eq 'running')) {
         $atSignIn = [string]::Equals((Get-BetterClipboardRunTarget), $exe, [StringComparison]::OrdinalIgnoreCase) -or
             [string]::Equals((Get-BetterClipboardMachineRunTarget), $exe, [StringComparison]::OrdinalIgnoreCase)
         $next = if ($atSignIn) { 'It starts at the next sign-in, or from the Start menu.' } else { 'Start it from the Start menu.' }
-        Write-Host "BetterClipboard was not started: this install does not run as the signed-in user. $next"
+        if ($relaunched -gt 0) {
+            # The same two cases as $next, worded to finish this sentence.
+            $rest = if ($atSignIn) { 'for anyone else it starts at the next sign-in, or from the Start menu' } else { 'anyone else starts it from the Start menu' }
+            Write-Host "BetterClipboard was started again for the $relaunched user(s) whose copy was closed; $rest."
+        }
+        else {
+            Write-Host "BetterClipboard was not started: this install does not run as the signed-in user. $next"
+        }
     }
     elseif (@(Get-BetterClipboardProcess | Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId }).Count -gt 0) {
         # Another copy (install.ps1's) holds the session's single-instance lock: a start would only open its window.

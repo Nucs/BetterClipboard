@@ -15,7 +15,8 @@
          DisabledHotkeys untouched (the package takes nothing over).
       2. upgrade to the same archives repacked one version higher, with the app running (started with a scratch
          data folder when the install did not start it): exit code 0; the new version in place; the old process
-         closed by before-modify, no lib-bkp left behind, no state file left.
+         closed by before-modify, no lib-bkp left behind, no state file and no relaunch file left (the install reads
+         and deletes both; a relaunch file left behind would keep the package folder after an uninstall).
       3. uninstall, after marking Win+V, Win+Q (named as a second shortcut in the settings) and Win+J (a letter of
          the user's own) as released from Explorer: exit code 0; the package folder, shims, shortcut, "Start with
          Windows" entry (the user's or the one for every user) and the Win+V and Win+Q releases gone; Win+J still
@@ -354,6 +355,7 @@ try {
     $installed = if (Test-Path -LiteralPath (Join-Path $lib 'betterclipboard.nuspec')) { ([xml](Get-Content -LiteralPath (Join-Path $lib 'betterclipboard.nuspec') -Raw)).package.metadata.version } else { '' }
     Add-Check 'upgrade' 'new package version installed' ($installed -eq $next) $installed
     Add-Check 'upgrade' 'state file consumed' (-not (Test-Path -LiteralPath (Join-Path $lib "tools\$BetterClipboardStateFileName")))
+    Add-Check 'upgrade' 'relaunch file consumed' (-not (Test-Path -LiteralPath (Join-Path $lib "tools\$BetterClipboardRelaunchFileName")))
     if ($running.Count -gt 0) {
         Add-Check 'upgrade' 'old app process closed by before-modify' (@($running | Where-Object { -not $_.HasExited }).Count -eq 0)
         Add-Check 'upgrade' 'no lib-bkp left behind' (-not (Test-Path -LiteralPath (Join-Path $chocoRoot 'lib-bkp\betterclipboard')))

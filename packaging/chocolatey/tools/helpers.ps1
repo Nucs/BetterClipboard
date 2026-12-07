@@ -40,6 +40,15 @@ $BetterClipboardShortcutName = 'BetterClipboard.lnk'
 # folder alive - so the uninstall script deletes it (docs/chocolatey.md section 3.3).
 $BetterClipboardStateFileName = 'upgrade-state.txt'
 
+# Written by before-modify next to the state file, read and deleted by the next install script: the users whose copy of
+# this package's BetterClipboard before-modify closed in another Windows session, or in this session under their own
+# account (an upgrade run by SYSTEM, or with an administrator's credentials typed in for a standard user). The install
+# starts it again for each of them (Start-BetterClipboardForUser). Its first line is the time it was written (a file
+# older than 30 minutes is a leftover and never acted on), then one SID per line. A before-modify of a version that does
+# not write it (0.2.14 and older) leaves the first upgrade from it without these restarts. Like the state file, the
+# uninstall script deletes it.
+$BetterClipboardRelaunchFileName = 'upgrade-relaunch.txt'
+
 # Explorer's per-user hotkey settings: each character of the DisabledHotkeys value frees one Win+<character> shortcut
 # for other programs (BetterClipboard's Settings and install.ps1 release Win+V and other Win+letter shortcuts there).
 # The key also holds every other Explorer setting, so the scripts only ever set or remove that one value in it.
@@ -610,6 +619,246 @@ function Start-BetterClipboardAsDesktopUser {
         Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue
         # explorer.exe exits with 1 even when it worked; leave no failure code behind for Chocolatey's runner.
         $global:LASTEXITCODE = 0
+    }
+}
+
+function Get-BetterClipboardCopy {
+    <#
+    .SYNOPSIS
+        The running processes of one BetterClipboard.exe, in every Windows session, with their session and owner: what
+        before-modify records for the users whose copy it closes (the relaunch file).
+    .DESCRIPTION
+        Read through WMI, which gives an administrator and SYSTEM the program's path and the owner of every process,
+        where Get-Process cannot read another account's program unless it runs as SYSTEM (Get-BetterClipboardProcess),
+        and never tells the owner. Without administrator
+        rights another account's copy is not listed (WMI hides its path), which is right: such a run cannot close it
+        either. A process object that only stays behind after a crash (no threads) runs nothing and is left out.
+    .PARAMETER Exe
+        Full path of BetterClipboard.exe; only processes running from exactly that file are returned.
+    .OUTPUTS
+        PSCustomObject (Id, Session, Started, Sid) per process, possibly none; Sid is $null when Windows did not tell.
+        PowerShell unrolls a returned array, so callers wrap the call in @() before counting.
+    .NOTES
+        Never throws: when WMI cannot be asked, the answer is no copies, and nothing is recorded or stopped by it.
+    #>
+    param([string] $Exe)
+    try {
+        $processes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'BetterClipboard.exe'" -ErrorAction Stop |
+                Where-Object { $_.ExecutablePath -and $_.ThreadCount -gt 0 -and [string]::Equals([string] $_.ExecutablePath, $Exe, [StringComparison]::OrdinalIgnoreCase) })
+    }
+    catch {
+        return @()
+    }
+
+    $copies = foreach ($process in $processes) {
+        $sid = $null
+        try {
+            $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -ErrorAction Stop
+            # 0: read; anything else (access denied, the process ended meanwhile): no owner to act for.
+            if ($owner.ReturnValue -eq 0 -and $owner.Sid) {
+                $sid = [string] $owner.Sid
+            }
+        }
+        catch {
+            $sid = $null
+        }
+
+        [pscustomobject]@{
+            Id      = [int] $process.ProcessId
+            Session = [int] $process.SessionId
+            Started = $process.CreationDate
+            Sid     = $sid
+        }
+    }
+
+    return @($copies)
+}
+
+function Write-BetterClipboardRelaunchFile {
+    <#
+    .SYNOPSIS
+        Writes the relaunch file: the users whose copy before-modify closed, other than the copy of this account in this
+        session (the state file covers that one), so the next install starts it again for each of them.
+    .DESCRIPTION
+        A copy counts as closed when its process (the same id and start time) no longer runs; a copy that could not be
+        stopped runs on and is not listed. Without such users the file is not written (and an old one is deleted), so
+        the install has nothing to do.
+    .PARAMETER Path
+        The file (tools\upgrade-relaunch.txt).
+    .PARAMETER Before
+        Get-BetterClipboardCopy's answer from before anything was closed.
+    .OUTPUTS
+        None.
+    .NOTES
+        Never throws: a file that cannot be written only means that those users start BetterClipboard themselves.
+    #>
+    param([string] $Path, [object[]] $Before)
+    try {
+        Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $session = (Get-Process -Id $PID).SessionId
+        $stillRunning = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'BetterClipboard.exe'" -ErrorAction SilentlyContinue)
+        $closed = @($Before | Where-Object {
+                $copy = $_
+                $copy -and $copy.Sid -and -not ($copy.Session -eq $session -and $copy.Sid -eq $me) -and
+                    @($stillRunning | Where-Object { $_.ProcessId -eq $copy.Id -and $_.CreationDate -eq $copy.Started }).Count -eq 0
+            })
+        $sids = @($closed | ForEach-Object { $_.Sid } | Sort-Object -Unique)
+        if ($sids.Count -eq 0) {
+            return
+        }
+
+        $lines = @((Get-Date).ToUniversalTime().ToString('o')) + $sids
+        Set-Content -LiteralPath $Path -Value $lines -Encoding ASCII
+    }
+    catch {
+        Write-Warning "The users whose BetterClipboard was closed could not be recorded ($($_.Exception.Message)); they start it again at their next sign-in, or from the Start menu."
+    }
+}
+
+function Read-BetterClipboardRelaunchFile {
+    <#
+    .SYNOPSIS
+        The SIDs in the relaunch file before-modify wrote for this change, or none.
+    .DESCRIPTION
+        Only a file written within the last 30 minutes counts: before-modify writes it right before the install in one
+        Chocolatey run, so an older one is a leftover of a run that failed in between, whose users have long signed in
+        again or started BetterClipboard themselves. Lines that are not SIDs are skipped.
+    .PARAMETER Path
+        The file (tools\upgrade-relaunch.txt).
+    .OUTPUTS
+        System.String SIDs, possibly none. PowerShell unrolls a returned array, so callers wrap the call in @().
+    .NOTES
+        Never throws: an unreadable file counts as none.
+    #>
+    param([string] $Path)
+    try {
+        if (-not (Test-Path -LiteralPath $Path)) {
+            return @()
+        }
+
+        $lines = @(Get-Content -LiteralPath $Path -ErrorAction Stop | ForEach-Object { ([string] $_).Trim() } | Where-Object { $_ })
+        if ($lines.Count -lt 2) {
+            return @()
+        }
+
+        $written = [DateTime]::Parse($lines[0], [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+        $age = (Get-Date).ToUniversalTime() - $written.ToUniversalTime()
+        if ($age -lt [TimeSpan]::Zero -or $age -gt [TimeSpan]::FromMinutes(30)) {
+            return @()
+        }
+
+        return @($lines[1..($lines.Count - 1)] | Where-Object { $_ -match '^S-1-[0-9-]+$' })
+    }
+    catch {
+        return @()
+    }
+}
+
+function Protect-BetterClipboardStartFolder {
+    <#
+    .SYNOPSIS
+        Gives a folder the rights Program Files gives its folders: Administrators and SYSTEM full control, Users and app
+        packages read and run, nothing inherited (the rules install.ps1 gives a copy for every user).
+    .DESCRIPTION
+        For the folder of the shortcut Start-BetterClipboardForUser opens as another user: under ProgramData every user
+        may add files to a new folder, and a shortcut another user could change would start their program as that user.
+    .PARAMETER Path
+        The folder.
+    .OUTPUTS
+        None.
+    .NOTES
+        Throws when the rights cannot be set; the caller then starts nothing.
+    #>
+    param([string] $Path)
+    $security = New-Object System.Security.AccessControl.DirectorySecurity
+    # Protected, without ProgramData's entries, so none of them reaches the shortcut.
+    $security.SetAccessRuleProtection($true, $false)
+    $inherit = [System.Security.AccessControl.InheritanceFlags] 'ContainerInherit, ObjectInherit'
+    $propagation = [System.Security.AccessControl.PropagationFlags]::None
+    # SIDs rather than names, which Windows translates: Administrators, SYSTEM, Users, ALL APPLICATION PACKAGES.
+    foreach ($grant in @(@('S-1-5-32-544', 'FullControl'), @('S-1-5-18', 'FullControl'), @('S-1-5-32-545', 'ReadAndExecute'), @('S-1-15-2-1', 'ReadAndExecute'))) {
+        $sid = New-Object System.Security.Principal.SecurityIdentifier $grant[0]
+        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($sid, [System.Security.AccessControl.FileSystemRights] $grant[1], $inherit, $propagation, [System.Security.AccessControl.AccessControlType]::Allow)
+        $security.AddAccessRule($rule)
+    }
+
+    # A fresh DirectorySecurity writes only the DACL; one Get-Acl returned would also write the audit section, which
+    # needs a privilege even the folder's owner lacks.
+    Set-Acl -LiteralPath $Path -AclObject $security
+}
+
+function Start-BetterClipboardForUser {
+    <#
+    .SYNOPSIS
+        Starts BetterClipboard in the notification area for another signed-in user, in their own Windows session and with
+        their normal rights; answers '' when it runs for them, else why not.
+    .DESCRIPTION
+        What a package script starts itself runs as the account Chocolatey runs as (SYSTEM for Intune and RMM agents, an
+        administrator whose credentials were typed in for a standard user), in that account's session, on its history.
+        So, as install.ps1 does (Start-AppAsUser): a one-shot scheduled task, registered to run as that user with their
+        interactive token (no password; they must be signed in), opens a shortcut that carries --background through
+        Explorer, which hands it to the user's own shell - BetterClipboard then starts as from the Start menu, with the
+        user's environment. The shortcut lies in a folder of its own under ProgramData that only administrators and SYSTEM
+        may change (Protect-BetterClipboardStartFolder); anything another program put into it before its rights were set
+        stops the start. The task and the folder go once BetterClipboard runs, or after 20 seconds; BetterClipboard runs
+        on (no time limit is set, and the task's process is only Explorer handing the shortcut on).
+    .PARAMETER Exe
+        Full path of BetterClipboard.exe.
+    .PARAMETER Sid
+        The user to start it for (their SID), signed in on this PC.
+    .OUTPUTS
+        System.String - '' when BetterClipboard runs for that user, else the reason it does not.
+    .NOTES
+        Never throws: the caller warns with the reason, and the user starts BetterClipboard at their next sign-in or from
+        the Start menu.
+    #>
+    param([string] $Exe, [string] $Sid)
+    $folder = Join-Path $env:ProgramData ('BetterClipboard-start-{0}' -f [Guid]::NewGuid().ToString('N'))
+    $taskName = 'BetterClipboard start {0}' -f [Guid]::NewGuid().ToString('N')
+    $registered = $false
+    try {
+        try {
+            New-Item -ItemType Directory -Path $folder -ErrorAction Stop | Out-Null
+            Protect-BetterClipboardStartFolder $folder
+            if (@(Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop).Count -gt 0) {
+                return 'another program put files into the folder of its shortcut'
+            }
+
+            $link = Join-Path $folder 'BetterClipboard.lnk'
+            Install-ChocolateyShortcut -ShortcutFilePath $link -TargetPath $Exe -Arguments '--background' -WorkingDirectory (Split-Path -Parent $Exe)
+            $action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'explorer.exe') -Argument ('"{0}"' -f $link)
+            # Interactive: the user's own token in their session, which needs no password and runs only while they are
+            # signed in. Limited: their normal rights, also when they are an administrator.
+            $principal = New-ScheduledTaskPrincipal -UserId $Sid -LogonType Interactive -RunLevel Limited
+            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+            Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
+            $registered = $true
+
+            $before = @(Get-BetterClipboardCopy -Exe $Exe | ForEach-Object { $_.Id })
+            Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+        }
+        catch {
+            return $_.Exception.Message
+        }
+
+        $deadline = (Get-Date).AddSeconds(20)
+        while ((Get-Date) -lt $deadline) {
+            if (@(Get-BetterClipboardCopy -Exe $Exe | Where-Object { $_.Sid -eq $Sid -and $before -notcontains $_.Id }).Count -gt 0) {
+                return ''
+            }
+
+            Start-Sleep -Milliseconds 250
+        }
+
+        return 'it did not start within 20 seconds'
+    }
+    finally {
+        if ($registered) {
+            Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+        }
+
+        Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 

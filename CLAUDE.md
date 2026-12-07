@@ -3242,7 +3242,10 @@ its own folder, so another process must. The app runs the **new release's own** 
   by force after 20 s), swaps the folder by renames (a failed swap puts the old folder back and starts the app again),
   refreshes the version in the Installed-apps entry and in `installer.json` **only when they name that folder**, writes
   the result file, and starts the app again when it was running. No shortcut, Run value, PATH or Explorer change, and no
-  Explorer restart. Options that set an install up (`-Hotkey`, `-AddToPath`, …) are refused with it.
+  Explorer restart. Options that set an install up (`-Hotkey`, `-AddToPath`, …) are refused with it. Since 2026-12-07 a
+  copy of that folder that ran under another account in the same session (an administrator's update of a copy a user
+  runs) is started again for its user too, and a failed swap starts the old version again for every user it closed
+  (`Restart-ClosedCopies`, §2.83).
 - **The restart is direct** (`Start-AppAsBefore`): the app gets the rights and the environment of the app that asked,
   and starts in the background. Not through Explorer, which gives a process its own environment: in the first test, an
   isolated instance came back as the regular instance. `PSModulePath` is removed for the app too, through .NET (a cmdlet
@@ -3840,7 +3843,9 @@ knowing that updates of such a copy needed their own design.
   - SYSTEM's run writes nothing into its own profile, and for every user the app's keyboard hook takes Win+V over.
 - **Closing the app:** other sessions' copies running from the folder are stopped (`Stop-AllUsersCopyElsewhere`,
   through WMI, which gives an administrator every process's path). Their unsaved queue is lost, and the message says
-  so.
+  so. Since 2026-12-07 each of those users gets BetterClipboard back once the new version is in place (or the old one
+  is back after a failed swap), in their own session and with their normal rights (`Restart-ClosedCopies`, §2.83);
+  until then they had none until their next sign-in.
 - **The uninstall for every user** (`Uninstall-BetterClipboardForAllUsers`):
   - hands the entry for every user to the Chocolatey copy while that stays;
   - removes the signed-in user's own entry for this copy, or hands it to the Chocolatey copy;
@@ -3867,7 +3872,7 @@ installed too.
 
 **Verified** (rows in §5): unit tests (Core 1,220, Windows 344); a harness of the new installer functions on scratch
 keys (35 checks, PowerShell 5.1 and 7); `test-update.ps1`; and on a disposable Windows 11 VM:
-- `test-all-users.ps1` (new, in CI): 36 of 36;
+- `test-all-users.ps1` (new, in CI): 36 of 36 (41 since 2026-12-07, with the restart for this account's copy, §2.83);
 - the sign-in itself over four reboots;
 - the uninstall through the PC's Installed-apps command;
 - Chocolatey: 32 of 32 twice, and as SYSTEM.
@@ -3879,8 +3884,9 @@ keys (35 checks, PowerShell 5.1 and 7); `test-update.ps1`; and on a disposable W
 - **The update dialog of a copy for every user with an offer** was not seen on screen. Its words are unit-tested, and
   the Settings card's text was read on the VM.
 - **Users' own leftovers:** the uninstall cannot clean other users' `DisabledHotkeys` or own entries.
-- **Not started for another account's desktop:** after an install as SYSTEM or by another account, the app starts at
-  the next sign-in, not at once.
+- **Not started for another account's desktop:** after a first install as SYSTEM or by another account, the app starts
+  at the next sign-in, not at once. An install or update that closed a copy someone ran starts it again for them since
+  2026-12-07 (§2.83).
 - ARM64 was not run.
 
 ### 2.36 The Run and Snipping tabs show only with something in them (built 2026-11-08)
@@ -5501,7 +5507,7 @@ table is in the doc's §2). A Store package of a desktop app runs at medium inte
 | Data | `%LOCALAPPDATA%\BetterClipboard` | The same folder since 2026-11-14 ("The shared data folder", below), kept after an uninstall; where Windows does not let the package write it for real, `%LOCALAPPDATA%\Packages\<family>\LocalState\BetterClipboard` (`AppPaths.PackagedDataDirectory`), removed with the app. 1.2.11 always used the latter |
 | Win+V | Released from Explorer (`DisabledHotkeys`), or the hook | Only the keyboard hook, only after the welcome's switch. No *Release from Explorer* card |
 | Start with Windows | A Run value | The package's startup task `BetterClipboardStartup` (`Shell/PackagedStartup`); Windows' *Startup apps* list can overrule it |
-| Updates | The update service asks GitHub | The Store. No update service, **no network request at all**; `PackagedRestart.RegisterAfterUpdate` asks Windows to start the app again after an update |
+| Updates | The update service asks GitHub | The Store. No update service, **no network request at all**; `PackagedRestart.RegisterAfterUpdate` asks Windows to start the app again after an update (since 2026-12-07 also during the setup, §2.83) |
 | `bclip` | A folder on the PATH (optional) | The package's one app execution alias, `bclip.exe`. The app itself has none ("The Store's upload check", below) |
 | Win+R history | A registry notification | `RunMruWatcher(pollOnly: true)`: the key's last-write time every 5 s |
 | Windows' own clipboard history | A switch (a registry write) | A button that opens Windows' Settings page |
@@ -5545,7 +5551,10 @@ Start by hand
 - **Language and theme of the setup:** this edition's saved ones, else those of the copy it replaces, else Windows'
   (`ApplySetupLook`). The setup runs before `StartCore`, so nothing in it may ask `Settings`.
 - **Only on a start by hand.** A start by Windows (the startup task, which passes no arguments:
-  `PackagedStartup.WasStartedByTask`; or again after a Store update) or by `bclip` never opens a window.
+  `PackagedStartup.WasStartedByTask`; or again after a Store update, with `--background`) or by `bclip` never opens a
+  window. The one exception, since 2026-12-07: a Store update while the setup's window shows registers a plain start
+  (`RegisterRestartDuringSetup`), so Windows brings the setup back where the user was, instead of ending it for good
+  (§2.83).
   `Program.ContinueStoreEditionInBackground` ends such a start **before the instance lock** while the welcome was not
   accepted or another copy is installed: a Store edition holding the lock would turn the other copy's own sign-in start
   away, and then none would run. `AppController.Start` gives the same answer for what that check cannot see (a copy
@@ -9784,7 +9793,8 @@ test-signed Store packages, updates by `Add-AppxPackage -ForceApplicationShutdow
   2.26 s in, exit code 0, no hang event, `LanguageChosen` stayed false, and the 1.2.17.0 Windows restarted asked again;
   *Español* and the check then saved `es` with `LanguageChosen` true. The setup's picker, updated: ended 2.22 s in, exit
   code 0, nothing saved; at the next start by hand a `WM_CLOSE` posted to the picker (what its close button sends) saved
-  `en`, and the setup went on to the welcome.
+  `en`, and the setup went on to the welcome. (Nothing started the setup again after that update: it registered no
+  restart until 2026-12-07. Since then Windows starts it again, and the picker shows again, §2.83.)
 - **In the notes** (2026-12-06): a **Fixed** bullet in 0.2.14's, the owner's choice when the notes were picked (§5);
   the first pass had left it out as small.
 
@@ -9806,6 +9816,102 @@ test-signed Store packages, updates by `Add-AppxPackage -ForceApplicationShutdow
   way (WinUI closing the window, or the panel's leave at the session's desktop switch, §2.56): a restart of Windows kept
   it in 0.2.14's second QA pass (§5), but nothing waits for its write, as the exit does (§2.71).
 - No README lines: a fix.
+
+### 2.83 Started again after every update: whatever closes BetterClipboard for a change brings it back (fixed 2026-12-07)
+
+User report (2026-12-07): "Hey, so after BetterClipboard updates, it doesn't relaunch. Please check." Asked which copy
+(`AskUserQuestion`), the owner answered: "It has to work through all the techniques. It has to work through all of
+them."
+
+**What each way did before** **[verified]** in a claude-desktops Windows 11 desktop on the worker (`bc-titles-relaunch`,
+Tiny11 25H2; the administrator "Docker" signed in to session 1, UAC off), with packages of the working tree labelled
+0.2.15 and 0.2.16 (zips, Chocolatey packages, test-signed Store packages 1.2.15.0 and 1.2.16.0) and the released 0.2.14:
+- **Came back already:** the update button of a copy the installer installed (`install.ps1 -Update`,
+  `Start-AppAfterUpdate`, into the tray), dev builds through it (§2.39), the installer run again by the user whose copy
+  it closes, a portable copy's own update (§2.48: "Started BetterClipboard again from its folder."), and a Store update
+  once the app runs (`PackagedRestart`, registered by `StartUpdates` with `--background`).
+- **Did not come back:**
+  - **`install.ps1` for every user** (§2.34), run as SYSTEM (Intune, RMM agents) or by an administrator: it closes the
+    copies that run from its folder in every session (`Stop-AllUsersCopyElsewhere`) and started none ("it starts again
+    at their next sign-in, or from the Start menu"). The released 0.2.14 fails exactly that in `test-all-users.ps1`'s
+    new pass (below).
+  - **An administrator's credentials typed in on a user's desktop** (over the shoulder, §2.34's machine way): the
+    install closes every copy of its session (`Stop-RunningApp`), the user's own included, and started none ("this
+    install is not the signed-in user's own").
+  - **Chocolatey's upgrade as SYSTEM:** before-modify stopped the user's copy in another session by force (no `--exit`
+    reaches another session), wrote `stopped`, and the install started BetterClipboard only for a copy closed in its own
+    session. Under another administrator's account, before-modify could not see the user's copy at all (`Get-Process`
+    reads another account's program only as SYSTEM), which then kept running the old version from Chocolatey's backup
+    folder **[inferred from §3.2's measured upgrade]**.
+  - **The Microsoft Store edition updated while its setup showed** (by the Store or winget; the language picker, the
+    welcome, the pages about another copy): nothing was registered before the setup ended, so the process ended about
+    2 s into the update and stayed closed until the user opened it by hand (§2.82's QA saw it).
+
+**The fix: one rule for every way.** Whatever closes BetterClipboard for an install or an update starts it again once the
+new version (after a failed swap, the old one) is in place, for every user it was running for: in that user's own
+Windows session, with their normal rights, into the tray (`--background`) as it ran.
+- **`install.ps1`** (`Get-RunningCopies`, `Restart-ClosedCopies`, `Start-AppAsUser`):
+  - before it closes anything (`$script:CopiesBeforeClosing`), it lists every running BetterClipboard through WMI:
+    process, session, start time, program and owner (`GetOwnerSid`), leaving out a crash's leftover process object (no
+    threads, §4) and `-KeepProcessId`;
+  - after the swap it starts BetterClipboard again for each user whose copy no longer runs (the same id and start time
+    gone), except this account's copies in this session, which the install's own start covers: in
+    `Install-BetterClipboard` and `Complete-Update` unless `-NoLaunch`, and in `Undo-FailedSwap` always (the old version
+    is what they ran, and nothing was installed);
+  - one start per user (grouped by SID); none for a user who runs a BetterClipboard again already; none for the Microsoft
+    Store edition, whose program must start through its package (a note says it starts at the next sign-in);
+  - a copy that ran from this folder comes back as the new version; one that ran from another folder (an
+    administrator's install closed a user's own copy in their profile) from its own program, while that exists;
+  - **how** (`Start-AppAsUser`): a one-shot scheduled task whose principal is the user's SID with `LogonType Interactive`
+    (their own token in their session, no password) and `RunLevel Limited`, and whose action is
+    `explorer.exe "<shortcut>"`. The shortcut carries `--background`, so the user's own shell starts BetterClipboard as
+    the Start menu would: their environment, and Windows' UI access for a copy that has it (§2.63). It lies in
+    `%ProgramData%\BetterClipboard-start-<guid>`, protected before it is written (`Set-AllUsersFolderSecurity`; anything
+    that appeared in the folder by then stops the start). The task and the folder go once a new copy of that user runs,
+    or after 20 s. Measured: from SYSTEM in session 0, BetterClipboard ran in session 1 as the user 0.8 s after the task
+    started, and kept running after the task was deleted;
+  - its words: "Starting BetterClipboard again for <account>, whose copy this run closed (session N)", the closing note
+    "BetterClipboard was started again for the N user(s) whose running copy this install closed; everyone else gets it
+    at their next sign-in, or from the Start menu.", and a warning with the reason when a start fails.
+- **The Chocolatey package** (`helpers.ps1`: `Get-BetterClipboardCopy`, `Write-BetterClipboardRelaunchFile`,
+  `Read-BetterClipboardRelaunchFile`, `Start-BetterClipboardForUser`):
+  - before-modify lists the copies of the package's program through WMI before it closes anything, stops by force the
+    copies of other accounts that `Get-Process` could not see, and writes `upgrade-relaunch.txt` next to
+    `upgrade-state.txt`: its time, then the SID of every user whose copy it closed in another session, or in this one
+    under their own account;
+  - the new version's install reads and deletes it (a file older than 30 minutes is a leftover, never acted on) and
+    starts BetterClipboard for each of those users the same way, unless `/NoLaunch`; the uninstall deletes it and starts
+    nothing;
+  - **the first upgrade from a package without it** (0.2.14 and older) restarts no one else: Chocolatey runs the
+    installed version's before-modify, which does not write the file.
+- **The Microsoft Store edition** (`AppController.RegisterRestartDuringSetup`): the setup's first step registers a
+  restart with no arguments, so an update while any of its pages shows brings the setup back where the user was (a
+  plain start is a start by hand, §2.47); once the setup is done, `StartUpdates` replaces it with the tray's
+  `--background`. Windows' documented minimum of 60 s before it restarts a process did not hold: a process that had run
+  about 23 s was started again 0.7 s after the update closed it (`PackagedRestart`'s remarks).
+
+**Not started again, on purpose:** after an uninstall; after a successful change with `-NoLaunch` / `/NoLaunch` (which
+says "for anyone"; a failed swap still restarts the old version for the others); for a user who runs a copy again
+already.
+
+**Verified:** see §5 (every way above, live, in one test desktop; `test-all-users.ps1`'s new pass against the fix and
+against the released 0.2.14).
+
+**Limits / not built:**
+- one start per user: Windows' task scheduler picks the session, so a user signed in twice with a copy in each gets one
+  back;
+- an isolated instance (`BETTERCLIPBOARD_DATA_DIR`) comes back as the user's regular instance: another process's
+  environment cannot be read from here;
+- a Microsoft Store copy that an installer closes (a per-user install closes every copy of its session) comes back only
+  at its user's next sign-in, or from the Start menu;
+- the Chocolatey install prints no closing note when it started BetterClipboard only for other users (an upgrade as
+  SYSTEM: its state is `stopped`); its "Starting BetterClipboard again for …" lines say it;
+- not run: two users signed in at once with a copy each (another session was covered by SYSTEM's session 0 against
+  session 1), the elevated update of a copy with UI access (its own restart is unchanged code), a real Store or winget
+  update (simulated with `Add-AppxPackage -ForceApplicationShutdown`), Windows 10, ARM64, a domain account;
+- `test-chocolatey.ps1`'s new check (the relaunch file consumed) runs in CI only, from the next push;
+- no README lines: a fix. The guides changed (*Intune, RMM tools and scripts*, *The PowerShell installer*, *Chocolatey*,
+  *What it changes on your PC*), and so did `docs/chocolatey.md`.
 
 ---
 
@@ -10164,6 +10270,12 @@ Snipping tab (2026-10-01), with a copy of the dev build:
     `-InstallDir` goes to the copy recorded before (`Get-RecordedCopy`), and one into another folder moves that copy;
     a copy in Program Files is installed, updated and uninstalled by PowerShell as administrator (the uninstall asks
     for it itself); `-Update` started as administrator starts the app through Explorer.
+  - **Since 2026-12-07: every user whose copy it closes gets it back** (§2.83). It lists the running copies before it
+    closes any (`Get-RunningCopies`), and after the swap (or a failed swap's way back) starts BetterClipboard again for
+    each other user whose copy it closed, in their session and with their normal rights, through a moment's scheduled
+    task of theirs (`Restart-ClosedCopies`, `Start-AppAsUser`). Until then an install for every user run as SYSTEM, or
+    with an administrator's credentials on a user's desktop, left those users without BetterClipboard until they signed
+    in again. `-NoLaunch` now also means "start it again for no one".
   - **A Chocolatey copy** (`lib\betterclipboard\tools\app`, §3.2) is respected:
     - install warns about it and leaves a startup entry that starts it;
     - `-Uninstall` keeps a startup entry that starts that copy; its own entry or a stale one goes, or, while that copy
@@ -10362,14 +10474,20 @@ verification, sources) is [`docs/chocolatey.md`](docs/chocolatey.md). The packag
   5. starts the app unelevated through Explorer and a temporary shortcut, only for the desktop's own user and only
      when no copy already runs in the session: plain after an install, `--background` after an upgrade when it
      was running;
-  6. parameters `/NoStartup`, `/AllUsersStartup` (since 2026-10-18), `/NoShortcut`, `/NoLaunch`.
+  6. since 2026-12-07, starts it again for every other user whose copy before-modify closed (the relaunch file
+     below), in their session and with their normal rights (`Start-BetterClipboardForUser`, §2.83), unless
+     `/NoLaunch`;
+  7. parameters `/NoStartup`, `/AllUsersStartup` (since 2026-10-18), `/NoShortcut`, `/NoLaunch` (for anyone).
 - **Before-modify:**
   - sends `--exit` (graceful) only when the package's copy is the only BetterClipboard in the session; force-stops
-    after 15 s or otherwise;
-  - writes `tools\upgrade-state.txt` (`running`/`stopped`);
+    after 15 s or otherwise; since 2026-12-07 also stops the copies of other accounts that only WMI shows an
+    administrator (`Get-BetterClipboardCopy`), which kept the old version running from the backup folder;
+  - writes `tools\upgrade-state.txt` (`running`/`stopped`), and since 2026-12-07 `tools\upgrade-relaunch.txt`: its
+    time, then the SID of every user whose copy it closed in another session or under their own account (§2.83; older
+    than 30 minutes, it is ignored);
   - never fails.
 - **Uninstall:**
-  - deletes the state file;
+  - deletes the state file and the relaunch file (starting no one);
   - removes the shortcut and Run value where they point into the package; while `install.ps1`'s copy stays, the Run
     value is handed to that copy instead (since 2026-10-03, the second audit: both copies share one history, one
     settings file and this one value); the PC's Run value for every user likewise, handed to `install.ps1`'s copy for
@@ -10394,7 +10512,8 @@ verification, sources) is [`docs/chocolatey.md`](docs/chocolatey.md). The packag
     `Explorer\Advanced` and checks they survive (the wipe bug, §2.25, passed it before: it checked no other values in
     the key), and checks the give-back rule with Win+V, Win+Q (a settings shortcut) and Win+J (the user's own); it
     puts back everything it seeds. 28 checks; 32 since 2026-10-18, with a neighbor in the PC's Run key and
-    `-AllUsersStartup` (CI runs it once without and once with it, §2.34);
+    `-AllUsersStartup` (CI runs it once without and once with it, §2.34); 33 since 2026-12-07, the relaunch file
+    consumed by the upgrade (§2.83);
   - `release.yml` pushes after `gh release create`, with the `CHOCOLATEY_API_KEY` secret;
   - [`chocolatey.yml`](.github/workflows/chocolatey.yml), run by hand (*Actions › Chocolatey package*): a package-only
     fix `<version>.<yyyyMMdd>` for a released version, from that release's `.7z` archives and the branch's scripts,
@@ -12201,6 +12320,13 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
   own files, all or nothing, and keep writing `install.ps1`'s result file. `Program.Main` must keep recognizing the switch
   first, before the single-instance lock. `PortableUpdate.MinimumVersion` names the first release that ships the helper:
   raise it if that number is skipped.
+- **Whatever closes BetterClipboard for an install or an update starts it again for everyone it was running for**
+  (§2.83). A new way of closing copies (another installer step, another package manager, a new edition's update) lists
+  the running copies with their owners before it closes any (`Get-RunningCopies`, `Get-BetterClipboardCopy`), and
+  afterwards starts each other user's again in their own session (`Restart-ClosedCopies`, `Start-BetterClipboardForUser`):
+  a program the installer starts itself runs as the installer's account (SYSTEM, the administrator), on that account's
+  history. The Store edition registers its restart before any window it shows (`RegisterRestartDuringSetup`).
+  `test-all-users.ps1`'s pass 4 fails a run that closes a copy and leaves it closed.
 - **No validation attributes in `install.ps1`'s param block** (`[ValidatePattern]`, `[ValidateSet]`,
   `[ValidateNotNullOrEmpty]`, `[ValidateScript]`, …). The README's `irm … | iex` runs the param block as variable
   declarations and checks every attribute against the empty value, so one of them stops every install before its first
@@ -12624,6 +12750,8 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
 
 | Feature | How | Result |
 |---|---|---|
+| **Started again after every update, live** (2026-12-07, §2.83; the owner: "after BetterClipboard updates, it doesn't relaunch", then "It has to work through all the techniques. It has to work through all of them."). A claude-desktops Windows 11 desktop on the worker (`bc-titles-relaunch`, Tiny11 25H2; "Docker", an administrator, signed in to session 1; a second local administrator `qaadmin` for the over-the-shoulder runs; deleted afterwards with its persist folder), packages of the working tree labelled 0.2.15 and 0.2.16 (zips, Chocolatey packages, Store packages 1.2.15.0 and 1.2.16.0 test-signed for the Store's publisher), and for each run the copies, their sessions, owners and command lines read through WMI before and after. **install.ps1:** for every user as SYSTEM (a scheduled task in session 0) over Docker's running copy: closed, then started again for Docker in session 1 with `--background`, no task or `BetterClipboard-start-*` folder left; the same with `qaadmin`'s credentials in Docker's session (secondary logon); a failed swap as SYSTEM (a file of the folder held open without delete sharing): the old version back and started again for Docker ("… BetterClipboard was started again for 1 user(s). Close programs that use that …"); an install for every user while Docker ran a per-user copy: that copy started again from its own folder; a per-user fresh install, a re-run and the update button's contract command line (`-Update`): started (the last with `--background`); the uninstalls (per user, for every user): nothing started, everything removed. **Chocolatey** (2.7.5): `choco install` as Docker: started; `choco upgrade` as SYSTEM: Docker's copy in session 1 stopped, started again for Docker, `upgrade-state.txt` and `upgrade-relaunch.txt` consumed; a downgrade as Docker: started again; an upgrade as `qaadmin`: started again for Docker; `choco uninstall` as SYSTEM: nothing started. **Store edition** (`Add-AppxPackage -ForceApplicationShutdown`): 1.2.15.0, a start by hand showed the welcome; updated to 1.2.16.0 while the welcome showed: Windows started it again 0.7 s after the update closed it (the process had run about 23 s), and the welcome showed again; after *Start*, updated: started again with `--background`; updated while the setup's language picker showed: nothing saved, started again, the picker again; removed: nothing started, the data folder kept. **Portable:** a 0.2.15 copy updated itself to 0.2.16: "Started BetterClipboard again from its folder.", 0.2.16 running with `--background`. Before the Store fix, an update during the welcome ended the app for good (§2.82's QA too). Docker's app log for the day (the Store edition shares the folder): 557 lines, 0 WRN/ERR | claude-desktops MCP tools (`run_command`, `click`, screenshots); guest scripts `rl.ps1`, `qa2.ps1` (as `qaadmin`, a held file, settings, Chocolatey), `ht.ps1`, `portable.ps1`, `choco-run.ps1`, `proto.ps1` (the scheduled-task prototype: from SYSTEM in session 0, BetterClipboard ran in session 1 as Docker 0.8 s after the task started) in session d4c300dd's scratchpad, `relaunch/guest/` | ✅ every way. Not run: two users signed in at once, the elevated update of a copy with UI access, a real Store or winget update, Windows 10, ARM64 |
+| Started again after every update, tests (2026-12-07, §2.83). `tools/release/test-all-users.ps1`'s new pass 4 (SYSTEM installs again without `-NoLaunch` while this account runs the copy in its session; skipped with the reason where this account has no desktop in the script's session): in the same desktop with the 0.2.15 package 41 checks, 0 failed, exit 0 (the copy closed, started again in session 1 with `--background`, no task or folder left, the log naming whom); the negative control with the released 0.2.14: 41 checks, 2 failed (started again: "session 1, none"; the log line), exit 1, nothing left behind. `test-chocolatey.ps1`'s new check (the relaunch file consumed) not run outside CI. `test-iex.ps1` passes in PowerShell 7.6.10 and 5.1; every changed script parses in both; the documentation checker 0 gaps on the changed scripts and code; the whole suite 3,876 = 3,867 passed + 9 opt-in skipped, 0 failed; `docs/website-src/build.ps1 -Strict` 0 warnings (33 pages) | the release test scripts in the guest; `parse_check.ps1`, `doc_gaps_ps.py` (session d4c300dd's scratchpad, `relaunch/`); `dotnet test --solution` | ✅ |
 | **Titles first, in the panel, live** (2026-12-07, §2.73; the owner's "Only the titled rows"). A claude-desktops Windows 11 desktop on the worker (`bc-titles-relaunch`, 1600×900), a package of the working tree (`0.2.15-qa.titles1`) installed with its own `install.ps1 -Package` (Win+V taken over), BC-TEST data only: six cards through `bclip put` and a PowerShell history of four commands; Notepad in front and the panel leaving the keyboard with it; titles given with Ctrl+T ("Quarterly numbers" on "BC-TEST alpha text", "Quarter end" on "BC-TEST gamma", "Work site" on the link), each logged "Card N titled (Start)."; the panel read through UI Automation after each search. **All:** "qu" listed the two titled cards alone, newest first, with the footer "2 cards found by their titles" (the key hint trimmed at its end beside it), while "BC-TEST quarterly report" and "BC-TEST quiet text" hold "qu" too; "quarterly" the titled card alone, "1 card found by its title"; "quarterly report" (no title holds "report") the text card, the footer back to "6 items". **FUZZ** (Alt+F): "qaurter" the two titled cards, "Quarter end" first, in both of its states, the texts left out. **Pwsh:** Ctrl+T on a live command kept it as a card titled "Quick deploy"; "qu" listed that card alone, "1 card found by its title", the live `Get-Content C:\BC-TEST\quarterly.txt` left out; "quarterly" brought that live command back ("1 command in PowerShell's history"). **The slice:** "work" in All listed the titled link alone; in the Text tab "BC-TEST work plan", found by its text, with the usual footer. The app's log: no warning or error | claude-desktops MCP tools (`press_keys`, `type_text`, screenshots, `run_command`); guest scripts `setup.ps1`, `seed.ps1`, and the card titles' QA's `state.ps1` and `poll-log.ps1` (session d4c300dd's scratchpad, `titles/guest/`) | ✅ Not run: more than 60 titled matches ("60+ …"), Narrator, the footer in other languages on screen |
 | Titles first, in the panel, tests (2026-12-07, §2.73; the owner's "Only the titled rows"): `CardTitleTests` 40 (5 new: "qu" over two titled cards and two texts listing the titled cards alone, newest first, each marked as found by its title, while without the rule all four come unmarked; a long word in a title and a text, the title's card alone; a word no title holds, the texts unmarked; words split between a title and a text, nothing; titles taken away, the texts again; the slice deciding: a link's title in All and the Links tab, the Text tab's text found by its text, the Links tab's rows hidden, a group without and with the titled card, a time after the titled card's last use; Aa, W and `.*` on titles, an invalid pattern refused; no search, an empty or a blank one listing everything unmarked; a slow pattern on a title and a cancelled search keeping their types) and `FuzzyStoreTests` 11 (1 new: titled cards ranked by their titles' qualities alone and marked, a classic FUZZ search between two such queries keeping its own qualities and marks, the texts back when no title matches, a cancel). Mutations (`mutate_titles_only.py`: each built, both classes run, the source written back byte for byte and touched): 12 of 12 caught, the rule never applying or applying without its flag (the classic query and FUZZ each), the probe's failure not turned back (each), the title mode without the titled set, the entries never marked (each), the probe ignoring the slice, one memo for both kinds of FUZZ query, the title mode weighing the text too; the restored build 0 failed. The probe's plan (`plan/plan.cs`, SQLite's `EXPLAIN QUERY PLAN` over a real store): the titled cards read from `ix_clips_title` as a covering index and each card looked up by its row id, with every slice (a kind filter through `ix_clips_kind` and a bloom filter; groups and hidden rows by primary keys). The whole suite: 3,876 = 3,867 passed + 9 opt-in skipped, 0 failed (Core 3,131, Windows 745); the documentation checker 0 gaps in the 10 changed code files; `catalog.py check` 0 missing and 0 to review in every language | the test executables, `dotnet test --solution`, `mutate_titles_only.py`, `plan/plan.cs`, `doc_gaps_changed.py` (session d4c300dd's scratchpad, `titles/`) | ✅ |
 | **The Store listing of 0.2.14 entered, submitted and live** (2026-12-07, §3.5; the owner: "Wait, didnt we want to change the images for example?", then "Set A", "Add 0.2.14 everywhere" and "I upload and submit"). In the owner's Chrome, in a tab of my own (closed afterwards; the owner's account picked from Microsoft's list, no passkey asked): *Start update* made **Submission 5** (`1152921505702621686`) from the published 0.2.14 one. **Pictures:** on the English listing page the eight screenshots of 2026-11-13 deleted and the ten frames uploaded one at a time in order, each adding one card (all 2560 × 1440), then *Save*. **Texts:** the export captured inside the page (57,618 bytes); every other language's picture and caption cells emptied (`empty_other_pictures.py`); `make-store-listing-csv.py --copy-pictures-from en-us --screenshots-in-order en-us --screenshots 10` (70,766 bytes); compared with the export cell by cell: 200 cells changed, all descriptions, short descriptions, features, search terms, screenshots, captions, the copyright line and *Developed by*, nothing else; Hebrew's three marks after "Notepad++" and none in the other languages, the © intact (`check_import.py`). *Import listings*: "Saving 5 of 5 languages" 22.5 s later. **Order:** the next export had four languages in the kit's order and English as its 6, 7, 1, 8, 9, 2, 10, 3, 4, 5; `order-store-screenshots.js` on the English page: nine exchanges, 1–10 after a reload; the export after that: `--check --screenshots 10` "is what the kit says, with 10 screenshots in the kit's order in every language" (it differs from the import file in 52 cells: the copyright and *Developed by* moved from `default` into each language, the other languages' pictures under their own listing's addresses). **Pictures under their captions:** after the submission, every English card's picture drawn to a 160 × 90 canvas in the page and compared offline with the frames, the common gradient taken out: each card is the frame of its place (correlation 0.975–0.994 with its own, at most 0.518 with any other), its caption the kit's of that place (the frames' average colours, the 2026-11-13 check, are too alike on the shared gradient to tell them apart). **Properties:** the website `https://nucs.github.io/BetterClipboard/`, *Minimum hardware* Keyboard (Recommended left unchecked), saved and read back after a reload; support and privacy links, the OneDrive backup (off), generative AI (off) and the other declarations as before. **Submitted:** Pricing Unchanged, Properties Updated, Age ratings Complete, Packages Unchanged (1.2.14.0 x64 and ARM64, Validated), Store listings Updated, Submission options Unchanged; *Submit for certification* at 08:19:28 UTC: "Product update: In certification (Submission 5)", "Your product will start publishing as soon as it passes certification." The kit and `docs/microsoft-store.md` §8 say so. **Live:** certified and published at 08:39:13 UTC, 20 minutes after the submit (the display catalog's `LastModifiedDate`, the storefront's `LastUpdateDateUtc`). Read back the same day from Microsoft's public product data, without signing in (§3.5): in all five languages the short description, the description (en-us 2,651 characters, zh-hans 1,209, ru 3,250, es 3,078, he 2,364), the 16 features in the kit's order, the website, *Developed by* "Eli Belash", the copyright line, a keyboard under minimum hardware in each language's words (Integrated Keyboard, 集成键盘, Встроенная клавиатура, Teclado integrado, מקלדת משולבת), and ten 2560 × 1440 screenshots with the kit's captions in order, the same pictures in every language; the ten live pictures, downloaded, each matched its own frame (correlation 1.000): 54 checks, all equal. The display catalog's array listed the Russian 9th and 10th screenshots the other way round; their places (`ImagePositionInfo`) and the storefront's order were right | chrome-devtools in a tab of my own; scratch `empty_other_pictures.py`, `b64_to_csv.py`, `diff_cells.py`, `check_import.py`, `today_steps.py` and the exports (session ae2a99d5's scratchpad, `store214/pc/`); `make-store-listing-csv.py`, `order-store-screenshots.js`; `live_vs_kit.py` and `live_summary.py` (`store214/`) on the live listing | ✅ live since 08:39 UTC, the kit's in every language |
@@ -12958,6 +13086,17 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
 
 ## 6. Roadmap / known gaps
 
+- **Started again after every update** (2026-12-07, §2.83), next steps:
+  - see `test-all-users.ps1`'s pass 4 and `test-chocolatey.ps1`'s new check on GitHub's runners with the next push (pass
+    4 runs only where the runner's account has a desktop in the script's session, and says so when it skips);
+  - two users signed in at once, each running a copy (fast user switching, or a remote desktop session next to the
+    console): one closing run should bring both back;
+  - the Chocolatey install's closing note when it started BetterClipboard only for other users (an upgrade as SYSTEM);
+  - a Microsoft Store copy an installer closes comes back only at the next sign-in. Starting it in its package's context
+    with `--background` from the user's scheduled task (`Invoke-CommandInDesktopPackage`) might bring it back at once;
+    untried. Not `shell:AppsFolder\<family>!App`: that is a plain start, which opens Settings;
+  - the first Chocolatey upgrade from 0.2.14 or older still leaves other users without BetterClipboard (the old
+    before-modify writes no relaunch file): a note in the next release's notes, if the package is published by then.
 - **Symbols in the Store submission** (2026-12-06, §3.5), next steps:
   - the first release after 0.2.14 is the first submission with a `.msixupload`: read its Store step's log and the
     submission's packages in Partner Center. Refused, the release still reaches the Store: *Actions › Microsoft

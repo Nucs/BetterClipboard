@@ -332,6 +332,10 @@ $script:ForDesktopUser = $false
 $script:ScopeReason = ''
 # Whether -InstallDir was given, before the scope's default fills it in.
 $script:InstallDirGiven = [bool] $InstallDir
+# Every BetterClipboard that ran just before this run closed any (Get-RunningCopies): the copies it closes for other users
+# - in their own sessions, or in this one under their own account - are started again for them from it once the new
+# version is in place, or the old one is back (Restart-ClosedCopies). Empty until an install or update closes copies.
+$script:CopiesBeforeClosing = @()
 
 # The first release whose BetterClipboard.exe knows --set-hotkeys, which -Hotkey and -NoTakeOverWinV need. Older
 # versions ignore unknown arguments and start normally (a plain start opens Settings), so they are never asked.
@@ -806,7 +810,8 @@ function Remove-TemporaryPictures {
 function Undo-FailedSwap([string] $Staging, [string] $Previous, [bool] $WasRunning, [string] $Exe, [string] $Reason) {
     <#
     .SYNOPSIS
-        Leaves the installed version as it was after a swap that failed, starts it again when it was running, and throws.
+        Leaves the installed version as it was after a swap that failed, starts it again for everyone it was running for
+        (this account, and every other user whose copy this run closed: Restart-ClosedCopies), and throws.
     .PARAMETER Staging
         The new version's folder ("<install>.new"): removed.
     .PARAMETER Previous
@@ -834,13 +839,23 @@ function Undo-FailedSwap([string] $Staging, [string] $Previous, [bool] $WasRunni
 
     # The update stopped the app; leaving it stopped would leave the user without their clipboard history until sign-in.
     # After the app's own update it comes back the way it ran, in the background (a plain start opens Settings).
+    # Only this account's own copy is started here, and only when this account is the signed-in user's: from another
+    # account (SYSTEM, an administrator's credentials on a user's desktop) it would run as that account, on its history.
     $restarted = $false
-    if ($WasRunning -and (Test-Path $Exe)) {
+    $ownCopy = -not $script:ForAllUsers -or $script:ForDesktopUser
+    if ($WasRunning -and $ownCopy -and (Test-Path $Exe)) {
         if ($Update) { Start-AppAfterUpdate $Exe } else { Start-AppUnelevated $Exe }
         $restarted = $true
     }
 
-    $again = if ($restarted) { ' BetterClipboard was started again.' } else { '' }
+    # Every other user whose copy this run closed gets the previous version back too, whatever -NoLaunch says: it is what
+    # they ran, and nothing was installed (Restart-ClosedCopies).
+    $forOthers = Restart-ClosedCopies -Before $script:CopiesBeforeClosing -Exe $Exe
+
+    $again = if ($restarted -and $forOthers -gt 0) { " BetterClipboard was started again, and for $forOthers other user(s)." }
+    elseif ($restarted) { ' BetterClipboard was started again.' }
+    elseif ($forOthers -gt 0) { " BetterClipboard was started again for $forOthers user(s)." }
+    else { '' }
     throw "$failure$again $advice"
 }
 
@@ -1699,6 +1714,164 @@ function Stop-AllUsersCopyElsewhere([string] $Folder) {
     return $others.Count
 }
 
+function Get-RunningCopies {
+    <#
+    .SYNOPSIS
+        Every BetterClipboard that runs now, in every Windows session: its process, session, owner and program. Taken
+        before an install or update closes any, so that the copies it closes for other users can be started again for
+        them afterwards (Restart-ClosedCopies).
+    .DESCRIPTION
+        Read through WMI, which gives an administrator and SYSTEM the program's path and the owner of every process,
+        where Get-Process would not for another account's process. Left out: a process object that only stays behind
+        after a crash (it has no threads, as Test-ProcessRuns tells), which runs nothing that could come back, and the
+        process named by -KeepProcessId, which no run closes.
+        Without administrator rights WMI hides other accounts' paths and owners; such a copy is listed without them, and
+        nothing is ever started for it (a run without those rights could not have closed it either).
+    .OUTPUTS
+        PSCustomObject (Id, Session, Started, Path, Sid) per process, possibly none. PowerShell unrolls a returned
+        array, so callers wrap the call in @().
+    .NOTES
+        Never throws: when WMI cannot be asked, the answer is no copies, and nothing is started again but what the
+        install starts anyway.
+    #>
+    try {
+        $processes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = '$ExeName'" -ErrorAction Stop)
+    }
+    catch {
+        return @()
+    }
+
+    $copies = foreach ($process in $processes) {
+        if ($process.ProcessId -eq $KeepProcessId -or $process.ThreadCount -eq 0) {
+            continue
+        }
+
+        $sid = $null
+        try {
+            $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -ErrorAction Stop
+            # 0: read; 2: access denied (another account's process, without administrator rights); the process may also
+            # have ended between the query and this call.
+            if ($owner.ReturnValue -eq 0 -and $owner.Sid) { $sid = [string] $owner.Sid }
+        }
+        catch {
+            $sid = $null
+        }
+
+        [pscustomobject]@{
+            Id      = [int] $process.ProcessId
+            Session = [int] $process.SessionId
+            Started = $process.CreationDate
+            Path    = [string] $process.ExecutablePath
+            Sid     = $sid
+        }
+    }
+
+    return @($copies)
+}
+
+function Restart-ClosedCopies([object[]] $Before, [string] $Exe) {
+    <#
+    .SYNOPSIS
+        Starts BetterClipboard again for every other user whose copy this run closed - in their own Windows session, or
+        in this one under their own account - and says for how many users it did.
+    .DESCRIPTION
+        An install or update for every user closes the copies that run from its folder in every user's session
+        (Stop-AllUsersCopyElsewhere), and an install closes every copy of its own session (Stop-RunningApp), which under
+        an administrator's credentials typed in for a standard user includes that user's own copy. The install itself
+        starts only the copy of the account that runs it, and only when that account is the signed-in user's
+        (Start-AppUnelevated, Start-AppAfterUpdate). Every other copy it closed stayed closed until its user signed in
+        again: run as SYSTEM, as Intune and RMM agents run installers, an update left every user without their clipboard
+        history (found 2026-12-07 after the owner's report that BetterClipboard did not come back after updates). Now
+        each one comes back for its user, in their session, in the notification area as it ran (Start-AppAsUser).
+
+        A copy counts as closed when its process (the same id and start time) no longer runs. The copies of this account
+        in this session are left to the install, which starts this account's own. One start per user: Windows' task
+        scheduler runs it in a session of that user's it picks itself, so a user signed in twice with a copy in each gets
+        one back; a user who runs a BetterClipboard again already (started meanwhile, or by their sign-in entry) gets
+        none. A copy of this install folder comes back as the new version; one that ran from another folder (an
+        administrator's install closed a user's own copy in their profile) from its own program, while that still exists.
+        A copy of the Microsoft Store edition is not started (only its package may start it with arguments); its startup
+        task does at the user's next sign-in, and the note says so.
+        An isolated instance (BETTERCLIPBOARD_DATA_DIR) comes back as the user's regular instance: another process's
+        environment cannot be read from here.
+    .PARAMETER Before
+        Get-RunningCopies' answer from before this run closed anything ($script:CopiesBeforeClosing).
+    .PARAMETER Exe
+        The installed BetterClipboard.exe.
+    .OUTPUTS
+        System.Int32 - the number of users BetterClipboard was started again for.
+    .NOTES
+        Never throws: a copy that does not come back is reported with a warning, and its user starts it at their next
+        sign-in or from the Start menu, as before.
+    #>
+    $copies = @($Before | Where-Object { $_ -and $_.Sid -and $_.Path })
+    if ($copies.Count -eq 0) {
+        return 0
+    }
+
+    try {
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $session = (Get-Process -Id $PID).SessionId
+    }
+    catch {
+        return 0
+    }
+
+    $now = @(Get-RunningCopies)
+    $closed = @($copies | Where-Object {
+            $copy = $_
+            -not ($copy.Session -eq $session -and $copy.Sid -eq $me) -and
+                @($now | Where-Object { $_.Id -eq $copy.Id -and $_.Started -eq $copy.Started }).Count -eq 0
+        })
+
+    $folder = Split-Path -Parent $Exe
+    $started = 0
+    foreach ($group in @($closed | Group-Object -Property Sid)) {
+        $theirs = @($group.Group)
+        $sid = [string] $theirs[0].Sid
+        $sessions = (@($theirs | ForEach-Object { $_.Session } | Sort-Object -Unique) -join ', ')
+        $account = $sid
+        try {
+            $account = (New-Object Security.Principal.SecurityIdentifier $sid).Translate([Security.Principal.NTAccount]).Value
+        }
+        catch {
+            # An account Windows cannot name (a deleted domain account) is named by its SID.
+            $account = $sid
+        }
+
+        if (@($now | Where-Object { $_.Sid -eq $sid }).Count -gt 0) {
+            Write-Note "BetterClipboard runs again for $account already."
+            continue
+        }
+
+        # The Microsoft Store edition runs from its package: started by its path it would run without the package's
+        # identity, on another history, and Windows hands a package's program arguments only through the package. Its
+        # startup task starts it again at the user's next sign-in.
+        $unpackaged = @($theirs | Where-Object { $_.Path -notlike '*\WindowsApps\*' })
+        if ($unpackaged.Count -eq 0) {
+            Write-Note "BetterClipboard (Microsoft Store edition) was closed for $account; it starts again at their next sign-in, or from the Start menu."
+            continue
+        }
+
+        $program = $Exe
+        if (@($unpackaged | Where-Object { Test-SamePath (Split-Path -Parent $_.Path) $folder }).Count -eq 0) {
+            $elsewhere = @($unpackaged | Where-Object { Test-Path -LiteralPath $_.Path -PathType Leaf })
+            if ($elsewhere.Count -gt 0) { $program = $elsewhere[0].Path }
+        }
+
+        Write-Step "Starting BetterClipboard again for $account, whose copy this run closed (session $sessions)"
+        $problem = Start-AppAsUser -Exe $program -Sid $sid
+        if ($problem) {
+            Write-Warning "BetterClipboard was not started again for $account ($problem). It starts at their next sign-in, or from the Start menu."
+        }
+        else {
+            $started++
+        }
+    }
+
+    return $started
+}
+
 # Machine PATH helpers: the same rules as the user PATH helpers below (raw REG_EXPAND_SZ, entries compared by what they
 # name), for the PATH every user gets - what -AddToPath changes for a copy for every user.
 
@@ -2441,6 +2614,91 @@ function Start-AppThroughExplorer([string] $Exe, [string] $Arguments) {
     }
 }
 
+function Start-AppAsUser([string] $Exe, [string] $Sid) {
+    <#
+    .SYNOPSIS
+        Starts BetterClipboard in the notification area for another signed-in user, in their own Windows session and with
+        their normal rights - what Restart-ClosedCopies does for every user whose copy this run closed. Answers '' when it
+        runs for them, else why not.
+    .DESCRIPTION
+        What this run starts itself runs as this run's account (SYSTEM, the administrator), in this run's session, on that
+        account's history; Windows starts a program in another user's session only on that user's behalf. So a one-shot
+        scheduled task does it: registered to run as that user with their interactive token (no password: they are signed
+        in), it opens a shortcut that carries --background through Explorer. Explorer hands it to the user's own shell,
+        which starts BetterClipboard as the Start menu would: with the user's environment, and with Windows' UI access for
+        a copy that has it (Windows starts such a program only through the shell, as Start-AppThroughExplorer says). The
+        task and the shortcut go once BetterClipboard runs, or after 20 s; BetterClipboard runs on (no time limit is set,
+        and the task's own process is only Explorer handing the shortcut on).
+        Measured 2026-12-07 in a Windows 11 test desktop: from SYSTEM in session 0, BetterClipboard ran in the user's
+        session 1, as that user, 0.8 s after the task started, and kept running after the task was deleted.
+
+        The shortcut lies in a folder of its own under ProgramData, which only administrators and SYSTEM may change once
+        Set-AllUsersFolderSecurity has run: a shortcut another user could change would start their program as this user.
+        ProgramData lets every user add files to a new folder until its rights are set, so anything that appeared in the
+        folder by then stops the start.
+    .PARAMETER Exe
+        The BetterClipboard.exe to start.
+    .PARAMETER Sid
+        The user to start it for (their SID), signed in on this PC.
+    .OUTPUTS
+        System.String - '' when BetterClipboard runs for that user, else the reason it does not.
+    .NOTES
+        Never throws: the caller warns with the reason, and the user starts BetterClipboard at their next sign-in or from
+        the Start menu, as before this existed.
+    #>
+    $folder = Join-Path $env:ProgramData "$AppName-start-$([Guid]::NewGuid().ToString('N'))"
+    $taskName = "$AppName start $([Guid]::NewGuid().ToString('N'))"
+    $registered = $false
+    try {
+        try {
+            New-Item -ItemType Directory -Path $folder -ErrorAction Stop | Out-Null
+            Set-AllUsersFolderSecurity $folder
+            if (@(Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop).Count -gt 0) {
+                return 'another program put files into the folder of its shortcut'
+            }
+
+            $link = Join-Path $folder "$AppName.lnk"
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+            $shortcut.TargetPath = $Exe
+            $shortcut.Arguments = '--background'
+            $shortcut.WorkingDirectory = Split-Path -Parent $Exe
+            $shortcut.Save()
+
+            $action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'explorer.exe') -Argument "`"$link`""
+            # Interactive: the user's own token in their session, which needs no password and runs only while they are
+            # signed in. Limited: their normal rights, also when they are an administrator.
+            $principal = New-ScheduledTaskPrincipal -UserId $Sid -LogonType Interactive -RunLevel Limited
+            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+            Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
+            $registered = $true
+
+            $before = @(Get-RunningCopies | ForEach-Object { $_.Id })
+            Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+        }
+        catch {
+            return $_.Exception.Message
+        }
+
+        $deadline = (Get-Date).AddSeconds(20)
+        while ((Get-Date) -lt $deadline) {
+            if (@(Get-RunningCopies | Where-Object { $_.Sid -eq $Sid -and $before -notcontains $_.Id }).Count -gt 0) {
+                return ''
+            }
+
+            Start-Sleep -Milliseconds 250
+        }
+
+        return 'it did not start within 20 s'
+    }
+    finally {
+        if ($registered) {
+            Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+        }
+
+        Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Start-AppAfterUpdate([string] $Exe) {
     <#
     .SYNOPSIS
@@ -2562,6 +2820,12 @@ function Complete-Update([string] $Exe, [string] $Semver, [bool] $WasRunning) {
     if ($WasRunning -and -not $NoLaunch) {
         Write-Step 'Starting BetterClipboard'
         Start-AppAfterUpdate $Exe
+    }
+
+    # A copy of this folder that runs under another account in this session (an administrator's own update of a copy a
+    # user runs) was closed too; it comes back for that user (Restart-ClosedCopies; usually there is none).
+    if (-not $NoLaunch) {
+        $null = Restart-ClosedCopies -Before $script:CopiesBeforeClosing -Exe $Exe
     }
 
     Write-Host ''
@@ -2860,6 +3124,9 @@ function Install-BetterClipboard {
         }
 
         $exe = Join-Path $InstallDir $ExeName
+        # Who runs BetterClipboard right now, in every session: the copies closed below for other users are started again
+        # for them once the new version is in place, or the previous one is back (Restart-ClosedCopies).
+        $script:CopiesBeforeClosing = @(Get-RunningCopies)
         # An update closes only what runs from the folder it replaces; an install closes every BetterClipboard of the
         # session, since it is about to register this copy as the one that runs.
         $wasRunning = if ($Update) { Stop-InstalledApp $exe } else { Stop-RunningApp $exe }
@@ -2867,7 +3134,8 @@ function Install-BetterClipboard {
             # The copy for every user may run in other users' sessions too, and each of those keeps the folder in use.
             $stoppedElsewhere = Stop-AllUsersCopyElsewhere $InstallDir
             if ($stoppedElsewhere -gt 0) {
-                Write-Note "Closed BetterClipboard in other users' sessions ($stoppedElsewhere process(es)); it starts again at their next sign-in, or from the Start menu."
+                $comesBack = if ($NoLaunch) { 'it starts again at their next sign-in, or from the Start menu (-NoLaunch)' } else { 'it is started again for them once the new version is in place' }
+                Write-Note "Closed BetterClipboard in other users' sessions ($stoppedElsewhere process(es)); $comesBack."
             }
         }
 
@@ -3164,11 +3432,21 @@ function Install-BetterClipboard {
         $newState | ConvertTo-Json | Set-Content -Path $StatePath -Encoding UTF8
     }
 
+    # Every other user whose copy this run closed (other sessions; the desktop user's under an administrator's
+    # credentials) gets it back now, as it ran, in the notification area; -NoLaunch asks for no start at all.
+    $restartedForOthers = if ($NoLaunch) { 0 } else { Restart-ClosedCopies -Before $script:CopiesBeforeClosing -Exe $exe }
+
     if (-not $NoLaunch -and $script:ForAllUsers -and -not $script:ForDesktopUser) {
         # Started from here it would run as this account (SYSTEM, the administrator), with that account's history.
         $atSignIn = [string]::Equals((Get-MachineRunTarget), $exe, [StringComparison]::OrdinalIgnoreCase)
         $next = if ($atSignIn) { "It starts at each user's next sign-in, or from the Start menu." } else { 'Users start it from the Start menu.' }
-        Write-Note "BetterClipboard was not started now: this install is not the signed-in user's own. $next"
+        if ($restartedForOthers -gt 0) {
+            $rest = if ($atSignIn) { 'everyone else gets it at their next sign-in, or from the Start menu' } else { 'everyone else starts it from the Start menu' }
+            Write-Note "BetterClipboard was started again for the $restartedForOthers user(s) whose running copy this install closed; $rest."
+        }
+        else {
+            Write-Note "BetterClipboard was not started now: this install is not the signed-in user's own. $next"
+        }
     }
     elseif (-not $NoLaunch) {
         Write-Step 'Starting BetterClipboard'
