@@ -4,13 +4,14 @@ What is in Partner Center for BetterClipboard, and where each answer comes from:
 listing texts in the five languages the package declares (Store policy 10.7 asks for a description in each).
 [`microsoft-store.md`](microsoft-store.md) has the reasons and the steps around it.
 
-**State (2026-12-02):** the app is published (Store ID `9PHL574X9BF9`, publisher "Nucs";
-https://apps.microsoft.com/detail/9PHL574X9BF9), certified on 2026-11-15. On 2026-12-02 the owner reviewed the whole
-Store page and approved a rewrite: the short description, the description, the features, the search terms, the
-copyright line and *Developed by* below (§3), and on the Properties page the website and the keyboard (§1). **None of
-it is in Partner Center yet:** the listings there hold the texts of 2026-11-15 until the owner says to import (§4)
-and to change the Properties page by hand. The screenshots are headline frames now (§2, drawn on 2026-12-02), and are
-not uploaded either.
+**State (2026-12-07):** the app is published (Store ID `9PHL574X9BF9`, publisher "Nucs";
+https://apps.microsoft.com/detail/9PHL574X9BF9), certified on 2026-11-15; 0.2.14 is in the Store since 2026-12-06.
+On 2026-12-02 the owner reviewed the whole Store page and approved a rewrite: the short description, the
+description, the features, the search terms, the copyright line and *Developed by* below (§3), and on the Properties
+page the website and the keyboard (§1). On 2026-12-07 the owner chose ten headline frames drawn from 0.2.14 (§2) and
+the 0.2.14 features in every language's texts, and all of it went into Partner Center the same day: the pictures, one
+import of the texts and captions (§4), the Properties page, and **Submission 5, sent for certification** (it
+publishes itself once certified). Until then the Store page shows the listing of 2026-11-15.
 This file is the source: change a text here, check it, and import it (§4). The notes for certification (§1) need no
 import: every release sends them, and the product's own notes page is kept the same text by hand.
 
@@ -51,12 +52,12 @@ The Russian, Spanish, Hebrew and Chinese texts were written by Claude with the w
 | Secondary category | Productivity |
 | Does this product access, collect, or transmit personal information? | *Yes, my product uses personal information*. It stores what the user copies, on the user's PC only, and transmits nothing. Answering yes makes the privacy policy mandatory, which Store policy 10.5.1 asks of a desktop app anyway |
 | Privacy policy URL | `https://github.com/Nucs/BetterClipboard#privacy` (kept on 2026-12-02 over the docs site's page) |
-| Website | `https://nucs.github.io/BetterClipboard/`, the documentation site (approved 2026-12-02; until then the repository, `https://github.com/Nucs/BetterClipboard`) |
+| Website | `https://nucs.github.io/BetterClipboard/`, the documentation site (approved 2026-12-02, set on 2026-12-07; until then the repository, `https://github.com/Nucs/BetterClipboard`) |
 | Support contact info | `https://github.com/Nucs/BetterClipboard/issues` |
 | Phone number, address | Empty |
 | Display mode | Nothing checked |
 | Product declarations | The defaults, except: uncheck *Windows can include this product's data in automatic backups to OneDrive*. The history is encrypted with a key bound to the PC and the Windows account, so a backup restored on another PC could not be opened. *This product incorporates generative AI features* stays unchecked: tick it in the submission that first ships such a feature |
-| System requirements | *Minimum hardware*: **Keyboard**, nothing else (approved 2026-12-02; until then nothing checked). The page then says "Keyboard: Required". Microsoft's documentation: the Store may warn on a device without the required hardware, and people "won't be able to rate or review your app on those devices" |
+| System requirements | *Minimum hardware*: **Keyboard**, nothing else (approved 2026-12-02, set on 2026-12-07; until then nothing checked). The page then says "Keyboard: Required". Microsoft's documentation: the Store may warn on a device without the required hardware, and people "won't be able to rate or review your app on those devices" |
 
 ### Age ratings
 
@@ -147,8 +148,8 @@ Uninstall: Windows removes the package and its folders. The history folder stays
   the carousel reads without a click. The frames were approved on 2026-12-02 and drawn from 0.2.13; on 2026-12-07 the
   owner chose these ten ("set A"), drawn from 0.2.14: fuzzy search took the regular-expression search's place, and
   card titles and the editor were added. The Store takes PNG of 1366 × 768 or larger, at most 50 MB each, up to ten;
-  at least one per language, four or more recommended. All five listings show the same ten uploads. **Not uploaded
-  yet:** Partner Center shows the plain screenshots of 2026-11-13 until they are (§4, "Replacing the pictures").
+  at least one per language, four or more recommended. All five listings show the same ten uploads. **Uploaded on
+  2026-12-07** in Submission 5 (§4, "Replacing the pictures"); the Store shows them once it is published.
 - **Headline frames**: the headline and the line of each picture are in the block below, in the pictures' order,
   each after the picture's file name. The headlines stay English in every listing. `tools/readme/store-frames.py
   draw` reads the block and draws the pictures from it.
@@ -678,10 +679,12 @@ description, description, features, search terms and captions against the Store'
 5. **Put the screenshots in order** in the languages the check names (below), then repeat step 4 until it says
    that the export is what the kit says.
 
-**An import does not keep the order of the screenshots** (measured 2026-11-13, three imports). After the import
-that added the captions, the English listing showed Settings first and the main panel last. After the next one, the
-Spanish and the Hebrew listing had changed their order too, although the file had not changed them, and the English
-one was still wrong although the file asked for the right order. A caption always stayed with its picture. So:
+**An import does not keep the order of the screenshots** (measured 2026-11-13, three imports, and 2026-12-07, a
+fourth). After the import that added the captions, the English listing showed Settings first and the main panel
+last. After the next one, the Spanish and the Hebrew listing had changed their order too, although the file had not
+changed them, and the English one was still wrong although the file asked for the right order. The import of
+2026-12-07 left four languages in order and the English one as the kit's 6, 7, 1, 8, 9, 2, 10, 3, 4, 5. A caption
+always stayed with its picture. So:
 
 - The script writes **each caption under its own picture**, wherever that picture is. It tells the pictures apart
   by the captions they already have; for pictures that have none yet it takes the order the languages agree on, or
@@ -697,13 +700,19 @@ Pictures: upload the screenshots and the tile icon once, in the English listing,
 names them by web address; `--copy-pictures-from en-us` puts those addresses into every other language's column, so
 all five listings show the same pictures without five uploads.
 
-**Replacing the pictures** (done 2026-11-13, the six first screenshots for the eight of §2): delete the old
-screenshots on the English listing page (each card's delete icon), upload the new ones there in order, and *Save*.
-The other languages keep their old pictures until an import changes them, and `--copy-pictures-from` fills only
-languages that have none: so export, empty every `DesktopScreenshot` and `DesktopScreenshotCaption` cell of the
-other languages in that export, and run step 2 with `--copy-pictures-from en-us --screenshots-in-order en-us`. One
-import then gives every language the new pictures with their captions; then steps 4 and 5 as usual (that import
-shuffled the English order once more).
+**Replacing the pictures** (done 2026-11-13, the six first screenshots for eight, and 2026-12-07, those eight for
+the ten frames of §2): delete the old screenshots on the English listing page (each card's delete icon), upload the
+new ones there in order, and *Save*. The other languages keep their old pictures until an import changes them, and
+`--copy-pictures-from` fills only languages that have none: so export, empty every `DesktopScreenshot` and
+`DesktopScreenshotCaption` cell of the other languages in that export, and run step 2 with
+`--copy-pictures-from en-us --screenshots-in-order en-us`. One import then gives every language the new pictures with
+their captions; then steps 4 and 5 as usual (both imports shuffled the English order once more: on 2026-12-07 nine
+exchanges put it right).
+
+**What an export shows after an import** (2026-12-07): Partner Center keeps the copyright line and *Developed by* in
+every language's own cell instead of the `default` column, and gives every other language's pictures addresses of
+their own listing (the same uploads). The import file and the next export therefore differ in those cells (52 on
+2026-12-07); `--check` reads both forms as the kit's.
 
 **Right-to-left listings** (Hebrew): the scripts add a left-to-right mark (U+200E) after the signs that end a Latin
 word, as the app does for its own Hebrew texts. Without it a right-to-left Store page shows "Notepad++" as

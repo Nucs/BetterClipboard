@@ -10993,12 +10993,18 @@ panel, Settings or the welcome change visibly. The README photos' way (§3.4), w
    - A capture lists only BetterClipboard's visible, uncloaked windows; a concealed panel is not one of them.
 
 **The headline frames** (drawn 2026-12-02 from 0.2.13; the owner's "C · Headline frames", below, "The Store page
-rewritten"). Each picture of `packaging/msix/Listing/Screenshots` is the window of one scene, enlarged as far as its
+rewritten"; drawn again on 2026-12-07 from 0.2.14 as ten, the owner's "Set A", and uploaded the same day).
+Each picture of `packaging/msix/Listing/Screenshots` is the window of one scene, enlarged as far as its
 place allows (never past its own size) on the app icon's gradient, with the app's mark, the kit's headline and a line
 under it, rounded corners and a shadow, so that the Store's carousel (about 445 × 250) reads without a click.
-- **The order:** the panel, a regular-expression search, the groups column, the text viewer, the image viewer, the
-  Claude tab, Settings › Privacy, the welcome. The groups moved from fifth to third; the kit's captions moved with them
-  in all five languages, and three file names changed (`3-groups`, `4-text`, `5-picture`).
+- **The order** (since 2026-12-07): the panel, a fuzzy search, the groups column, a card with a title of its own, the
+  text viewer, the editor, the image viewer, the Claude tab, Settings › Privacy, the welcome (`01-panel` …
+  `10-welcome`: two digits, so that the names sort in the pictures' order). Fuzzy search took the regular-expression
+  search's place (its box still shows the Aa, W, .* and FUZZ toggles); titles and the editor were added. Offered with
+  set A on 2026-12-07: B (regex kept, the editor, no titles), C (regex kept, titles, no editor), D (the eight of
+  2026-12-02 retaken). The Store takes ten screenshots, so eleven scenes could not all go in. Until then: the panel, a
+  regular-expression search, the groups column, the text viewer, the image viewer, the Claude tab, Settings › Privacy,
+  the welcome (eight; the groups had moved from fifth to third on 2026-12-02).
 - **The words:** the kit's **Screenshot frames** block (`docs/store-listing.md` §2), one
   `<file name> | <headline> | <line under it>` per picture. `store_listing.py` reads it (`Kit.frames`; at most ten, one
   per caption in every language, file names unique and sorted into the pictures' order) and `check-store-listing.py`
@@ -11026,13 +11032,18 @@ under it, rounded corners and a shadow, so that the Store's carousel (about 445 
   the panel, Settings and the welcome at 200 % (they then enter their frames at about their own size), the two viewers
   at 300 % (they fill most of the screen and would otherwise be drawn too small). The boxes were
   `capture-screen.ps1`'s window rectangles, the text viewer's card, and the image viewer's picture with its file band
-  and zoom chip.
+  and zoom chip. **Retaken on 2026-12-07** from the released 0.2.14's own Store package, the same way (a worker
+  desktop, 3840 × 2160, dark theme, the demo data): the panel, Settings and the welcome at 200 %, the text viewer and
+  the editor at 300 %. The image viewer's capture is still 2026-12-02's (the viewer did not change); the welcome came
+  out byte-identical to its earlier capture. The text viewer and the editor were taken over plain wallpaper: their
+  card's 1-DIP border is half transparent, and Notepad behind it showed through in the first takes.
 - **Lessons:** the image viewer dims the whole screen, and the panel showed dimmed beside the picture: move the panel
   below the picture's top before the capture. Settings had to be 1,239 px tall to show *Forgotten forever* whole, with
   the *Encrypted history* card (the store's id, a GUID) still out of view; it was scrolled with UI Automation's
   ScrollPattern, because the wheel over the ignored-apps list scrolls the list, and an element scrolled out of view
   reports an infinite top: step the scroll and read again.
-- **Not done:** the upload (Open 9). Partner Center still shows the plain screenshots of 2026-11-13.
+- **Uploaded on 2026-12-07** in Submission 5 (Open 8 and 9, below); the Store shows them once it is published. Until
+  then the Store page shows the plain screenshots of 2026-11-13.
 
 **The release pipeline** (`docs/microsoft-store.md` §7 has it in full).
 - **In the release run:** `package-msix.ps1 -ForStore` before anything is published (the artifact `store-packages`),
@@ -11119,7 +11130,7 @@ kit by a scratch generator, session 66cdd808):
     does both in Partner Center, once the screenshots are in place. This replaces "Prepare, I submit" for this
     first submission.
 
-**The Store page rewritten** (2026-12-02; approved into the kit, nothing in Partner Center yet). User request: "Our
+**The Store page rewritten** (2026-12-02; approved into the kit; entered and submitted 2026-12-07, Open 8). User request: "Our
 https://apps.microsoft.com/detail/9phl574x9bf9?hl=en-US&gl=IL, suggest via ask html questions + design review mcps, how
 to rewrite every part in the page." Two rounds of HTML questions, then one design review of the whole page as proposed,
 which the owner finished with *Approve: write it into the listing kit* (pages and generators in session ae2a99d5's
@@ -11135,8 +11146,8 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
     resources", in each language with the Store's own words (its catalog API: 使用全部系统资源, «Использует все
     системные ресурсы», «Usa todos los recursos del sistema», ״משתמש בכל משאבי המערכת״). Unreleased features stay out.
   - **Features:** 13 of 20; the third names the six other makers' apps on one line.
-  - **Screenshots:** C, headline frames (the kit's §2 has the eight headlines and lines; the owner kept every word).
-    Drawn on 2026-12-02 (above, "The headline frames"); not uploaded.
+  - **Screenshots:** C, headline frames (the kit's §2 has the headlines and lines; the owner kept every word).
+    Drawn on 2026-12-02 (above, "The headline frames"); ten from 0.2.14 on 2026-12-07, uploaded that day.
   - **Ratings:** A, ask once, with the owner's own buttons: *Rate it* (Windows' rating dialog,
     `StoreContext.RequestRateAndReviewAppAsync`), *Another time* (the count of 100 pastes starts again), *Nah, let's
     not* (never again). A banner at the top of the panel after 100 pastes and 14 days, the Store edition only, the
@@ -11159,8 +11170,8 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
   documented limit); `make-store-listing-csv.py` writes it into the `DevStudio` row's default column like the
   copyright line (a kit that names nobody empties the field) and `--check` compares it; `check-store-listing.py` prints
   it. `test-store-listing.py`: 59 checks (55 before; 68 with the frames' checks).
-- **Not done:** the frames' upload, the import and the Properties page (Open, items 8 and 9); the rating banner is built
-  (§2.75) and goes out with the next release (item 10).
+- **Done 2026-12-07:** the frames' upload, the import and the Properties page (Open, items 8 and 9), in Submission 5,
+  sent for certification the same day; the rating banner went out with 0.2.14 (item 10).
 
 **Open** (`docs/microsoft-store.md` §8).
 1. ~~On the owner's word: the release (§3.1). Its `store-packages` artifact replaces the draft's packages.~~ Done
@@ -11193,20 +11204,24 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
      it (public pull requests; one went over it), one unsure whether a line break counts once or twice, so the
      script and `check-store-listing.py` count every line break as two (the kit: 1,966 characters, 1,978 counted
      so). The page's own text box takes 6,000. Never edit a submission the API made before it is committed (§4).
-8. **The rewrite of 2026-12-02 into Partner Center**, only on the owner's word: export, fill with
-   `make-store-listing-csv.py`, compare cell by cell, import, `--check`; then the Properties page by hand (the website,
-   the keyboard), and a submission for certification. Until then the release run's submissions carry the old texts
-   (it sets only packages, "What's new" and the notes for certification).
-9. **The headline frames**: ~~new captures, a script that draws the frames, `packaging/msix/Listing/Screenshots`
-   replaced, the kit's captions in the frames' order, `gallery.py` checked~~ done 2026-12-02 (above, "The headline
-   frames"; `gallery.py` draws from the captures now). Left, only on the owner's word and best with item 8: the
-   upload (kit §4, "Replacing the pictures": the English listing page's eight pictures replaced, one import copies
-   them to every language, then the order and `--check --screenshots 8`).
+8. ~~**The rewrite of 2026-12-02 into Partner Center**~~: done 2026-12-07, with the 0.2.14 features the owner added
+   that day to every language's texts (three description lines, three features: 13 → 16, three captions) and the
+   frames of item 9. On the owner's "I upload and submit", in their Chrome in a tab of my own: **Submission 5**
+   (`1152921505702621686`, from the published 0.2.14 submission; packages 1.2.14.0 unchanged), one import of the texts,
+   captions and pictures, the Properties page (the docs site, *Minimum hardware: Keyboard*), *Submit for
+   certification* at 08:19 UTC ("Product update: In certification"; it publishes itself once certified). §5 has the
+   steps and the checks. **Until Submission 5 is published: no release tag and no *Microsoft Store › submit* run** —
+   `submit-store.ps1` deletes a pending submission before it makes its own (`-KeepPending` fails instead). A
+   certification failure comes with a report: fix it and resubmit, as on 2026-11-15.
+9. ~~**The headline frames**~~: drawn 2026-12-02 from 0.2.13 (above, "The headline frames"; `gallery.py` draws from
+   the captures now), drawn again as ten from 0.2.14 on 2026-12-07 (set A), and uploaded that day (kit §4,
+   "Replacing the pictures": the eight old pictures deleted on the English listing page, the ten uploaded there, one
+   import copied them to every language, nine exchanges put the English order right, `--check --screenshots 10`).
 10. **The rating banner** (the Store edition): ~~build it, test it in a test desktop with a test-signed package~~ done
     2026-12-02 (§2.75; Windows' dialog could not show there: the desktop's Store has no Microsoft account and logged a
-    purchase-app error, so *Rate it* opened the Store's review page instead, as built). Left: ship it with a release, and
-    see Windows' real dialog on a PC with a Store-installed copy and a signed-in account (the owner's own, once the
-    release is in the Store; never from a test desktop).
+    purchase-app error, so *Rate it* opened the Store's review page instead, as built); ~~ship it with a release~~ in
+    0.2.14, in the Store since 2026-12-06. Left: see Windows' real dialog on a PC with a Store-installed copy and a
+    signed-in account (the owner's own; never from a test desktop).
 
 ---
 
@@ -12546,6 +12561,7 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
 
 | Feature | How | Result |
 |---|---|---|
+| **The Store listing of 0.2.14 entered and submitted** (2026-12-07, §3.5; the owner: "Wait, didnt we want to change the images for example?", then "Set A", "Add 0.2.14 everywhere" and "I upload and submit"). In the owner's Chrome, in a tab of my own (closed afterwards; the owner's account picked from Microsoft's list, no passkey asked): *Start update* made **Submission 5** (`1152921505702621686`) from the published 0.2.14 one. **Pictures:** on the English listing page the eight screenshots of 2026-11-13 deleted and the ten frames uploaded one at a time in order, each adding one card (all 2560 × 1440), then *Save*. **Texts:** the export captured inside the page (57,618 bytes); every other language's picture and caption cells emptied (`empty_other_pictures.py`); `make-store-listing-csv.py --copy-pictures-from en-us --screenshots-in-order en-us --screenshots 10` (70,766 bytes); compared with the export cell by cell: 200 cells changed, all descriptions, short descriptions, features, search terms, screenshots, captions, the copyright line and *Developed by*, nothing else; Hebrew's three marks after "Notepad++" and none in the other languages, the © intact (`check_import.py`). *Import listings*: "Saving 5 of 5 languages" 22.5 s later. **Order:** the next export had four languages in the kit's order and English as its 6, 7, 1, 8, 9, 2, 10, 3, 4, 5; `order-store-screenshots.js` on the English page: nine exchanges, 1–10 after a reload; the export after that: `--check --screenshots 10` "is what the kit says, with 10 screenshots in the kit's order in every language" (it differs from the import file in 52 cells: the copyright and *Developed by* moved from `default` into each language, the other languages' pictures under their own listing's addresses). **Pictures under their captions:** after the submission, every English card's picture drawn to a 160 × 90 canvas in the page and compared offline with the frames, the common gradient taken out: each card is the frame of its place (correlation 0.975–0.994 with its own, at most 0.518 with any other), its caption the kit's of that place (the frames' average colours, the 2026-11-13 check, are too alike on the shared gradient to tell them apart). **Properties:** the website `https://nucs.github.io/BetterClipboard/`, *Minimum hardware* Keyboard (Recommended left unchecked), saved and read back after a reload; support and privacy links, the OneDrive backup (off), generative AI (off) and the other declarations as before. **Submitted:** Pricing Unchanged, Properties Updated, Age ratings Complete, Packages Unchanged (1.2.14.0 x64 and ARM64, Validated), Store listings Updated, Submission options Unchanged; *Submit for certification* at 08:19:28 UTC: "Product update: In certification (Submission 5)", "Your product will start publishing as soon as it passes certification." The kit and `docs/microsoft-store.md` §8 say so | chrome-devtools in a tab of my own; scratch `empty_other_pictures.py`, `b64_to_csv.py`, `diff_cells.py`, `check_import.py`, `today_steps.py` and the exports (session ae2a99d5's scratchpad, `store214/pc/`); `make-store-listing-csv.py`, `order-store-screenshots.js` | ✅ submitted; certification pending |
 | **Symbols with every Store submission, and file and line in the app's stack traces** (2026-12-06, §3.5; the owner: "We have to send higher informative errors and stacks"). **The Store build** (`package-msix.ps1 -Version 0.2.15 -Architectures x64 -NewTestCertificate`, a worktree of `d4ac43d` plus the change): the package 86.7 MB (515 files) with the four portable PDBs and no native one; the `.appxsym` 12.1 MB, 39 symbol files (55.4 MB unpacked); the `.msixupload` 98.8 MB. A separate inspection (scratch `inspect-store.ps1`): all 39 matched their DLLs in the package, 0 mismatched, 0 without a DLL, no folders; the portable PDBs' paths read `/_/…`; both entries of the `.msixupload` stored and byte for byte the files next to it. **The release zips** (`package.ps1 -Version 0.0.0-ci -Architectures x64`, the three stages CI runs): "4 portable PDBs, each the symbols of the DLL next to it" after the publish and again before archiving; the signing request's product-version check passed with the paths mapped (6 files at `0.0.0-ci+d4ac43d…`); the zip 93.3 MB with 480 entries, the four PDBs among them (1.04 MB, 0.57 MB packed; v0.2.14's zip: 92.6 MB, 476 entries). **Stack traces:** an exception thrown in that publish's precompiled `BetterClipboard.Core.dll` printed `ForgetFingerprint.Normalize(String text, String& unified) in /_/src/BetterClipboard.Core/Content/ForgetFingerprint.cs:line 106` and `ForgetFingerprint.NormalizeText(String text) in …:line 94`, and the JIT compiled 0 methods during the call: the precompiled code ran and still named its lines (scratch `stackcheck.cs`). **The submission script:** `test-submit-store.ps1` 84 of 84 (14 new); 10 of 10 mutations caught (the upload never preferred, `-NoSymbols` ignored, no warning without an upload, any two entries taken, a stray entry, files other than PDBs, an empty `.appxsym`, the inner package's identity unread, the symbols not counted in the progress line, the upload listed under the plain package's name). **The workflows:** actionlint 1.7.12 found nothing in `release.yml`, `store.yml` and `ci.yml`; `no_symbols` passes `-NoSymbols` to this script and only writes a notice for 0.2.14's, which lacks the switch. The documentation hook's checker: 0 gaps on the changed lines (a planted one was found); Windows PowerShell 5.1 parses `package.ps1`, `package-msix.ps1` and `symbols.ps1`; no invisible character. **Not run:** ARM64, the solution's tests (no C# changed; the project's additions apply to the MSIX build only), and the Store's processing of a `.msixupload` (the first release after 0.2.14 is the first submission with one) | `package-msix.ps1`, `package.ps1`, `test-submit-store.ps1`, actionlint; scratch `inspect-store.ps1`, `stackcheck.cs`, `mutate_submit.py`, `doc_gaps_changed.py` (session d43acae4's scratchpad) | ✅ Not seen: Partner Center's processing of the symbols |
 | **v0.2.14 released** (2026-12-06, 07:02 UTC; the owner: "Any changes we have left locally accidentally? if no, its time to merge and release"). **Nothing was left behind:** the shared tree held only an untracked `tools/__pycache__/`; the one stash is the AI conversation, stashed on the owner's word (§2.35); a merge of the release with local `main` in memory (`git merge-tree`) left the cloud backup's design (§2.68, issue #13: its docs page and two probes, kept local on purpose) as the only content `main` has and the release lacks, and `main`'s copy of each of the ten other files that differ is an older version the release's history holds. Merge request #15 marked ready and merged with a merge commit, `33f9aa4` (parents `3460a0c` and `a62b7bf`, the release branch's 32 commits; its tree `a62b7bf`'s), `--match-head-commit` from outside the repository; CI 47618771997 and Docs 47618771979 green on it. Tag `v0.2.14`: annotated, `--cleanup=whitespace`, on `33f9aa4`, its message the anchored lookup's draft (`aa8218c`'s, the short notes the owner chose); `release_notes.py check` and the release job's compose run locally first (a body of 6,709 characters). Release run 47619634325: its first attempt failed at Test on `PromptArchiveTests.Claude_ImportsThenFollowsAppends` ("Expected 3, Actual 2": a counter read too early, §6), with nothing published; the failed job run again on the same tag passed (3,870 tests: 3,865 passed, 5 skipped, 0 failed); published 07:02:18Z, Latest. Its body equals the local compose; the page shows **ENG** / 简体中文 and hides the Chinese, whose own page answers 200. Assets: zips x64 92,572,002 / ARM64 87,545,036 bytes, `.7z` 56,247,012 / 49,471,267, `betterclipboard.0.2.14.nupkg` 105,770,645 (attached only: no `CHOCOLATEY_API_KEY`), `install.ps1` (the tagged blob but for CRLF; `irm \| iex` serves the same), `SHA256SUMS.txt`; every sum equals GitHub's digest; both binaries `0.2.14+33f9aa4…`. The Store: submission 1152921505702612746 made from the published 1.2.13.0 one, the two 1.2.14.0 packages (168.2 MB), "What's new" 1,390 characters in en-us and 607 in zh-hans, the kit's notes for certification (1,966); accepted (PreProcessing), certification follows. The flaky test waits for its counter since `14c9381` (5 of 5 class runs here; CI 47620335140 green). `release/0.2.14` deleted on GitHub; local `main` takes the release by a merge afterwards. Not installed on this PC: it runs `0.2.14-dev.92.gf3018a4`, whose update button offers the release (a release outranks its own number's dev builds, §2.39) | `verify_release.py`, `gh api`, `gh release download`, `gh run view --log` (session 9f1d69ca's scratchpad, `release-0.2.14/`) | ✅ |
 | **The third translation audit, before 0.2.14** (2026-12-06, §2.37; the owner: "Go over all the draft PR and find what needs translation, translate and commit. Leave the release notes for now."). Draft PR #15 at `226c29e` against `origin/main`. **The catalogs:** 414 new strings (329 the group icons'), each with a value in zh-Hans, ru, es and he; 11 values equal the English, all the language's own word (Spanish Beta, Editor, Hardware, original, PC, Personal, Terminal, TV, USB; Russian VR, Wi-Fi); 0 changed translations; `catalog.py check` 0 missing and 0 to review. **The sources** (new since `origin/main`, by file and text): XAML 2 literal texts (`FUZZ`, `Alt+F`); C# 821 new literals (53 log lines, 89 through `UiText`, 25 attributes, 12 exception messages that are logged, the rest keys, names and constants), none on its way to the screen without `UiText`; the 393 word literals of `GroupIconCatalog.cs` all `en.json` keys. **Runtime:** a pseudo-translated build (`es.json` wrapped as ⟦…⟧ for the package only, the real catalog put back and the worktree clean afterwards), `0.2.14-l10n.1`, installed with its own `install.ps1 -Package` in a worker claude-desktops Windows 11 desktop (`bc-l10n3`, 1600×900; deleted afterwards with its persist folder, the worker's gateway checked up), Spanish chosen, BC-TEST items through `bclip`; every window, popup and tooltip read through UI Automation after each step: Settings whole (566 texts; the Text font list and a place's list opened, the title places' list opened, Font per place expanded), the panel with FUZZ off, on and with its arrow (the two item statuses, the tooltip, the fuzzy search's empty state with its "(⟦búsqueda aproximada⟧)"), the card menu, the title dialog (a title saved on a second line instead of the source), the editor (status line, *Cambios sin guardar*, a draft kept with Esc and brought back with F2: its bar and the card's draft mark, Ctrl+S: "⟦editado ⟦hace un momento⟧⟧"), the text viewer with *Editar*, the icon picker (192 icon names, a search that finds nothing: "⟦Ningún icono coincide con …⟧") and *Change icon* ("⟦Icono de ⟦Estrella⟧⟧"). Unmarked: names, keys, BC-TEST content, WinUI's own Spanish (Buscar, Cerrar, Icono informativo, Elemento emergente), the text size "100 %". **The rest:** `check-translations.py` ok for the four README translations (GitHub's rendering included), the six new guides linked from every README in English (the site is English only), the Store kit complete in five languages; the release notes left, as asked | `new_rows.py`, `scan_xaml.py`, `scan_cs.py`, `icons_in_catalog.py`, `english_runs.py`, `make_pseudo.py`, guest scripts `setup.ps1`, `uiadump.ps1`, `uiact.ps1` (session 54d8258f's scratchpad); claude-desktops MCP tools | ✅ nothing to translate. Not seen at runtime: the rating banner (Store edition), a font installed while the app runs, the editor's refusals and outside-change bar, a file list's edit |
@@ -13228,10 +13244,12 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
   (§2.48). A refused `NIM_ADD` is followed by a `NIM_MODIFY` that finds an icon Explorer added late, and a real refusal is
   retried on a timer. Copies up to 0.2.10 still have the dead icon after a slow sign-in.
 - **The Microsoft Store edition** (2026-11-13, §2.47, §3.5), next steps:
-  - **the Store page rewrite the owner approved on 2026-12-02** (§3.5, Open 8–10): the import and the Properties page
-    on their word, and the headline frames' upload (drawn 2026-12-02); the rating banner is built (§2.75), and Windows'
-    real rating dialog is still to be seen with a Store-installed copy and a signed-in account. Read the owner's review
-    answers there before changing any of it: the name, the category and the privacy address were kept on purpose;
+  - **the Store page rewrite the owner approved on 2026-12-02** (§3.5, Open 8–10): entered with the 0.2.14 features
+    and ten headline frames and sent for certification on 2026-12-07 (Submission 5). Next: read the Store page once it
+    is published (the frames, the texts in five languages, "Keyboard: Required"), and hold every release tag until
+    then (§3.5, Open 8). Windows' real rating dialog (§2.75) is still to be seen with a Store-installed copy and a
+    signed-in account. Read the owner's review answers there before changing any of it: the name, the category and the
+    privacy address were kept on purpose;
   - ~~**certification**~~: the first report failed one search term ("Win+V", policy 10.1.3); fixed, resubmitted,
     certified and published on 2026-11-15 at 19:51 UTC (§3.5). A later failure is fixed and resubmitted the same way;
   - ~~waiting for the owner's word~~ and ~~replace the listing's screenshots~~: done 2026-11-13 (v0.2.11 released;

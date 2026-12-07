@@ -630,9 +630,14 @@ take up to 3 business days"). What was submitted:
 [`store-listing.md`](store-listing.md) was what was entered, word for word, until 2026-12-02. That day the owner
 reviewed the whole Store page and approved a rewrite into the kit (the short description, the description, the
 features, the search terms, the copyright line, *Developed by*, and on the Properties page the website and the
-keyboard; CLAUDE.md §3.5 has their choices). It is not in Partner Center yet: the import and the Properties page
-wait for the owner's word, and so does the upload of the headline frames that are to replace the screenshots (drawn
-on 2026-12-02 from 0.2.13 by `tools/readme/store-frames.py`; `store-listing.md` §2).
+keyboard; CLAUDE.md §3.5 has their choices). On 2026-12-07 the owner chose ten headline frames drawn from 0.2.14 and
+the 0.2.14 features in every language's texts, with "I upload and submit", and all of it went in that day, in the
+owner's Chrome in a tab of its own: **Submission 5** (id `1152921505702621686`, started from the published 0.2.14
+submission; its packages, 1.2.14.0, unchanged), the eight old screenshots deleted and the ten frames uploaded in the
+English listing, one import of the texts, captions and pictures for every language, the English screenshots put back
+in order (nine exchanges), `--check` against the next export, the Properties page (the website, the keyboard), and
+*Submit for certification* at about 08:19 UTC. The overview then read "Product update: In certification"; it
+publishes itself once certified. The kit is again what is entered, word for word.
 
 **The notes for certification are a product page** (read 2026-11-20). *Supplemental info › Additional Testing
 Information* sits in the product's left navigation next to *Product management*, at
@@ -708,6 +713,9 @@ Left:
 8. ~~The notes for certification of 0.2.12~~: done 2026-11-20. The product's notes page held 1.2.11's text (the
    history leaves with the app) and holds the kit's now (above); the pipeline also sends the kit's text in each
    submission's own field (§7). A later change of the kit's notes goes onto that page by hand before the next tag.
+9. ~~The rewrite of 2026-12-02 and the headline frames~~: entered and submitted on 2026-12-07 (above). **No release
+   tag, and no *Microsoft Store › submit* run, until Submission 5 is published:** the Store step deletes a pending
+   submission before it makes its own (§7; `-KeepPending` makes it fail instead).
 
 **The name.** "Better Clipboard", in two words, is the title of other products: a Store app (PAST-E Clipboard,
 `9NR75C5JPVVX`) and a Mac app (betterclipboard.com). Partner Center reserved "BetterClipboard" without objection;
@@ -745,8 +753,8 @@ BetterClipboard", the name chosen for code signing (CLAUDE.md §3.3).
   ever refuses the notes, the release's Store step fails (exit code 1) with the Store's words, and the submission it
   created stays pending until the next run deletes it.
 - **The screenshots are English in all five listings**: the app in English, with demo data from the owner's own
-  history (screened by hand; `tools/readme/demo-data.zip`). Localized pictures would be the same eight scenes once
-  per language.
+  history (screened by hand; `tools/readme/demo-data.zip`), framed under English headlines. Localized pictures would
+  be the same ten scenes once per language, with translated headlines.
 - **The listing's translations** (Chinese, Russian, Spanish, Hebrew) were written by Claude; no native speaker has
   read them.
 - **ARM64**: the package builds and passes the script's checks (68.5 MB, version 1.2.11.0); it was never run on a
