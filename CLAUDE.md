@@ -10928,6 +10928,14 @@ texts for Partner Center are [`docs/store-listing.md`](docs/store-listing.md), a
   session's `lazymcp.exe`) made the next call start a new one, which took three minutes to answer and then worked.
   A screenshot of a background tab (`take_screenshot`) timed out too; reading the page with `evaluate_script` did
   not.
+- **The overview's *Submit for certification* is a custom `he-button`, not a `button`** (2026-12-07): a search of
+  `querySelectorAll('button')` does not find it, and it reads as disabled while the overview's progress bar still
+  loads. Walk the shadow roots for its text, read its `disabled` property, and click it by a fresh snapshot's uid once
+  it is enabled. After the click the overview reads "Product update: In certification" with *Cancel certification*,
+  and shows a satisfaction survey (left unanswered).
+- **The pictures in a listing can be checked against the frames** (2026-12-07): every card's `img` drawn to a 160 × 90
+  canvas in the page, then compared offline with the frames after taking out their common mean. Their average colours
+  alone cannot tell headline frames apart: they share the app icon's gradient.
 
 **The listing's screenshots** (retaken 2026-11-13 on the released 0.2.11, the owner's choice "Retake on 0.2.11,
 English": eight PNGs of 2560 × 1440 in `packaging/msix/Listing/Screenshots`, replacing the first six of the same
