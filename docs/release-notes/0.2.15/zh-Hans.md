@@ -1,0 +1,28 @@
+[ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.15) / **简体中文**
+
+<!-- source sha256:ac5b48d6f5a5e51bebcdad8c1b701872e5c5bb1a0968cca4c69072a55894b2d3 -->
+
+BetterClipboard 0.2.15
+
+```powershell
+irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | iex
+```
+
+**标题优先。** 当你搜索的词出现在卡片的标题中时，面板现在只列出标题匹配的卡片，底部会显示按标题找到了多少张卡片。一旦没有标题匹配，按文本匹配的卡片就会重新出现。
+
+**错误会指明行号。** 当 BetterClipboard 出现问题时，它的日志现在会写明问题出在其代码的哪个文件、哪一行，因此你报告的问题能更快地查明和修复。
+
+**修复**
+- 通过 Intune、RMM 工具或管理员为所有用户安装或更新 BetterClipboard 时，会为所有正在运行它的人关闭它，之后也不会再启动。现在它会在每个人自己的会话中为其重新启动。以 SYSTEM 或其他账户运行的 Chocolatey 升级也会这样做，从本版本之后的升级开始生效。
+- 在 Microsoft Store 版的首次启动窗口（欢迎页面或“选择语言”窗口）打开时更新它，会让它一直关闭，直到你自己再次打开。从本版本之后的更新开始，该窗口会回到你离开的地方。
+
+| 下载 | 说明 |
+|---|---|
+| [Microsoft Store](https://apps.microsoft.com/detail/9PHL574X9BF9) | 由 Microsoft 签名，并由商店保持更新 |
+| [`install.ps1`](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.15/install.ps1) | `irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 \| iex` |
+| [x64 zip](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.15/BetterClipboard-0.2.15-win-x64.zip) · [ARM64 zip](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.15/BetterClipboard-0.2.15-win-arm64.zip) | 便携版：完整的应用和 `bclip`，自带运行时；解压到任意位置后运行 `BetterClipboard.exe` |
+| [x64 .7z](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.15/BetterClipboard-0.2.15-win-x64.7z) · [ARM64 .7z](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.15/BetterClipboard-0.2.15-win-arm64.7z) | 相同的文件，体积更小（7-Zip） |
+| [`SHA256SUMS.txt`](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.15/SHA256SUMS.txt) | 每个 zip 和 .7z 的 SHA-256；安装程序和更新按钮会校验它 |
+| [Chocolatey 包](https://github.com/Nucs/BetterClipboard/releases/download/v0.2.15/betterclipboard.0.2.15.nupkg) | 内含 .7z 压缩包；尚未发布到 Chocolatey 源 |
+
+- 未经代码签名：用浏览器下载的 zip 可能触发 SmartScreen；PowerShell 安装程序、更新按钮和 Microsoft Store 版不受影响。请用 `SHA256SUMS.txt` 核对下载的文件。
