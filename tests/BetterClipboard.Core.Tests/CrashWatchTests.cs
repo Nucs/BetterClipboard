@@ -75,7 +75,7 @@ public sealed class CrashWatchTests : IDisposable
     }
 
     /// <summary>
-    /// A token is 32 random lowercase hexadecimal digits, a new one each time, and names the two events in the session's
+    /// A token is 32 random lowercase hexadecimal digits, a new one each time, and names the three events in the session's
     /// namespace; anything else is refused before it can reach an object name.
     /// </summary>
     [Fact]
@@ -88,6 +88,7 @@ public sealed class CrashWatchTests : IDisposable
         string sample = tokens[0];
         Assert.Equal($@"Local\BetterClipboard.CrashWatch.{sample}.Stop", CrashWatch.StopEventName(sample));
         Assert.Equal($@"Local\BetterClipboard.CrashWatch.{sample}.Beat", CrashWatch.BeatEventName(sample));
+        Assert.Equal($@"Local\BetterClipboard.CrashWatch.{sample}.Panel", CrashWatch.PanelEventName(sample));
 
         foreach (var bad in new[] { "", "ABCDEF0123456789abcdef0123456789", "0123456789abcdef0123456789abcde", "0123456789abcdef0123456789abcdef0",
                      @"0123456789abcdef0123456789abcd\x", "0123456789abcdef 123456789abcdef", "g123456789abcdef0123456789abcdef",
@@ -96,9 +97,58 @@ public sealed class CrashWatchTests : IDisposable
             Assert.False(CrashWatch.IsValidToken(bad), bad);
             Assert.Throws<ArgumentException>(() => CrashWatch.StopEventName(bad));
             Assert.Throws<ArgumentException>(() => CrashWatch.BeatEventName(bad));
+            Assert.Throws<ArgumentException>(() => CrashWatch.PanelEventName(bad));
         }
 
         Assert.False(CrashWatch.IsValidToken(null));
+    }
+
+    /// <summary>
+    /// The panel comes back only where it was, and only at the first crash or freeze within the span: never when it was put
+    /// away, never at a later crash within the span (a panel that crashes the app cannot loop), never for a count that is
+    /// not a crash at all.
+    /// </summary>
+    /// <param name="panelOnScreen">Whether the panel event was set at the end.</param>
+    /// <param name="crashesInWindow">The crashes within the span, this one included.</param>
+    /// <param name="expected">Whether the restart shows the panel.</param>
+    [Theory]
+    [InlineData(true, 1, true)]
+    [InlineData(true, 2, false)]
+    [InlineData(true, 4, false)]
+    [InlineData(true, 5, false)]
+    [InlineData(true, 0, false)]
+    [InlineData(true, -1, false)]
+    [InlineData(false, 1, false)]
+    [InlineData(false, 2, false)]
+    [InlineData(false, 0, false)]
+    public void RestoresPanel_OnlyWhereItWas_AtTheFirstCrash(bool panelOnScreen, int crashesInWindow, bool expected) =>
+        Assert.Equal(expected, CrashWatch.RestoresPanel(panelOnScreen, crashesInWindow));
+
+    /// <summary>
+    /// The ledger's count after a crash is what the panel's rule reads: the first crash, and the first after the span slid
+    /// past the earlier ones, show the panel again; the second within the span does not.
+    /// </summary>
+    [Fact]
+    public void RestoresPanel_ReadsTheLedgersCount()
+    {
+        var ledger = new CrashLedger();
+        Assert.True(ledger.Record(TimeSpan.FromMinutes(0)));
+        Assert.True(CrashWatch.RestoresPanel(panelOnScreen: true, ledger.Count));
+        Assert.True(ledger.Record(TimeSpan.FromMinutes(1)));
+        Assert.False(CrashWatch.RestoresPanel(panelOnScreen: true, ledger.Count));
+        Assert.True(ledger.Record(TimeSpan.FromMinutes(12)));
+        Assert.True(CrashWatch.RestoresPanel(panelOnScreen: true, ledger.Count));
+    }
+
+    /// <summary>
+    /// The switch the watcher puts on a restart's command line, which the app reads: its word, and a word of its own next to
+    /// the hand-over's.
+    /// </summary>
+    [Fact]
+    public void RestorePanelSwitch_IsItsOwnWord()
+    {
+        Assert.Equal("--restore-panel", CrashWatch.RestorePanelSwitch);
+        Assert.NotEqual(CrashWatch.TokenSwitch, CrashWatch.RestorePanelSwitch);
     }
 
     /// <summary>

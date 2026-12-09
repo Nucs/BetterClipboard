@@ -17,8 +17,9 @@ namespace BetterClipboard.Windows.Diagnostics;
 /// <para>
 /// <b>A mode of the app's own program,</b> run by <c>Program.Main</c> before anything else, like the other helper modes: no
 /// single-instance lock, no XAML, no settings, no history. What it needs comes on its command line
-/// (<see cref="CrashWatchArguments"/>) and through the two named events the app made (<see cref="CrashWatch.StopEventName"/>,
-/// <see cref="CrashWatch.BeatEventName"/>).
+/// (<see cref="CrashWatchArguments"/>) and through the three named events the app made (<see cref="CrashWatch.StopEventName"/>,
+/// <see cref="CrashWatch.BeatEventName"/>, <see cref="CrashWatch.PanelEventName"/>). The watcher holds all three until it
+/// ends: a named event lives only while a handle to it is open, and the app's handles die with it.
 /// </para>
 /// <para>
 /// <b>Exit codes</b> (the app reads them, CLAUDE.md §2.85): <see cref="Done"/> when the watch ended as it should (the app
@@ -102,8 +103,8 @@ public static class CrashWatchCommand
     /// <returns>The exit code.</returns>
     private static int Watch(CrashWatchArguments arguments, Func<string, bool> isInstanceRunning)
     {
-        // The app made both events before it started the watcher and holds them; missing, the app is gone already (it ended
-        // in the moment between), and there is nothing left to watch.
+        // The app made the stop and beat events before it started the watcher and holds them; missing, the app is gone already
+        // (it ended in the moment between), and there is nothing left to watch.
         if (!EventWaitHandle.TryOpenExisting(CrashWatch.StopEventName(arguments.Token), out var stop))
         {
             return Failed;
@@ -118,6 +119,11 @@ public static class CrashWatchCommand
 
             using (beat)
             {
+                // The panel event is the one the watch can do without: missing, crashes are still started again, only never
+                // with the panel. Held, like the other two, until the watcher ends: after a crash this handle is what keeps
+                // the crashed app's last word on its panel alive.
+                using var panel = TryOpenOptionalEvent(CrashWatch.PanelEventName(arguments.Token));
+
                 // By id and start time: an app that ended before the watcher opened it cannot be told from a stranger, and
                 // an end whose code nobody can read is never started again.
                 if (WatchedProcess.Open(arguments.ProcessId, arguments.StartTicks) is not { } app)
@@ -147,7 +153,7 @@ public static class CrashWatchCommand
                     ProcessMemory.Reclaim(trimWorkingSet: true);
 
                     // The watcher owns the app from here (it disposes every process it followed).
-                    var outcome = new CrashWatcher(system).Watch(app, stop, beat, window.CloseRequested, handOver);
+                    var outcome = new CrashWatcher(system).Watch(app, stop, beat, window.CloseRequested, handOver, panel);
                     return outcome switch
                     {
                         CrashWatchOutcome.GaveUp => GiveUp(arguments, system, window),
@@ -156,6 +162,24 @@ public static class CrashWatchCommand
                     };
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Opens an event the watch can do without (the panel event, <see cref="CrashWatch.PanelEventName"/>).
+    /// </summary>
+    /// <param name="name">The event's name.</param>
+    /// <returns>The event, or <see langword="null"/> when it does not exist or this process may not use it.</returns>
+    private static EventWaitHandle? TryOpenOptionalEvent(string name)
+    {
+        try
+        {
+            return EventWaitHandle.TryOpenExisting(name, out var opened) ? opened : null;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            // An event of that name this process may not use was not made by the app: the watch goes on without it.
+            return null;
         }
     }
 

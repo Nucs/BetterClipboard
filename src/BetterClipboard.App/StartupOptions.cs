@@ -50,6 +50,14 @@ public sealed record StartupOptions(bool Background, InstanceCommand Command, bo
     /// </summary>
     public CrashWatchHandOver? WatchedBy { get; init; }
 
+    /// <summary>
+    /// Whether this start shows the panel once it runs (<see cref="CrashWatch.RestorePanelSwitch"/>, CLAUDE.md §2.85): the
+    /// crash watcher passes it when the panel was on screen at the first crash or freeze within its span, so the user finds
+    /// the panel where it was. Counted only next to <see cref="WatchedBy"/>, the switch's one sender: on any other start (a
+    /// shortcut someone edited) it is ignored, and the start stays what its other switches say.
+    /// </summary>
+    public bool RestorePanel { get; init; }
+
     /// <summary>Switch that opens the flyout in the running instance.</summary>
     public const string ShowFlyoutSwitch = "--show-flyout";
 
@@ -99,6 +107,9 @@ public sealed record StartupOptions(bool Background, InstanceCommand Command, bo
         return new StartupOptions(Has(StartupRegistration.BackgroundSwitch) || fromAllUsers, command, fromAllUsers, restartAfter, clipboardSequence)
         {
             WatchedBy = watchedBy,
+
+            // Only the watcher's start may show the panel by itself (see RestorePanel).
+            RestorePanel = watchedBy is not null && Has(CrashWatch.RestorePanelSwitch),
         };
     }
 }

@@ -65,13 +65,18 @@ public interface ICrashWatchSystem
 
     /// <summary>
     /// Starts BetterClipboard again into the notification area, handing it this watcher (<see cref="CrashWatchHandOver"/>),
-    /// and follows the new process.
+    /// with its panel on screen when <paramref name="restorePanel"/> asks for it, and follows the new process.
     /// </summary>
     /// <param name="handOver">What the new app needs to stay watched by this watcher.</param>
+    /// <param name="restorePanel">
+    /// Whether the new app shows its panel once it runs (<see cref="CrashWatch.RestorePanelSwitch"/>): the panel was on
+    /// screen when the app crashed or froze, and this is the first crash or freeze within the span
+    /// (<see cref="CrashWatch.RestoresPanel"/>). <see langword="false"/> keeps the new app in the notification area.
+    /// </param>
     /// <returns>The new process.</returns>
     /// <exception cref="Win32Exception">Windows refused to start it.</exception>
     /// <exception cref="InvalidOperationException">The shell started it but handed back no process.</exception>
-    WatchedProcess StartApp(CrashWatchHandOver handOver);
+    WatchedProcess StartApp(CrashWatchHandOver handOver, bool restorePanel);
 
     /// <summary>The app's notification-area icon window, noted while the app runs (<see cref="RemoveTrayIcon"/> needs it after a crash).</summary>
     /// <param name="processId">The app's process id.</param>
@@ -133,6 +138,13 @@ public sealed record CrashWatcherTiming
 /// <see cref="CrashWatch.FrozenExitCode"/>, and is handled like a crash.
 /// </para>
 /// <para>
+/// <b>The panel comes back only where it was.</b> The panel event (<see cref="CrashWatch.PanelEventName"/>) is read once the
+/// app ended: set, the user had the panel on screen at the crash or freeze, and the first crash or freeze within the span
+/// starts the app again with its panel (<see cref="CrashWatch.RestoresPanel"/>); otherwise it comes back into the
+/// notification area. The decision is made once per end and kept through the starts that fail, and the event is reset before
+/// every start, so the new app's own panel, and nothing of the crashed one's, decides the next end.
+/// </para>
+/// <para>
 /// <b>The log.</b> Lines are written only while no app process runs: at an end, before a restart (see
 /// <see cref="ICrashWatchSystem.Log"/>). Something to say while the app runs (an end Windows refused) waits for its end.
 /// </para>
@@ -176,9 +188,13 @@ public sealed class CrashWatcher
     /// <param name="beat">The beat event (auto reset), set by the app every few seconds.</param>
     /// <param name="closeRequested">Set when Windows or a program asks the watcher to close.</param>
     /// <param name="handOver">What a restarted app needs to stay watched by this watcher.</param>
+    /// <param name="panel">
+    /// The panel event (manual reset), set by the app exactly while its panel is on screen; <see langword="null"/> when the
+    /// watcher could not open it (the watch goes on without it), and a restart then never shows the panel.
+    /// </param>
     /// <returns>Why the watch ended.</returns>
-    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
-    public CrashWatchOutcome Watch(WatchedProcess app, EventWaitHandle stop, EventWaitHandle beat, WaitHandle closeRequested, CrashWatchHandOver handOver)
+    /// <exception cref="ArgumentNullException">An argument other than <paramref name="panel"/> is <see langword="null"/>.</exception>
+    public CrashWatchOutcome Watch(WatchedProcess app, EventWaitHandle stop, EventWaitHandle beat, WaitHandle closeRequested, CrashWatchHandOver handOver, EventWaitHandle? panel = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(stop);
@@ -198,12 +214,12 @@ public sealed class CrashWatcher
                     return early;
                 }
 
-                if (HandleEnd(watch, stop, closeRequested, ledger) is { } done)
+                if (HandleEnd(watch, stop, closeRequested, panel, ledger, out bool restorePanel) is { } done)
                 {
                     return done;
                 }
 
-                if (Restart(beat, closeRequested, ledger, handOver, out var next) is { } stopped)
+                if (Restart(beat, panel, closeRequested, ledger, handOver, restorePanel, out var next) is { } stopped)
                 {
                     return stopped;
                 }
@@ -324,10 +340,17 @@ public sealed class CrashWatcher
     /// <param name="watch">The ended process.</param>
     /// <param name="stop">The stop event.</param>
     /// <param name="closeRequested">The close request.</param>
+    /// <param name="panel">The panel event, or <see langword="null"/> when there is none.</param>
     /// <param name="ledger">The recent crashes.</param>
+    /// <param name="restorePanel">
+    /// Whether the app is started again with its panel on screen (see the class remarks); <see langword="false"/> whenever
+    /// this returns why the watch ends.
+    /// </param>
     /// <returns><see langword="null"/> to start it again; otherwise why the watch ends.</returns>
-    private CrashWatchOutcome? HandleEnd(ProcessWatch watch, EventWaitHandle stop, WaitHandle closeRequested, CrashLedger ledger)
+    private CrashWatchOutcome? HandleEnd(ProcessWatch watch, EventWaitHandle stop, WaitHandle closeRequested, EventWaitHandle? panel, CrashLedger ledger, out bool restorePanel)
     {
+        restorePanel = false;
+
         // A second guard, true in no order measured: an exit the app means sets the stop event before the process ends, and
         // the wait gives the stop the lowest index, so such an exit wakes it as a stop, never as the process (the mutation
         // check of 2026-12-09 that removed this line passed every test). Asked again all the same, so that a change to the
@@ -380,8 +403,16 @@ public sealed class CrashWatcher
             return CrashWatchOutcome.GaveUp;
         }
 
+        // Read now that the app ended: only the app sets or resets the event, so it still says whether the user had the panel
+        // on screen at the crash or freeze (a freeze keeps it as it was when the UI thread stopped).
+        bool panelOnScreen = panel?.WaitOne(0) == true;
+        restorePanel = CrashWatch.RestoresPanel(panelOnScreen, ledger.Count);
+        string panelNote = !panelOnScreen ? string.Empty
+            : restorePanel ? " Its panel was on screen, so it is shown again."
+            : string.Create(CultureInfo.InvariantCulture,
+                $" Its panel was on screen; it stays closed, since only the first crash or freeze within {timing.CrashWindow.TotalMinutes:0} minutes shows it again.");
         system.Log("WRN", string.Create(CultureInfo.InvariantCulture,
-            $"Crash watcher: BetterClipboard (process {watch.Process.Id}) {what}{frozen}; starting it again (crash or freeze {ledger.Count} within {timing.CrashWindow.TotalMinutes:0} minutes; the watcher gives up at {timing.CrashesToGiveUp})."));
+            $"Crash watcher: BetterClipboard (process {watch.Process.Id}) {what}{frozen}; starting it again (crash or freeze {ledger.Count} within {timing.CrashWindow.TotalMinutes:0} minutes; the watcher gives up at {timing.CrashesToGiveUp}).{panelNote}"));
         return null;
     }
 
@@ -389,12 +420,17 @@ public sealed class CrashWatcher
     /// Starts the app again after the restart delay, trying again while starts fail (each failure counts like a crash).
     /// </summary>
     /// <param name="beat">The beat event (cleared before the start).</param>
+    /// <param name="panel">The panel event (cleared before the start), or <see langword="null"/> when there is none.</param>
     /// <param name="closeRequested">The close request, heard during the delay.</param>
     /// <param name="ledger">The recent crashes.</param>
     /// <param name="handOver">What the new app needs to stay watched.</param>
+    /// <param name="restorePanel">
+    /// Whether the new app shows its panel (decided at the end, <see cref="HandleEnd"/>, and kept through failed starts: a
+    /// start Windows refused says nothing about the panel).
+    /// </param>
     /// <param name="started">The new process, when one was started.</param>
     /// <returns><see langword="null"/> when <paramref name="started"/> is the new process; otherwise why the watch ends.</returns>
-    private CrashWatchOutcome? Restart(EventWaitHandle beat, WaitHandle closeRequested, CrashLedger ledger, CrashWatchHandOver handOver, out WatchedProcess? started)
+    private CrashWatchOutcome? Restart(EventWaitHandle beat, EventWaitHandle? panel, WaitHandle closeRequested, CrashLedger ledger, CrashWatchHandOver handOver, bool restorePanel, out WatchedProcess? started)
     {
         started = null;
         while (true)
@@ -417,11 +453,14 @@ public sealed class CrashWatcher
                 return CrashWatchOutcome.Ended;
             }
 
-            // A beat the crashed app set before it ended must not arm the new app's minute before it started.
+            // A beat the crashed app set before it ended must not arm the new app's minute before it started. Nor may the
+            // crashed app's panel speak for the new app: should the new app crash before it showed a panel of its own, its
+            // end must read "no panel" (the new app sets the event once its restored panel is on screen).
             beat.Reset();
+            panel?.Reset();
             try
             {
-                started = system.StartApp(handOver);
+                started = system.StartApp(handOver, restorePanel);
                 return null;
             }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)

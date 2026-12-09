@@ -10,6 +10,11 @@
   answer. At the fifth crash or freeze within ten minutes it gives up: a notification ("BetterClipboard keeps crashing")
   and an icon that starts it.
 
+  The app comes back with its panel on screen only when the panel was on screen at the crash or freeze, and only at the
+  first one within ten minutes; otherwise it comes back in the notification area. To see it, give -DelaySeconds and
+  open the panel (Win+V) while the probe counts down: typing into this window meanwhile would type into the panel's
+  search box instead (the panel takes the keys while it shows). Each comeback says which way it came.
+
   Modes:
     status  Read-only, and the default. It shows:
             - the app and its watcher: process ids, version, command lines with the watch token masked;
@@ -64,6 +69,10 @@
   Acts on this process instead of BetterClipboard, to try the probe itself on a stand-in. It skips the watcher check and
   the wait for a comeback, and crash prints the stand-in's exit code instead.
 
+.PARAMETER DelaySeconds
+  For crash and freeze: waits this many seconds (0 to 60, 0 by default) before each round, so the panel can be opened
+  meanwhile (Win+V) to see it come back with BetterClipboard.
+
 .PARAMETER Force
   Acts without asking first.
 
@@ -78,6 +87,11 @@
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File tools\probes\probe_crash_recovery.ps1 -Mode crash -Times 5 -Force
   Five crashes in a row: four come back, and at the fifth the watcher gives up.
+
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools\probes\probe_crash_recovery.ps1 -Mode crash -DelaySeconds 10 -Force
+  Counts down 10 s, then crashes BetterClipboard. Press Win+V during the countdown, and the app comes back with its panel
+  on screen (the first crash within ten minutes).
 
 .NOTES
   Runs in Windows PowerShell 5.1 or PowerShell 7, with the same architecture as BetterClipboard. crash takes
@@ -106,6 +120,9 @@ param(
     [int] $TimeoutSeconds = 0,
 
     [int] $ProcessId = 0,
+
+    [ValidateRange(0, 60)]
+    [int] $DelaySeconds = 0,
 
     [switch] $Force
 )
@@ -698,6 +715,13 @@ for ($round = 1; $round -le $rounds; $round++) {
         $watcher = Get-WatcherOf -App $app -Watchers $copies.Watchers
         if (-not $watcher) { Write-Host "No crash watcher watches the new BetterClipboard (process $($app.Id)); stopping here."; $result = 3; break }
     }
+    if ($DelaySeconds -gt 0) {
+        # Time to set the scene (CLAUDE.md section 2.85): the panel opened now is what the watcher reads at the end. The
+        # app stays the same meanwhile; one quit meanwhile makes the open below fail, which the probe reports.
+        Write-Host ''
+        Write-Host ("Acting in {0} s: open the panel now (Win+V) to see it come back with BetterClipboard, or leave it closed." -f $DelaySeconds)
+        Start-Sleep -Seconds $DelaySeconds
+    }
     Write-Host ''
     Write-Host ("Round {0} of {1}: {2} BetterClipboard (process {3})." -f $round, $rounds, $(if ($Mode -eq 'crash') { 'crashing' } else { 'freezing' }), $app.Id)
     $sinceUtc = [DateTime]::UtcNow
@@ -728,6 +752,11 @@ for ($round = 1; $round -le $rounds; $round++) {
         switch ($outcome.Outcome) {
             'back' {
                 Write-Host ("Back: BetterClipboard {0}, process {1}, {2:0.0} s after the probe acted." -f (Get-Version $outcome.App.Path), $outcome.App.Id, $started.Elapsed.TotalSeconds)
+                # The watcher passes --restore-panel exactly when the panel comes back (CLAUDE.md section 2.85).
+                if ($outcome.App.CommandLine -match '(^|\s)--restore-panel(\s|$)') {
+                    Write-Host 'It came back with its panel on screen: the panel was on screen, and this was the first crash or freeze within ten minutes.'
+                }
+                else { Write-Host 'It came back in the notification area (the panel was closed, or this was not the first crash or freeze within ten minutes).' }
                 # The new process is seen before it writes its start line and adopts the watcher (about a second later):
                 # wait for its crash-recovery line, so the log below shows the whole hand-over.
                 $deadline = (Get-Date).AddSeconds(10)

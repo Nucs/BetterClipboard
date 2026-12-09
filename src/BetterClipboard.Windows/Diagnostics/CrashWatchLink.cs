@@ -23,20 +23,22 @@ namespace BetterClipboard.Windows.Diagnostics;
 public sealed record CrashWatchLaunch(string ProgramPath, string LogDirectory, string InstanceName, string Language, bool UiAccess);
 
 /// <summary>
-/// The app's side of crash recovery (CLAUDE.md §2.85): the two named events it shares with its watcher, the watcher's
+/// The app's side of crash recovery (CLAUDE.md §2.85): the three named events it shares with its watcher, the watcher's
 /// process, and what the app does when that process ends while the app still runs.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Started or adopted.</b> A start by hand, at sign-in, after an update or a silent restart starts a watcher of its own
-/// (<see cref="Start(CrashWatchLaunch)"/>): a new token, two new events, a new process. An app the watcher started again after a crash or a
+/// (<see cref="Start(CrashWatchLaunch)"/>): a new token, three new events, a new process. An app the watcher started again after a crash or a
 /// freeze adopts that watcher (<see cref="Adopt(CrashWatchLaunch, CrashWatchHandOver)"/>): the same token and events, so the watcher's count of crashes goes on.
 /// </para>
 /// <para>
-/// <b>The two events.</b> <see cref="Stop"/> sets the manual-reset stop event before every exit the app means (quitting, an
+/// <b>The three events.</b> <see cref="Stop"/> sets the manual-reset stop event before every exit the app means (quitting, an
 /// update, a silent restart, Windows' close request, the setting turned off): an end after it is never started again,
 /// whatever its exit code. <see cref="Beat"/> sets the auto-reset beat event, every <see cref="CrashWatch.BeatInterval"/>
-/// from the UI thread: a minute without one is a freeze.
+/// from the UI thread: a minute without one is a freeze. <see cref="SetPanelOnScreen"/> keeps the manual-reset panel event
+/// set exactly while the panel is on screen: the watcher reads it once the app ended, and shows the panel again after the
+/// first crash or freeze within its span only when it was there (<see cref="CrashWatch.RestoresPanel"/>).
 /// </para>
 /// <para>
 /// <b>A watcher that ends while the app runs.</b> A crash of the watcher itself (an exit code a crash leaves) starts one
@@ -45,7 +47,7 @@ public sealed record CrashWatchLaunch(string ProgramPath, string LogDirectory, s
 /// an end after <see cref="Stop"/>: the app asked for it.
 /// </para>
 /// <para>
-/// <b>Threads.</b> <see cref="Beat"/>, <see cref="Stop"/> and <see cref="Dispose"/> may come from any thread (the close
+/// <b>Threads.</b> <see cref="Beat"/>, <see cref="SetPanelOnScreen"/>, <see cref="Stop"/> and <see cref="Dispose"/> may come from any thread (the close
 /// request comes from the tray icon's); the watcher's end is reported on a thread-pool thread. One lock orders them.
 /// </para>
 /// </remarks>
@@ -54,7 +56,7 @@ public sealed class CrashWatchLink : IDisposable
     /// <summary>The variable that makes Windows ignore a program's request for UI access (CLAUDE.md §2.63).</summary>
     private const string CompatibilityLayerVariable = "__COMPAT_LAYER";
 
-    /// <summary>Orders <see cref="Beat"/>, <see cref="Stop"/>, <see cref="Dispose"/> and the watcher's end.</summary>
+    /// <summary>Orders <see cref="Beat"/>, <see cref="SetPanelOnScreen"/>, <see cref="Stop"/>, <see cref="Dispose"/> and the watcher's end.</summary>
     private readonly object gate = new();
 
     /// <summary>What every watcher of this link gets.</summary>
@@ -65,6 +67,12 @@ public sealed class CrashWatchLink : IDisposable
 
     /// <summary>The beat event (auto reset).</summary>
     private readonly EventWaitHandle beat;
+
+    /// <summary>
+    /// The panel event (manual reset), set exactly while the panel is on screen; <see langword="null"/> when an adopted
+    /// watcher's event could not be opened (crash recovery then goes on, and a restart never shows the panel).
+    /// </summary>
+    private readonly EventWaitHandle? panel;
 
     /// <summary>The watcher's process; <see langword="null"/> once it ended, or the link stopped.</summary>
     private WatchedProcess? watcher;
@@ -90,18 +98,20 @@ public sealed class CrashWatchLink : IDisposable
     /// </summary>
     private readonly Func<CrashWatchLaunch, CrashWatchArguments, WatchedProcess> startWatcher;
 
-    /// <summary>Creates the link around two open events; the watcher is followed afterwards.</summary>
+    /// <summary>Creates the link around its open events; the watcher is followed afterwards.</summary>
     /// <param name="launch">What every watcher gets.</param>
     /// <param name="token">The events' token.</param>
     /// <param name="stop">The stop event (owned from now on).</param>
     /// <param name="beat">The beat event (owned from now on).</param>
+    /// <param name="panel">The panel event (owned from now on), or <see langword="null"/> (see <see cref="panel"/>).</param>
     /// <param name="startWatcher">Starts a watcher process (see <see cref="startWatcher"/>).</param>
-    private CrashWatchLink(CrashWatchLaunch launch, string token, EventWaitHandle stop, EventWaitHandle beat, Func<CrashWatchLaunch, CrashWatchArguments, WatchedProcess> startWatcher)
+    private CrashWatchLink(CrashWatchLaunch launch, string token, EventWaitHandle stop, EventWaitHandle beat, EventWaitHandle? panel, Func<CrashWatchLaunch, CrashWatchArguments, WatchedProcess> startWatcher)
     {
         this.launch = launch;
         Token = token;
         this.stop = stop;
         this.beat = beat;
+        this.panel = panel;
         this.startWatcher = startWatcher;
     }
 
@@ -121,7 +131,7 @@ public sealed class CrashWatchLink : IDisposable
     }
 
     /// <summary>
-    /// Starts a watcher for this process (see the class remarks): a new token, the two events, and the watcher's process.
+    /// Starts a watcher for this process (see the class remarks): a new token, the three events, and the watcher's process.
     /// </summary>
     /// <param name="launch">What the watcher gets.</param>
     /// <returns>The link.</returns>
@@ -168,16 +178,33 @@ public sealed class CrashWatchLink : IDisposable
             throw;
         }
 
+        // Not on screen to begin with: the app tells the link where the panel stands as soon as it keeps the link.
+        EventWaitHandle panel;
+        bool panelIsNew;
+        try
+        {
+            panel = new EventWaitHandle(false, EventResetMode.ManualReset, CrashWatch.PanelEventName(token), out panelIsNew);
+        }
+        catch
+        {
+            // Nor may the first two.
+            stop.Dispose();
+            beat.Dispose();
+            throw;
+        }
+
         // 128 random bits never meet by chance: an event that exists already was made by someone who guessed the name, and
-        // a stop event set from outside would keep BetterClipboard down after its next crash.
-        if (!stopIsNew || !beatIsNew)
+        // a stop event set from outside would keep BetterClipboard down after its next crash (a panel event set from outside
+        // would bring the panel up after it).
+        if (!stopIsNew || !beatIsNew || !panelIsNew)
         {
             stop.Dispose();
             beat.Dispose();
+            panel.Dispose();
             throw new InvalidOperationException("The crash watch's events exist already.");
         }
 
-        var link = new CrashWatchLink(launch, token, stop, beat, startWatcher);
+        var link = new CrashWatchLink(launch, token, stop, beat, panel, startWatcher);
         try
         {
             lock (link.gate)
@@ -244,7 +271,10 @@ public sealed class CrashWatchLink : IDisposable
             return null;
         }
 
-        var link = new CrashWatchLink(launch, handOver.Token, stop, beat, startWatcher);
+        // The panel event is the one the link can do without: missing, the watcher still restarts the app after a crash,
+        // only never with its panel (it reads the panel event it holds, and then holds none).
+        var panel = TryOpenEvent(CrashWatch.PanelEventName(handOver.Token), out var openedPanel) ? openedPanel : null;
+        var link = new CrashWatchLink(launch, handOver.Token, stop, beat, panel, startWatcher);
         lock (link.gate)
         {
             link.FollowLocked(watcher);
@@ -261,6 +291,31 @@ public sealed class CrashWatchLink : IDisposable
             if (!disposed && !stopped)
             {
                 beat.Set();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tells the watcher whether the panel is on screen (see the class remarks): set while it is, reset once it is put away.
+    /// Does nothing once stopped, or when the link has no panel event. Any thread; one kernel call under the lock.
+    /// </summary>
+    /// <param name="onScreen">Whether the panel is on screen from now on.</param>
+    public void SetPanelOnScreen(bool onScreen)
+    {
+        lock (gate)
+        {
+            if (disposed || stopped || panel is null)
+            {
+                return;
+            }
+
+            if (onScreen)
+            {
+                panel.Set();
+            }
+            else
+            {
+                panel.Reset();
             }
         }
     }
@@ -302,6 +357,7 @@ public sealed class CrashWatchLink : IDisposable
             UnfollowLocked();
             stop.Dispose();
             beat.Dispose();
+            panel?.Dispose();
         }
     }
 

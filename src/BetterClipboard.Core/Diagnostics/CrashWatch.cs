@@ -56,11 +56,13 @@ public enum CrashWatchExit
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>How the two processes talk.</b> Through two named events whose names carry a random token (<see cref="NewToken"/>):
+/// <b>How the two processes talk.</b> Through three named events whose names carry a random token (<see cref="NewToken"/>):
 /// <see cref="StopEventName"/>, which the app sets before every exit it means (quitting, an update, the silent restart,
-/// Windows' request to close, the setting turned off), so the watcher leaves without starting anything; and
+/// Windows' request to close, the setting turned off), so the watcher leaves without starting anything;
 /// <see cref="BeatEventName"/>, which the app sets every <see cref="BeatInterval"/> from its UI thread, so the watcher can
-/// tell a frozen app from a busy one. Nothing else passes between them, and nothing is written to disk.
+/// tell a frozen app from a busy one; and <see cref="PanelEventName"/>, which is set exactly while the app's panel is on
+/// screen, so a restart shows the panel again when it was there at the end (<see cref="RestoresPanel"/>). Nothing else
+/// passes between them, and nothing is written to disk.
 /// </para>
 /// <para>
 /// <b>Footgun:</b> every deliberate exit must set the stop event before the process ends. One that does not, and ends with
@@ -71,6 +73,13 @@ public static class CrashWatch
 {
     /// <summary>The app's own switch, followed by the token: a start by the watcher after a crash keeps being watched by it.</summary>
     public const string TokenSwitch = "--crash-watch";
+
+    /// <summary>
+    /// The app's own switch, without a value, with which the watcher starts BetterClipboard again with its panel on screen
+    /// (<see cref="RestoresPanel"/>): the panel was there when the app crashed or froze. Only the watcher passes it, next to
+    /// <see cref="TokenSwitch"/> and <c>--background</c>; without it a restart stays in the notification area.
+    /// </summary>
+    public const string RestorePanelSwitch = "--restore-panel";
 
     /// <summary>The crash within <see cref="CrashWindow"/> at which the watcher gives up: crashes 1 to 4 are started again.</summary>
     public const int CrashesToGiveUp = 5;
@@ -175,6 +184,36 @@ public static class CrashWatch
     /// <returns>The name, in the session's namespace.</returns>
     /// <exception cref="ArgumentException"><paramref name="token"/> is not a token.</exception>
     public static string BeatEventName(string token) => EventName(token, "Beat");
+
+    /// <summary>
+    /// The name of the event that is set exactly while the app's panel is on screen (manual reset; see the class remarks):
+    /// the app sets it when the panel is presented and resets it when the panel is put away, and the watcher reads it once
+    /// the app has ended (<see cref="RestoresPanel"/>). Nobody else writes it, so after a crash it still says what the
+    /// screen showed at the end.
+    /// </summary>
+    /// <param name="token">The token (<see cref="NewToken"/>).</param>
+    /// <returns>The name, in the session's namespace.</returns>
+    /// <exception cref="ArgumentException"><paramref name="token"/> is not a token.</exception>
+    public static string PanelEventName(string token) => EventName(token, "Panel");
+
+    /// <summary>
+    /// Whether the watcher starts BetterClipboard again with its panel on screen (<see cref="RestorePanelSwitch"/>): only when
+    /// the panel was on screen when the app crashed or froze (the owner's "show only if panel was lastly visible"), and only
+    /// for the first crash or freeze within <see cref="CrashWindow"/>.
+    /// </summary>
+    /// <param name="panelOnScreen">Whether the panel event (<see cref="PanelEventName"/>) was set when the app ended.</param>
+    /// <param name="crashesInWindow">
+    /// The crashes, freezes and failed starts within the span, this end included (<see cref="CrashLedger.Count"/> once it is
+    /// recorded).
+    /// </param>
+    /// <returns><see langword="true"/> to show the panel again; <see langword="false"/> to stay in the notification area.</returns>
+    /// <remarks>
+    /// Why only the first: a crash the panel itself causes (a fault in drawing it, or in a screen reader's walk of it) would
+    /// otherwise come back with every panel the watcher shows, and the app would crash its five times within seconds and be
+    /// given up, where a restart into the notification area keeps the clipboard recorded. A second crash within the span
+    /// already says something is wrong; the user opens the panel again with the shortcut.
+    /// </remarks>
+    public static bool RestoresPanel(bool panelOnScreen, int crashesInWindow) => panelOnScreen && crashesInWindow == 1;
 
     /// <summary>
     /// Whether a Windows Error Reporting command line names the process <paramref name="processId"/> (<c>-p 1234</c>): while

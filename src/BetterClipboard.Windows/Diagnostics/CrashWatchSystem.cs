@@ -17,7 +17,8 @@ namespace BetterClipboard.Windows.Diagnostics;
 /// process's environment (an isolated instance comes back as itself), the program's folder as working folder; through the
 /// shell for a copy with Windows' UI access, which only the shell starts with it (CLAUDE.md §2.63). The app's own
 /// arguments are <c>--background --crash-watch token:pid:startTicks</c>: into the notification area, and this watcher handed
-/// over (<see cref="CrashWatchHandOver"/>).
+/// over (<see cref="CrashWatchHandOver"/>); plus <c>--restore-panel</c> when the panel was on screen at the first crash or
+/// freeze within the span (<see cref="CrashWatch.RestoresPanel"/>), so the app shows it again once it runs.
 /// </para>
 /// <para>
 /// <b>Windows Error Reporting.</b> While Windows writes a crashing process's report (its dump), the process stays and
@@ -128,12 +129,11 @@ public sealed class CrashWatchSystem : ICrashWatchSystem
 
     /// <inheritdoc/>
     /// <remarks>See the class remarks.</remarks>
-    public WatchedProcess StartApp(CrashWatchHandOver handOver)
+    public WatchedProcess StartApp(CrashWatchHandOver handOver, bool restorePanel)
     {
         ArgumentNullException.ThrowIfNull(handOver);
 
-        // No argument holds a blank or a quote: the switches are fixed, the hand-over is hex and digits.
-        string appArguments = $"{StartupRegistration.BackgroundSwitch} {CrashWatch.TokenSwitch} {handOver.ToArgument()}";
+        string appArguments = AppArguments(handOver, restorePanel);
         string folder = Path.GetDirectoryName(programPath) ?? AppContext.BaseDirectory;
         using var started = arguments.UiAccess
             ? OnStaThread(() => QuietProcess.StartThroughShell(programPath, appArguments, folder))
@@ -142,6 +142,26 @@ public sealed class CrashWatchSystem : ICrashWatchSystem
         // The start's handle names the new process for certain; Adopt opens it once more with the rights a freeze needs.
         int id = started.Id;
         return WatchedProcess.Adopt(started.DetachHandle(), id);
+    }
+
+    /// <summary>
+    /// The command line a restarted app gets (see the class remarks): into the notification area, with this watcher handed
+    /// over, and the panel's switch only when the panel is to come back. Internal for the tests: the app reads these words
+    /// (its <c>StartupOptions</c>), so a change here is a change of what every restart does.
+    /// </summary>
+    /// <param name="handOver">What the new app adopts.</param>
+    /// <param name="restorePanel">Whether the new app shows its panel once it runs (<see cref="CrashWatch.RestoresPanel"/>).</param>
+    /// <returns>The arguments, without the program.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="handOver"/> is <see langword="null"/>.</exception>
+    internal static string AppArguments(CrashWatchHandOver handOver, bool restorePanel)
+    {
+        ArgumentNullException.ThrowIfNull(handOver);
+
+        // No argument holds a blank or a quote: the switches are fixed, the hand-over is hex and digits. The panel's switch
+        // goes last, after --background: the app starts into the notification area as every restart does, and shows the
+        // panel once it runs, the way a summon from the tray does.
+        return $"{StartupRegistration.BackgroundSwitch} {CrashWatch.TokenSwitch} {handOver.ToArgument()}"
+            + (restorePanel ? $" {CrashWatch.RestorePanelSwitch}" : string.Empty);
     }
 
     /// <inheritdoc/>

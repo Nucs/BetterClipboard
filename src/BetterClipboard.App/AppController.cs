@@ -300,7 +300,9 @@ public sealed partial class AppController
         string tookOver = options.TookOverFrom is { } older ? $", took over from BetterClipboard {older}, which was asked to exit" : string.Empty;
 
         // The crash watcher's start after a crash or a freeze (CLAUDE.md §2.85); its own line said why, just before.
-        string afterCrash = options.WatchedBy is not null ? ", started again by the crash watcher" : string.Empty;
+        string afterCrash = options.WatchedBy is null ? string.Empty
+            : options.RestorePanel ? ", started again by the crash watcher, its panel shown again"
+            : ", started again by the crash watcher";
         AppLog.Info($"BetterClipboard {Version} starting (data: {paths.DataDirectory}, background: {options.Background}{restarted}{edition}{tookOver}{afterCrash}).");
 
         // Program.Main lowered the level of a copy that runs with UI access before the log existed (CLAUDE.md §2.63).
@@ -570,6 +572,15 @@ public sealed partial class AppController
         if (!options.Background)
         {
             ShowSettings();
+        }
+
+        // The crash watcher's start when the panel was on screen at the crash (AppController.CrashRecovery.cs, CLAUDE.md
+        // §2.85): queued, so the start's own work queued so far goes first, and the panel shows as a summon before the
+        // warm-up does (the warm-up then finds it built and skips). Not in the branch above: a start that asks for a language
+        // had no panel to lose, since the panel cannot open before a language is chosen.
+        if (options.RestorePanel)
+        {
+            ui.TryEnqueueGuarded(RestorePanelAfterCrash);
         }
     }
 

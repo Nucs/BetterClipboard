@@ -192,6 +192,10 @@ public sealed partial class ClipboardFlyout
         presented = false;
         finishPending = true;
 
+        // The crash watcher reads this after a crash: a panel put away is not shown again by a restart (CLAUDE.md §2.85). One
+        // kernel call under the link's lock, like the heartbeat: nothing like the layout work a paste keeps out of its way.
+        controller.NotePanelOnScreen(false);
+
         // Arrow keys waiting for a search act on no list once the panel is away (ClipboardFlyout.SearchDelay.cs).
         movesForSearch.Clear();
 
@@ -424,6 +428,11 @@ public sealed partial class ClipboardFlyout
         enterPending = false;
         enterSerial++;
         presented = true;
+
+        // Should the app crash or freeze from here on, the crash watcher starts it again with this panel on screen (the first
+        // crash within its span, CLAUDE.md §2.85). The panel's other ways back on screen (a pinned panel brought forward)
+        // never put it away, so the mark set here stays true for them.
+        controller.NotePanelOnScreen(true);
 
         // Arrow keys still waiting for a search belong to the last use (ClipboardFlyout.SearchDelay.cs).
         movesForSearch.Clear();

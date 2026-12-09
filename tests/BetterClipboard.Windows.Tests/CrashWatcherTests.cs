@@ -112,8 +112,9 @@ internal static class CrashTestWait
 /// <summary>
 /// Tests for the crash watcher's loop (<see cref="CrashWatcher"/>, CLAUDE.md §2.85) against stand-in processes and a stand-in
 /// for Windows (<see cref="FakeSystem"/>): what is started again (a crash, a freeze, a failed start), what never is (an end
-/// someone meant, an exit after the stop event, a close request), the limit of five within ten minutes, and the freeze's
-/// rules (armed by a first beat, kept alive by beats, a resume, a crash report, a session that ends).
+/// someone meant, an exit after the stop event, a close request), the limit of five within ten minutes, the freeze's rules
+/// (armed by a first beat, kept alive by beats, a resume, a crash report, a session that ends), and the panel shown again
+/// only where it was (the panel event set at the first crash or freeze within the span).
 /// </summary>
 /// <remarks>
 /// The times are short (<see cref="Quick"/>): a look every 20 ms, a freeze after 400 ms. The tests that must show that
@@ -158,6 +159,11 @@ public sealed class CrashWatcherTests : IAsyncDisposable
     /// <summary>The beat event, as the app makes it.</summary>
     private readonly EventWaitHandle beat = new(false, EventResetMode.AutoReset);
 
+    /// <summary>
+    /// The panel event, as the app makes it (manual reset): a test sets it where the app would, while its panel is on screen.
+    /// </summary>
+    private readonly EventWaitHandle panel = new(false, EventResetMode.ManualReset);
+
     /// <summary>The watcher window's close request.</summary>
     private readonly ManualResetEvent closeRequested = new(false);
 
@@ -189,6 +195,7 @@ public sealed class CrashWatcherTests : IAsyncDisposable
 
         stop.Dispose();
         beat.Dispose();
+        panel.Dispose();
         closeRequested.Dispose();
     }
 
@@ -608,6 +615,246 @@ public sealed class CrashWatcherTests : IAsyncDisposable
         Assert.Equal(new[] { "remove 4660", "start" }, system.Order.ToArray());
     }
 
+    /// <summary>
+    /// A crash with the panel on screen (the panel event set, as the app keeps it while its panel shows) is the first within
+    /// the span: the start asks for the panel, the line says so, and the event is cleared before the start, so nothing of the
+    /// crashed app's panel speaks for the new app.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task Crash_WithThePanelOnScreen_ShowsItAgain()
+    {
+        var app = Track(StandIn.Start());
+        var panelAtStart = new ConcurrentQueue<bool>();
+        var system = new FakeSystem
+        {
+            Start = _ =>
+            {
+                panelAtStart.Enqueue(panel.WaitOne(0));
+                return Track(StandIn.Start()).Hand();
+            },
+        };
+
+        var watch = RunWatch(system, Quick, app.Hand());
+        panel.Set();
+        app.End(AccessViolation);
+        Assert.True(await CrashTestWait.UntilAsync(() => system.HandOvers.Count == 1), "the crash was not started again");
+        stop.Set();
+
+        Assert.Equal(CrashWatchOutcome.Stopped, await watch.WaitAsync(CrashTestWait.Deadline, TestContext.Current.CancellationToken));
+        Assert.True(Assert.Single(system.RestorePanels), "the start did not ask for the panel");
+        Assert.False(Assert.Single(panelAtStart), "the crashed app's panel event was still set when the new app started");
+        Assert.EndsWith(
+            "starting it again (crash or freeze 1 within 10 minutes; the watcher gives up at 5). Its panel was on screen, so it is shown again.",
+            Assert.Single(system.Lines).Message);
+    }
+
+    /// <summary>
+    /// A panel shown and put away before the crash (the event set, then cleared, as the app does) is not shown again: the
+    /// start stays in the notification area, and the line says nothing of a panel.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task Crash_AfterThePanelWasPutAway_StaysInTheTray()
+    {
+        var app = Track(StandIn.Start());
+        var system = new FakeSystem { Start = _ => Track(StandIn.Start()).Hand() };
+        var watch = RunWatch(system, Quick, app.Hand());
+        panel.Set();
+        panel.Reset();
+        app.End(AccessViolation);
+        Assert.True(await CrashTestWait.UntilAsync(() => system.HandOvers.Count == 1), "the crash was not started again");
+        stop.Set();
+
+        Assert.Equal(CrashWatchOutcome.Stopped, await watch.WaitAsync(CrashTestWait.Deadline, TestContext.Current.CancellationToken));
+        Assert.False(Assert.Single(system.RestorePanels), "the start asked for a panel that was put away");
+        string line = Assert.Single(system.Lines).Message;
+        Assert.EndsWith("starting it again (crash or freeze 1 within 10 minutes; the watcher gives up at 5).", line);
+        Assert.DoesNotContain("panel", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Only the first crash or freeze within the span shows the panel again: the restarted app shows its panel and crashes
+    /// at once (a panel that takes the app down), and the next start stays in the notification area, its line saying why. A
+    /// panel that crashes the app therefore cannot come back in a loop until the watcher gives up.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task SecondCrash_WithThePanelOnScreen_KeepsItClosed()
+    {
+        var app = Track(StandIn.Start());
+        var system = new FakeSystem();
+        system.Start = _ =>
+        {
+            if (system.HandOvers.Count == 1)
+            {
+                // The restarted app showed its panel again (the event set after the watcher cleared it), then crashed.
+                panel.Set();
+                return CrashedAtOnce();
+            }
+
+            return Track(StandIn.Start()).Hand();
+        };
+
+        var watch = RunWatch(system, Quick, app.Hand());
+        panel.Set();
+        app.End(AccessViolation);
+        Assert.True(await CrashTestWait.UntilAsync(() => system.HandOvers.Count == 2), $"{system.HandOvers.Count} starts");
+        stop.Set();
+
+        Assert.Equal(CrashWatchOutcome.Stopped, await watch.WaitAsync(CrashTestWait.Deadline, TestContext.Current.CancellationToken));
+        Assert.Equal(new[] { true, false }, system.RestorePanels.ToArray());
+        var lines = system.Lines.ToArray();
+        Assert.Equal(2, lines.Length);
+        Assert.EndsWith("(crash or freeze 1 within 10 minutes; the watcher gives up at 5). Its panel was on screen, so it is shown again.", lines[0].Message);
+        Assert.EndsWith(
+            "(crash or freeze 2 within 10 minutes; the watcher gives up at 5). Its panel was on screen; it stays closed, since only the first crash or freeze within 10 minutes shows it again.",
+            lines[1].Message);
+    }
+
+    /// <summary>
+    /// A restarted app that crashes before its panel showed reads "no panel" at its end: the crashed app's panel event was
+    /// cleared before the start, so the second line says nothing of a panel (without the clearing it would say the panel was
+    /// on screen).
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task RestartedAppThatCrashesBeforeItsPanel_ReadsNoPanel()
+    {
+        var app = Track(StandIn.Start());
+        var system = new FakeSystem();
+        system.Start = _ => system.HandOvers.Count == 1 ? CrashedAtOnce() : Track(StandIn.Start()).Hand();
+
+        var watch = RunWatch(system, Quick, app.Hand());
+        panel.Set();
+        app.End(AccessViolation);
+        Assert.True(await CrashTestWait.UntilAsync(() => system.HandOvers.Count == 2), $"{system.HandOvers.Count} starts");
+        stop.Set();
+
+        Assert.Equal(CrashWatchOutcome.Stopped, await watch.WaitAsync(CrashTestWait.Deadline, TestContext.Current.CancellationToken));
+        Assert.Equal(new[] { true, false }, system.RestorePanels.ToArray());
+        var lines = system.Lines.ToArray();
+        Assert.Equal(2, lines.Length);
+        Assert.EndsWith("Its panel was on screen, so it is shown again.", lines[0].Message);
+        Assert.EndsWith("(crash or freeze 2 within 10 minutes; the watcher gives up at 5).", lines[1].Message);
+    }
+
+    /// <summary>
+    /// The span slides: a crash with the panel on screen more than ten minutes after the last one is the first within the
+    /// span again, so the panel comes back again.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task CrashAfterTheSpan_ShowsThePanelAgain()
+    {
+        var app = Track(StandIn.Start());
+        var system = new FakeSystem();
+        system.Start = _ =>
+        {
+            if (system.HandOvers.Count == 1)
+            {
+                // The restarted app shows its panel, runs eleven minutes, and crashes.
+                panel.Set();
+                system.Advance(TimeSpan.FromMinutes(11));
+                return CrashedAtOnce();
+            }
+
+            return Track(StandIn.Start()).Hand();
+        };
+
+        var watch = RunWatch(system, Quick, app.Hand());
+        panel.Set();
+        app.End(AccessViolation);
+        Assert.True(await CrashTestWait.UntilAsync(() => system.HandOvers.Count == 2), $"{system.HandOvers.Count} starts");
+        stop.Set();
+
+        Assert.Equal(CrashWatchOutcome.Stopped, await watch.WaitAsync(CrashTestWait.Deadline, TestContext.Current.CancellationToken));
+        Assert.Equal(new[] { true, true }, system.RestorePanels.ToArray());
+        Assert.All(system.Lines, line => Assert.EndsWith(
+            "(crash or freeze 1 within 10 minutes; the watcher gives up at 5). Its panel was on screen, so it is shown again.",
+            line.Message));
+    }
+
+    /// <summary>
+    /// A freeze counts like a crash: with the panel on screen when the app stopped answering (the event stays as the app last
+    /// left it), the frozen app is ended and started again with its panel.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task Freeze_WithThePanelOnScreen_ShowsItAgain()
+    {
+        var app = Track(StandIn.Start());
+        var system = new FakeSystem { Start = _ => Track(StandIn.Start()).Hand() };
+        var watch = RunWatch(system, Quick, app.Hand());
+        panel.Set();
+        beat.Set();
+
+        Assert.True(app.WaitForExit(CrashTestWait.Deadline), "the frozen app was not ended");
+        Assert.True(await CrashTestWait.UntilAsync(() => system.HandOvers.Count == 1), "the frozen app was not started again");
+        stop.Set();
+
+        Assert.Equal(CrashWatchOutcome.Stopped, await watch.WaitAsync(CrashTestWait.Deadline, TestContext.Current.CancellationToken));
+        Assert.True(Assert.Single(system.RestorePanels), "the start did not ask for the panel");
+        string line = Assert.Single(system.Lines).Message;
+        Assert.Contains(" s without an answer; starting it again", line);
+        Assert.EndsWith("Its panel was on screen, so it is shown again.", line);
+    }
+
+    /// <summary>
+    /// Starts that fail keep the decision made at the end (a start Windows refused says nothing about the panel): every try
+    /// asks for the panel, and the event is clear at each.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task FailedStarts_KeepThePanelDecision()
+    {
+        var app = Track(StandIn.Start());
+        int failures = 0;
+        var panelAtStart = new ConcurrentQueue<bool>();
+        var system = new FakeSystem
+        {
+            Start = _ =>
+            {
+                panelAtStart.Enqueue(panel.WaitOne(0));
+                return Interlocked.Increment(ref failures) <= 2 ? FailedStart() : Track(StandIn.Start()).Hand();
+            },
+        };
+
+        var watch = RunWatch(system, Quick, app.Hand());
+        panel.Set();
+        app.End(AccessViolation);
+        Assert.True(await CrashTestWait.UntilAsync(() => system.HandOvers.Count == 3), $"{system.HandOvers.Count} starts");
+        stop.Set();
+
+        Assert.Equal(CrashWatchOutcome.Stopped, await watch.WaitAsync(CrashTestWait.Deadline, TestContext.Current.CancellationToken));
+        Assert.Equal(new[] { true, true, true }, system.RestorePanels.ToArray());
+        Assert.Equal(new[] { false, false, false }, panelAtStart.ToArray());
+    }
+
+    /// <summary>
+    /// A watch without a panel event (a watcher that could not open it) never shows the panel, and says nothing of one: it
+    /// reads only the events it was given.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task NoPanelEvent_NeverShowsThePanel()
+    {
+        var app = Track(StandIn.Start());
+        var system = new FakeSystem { Start = _ => Track(StandIn.Start()).Hand() };
+        var watch = RunWatch(system, Quick, app.Hand(), withPanel: false);
+
+        // The test's event, which this watch does not hold: set, it must change nothing.
+        panel.Set();
+        app.End(AccessViolation);
+        Assert.True(await CrashTestWait.UntilAsync(() => system.HandOvers.Count == 1), "the crash was not started again");
+        stop.Set();
+
+        Assert.Equal(CrashWatchOutcome.Stopped, await watch.WaitAsync(CrashTestWait.Deadline, TestContext.Current.CancellationToken));
+        Assert.False(Assert.Single(system.RestorePanels), "a watch without a panel event asked for the panel");
+        Assert.DoesNotContain("panel", Assert.Single(system.Lines).Message, StringComparison.Ordinal);
+        Assert.True(panel.WaitOne(0), "the watch cleared an event it was not given");
+    }
+
     /// <summary>The watch refuses missing arguments before it watches anything.</summary>
     [Fact]
     public void Watch_RefusesMissingArguments()
@@ -653,12 +900,16 @@ public sealed class CrashWatcherTests : IAsyncDisposable
     /// <param name="system">The stand-in for Windows.</param>
     /// <param name="timing">The times.</param>
     /// <param name="app">The app (owned by the watch from now on).</param>
+    /// <param name="withPanel">
+    /// Whether the watch holds the test's panel event (as a watcher does once it opened the app's); <see langword="false"/>
+    /// runs it without one, as a watcher that could not open it.
+    /// </param>
     /// <returns>The watch's outcome, once it ends.</returns>
-    private Task<CrashWatchOutcome> RunWatch(FakeSystem system, CrashWatcherTiming timing, WatchedProcess app)
+    private Task<CrashWatchOutcome> RunWatch(FakeSystem system, CrashWatcherTiming timing, WatchedProcess app, bool withPanel = true)
     {
         var watcher = new CrashWatcher(system, timing);
         var watch = Task.Factory.StartNew(
-            () => watcher.Watch(app, stop, beat, closeRequested, handOver),
+            () => watcher.Watch(app, stop, beat, closeRequested, handOver, withPanel ? panel : null),
             TestContext.Current.CancellationToken,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default);
@@ -742,6 +993,12 @@ public sealed class CrashWatcherTests : IAsyncDisposable
         /// <summary>Every hand-over a start was given, in order.</summary>
         public ConcurrentQueue<CrashWatchHandOver> HandOvers { get; } = new();
 
+        /// <summary>
+        /// Whether each start asked for the panel (the <c>--restore-panel</c> the real start passes), in the order of
+        /// <see cref="HandOvers"/>.
+        /// </summary>
+        public ConcurrentQueue<bool> RestorePanels { get; } = new();
+
         /// <summary>Every log line, in order.</summary>
         public ConcurrentQueue<(string Level, string Message)> Lines { get; } = new();
 
@@ -795,8 +1052,10 @@ public sealed class CrashWatcherTests : IAsyncDisposable
         public bool ProgramExists() => programThere;
 
         /// <inheritdoc/>
-        public WatchedProcess StartApp(CrashWatchHandOver handOver)
+        public WatchedProcess StartApp(CrashWatchHandOver handOver, bool restorePanel)
         {
+            // The panel's answer first: a test that waits for a count of hand-overs then finds the answer of each start.
+            RestorePanels.Enqueue(restorePanel);
             HandOvers.Enqueue(handOver);
             return Start(handOver);
         }
@@ -897,9 +1156,9 @@ public sealed class CrashWatchWindowTests
 
 /// <summary>
 /// Tests for the app's side of crash recovery (<see cref="CrashWatchLink"/>, CLAUDE.md §2.85), with stand-in programs as the
-/// watcher: the command line a watcher gets, the two events (a beat, the stop), a crashed watcher replaced once with the
-/// same token, every other end of the watcher left alone, a failed start that leaves nothing behind, and taking over the
-/// watcher that started the app again.
+/// watcher: the command line a watcher gets, the three events (a beat, the stop, the panel), a crashed watcher replaced once
+/// with the same token, every other end of the watcher left alone, a failed start that leaves nothing behind, and taking
+/// over the watcher that started the app again.
 /// </summary>
 public sealed class CrashWatchLinkTests
 {
@@ -957,6 +1216,42 @@ public sealed class CrashWatchLinkTests
             watcher.End(AccessViolation);
             await Task.Delay(300, TestContext.Current.CancellationToken);
             Assert.Single(starter.Calls);
+        }
+    }
+
+    /// <summary>
+    /// The panel event mirrors the panel: clear at the start, set while <see cref="CrashWatchLink.SetPanelOnScreen"/> says
+    /// on screen (and it stays set, a manual-reset event, however often it is read), clear once it says put away. After the
+    /// stop the link no longer touches it, and after the disposal a call does nothing.
+    /// </summary>
+    [Fact]
+    public void SetPanelOnScreen_MirrorsThePanel_UntilStopped()
+    {
+        using var starter = new Starter();
+
+        // Disposed again below on purpose (Dispose is idempotent): the using only covers a failed assertion on the way.
+        using var link = CrashWatchLink.Start(Launch, starter.Start);
+        Assert.True(EventWaitHandle.TryOpenExisting(CrashWatch.PanelEventName(link.Token), out var panel));
+        using (panel)
+        {
+            Assert.False(panel.WaitOne(0));
+            link.SetPanelOnScreen(true);
+            Assert.True(panel.WaitOne(0));
+            Assert.True(panel.WaitOne(0));
+            link.SetPanelOnScreen(true);
+            Assert.True(panel.WaitOne(0));
+            link.SetPanelOnScreen(false);
+            Assert.False(panel.WaitOne(0));
+
+            // Stopped, the app means what comes next: the event keeps the last word the app gave before the stop.
+            link.SetPanelOnScreen(true);
+            link.Stop();
+            link.SetPanelOnScreen(false);
+            Assert.True(panel.WaitOne(0));
+
+            link.Dispose();
+            link.SetPanelOnScreen(false);
+            Assert.True(panel.WaitOne(0));
         }
     }
 
@@ -1036,11 +1331,12 @@ public sealed class CrashWatchLinkTests
         string token = Assert.Single(starter.Calls).Token;
         Assert.False(EventWaitHandle.TryOpenExisting(CrashWatch.StopEventName(token), out _));
         Assert.False(EventWaitHandle.TryOpenExisting(CrashWatch.BeatEventName(token), out _));
+        Assert.False(EventWaitHandle.TryOpenExisting(CrashWatch.PanelEventName(token), out _));
     }
 
     /// <summary>
-    /// An app the watcher started again takes that watcher over: its events (a beat and the stop reach the watcher's) and its
-    /// process; should that watcher crash, its replacement gets the same token.
+    /// An app the watcher started again takes that watcher over: its events (a beat, the stop and the panel reach the
+    /// watcher's) and its process; should that watcher crash, its replacement gets the same token.
     /// </summary>
     /// <returns>A task completing when done.</returns>
     [Fact]
@@ -1049,6 +1345,7 @@ public sealed class CrashWatchLinkTests
         string token = CrashWatch.NewToken();
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, CrashWatch.StopEventName(token));
         using var beat = new EventWaitHandle(false, EventResetMode.AutoReset, CrashWatch.BeatEventName(token));
+        using var panel = new EventWaitHandle(false, EventResetMode.ManualReset, CrashWatch.PanelEventName(token));
         using var watcher = StandIn.Start();
         using var starter = new Starter();
 
@@ -1060,11 +1357,40 @@ public sealed class CrashWatchLinkTests
 
         link.Beat();
         Assert.True(beat.WaitOne(0));
+        link.SetPanelOnScreen(true);
+        Assert.True(panel.WaitOne(0));
+        link.SetPanelOnScreen(false);
+        Assert.False(panel.WaitOne(0));
 
         watcher.End(AccessViolation);
         Assert.True(await CrashTestWait.UntilAsync(() => starter.Calls.Count == 1), "the adopted watcher's crash was not followed");
         Assert.Equal(token, Assert.Single(starter.Calls).Token);
 
+        link.Stop();
+        Assert.True(stop.WaitOne(0));
+    }
+
+    /// <summary>
+    /// The panel event is the one an adoption can do without: missing, the watcher is still adopted (a beat and the stop
+    /// reach it), and telling it about the panel does nothing.
+    /// </summary>
+    [Fact]
+    public void Adopt_WithoutThePanelEvent_StillAdopts()
+    {
+        string token = CrashWatch.NewToken();
+        using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, CrashWatch.StopEventName(token));
+        using var beat = new EventWaitHandle(false, EventResetMode.AutoReset, CrashWatch.BeatEventName(token));
+        using var watcher = StandIn.Start();
+        using var starter = new Starter();
+
+        using var link = CrashWatchLink.Adopt(Launch, new CrashWatchHandOver(token, watcher.Id, watcher.StartTicks), starter.Start);
+        Assert.NotNull(link);
+        Assert.Equal(watcher.Id, link.WatcherProcessId);
+
+        link.SetPanelOnScreen(true);
+        Assert.False(EventWaitHandle.TryOpenExisting(CrashWatch.PanelEventName(token), out _));
+        link.Beat();
+        Assert.True(beat.WaitOne(0));
         link.Stop();
         Assert.True(stop.WaitOne(0));
     }
@@ -1182,16 +1508,45 @@ public sealed class CrashWatchCommandTests
 
     /// <summary>
     /// The whole watcher, for real, watching the test process itself with the stop event already set: it opens the events,
-    /// the app and its window, and ends at once with Done, starting nothing.
+    /// the app and its window, and ends at once with Done, starting nothing. Run with the panel event there (as the app makes
+    /// it) and without it (the watch can do without it).
     /// </summary>
-    [Fact]
-    public void Run_WithTheStopSet_IsDoneAtOnce()
+    /// <param name="withPanel">Whether the panel event exists.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Run_WithTheStopSet_IsDoneAtOnce(bool withPanel)
     {
         string token = CrashWatch.NewToken();
         using var stop = new EventWaitHandle(true, EventResetMode.ManualReset, CrashWatch.StopEventName(token));
         using var beat = new EventWaitHandle(false, EventResetMode.AutoReset, CrashWatch.BeatEventName(token));
+        using var panel = withPanel ? new EventWaitHandle(true, EventResetMode.ManualReset, CrashWatch.PanelEventName(token)) : null;
         var arguments = new CrashWatchArguments(Environment.ProcessId, WatchedProcess.CurrentStartTicks(), token, Path.GetTempPath(), "BC-TEST.CrashWatchCommand", "en", false);
 
         Assert.Equal(CrashWatchCommand.Done, CrashWatchCommand.Run(arguments.ToArguments(), _ => false));
+    }
+}
+
+/// <summary>
+/// The command line the watcher starts the app again with (<see cref="CrashWatchSystem.AppArguments"/>): the words the app's
+/// startup reads, so a change here changes every restart. The real start itself runs in the live check (CLAUDE.md §5).
+/// </summary>
+public sealed class CrashWatchSystemTests
+{
+    /// <summary>
+    /// Into the notification area with this watcher handed over (the hand-over reads back as itself), and the panel's switch
+    /// exactly when the panel is to come back: last, as a word of its own.
+    /// </summary>
+    [Fact]
+    public void AppArguments_AddThePanelsSwitchOnlyWhenAsked()
+    {
+        var handOver = new CrashWatchHandOver(CrashWatch.NewToken(), 4242, 638_700_000_000_000_000);
+        string[] plain = CrashWatchSystem.AppArguments(handOver, restorePanel: false).Split(' ');
+        string[] withPanel = CrashWatchSystem.AppArguments(handOver, restorePanel: true).Split(' ');
+
+        Assert.Equal([StartupRegistration.BackgroundSwitch, CrashWatch.TokenSwitch, handOver.ToArgument()], plain);
+        Assert.Equal([.. plain, CrashWatch.RestorePanelSwitch], withPanel);
+        Assert.Equal(handOver, CrashWatchHandOver.TryParse(plain[2]));
+        Assert.Throws<ArgumentNullException>(() => CrashWatchSystem.AppArguments(null!, true));
     }
 }

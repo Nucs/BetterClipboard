@@ -30,6 +30,14 @@ namespace BetterClipboard.App;
 /// queue, which is what a frozen app no longer does. Footgun: work that holds the UI thread for a minute or longer is ended
 /// as a freeze; such work belongs on the thread pool anyway.
 /// </para>
+/// <para>
+/// <b>The panel comes back only where it was.</b> The panel tells the link when it is presented and put away
+/// (<see cref="NotePanelOnScreen"/>), and the link mirrors that in the panel event, which the watcher reads once the app
+/// ended: a restart shows the panel again only when it was on screen at the first crash or freeze within the span, through
+/// <see cref="CrashWatch.RestorePanelSwitch"/> and <see cref="RestorePanelAfterCrash"/>; every other restart stays in the
+/// notification area. A link that starts while the panel shows (the setting turned on beside a pinned panel) is told at once
+/// (<see cref="Follow"/>).
+/// </para>
 /// </remarks>
 public sealed partial class AppController
 {
@@ -155,11 +163,19 @@ public sealed partial class AppController
         }
     }
 
-    /// <summary>Keeps <paramref name="link"/> and starts the heartbeat, with a first beat at once (UI thread).</summary>
+    /// <summary>
+    /// Keeps <paramref name="link"/>, tells it whether the panel shows, and starts the heartbeat, with a first beat at once
+    /// (UI thread).
+    /// </summary>
     /// <param name="link">The link (owned from now on).</param>
     private void Follow(CrashWatchLink link)
     {
         Volatile.Write(ref crashWatch, link);
+
+        // A new link's panel event starts "not on screen", and an adopted one was cleared by the watcher before this start;
+        // the panel may show already (a pinned panel open while the setting is turned on), and only a presentation or a
+        // put-away tells the link otherwise.
+        link.SetPanelOnScreen(flyout?.IsOpen == true);
 
         // At once: an adopting watcher counts its minute from its start of the app, and the first tick comes only after an
         // interval.
@@ -170,6 +186,34 @@ public sealed partial class AppController
         timer.Tick += CrashBeatTimer_Tick;
         timer.Start();
         crashBeatTimer = timer;
+    }
+
+    /// <summary>
+    /// Tells the crash watcher whether the panel is on screen (see the class remarks): the panel calls it as it is presented
+    /// and as it is put away. UI thread; does nothing while crash recovery does not run.
+    /// </summary>
+    /// <param name="onScreen">Whether the panel is on screen from now on.</param>
+    internal void NotePanelOnScreen(bool onScreen) => Volatile.Read(ref crashWatch)?.SetPanelOnScreen(onScreen);
+
+    /// <summary>
+    /// Shows the panel once a start by the crash watcher runs, when the watcher asked for it (<see cref="CrashWatch.RestorePanelSwitch"/>:
+    /// the panel was on screen at the first crash or freeze within its span). UI thread, queued at the end of the start.
+    /// Nothing when the app exits, or when the panel shows already (a shortcut pressed meanwhile).
+    /// </summary>
+    /// <remarks>
+    /// Shown as a second launch's <c>--show-flyout</c> shows it: with the window in front now as the paste target, which is
+    /// most often the one the user was about to paste into when the app went down. The panel leaves the keyboard with that
+    /// window by default (CLAUDE.md §2.59), so a panel that comes back while the user types elsewhere takes no keys from them.
+    /// </remarks>
+    private void RestorePanelAfterCrash()
+    {
+        if (exiting || flyout is { IsOpen: true })
+        {
+            return;
+        }
+
+        AppLog.Info("Crash recovery: the panel was on screen when BetterClipboard went down, so it is shown again.");
+        ShowFlyout(ForegroundContext.Capture());
     }
 
     /// <summary>What every watcher of this process gets (see <see cref="CrashWatchLaunch"/>).</summary>
