@@ -10200,6 +10200,9 @@ processes that came back after the relaunch, and took the app and its watcher fo
 [`tools/probes/probe_crash_recovery.ps1`](tools/probes/probe_crash_recovery.ps1) (§1.8) crashes or freezes the running
 app the way the live QA did, waits for the comeback and prints the watcher's lines.
 - `-Mode crash` (with `-Times 5` for the give-up), `-Mode freeze` (about a minute), and `-Mode status` to only look;
+- a freeze is felt PC-wide while the app holds its low-level keyboard hook (a shortcut taken over, §2.4): Windows waits up
+  to its hook timeout (at most 1 s) on the next key typed anywhere, then drops the hook, so Win+V opens Windows' own
+  panel until the app is back **[docs: LowLevelKeyboardProc]**;
 - Task Manager's *End task*, `taskkill` and `Stop-Process` show no restart: they are ends someone chose (the table
   above). `-Mode crash -Code 1` shows that path;
 - a start by hand after a give-up retires the given-up watcher: its process was gone at the probe's next look (§5).

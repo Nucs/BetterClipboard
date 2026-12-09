@@ -20,6 +20,11 @@
     freeze  Suspends every thread of the app (NtSuspendProcess), as a hang leaves it. The watcher ends it after a minute
             without an answer (exit code 0xE0BC0002) and starts it again. This mode waits for that, prints the log's
             lines, and resumes the app itself if nothing ended it in time.
+            Meanwhile, when BetterClipboard holds a low-level keyboard hook (its way of taking a shortcut such as Win+V
+            over from Windows, CLAUDE.md section 2.4), the whole PC feels the frozen hook: Windows waits for it up to
+            its hook timeout (LowLevelHooksTimeout, at most 1 s) on the next key typed anywhere, then drops the hook,
+            so the shortcut goes back to its owner (Win+V opens Windows' own panel) until BetterClipboard is back.
+            Copies made meanwhile may not be recorded (section 2.85, Limits).
     resume  Resumes a suspended app (NtResumeProcess): the way out of a freeze when crash recovery is off.
 
   Safety:
@@ -676,7 +681,10 @@ if ($Mode -eq 'crash') {
     else { $question += ' It should not start BetterClipboard again: start it from the Start menu afterwards.' }
 }
 else {
-    $question = ("Freeze it, {0} time(s)? Each time it does not answer for about a minute: Win+V may open Windows' own panel, and copies made meanwhile may not be recorded. Then the watcher should end it and start it again." -f $rounds)
+    # The keyboard part is Windows' rule for a low-level hook whose thread stops answering: it waits up to
+    # LowLevelHooksTimeout (at most 1 s) for it once, then removes the hook without a word. The frozen app's hook
+    # (the one that takes Win+V over) is on one of the suspended threads, so the owner feels it in every app.
+    $question = ("Freeze it, {0} time(s)? Each time it does not answer for about a minute: the next key you type anywhere may wait up to a second while Windows drops its keyboard hook, Win+V may then open Windows' own panel, and copies made meanwhile may not be recorded. Then the watcher should end it and start it again." -f $rounds)
 }
 if (-not (Confirm-Action $question)) { Write-Host 'Nothing done.'; exit 1 }
 
