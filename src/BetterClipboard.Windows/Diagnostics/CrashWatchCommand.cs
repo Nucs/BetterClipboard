@@ -124,8 +124,9 @@ public static class CrashWatchCommand
                 // the crashed app's last word on its panel alive.
                 using var panel = TryOpenOptionalEvent(CrashWatch.PanelEventName(arguments.Token));
 
-                // By id and start time: an app that ended before the watcher opened it cannot be told from a stranger, and
-                // an end whose code nobody can read is never started again.
+                // By id and start time, and only while it runs (WatchedProcess.Open): an app that ended before the watcher
+                // opened it is never started again, whether or not another program's handle still lets its end be read, and
+                // a stranger that got its id is left alone.
                 if (WatchedProcess.Open(arguments.ProcessId, arguments.StartTicks) is not { } app)
                 {
                     return Failed;

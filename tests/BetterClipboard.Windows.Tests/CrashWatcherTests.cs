@@ -1397,7 +1397,8 @@ public sealed class CrashWatchLinkTests
 
     /// <summary>
     /// A watcher that is gone, or cannot be told from a stranger, is not adopted: no events, another start time on the id, an
-    /// id whose process ended. The app then starts a watcher of its own.
+    /// id whose process ended, while a handle still keeps its process object and once none does. The app then starts a
+    /// watcher of its own.
     /// </summary>
     [Fact]
     public void Adopt_RefusesWhatIsGone()
@@ -1415,8 +1416,19 @@ public sealed class CrashWatchLinkTests
         var gone = StandIn.Start();
         int goneId = gone.Id;
         long goneTicks = gone.StartTicks;
-        gone.End(AccessViolation);
-        gone.Dispose();
+        try
+        {
+            // Ended, while the test's own handle still keeps its process object, so its id and start time still name it:
+            // what GitHub's runner once did with a handle of its own, when this adoption took the ended watcher.
+            gone.End(AccessViolation);
+            Assert.Null(CrashWatchLink.Adopt(Launch, new CrashWatchHandOver(token, goneId, goneTicks), starter.Start));
+        }
+        finally
+        {
+            gone.Dispose();
+        }
+
+        // And once no handle keeps it: the id names nothing, or another process.
         Assert.Null(CrashWatchLink.Adopt(Launch, new CrashWatchHandOver(token, goneId, goneTicks), starter.Start));
 
         Assert.Empty(starter.Calls);
@@ -1489,7 +1501,10 @@ public sealed class CrashWatchCommandTests
         Assert.Equal(CrashWatchCommand.Failed, CrashWatchCommand.Run(arguments.ToArguments(), _ => false));
     }
 
-    /// <summary>An app that ended before the watcher opened it is not watched (its end cannot be read).</summary>
+    /// <summary>
+    /// An app that ended before the watcher opened it is not watched: while a handle still keeps its process object (its end
+    /// could then be read) as once none does, so the outcome never depends on another program's handle.
+    /// </summary>
     [Fact]
     public void Run_WithTheAppGone_Fails()
     {
@@ -1499,10 +1514,18 @@ public sealed class CrashWatchCommandTests
         var gone = StandIn.Start();
         int id = gone.Id;
         long ticks = gone.StartTicks;
-        gone.End(0xC0000005);
-        gone.Dispose();
-
         var arguments = new CrashWatchArguments(id, ticks, token, Path.GetTempPath(), "BC-TEST.CrashWatchCommand", "en", false);
+        try
+        {
+            // The test's own handle keeps the ended app's object: a watcher that took it would start the app again.
+            gone.End(0xC0000005);
+            Assert.Equal(CrashWatchCommand.Failed, CrashWatchCommand.Run(arguments.ToArguments(), _ => false));
+        }
+        finally
+        {
+            gone.Dispose();
+        }
+
         Assert.Equal(CrashWatchCommand.Failed, CrashWatchCommand.Run(arguments.ToArguments(), _ => false));
     }
 
@@ -1524,6 +1547,55 @@ public sealed class CrashWatchCommandTests
         var arguments = new CrashWatchArguments(Environment.ProcessId, WatchedProcess.CurrentStartTicks(), token, Path.GetTempPath(), "BC-TEST.CrashWatchCommand", "en", false);
 
         Assert.Equal(CrashWatchCommand.Done, CrashWatchCommand.Run(arguments.ToArguments(), _ => false));
+    }
+}
+
+/// <summary>
+/// How the crash watcher and the app open each other (<see cref="WatchedProcess.Open"/>, CLAUDE.md §2.85): by id and start
+/// time, and only while the process runs.
+/// </summary>
+public sealed class WatchedProcessTests
+{
+    /// <summary>An access violation's exit code: a crash.</summary>
+    private const uint AccessViolation = 0xC0000005;
+
+    /// <summary>
+    /// A running process opens by its id and start time; another start time, an id no process can have, and a process that
+    /// ended do not, the last also while a handle still keeps its object, whose id and start time then still name it. GitHub's
+    /// runner once kept such an object, and the app adopted an ended watcher (<c>CrashWatchLinkTests.Adopt_RefusesWhatIsGone</c>).
+    /// </summary>
+    [Fact]
+    public void Open_TakesOnlyARunningProcessItsStartTimeNames()
+    {
+        using var running = StandIn.Start();
+        using (var opened = WatchedProcess.Open(running.Id, running.StartTicks))
+        {
+            Assert.NotNull(opened);
+            Assert.Equal(running.Id, opened.Id);
+            Assert.False(opened.HasExited);
+        }
+
+        Assert.Null(WatchedProcess.Open(running.Id, running.StartTicks + 1));
+        Assert.Null(WatchedProcess.Open(0, running.StartTicks));
+        Assert.Null(WatchedProcess.Open(-1, running.StartTicks));
+
+        var ended = StandIn.Start();
+        int id = ended.Id;
+        long ticks = ended.StartTicks;
+        try
+        {
+            ended.End(AccessViolation);
+
+            // The test's own handle keeps the ended process's object: its start time still names it, and Open still refuses it.
+            Assert.Equal(ticks, ended.StartTicks);
+            Assert.Null(WatchedProcess.Open(id, ticks));
+        }
+        finally
+        {
+            ended.Dispose();
+        }
+
+        Assert.Null(WatchedProcess.Open(id, ticks));
     }
 }
 

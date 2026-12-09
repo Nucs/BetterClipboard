@@ -16,6 +16,12 @@ namespace BetterClipboard.Windows.Diagnostics;
 /// safe from then on.
 /// </para>
 /// <para>
+/// <b>Only while it runs.</b> <see cref="Open"/> also refuses a process that has already ended. Its object outlives it only
+/// while some other program (a virus scanner, Windows Error Reporting) holds a handle to it, so taking it would make the
+/// answer depend on that program: GitHub's runner once kept such an object, and a test that expected an ended watcher to be
+/// refused saw it taken (CLAUDE.md §2.85). A process that ends after it was opened is followed as usual, through its handle.
+/// </para>
+/// <para>
 /// <b>Two levels of rights.</b> It asks for waiting, the exit code, the debugger check and ending the process
 /// (<see cref="FullRights"/>). A copy started with Windows' UI access keeps the High label of its start on its process object
 /// although it lowers its token at once (CLAUDE.md §2.63), and a Medium watcher then gets only waiting and the limited query:
@@ -69,12 +75,14 @@ public sealed class WatchedProcess : IDisposable
     public bool HasExited => handle == 0 || WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
 
     /// <summary>
-    /// Opens a process by its id and checks that it is the one that started at <paramref name="startTicks"/> (see the class
-    /// remarks).
+    /// Opens a running process by its id and checks that it is the one that started at <paramref name="startTicks"/> (see
+    /// the class remarks). A process that already ended is refused, also while another program's handle still keeps it.
     /// </summary>
     /// <param name="processId">The id.</param>
     /// <param name="startTicks">Its start time, as UTC ticks of its creation time (<see cref="StartTicksOf"/>).</param>
-    /// <returns>The process, or <see langword="null"/> when no process has that id any more, or another process has it.</returns>
+    /// <returns>
+    /// The process; <see langword="null"/> when no process has that id any more, another process has it, or it already ended.
+    /// </returns>
     public static WatchedProcess? Open(int processId, long startTicks)
     {
         if (processId <= 0)
@@ -99,6 +107,15 @@ public sealed class WatchedProcess : IDisposable
         if (StartTicksOf(opened) != startTicks)
         {
             // The id was free and went to another process: that one is none of the watcher's business.
+            CloseHandle(opened);
+            return null;
+        }
+
+        // Ended already: its object lives on only while another program holds a handle to it, so a process that ended before
+        // this open is refused either way (see the class remarks). Both sets of rights carry SYNCHRONIZE; a wait that fails
+        // anyway says nothing about an end, and the process is taken as before.
+        if (WaitForSingleObject(opened, 0) == WAIT_OBJECT_0)
+        {
             CloseHandle(opened);
             return null;
         }

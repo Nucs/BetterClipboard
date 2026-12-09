@@ -262,7 +262,8 @@ public sealed class CrashWatchLink : IDisposable
             return null;
         }
 
-        // By id and start time: a watcher that ended meanwhile cannot be told from a stranger that got its id.
+        // By id and start time, and only while it runs (WatchedProcess.Open): a watcher that ended meanwhile is refused,
+        // whether or not another program's handle still keeps its process, and so is a stranger that got its id.
         var watcher = WatchedProcess.Open(handOver.WatcherProcessId, handOver.WatcherStartTicks);
         if (watcher is null)
         {
