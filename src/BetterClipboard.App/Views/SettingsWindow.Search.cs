@@ -195,13 +195,13 @@ public sealed partial class SettingsWindow
     /// </summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Nothing.</param>
-    private void SearchRefresh_Tick(DispatcherQueueTimer sender, object args)
+    private void SearchRefresh_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() =>
     {
         if (!searchClosed)
         {
             ApplySearch(scrollToTop: false);
         }
-    }
+    });
 
     /// <summary>
     /// The box's text stayed unchanged for <see cref="SearchDelay.AfterTyping"/> after the user typed: the page follows it now
@@ -209,7 +209,7 @@ public sealed partial class SettingsWindow
     /// </summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Nothing.</param>
-    private void SearchTyping_Tick(DispatcherQueueTimer sender, object args)
+    private void SearchTyping_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() =>
     {
         if (searchClosed)
         {
@@ -218,7 +218,7 @@ public sealed partial class SettingsWindow
 
         appliedSearchText = SearchBox.Text;
         ApplySearch(scrollToTop: true);
-    }
+    });
 
     /// <summary>A status or setting changed: its card's texts may have; search again soon if a search shows.</summary>
     /// <param name="sender">The view model.</param>

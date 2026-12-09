@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.15) / **简体中文**
 
-<!-- source sha256:ac5b48d6f5a5e51bebcdad8c1b701872e5c5bb1a0968cca4c69072a55894b2d3 -->
+<!-- source sha256:86e839009447e49d347f06ea895aaff358325b6176379e929250c01c67f4158b -->
 
 BetterClipboard 0.2.15
 
@@ -13,6 +13,7 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 **错误会指明行号。** 当 BetterClipboard 出现问题时，它的日志现在会写明问题出在其代码的哪个文件、哪一行，因此你报告的问题能更快地查明和修复。
 
 **修复**
+- BetterClipboard 在更新其面板或窗口时，如果出现意外错误，可能会不声不响地关闭，Microsoft Store 将这些情况计为崩溃。现在，这类错误会连同发生的位置一起写入它的日志，BetterClipboard 则会继续运行。
 - 通过 Intune、RMM 工具或管理员为所有用户安装或更新 BetterClipboard 时，会为所有正在运行它的人关闭它，之后也不会再启动。现在它会在每个人自己的会话中为其重新启动。以 SYSTEM 或其他账户运行的 Chocolatey 升级也会这样做，从本版本之后的升级开始生效。
 - 在 Microsoft Store 版的首次启动窗口（欢迎页面或“选择语言”窗口）打开时更新它，会让它一直关闭，直到你自己再次打开。从本版本之后的更新开始，该窗口会回到你离开的地方。
 

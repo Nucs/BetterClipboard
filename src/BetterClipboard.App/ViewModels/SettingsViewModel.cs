@@ -1579,7 +1579,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>The slider rested: saves the level it shows.</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Unused.</param>
-    private void BackgroundTransparencyTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => SaveBackgroundTransparency();
+    private void BackgroundTransparencyTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() => SaveBackgroundTransparency());
 
     /// <summary>
     /// Saves the level the slider shows when it has not been saved yet (<see cref="AppSettings.BackgroundTransparency"/>); the
@@ -1633,7 +1633,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>The memory slider rested: saves the keep time it shows.</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Unused.</param>
-    private void PanelMemoryTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => SavePanelMemory();
+    private void PanelMemoryTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() => SavePanelMemory());
 
     /// <summary>
     /// Saves the keep time the memory slider shows when it has not been saved yet

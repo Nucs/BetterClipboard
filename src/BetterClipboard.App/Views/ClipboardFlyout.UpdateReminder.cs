@@ -222,7 +222,7 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Unused.</param>
-    private void UpdateReminderTimer_Tick(DispatcherQueueTimer sender, object args)
+    private void UpdateReminderTimer_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() =>
     {
         try
         {
@@ -270,7 +270,7 @@ public sealed partial class ClipboardFlyout
             AppLog.Warn($"The update reminder failed: {ex.Message}");
             CancelUpdateReminder();
         }
-    }
+    });
 
     /// <summary>
     /// Whether the reminder may open now: the panel is on screen with nothing of ours over it — the pin's tip included, which
@@ -404,11 +404,11 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     /// <param name="sender">The window.</param>
     /// <param name="args">What changed.</param>
-    private void OnWindowChangedDuringUpdateReminder(AppWindow sender, AppWindowChangedEventArgs args)
+    private void OnWindowChangedDuringUpdateReminder(AppWindow sender, AppWindowChangedEventArgs args) => UiCallbacks.Run(() =>
     {
         if (args.DidPositionChange || args.DidSizeChange)
         {
             CancelUpdateReminder();
         }
-    }
+    });
 }

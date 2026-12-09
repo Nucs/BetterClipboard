@@ -260,7 +260,7 @@ public sealed partial class ClipboardFlyout
     /// <summary>The wait is over: the check runs (<see cref="ReconcileKeepOpenTip"/>).</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Unused.</param>
-    private void KeepOpenTipTimer_Tick(DispatcherQueueTimer sender, object args)
+    private void KeepOpenTipTimer_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() =>
     {
         sender.Stop();
         try
@@ -273,7 +273,7 @@ public sealed partial class ClipboardFlyout
             // summon of the pinned panel tries again.
             AppLog.Warn($"Showing or closing the pin's tip failed: {ex.Message}");
         }
-    }
+    });
 
     /// <summary>
     /// Makes what shows what is wanted: opens the tip when it should show and does not (not during a drag of the panel),
@@ -477,7 +477,7 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     /// <param name="sender">The window.</param>
     /// <param name="args">What changed.</param>
-    private void OnWindowChangedDuringKeepOpenTip(AppWindow sender, AppWindowChangedEventArgs args)
+    private void OnWindowChangedDuringKeepOpenTip(AppWindow sender, AppWindowChangedEventArgs args) => UiCallbacks.Run(() =>
     {
         if (!args.DidPositionChange && !args.DidSizeChange)
         {
@@ -500,7 +500,7 @@ public sealed partial class ClipboardFlyout
             // A window event handler: nothing may escape into the dispatcher.
             AppLog.Warn($"Moving the pin's tip with its panel failed: {ex.Message}");
         }
-    }
+    });
 
     /// <summary>
     /// Where the tip goes, by the room around the pin on its monitor: over the window when the tip fits between the top of the

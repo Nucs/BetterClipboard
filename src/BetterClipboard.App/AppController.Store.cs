@@ -248,7 +248,7 @@ public sealed partial class AppController
             setupWindow = new StoreSetupWindow(this, model);
 
             // A second launch of this edition while the other copy still holds the lock asks this window to show.
-            instance.ListenForSetupShow(() => ui.TryEnqueue(() =>
+            instance.ListenForSetupShow(() => ui.TryEnqueueGuarded(() =>
             {
                 if (languageWindow is not null)
                 {

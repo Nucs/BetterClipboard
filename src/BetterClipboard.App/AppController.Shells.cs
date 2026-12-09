@@ -174,7 +174,7 @@ public sealed partial class AppController
             {
                 KeptLimit = () => Settings.Current.MaxKeptCmdCommands,
             };
-            cmdHistory.StatusChanged += (_, _) => ui.TryEnqueue(() => ShellHistoryStatusChanged?.Invoke(this, EventArgs.Empty));
+            cmdHistory.StatusChanged += (_, _) => ui.TryEnqueueGuarded(() => ShellHistoryStatusChanged?.Invoke(this, EventArgs.Empty));
             _ = StartCmdHistoryAsync(cmdHistory, Settings.Current.ShowCmdTab);
         }
         catch (Exception ex)
@@ -231,7 +231,7 @@ public sealed partial class AppController
             if (has != powerShellHasHistory)
             {
                 powerShellHasHistory = has;
-                ui.TryEnqueue(() => ShellHistoryStatusChanged?.Invoke(this, EventArgs.Empty));
+                ui.TryEnqueueGuarded(() => ShellHistoryStatusChanged?.Invoke(this, EventArgs.Empty));
             }
         });
     }

@@ -104,7 +104,7 @@ public sealed partial class AppController
             fontWatcher = new FontChangeWatcher();
 
             // Raised on a pool thread; the read and its answer belong to the UI thread (the fields are UI-thread only).
-            fontWatcher.Changed += (_, _) => ui.TryEnqueue(() => _ = ReadInstalledFontsAsync("Windows' fonts changed"));
+            fontWatcher.Changed += (_, _) => ui.TryEnqueueGuarded(() => _ = ReadInstalledFontsAsync("Windows' fonts changed"));
         }
         catch (Exception ex)
         {

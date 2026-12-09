@@ -115,7 +115,7 @@ public sealed partial class AppController
     /// <summary>One check: restart now, keep waiting, or stop asking.</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Nothing.</param>
-    private void SilentRestartTimer_Tick(DispatcherQueueTimer sender, object args)
+    private void SilentRestartTimer_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() =>
     {
         if (silentRestartInProgress)
         {
@@ -132,7 +132,7 @@ public sealed partial class AppController
                 _ = RestartSilentlyAsync();
                 break;
         }
-    }
+    });
 
     /// <summary>The facts <see cref="SilentRestartRules"/> decides on, as of now. UI thread only.</summary>
     /// <returns>The state.</returns>

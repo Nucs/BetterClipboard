@@ -155,7 +155,7 @@ public sealed partial class SettingsWindow : Window
         // 0.4 s wait has not run out, while the page still shows the query before (CLAUDE.md §2.76).
         ClearSearchNow();
 
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             Scroller.UpdateLayout();
             HistoryBudgetCard.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.15, AnimationDesired = false });
@@ -386,7 +386,7 @@ public sealed partial class SettingsWindow : Window
     private HotkeyRecorder CreateRecorder()
     {
         var created = new HotkeyRecorder(hwnd);
-        created.Captured += (_, gesture) => DispatcherQueue.TryEnqueue(() =>
+        created.Captured += (_, gesture) => DispatcherQueue.TryEnqueueGuarded(() =>
         {
             // A recording that arrives after the box lost focus is dropped: the hint is gone, so it would surprise.
             if (!wantListening)
@@ -781,7 +781,7 @@ public sealed partial class SettingsWindow : Window
     /// <summary>Settings changed elsewhere (tray, flyout): mirror them and re-apply the theme.</summary>
     /// <param name="sender">Store.</param>
     /// <param name="settings">New settings.</param>
-    private void OnSettingsChanged(object? sender, AppSettings settings) => DispatcherQueue.TryEnqueue(() =>
+    private void OnSettingsChanged(object? sender, AppSettings settings) => DispatcherQueue.TryEnqueueGuarded(() =>
     {
         ViewModel.Load(settings);
         controller.ApplyTheme(Root);

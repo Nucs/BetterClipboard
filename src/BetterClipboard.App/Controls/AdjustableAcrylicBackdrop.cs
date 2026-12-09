@@ -105,56 +105,68 @@ public sealed partial class AdjustableAcrylicBackdrop : SystemBackdrop
 
     /// <summary>
     /// The window connected its target (its content's first frame): creates the acrylic, mirrors the tracked configuration
-    /// into the one input stays active in, and applies the level.
+    /// into the one input stays active in, and applies the level. A failure leaves the window without glass, never ends the
+    /// app (see the body).
     /// </summary>
     /// <param name="connectedTarget">The window's backdrop target.</param>
     /// <param name="xamlRoot">The window's XAML root.</param>
     protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
     {
-        base.OnTargetConnected(connectedTarget, xamlRoot);
-        if (controller is not null)
+        // WinUI ends the process for an exception that leaves this override, even after it reported the exception to
+        // Application.UnhandledException (measured with the app's WinUI, tools/probes/callback_exception_lab; CLAUDE.md
+        // §2.84). The panel is the app's every use, so it goes without its glass instead: the window's plain background, as
+        // where the system has no acrylic.
+        try
         {
-            // A second window: this backdrop's controller already serves the first, and cannot serve two.
-            AppLog.Warn("The panel's backdrop was set on a second window; that window gets no acrylic.");
-            return;
-        }
-
-        if (!DesktopAcrylicController.IsSupported())
-        {
-            if (!unsupportedLogged)
+            base.OnTargetConnected(connectedTarget, xamlRoot);
+            if (controller is not null)
             {
-                unsupportedLogged = true;
-                AppLog.Info("This system has no desktop acrylic: the panel shows a plain background, and Background transparency has nothing to change.");
+                // A second window: this backdrop's controller already serves the first, and cannot serve two.
+                AppLog.Warn("The panel's backdrop was set on a second window; that window gets no acrylic.");
+                return;
             }
 
-            return;
-        }
+            if (!DesktopAcrylicController.IsSupported())
+            {
+                if (!unsupportedLogged)
+                {
+                    unsupportedLogged = true;
+                    AppLog.Info("This system has no desktop acrylic: the panel shows a plain background, and Background transparency has nothing to change.");
+                }
 
-        root = xamlRoot;
-        controllerTarget = connectedTarget;
-        Mirror(GetDefaultSystemBackdropConfiguration(connectedTarget, xamlRoot));
-        controller = new DesktopAcrylicController();
-        controller.SetSystemBackdropConfiguration(configuration);
-        controller.AddSystemBackdropTarget(connectedTarget);
-        Apply(force: true);
+                return;
+            }
+
+            root = xamlRoot;
+            controllerTarget = connectedTarget;
+            Mirror(GetDefaultSystemBackdropConfiguration(connectedTarget, xamlRoot));
+            controller = new DesktopAcrylicController();
+            controller.SetSystemBackdropConfiguration(configuration);
+            controller.AddSystemBackdropTarget(connectedTarget);
+            Apply(force: true);
+        }
+        catch (Exception ex)
+        {
+            UiCallbacks.Report(ex);
+            DropController(connectedTarget);
+        }
     }
 
     /// <summary>The window's target went (the window closes): lets the acrylic go with it.</summary>
     /// <param name="disconnectedTarget">The window's backdrop target.</param>
     protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop disconnectedTarget)
     {
-        base.OnTargetDisconnected(disconnectedTarget);
-        if (controller is null)
+        // Guarded like the connection (CLAUDE.md §2.84): a controller that fails to let go must not end the app at its exit.
+        try
         {
-            return;
+            base.OnTargetDisconnected(disconnectedTarget);
+        }
+        catch (Exception ex)
+        {
+            UiCallbacks.Report(ex);
         }
 
-        controller.RemoveSystemBackdropTarget(disconnectedTarget);
-        controller.Dispose();
-        controller = null;
-        controllerTarget = null;
-        root = null;
-        appliedLight = null;
+        DropController(disconnectedTarget);
     }
 
     /// <summary>
@@ -166,15 +178,69 @@ public sealed partial class AdjustableAcrylicBackdrop : SystemBackdrop
     /// <param name="xamlRoot">The window's XAML root.</param>
     protected override void OnDefaultSystemBackdropConfigurationChanged(ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot)
     {
-        base.OnDefaultSystemBackdropConfigurationChanged(target, xamlRoot);
-        if (controller is null)
+        // WinUI reports an exception from here to Application.UnhandledException and lives (the probe), but a renewal that
+        // failed half-way would leave the target without a controller while this one believed it had one: the acrylic is
+        // dropped whole instead, and the panel shows its plain background until the next start (CLAUDE.md §2.84).
+        try
+        {
+            base.OnDefaultSystemBackdropConfigurationChanged(target, xamlRoot);
+            if (controller is null)
+            {
+                return;
+            }
+
+            if (Mirror(GetDefaultSystemBackdropConfiguration(target, xamlRoot)))
+            {
+                Renew();
+            }
+        }
+        catch (Exception ex)
+        {
+            UiCallbacks.Report(ex);
+            DropController(target);
+        }
+    }
+
+    /// <summary>
+    /// Lets go of the acrylic and forgets the target: at the window's close, and after a failure, when the window goes on
+    /// without glass (its plain background, as where the system has no acrylic). Safe with no controller.
+    /// </summary>
+    /// <param name="target">The target the controller drew on, to take it off; <see langword="null"/> skips that step.</param>
+    /// <remarks>
+    /// Never throws: it runs inside the callbacks' guards, after a failure was reported, where a second exception from a
+    /// half-made controller would say nothing new and must not end the app. Those are dropped without a log line.
+    /// </remarks>
+    private void DropController(ICompositionSupportsSystemBackdrop? target)
+    {
+        var dropped = controller;
+        controller = null;
+        controllerTarget = null;
+        root = null;
+        appliedLight = null;
+        if (dropped is null)
         {
             return;
         }
 
-        if (Mirror(GetDefaultSystemBackdropConfiguration(target, xamlRoot)))
+        try
         {
-            Renew();
+            if (target is not null)
+            {
+                dropped.RemoveSystemBackdropTarget(target);
+            }
+        }
+        catch (Exception)
+        {
+            // A target the controller never took, or a compositor that is gone: nothing left to take off.
+        }
+
+        try
+        {
+            dropped.Dispose();
+        }
+        catch (Exception)
+        {
+            // Its composition resources go with the process at worst; the window draws no glass either way.
         }
     }
 

@@ -155,7 +155,7 @@ public sealed partial class AppController
                     PortableInPlace = portableInPlace,
                     LocalBuildsDirectory = localBuilds,
                 });
-            service.Changed += (_, _) => ui.TryEnqueue(() => UpdateStatusChanged?.Invoke(this, EventArgs.Empty));
+            service.Changed += (_, _) => ui.TryEnqueueGuarded(() => UpdateStatusChanged?.Invoke(this, EventArgs.Empty));
 
             // Before Start, which empties the working folder: the installer's report of the update that led to this start.
             var last = service.TakeLastResult();
@@ -369,7 +369,7 @@ public sealed partial class AppController
             AppLog.Info($"Update reminder shown at the update button (BetterClipboard {offer.Release.Version} waits); the next one is due in {UpdateReminder.Interval.TotalDays:0} days.");
         }
 
-        ui.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        ui.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
         {
             try
             {

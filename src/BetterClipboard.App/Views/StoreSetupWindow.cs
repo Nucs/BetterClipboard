@@ -102,7 +102,7 @@ public sealed class StoreSetupWindow : Window
         AppWindow.Show(true);
         Activate();
         ForegroundHelper.Activate(hwnd);
-        DispatcherQueue.TryEnqueue(view.FocusPrimary);
+        DispatcherQueue.TryEnqueueGuarded(view.FocusPrimary);
     }
 
     /// <summary>Hides the window without closing it (while the language picker shows in between).</summary>
@@ -158,13 +158,13 @@ public sealed class StoreSetupWindow : Window
     /// </summary>
     /// <param name="sender">The window's AppWindow.</param>
     /// <param name="args">Close request; cancelled while busy.</param>
-    private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args) => UiCallbacks.Run(() =>
     {
         if (ViewModel.IsBusy && !closed)
         {
             args.Cancel = true;
         }
-    }
+    });
 
     /// <summary>
     /// The window closed. By the user: the way out. The handlers come off, so the closed window is not kept alive by

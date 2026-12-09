@@ -95,7 +95,7 @@ public partial class App : Application
     /// <param name="dispatcher">The UI thread's dispatcher, where every command is carried out.</param>
     private void Listen(DispatcherQueue dispatcher)
     {
-        instance.Listen(command => dispatcher.TryEnqueue(() =>
+        instance.Listen(command => dispatcher.TryEnqueueGuarded(() =>
         {
             switch (command)
             {

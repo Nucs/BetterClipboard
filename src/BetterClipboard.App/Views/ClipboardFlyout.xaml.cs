@@ -772,14 +772,14 @@ public sealed partial class ClipboardFlyout : Window
     /// </summary>
     /// <param name="sender">The app window.</param>
     /// <param name="args">Close data.</param>
-    private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args) => UiCallbacks.Run(() =>
     {
         if (!closingForExit)
         {
             args.Cancel = true;
             CloseByUser(restoreFocus: true);
         }
-    }
+    });
 
     /// <summary>
     /// Keeps the list current: in place or by a coalesced reload while visible — the card the user had selected stays
@@ -1624,7 +1624,7 @@ public sealed partial class ClipboardFlyout : Window
         menu.Items.Add(MenuItem(UiText.Translate("Delete"), "\uE74D", "Del", () => DeleteItem(item)));
 
         // Queued like the group menu's follow-ups: the confirmation opens after this menu has closed.
-        menu.Items.Add(MenuItem(UiText.Translate("Forget forever…"), "\uE733", null, () => DispatcherQueue.TryEnqueue(() => ShowForgetFlyout(item))));
+        menu.Items.Add(MenuItem(UiText.Translate("Forget forever…"), "\uE733", null, () => DispatcherQueue.TryEnqueueGuarded(() => ShowForgetFlyout(item))));
 
         menu.Opened += Popup_Opened;
         menu.Closed += Popup_Closed;
@@ -1686,7 +1686,7 @@ public sealed partial class ClipboardFlyout : Window
     {
         if (item.Kind == ClipKind.Image || item.CanViewText)
         {
-            menu.Items.Add(MenuItem(UiText.Translate("View"), ViewGlyph, "F3", () => DispatcherQueue.TryEnqueue(() => ViewCard(item))));
+            menu.Items.Add(MenuItem(UiText.Translate("View"), ViewGlyph, "F3", () => DispatcherQueue.TryEnqueueGuarded(() => ViewCard(item))));
         }
     }
 
@@ -2113,7 +2113,7 @@ public sealed partial class ClipboardFlyout : Window
         menu.Items.Add(BuildGroupsSubMenu(item));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(MenuItem(UiText.Translate("Hide until opened again"), "\uED1A", "Del", () => DeleteItem(item)));
-        menu.Items.Add(MenuItem(UiText.Translate("Forget forever…"), "\uE733", null, () => DispatcherQueue.TryEnqueue(() => ShowForgetFlyout(item))));
+        menu.Items.Add(MenuItem(UiText.Translate("Forget forever…"), "\uE733", null, () => DispatcherQueue.TryEnqueueGuarded(() => ShowForgetFlyout(item))));
         menu.Opened += Popup_Opened;
         menu.Closed += Popup_Closed;
         menu.ShowAt(target, new FlyoutShowOptions { Position = position });
@@ -2659,10 +2659,10 @@ public sealed partial class ClipboardFlyout : Window
         }
 
         // The follow-up flyouts open after the menu has closed (queued), never on top of it.
-        menu.Items.Add(MenuItem(UiText.Translate("Rename…"), "\uE8AC", null, () => DispatcherQueue.TryEnqueue(() => ShowRenameFlyout(group, button))));
-        menu.Items.Add(MenuItem(UiText.Translate("Change icon…"), "\uE790", null, () => DispatcherQueue.TryEnqueue(() => ShowIconPicker(button, group))));
+        menu.Items.Add(MenuItem(UiText.Translate("Rename…"), "\uE8AC", null, () => DispatcherQueue.TryEnqueueGuarded(() => ShowRenameFlyout(group, button))));
+        menu.Items.Add(MenuItem(UiText.Translate("Change icon…"), "\uE790", null, () => DispatcherQueue.TryEnqueueGuarded(() => ShowIconPicker(button, group))));
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(MenuItem(UiText.Translate("Delete group"), "\uE74D", null, () => DispatcherQueue.TryEnqueue(() => ShowDeleteGroupFlyout(group, button))));
+        menu.Items.Add(MenuItem(UiText.Translate("Delete group"), "\uE74D", null, () => DispatcherQueue.TryEnqueueGuarded(() => ShowDeleteGroupFlyout(group, button))));
         menu.Opened += Popup_Opened;
         menu.Closed += Popup_Closed;
         menu.ShowAt(button, new FlyoutShowOptions { Position = position });

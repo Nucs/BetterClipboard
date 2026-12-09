@@ -329,7 +329,7 @@ public sealed partial class ClipboardFlyout
 
         // Asked after the switch has completed (the event arrives in the middle of it). "Another process is in front" is
         // the test that can never mistake the dialog's own window for the user leaving.
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
         {
             if (dialog.IsOpen && ForegroundHelper.IsAnotherProcessInForeground())
             {

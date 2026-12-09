@@ -476,7 +476,7 @@ public sealed partial class ClipboardFlyout
     /// <summary>The once-a-second check while a pinned panel shows (<see cref="OnTopCheckInterval"/>).</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Unused.</param>
-    private void OnTopTimer_Tick(DispatcherQueueTimer sender, object args) => KeepOnTop();
+    private void OnTopTimer_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() => KeepOnTop());
 
     /// <summary>
     /// Stops following the foreground window and checking the flag for good (the window is closing for the app's exit): the

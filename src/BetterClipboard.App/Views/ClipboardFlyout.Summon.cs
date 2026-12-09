@@ -215,7 +215,7 @@ public sealed partial class ClipboardFlyout
             ForegroundHelper.Activate(handTo);
         }
 
-        if (finishSoon && !DispatcherQueue.TryEnqueue(FinishPuttingAway))
+        if (finishSoon && !DispatcherQueue.TryEnqueueGuarded(FinishPuttingAway))
         {
             // The queue is shutting down (app exit): nothing would run it later.
             FinishPuttingAway();
@@ -323,7 +323,7 @@ public sealed partial class ClipboardFlyout
         }
 
         concealedRefreshQueued = true;
-        bool queued = DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        bool queued = DispatcherQueue.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
         {
             concealedRefreshQueued = false;
             _ = RefreshConcealedListAsync();

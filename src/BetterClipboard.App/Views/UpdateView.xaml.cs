@@ -352,13 +352,13 @@ public sealed partial class UpdateView : UserControl
     /// <summary>The "Copied" feedback has shown long enough: the buttons of the last state come back.</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Nothing.</param>
-    private void CopiedTimer_Tick(DispatcherQueueTimer sender, object args)
+    private void CopiedTimer_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() =>
     {
         if (lastSnapshot is { } snapshot)
         {
             RenderButtons(snapshot);
         }
-    }
+    });
 
     /// <summary>
     /// Stops the "Copied" timer and takes this view's handler off it (its window is closing; CLAUDE.md §2.45). A
@@ -566,7 +566,7 @@ public sealed partial class UpdateView : UserControl
         var focusState = XamlRoot is { } root && FocusManager.GetFocusedElement(root) is Hyperlink focused
             ? focused.FocusState
             : FocusState.Unfocused;
-        DispatcherQueue.TryEnqueue(() =>
+        DispatcherQueue.TryEnqueueGuarded(() =>
         {
             if (lastSnapshot is not { } snapshot)
             {

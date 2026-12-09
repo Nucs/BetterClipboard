@@ -165,7 +165,7 @@ public sealed partial class ClipboardFlyout
             // click is answered here.
             if (IsRootOrItsAncestor(target) && IsAnyToolTipOpen())
             {
-                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, OpenUpdateDialogIfItsToolTipWasClicked);
+                DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, OpenUpdateDialogIfItsToolTipWasClicked);
             }
         }
         catch (Exception ex)
@@ -291,7 +291,7 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
-        searchFocusRepairQueued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, RepairSearchFocus);
+        searchFocusRepairQueued = DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, RepairSearchFocus);
     }
 
     /// <summary>

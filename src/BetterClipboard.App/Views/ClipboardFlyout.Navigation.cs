@@ -351,7 +351,7 @@ public sealed partial class ClipboardFlyout
         }
 
         // Spelled out: Windows.System (imported for the key codes) has a DispatcherQueuePriority of its own.
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             // Read again: a summon in between may have changed the choice, or brought it back to what is saved.
             var tab = rememberedTab;

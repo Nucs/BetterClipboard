@@ -111,7 +111,7 @@ public sealed partial class ClipboardFlyout
         menu.Items.Add(BuildGroupsSubMenu(item));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(MenuItem(UiText.Translate("Hide until typed again"), "\uED1A", "Del", () => DeleteItem(item)));
-        menu.Items.Add(MenuItem(UiText.Translate("Forget forever…"), "\uE733", null, () => DispatcherQueue.TryEnqueue(() => ShowForgetFlyout(item))));
+        menu.Items.Add(MenuItem(UiText.Translate("Forget forever…"), "\uE733", null, () => DispatcherQueue.TryEnqueueGuarded(() => ShowForgetFlyout(item))));
         menu.Opened += Popup_Opened;
         menu.Closed += Popup_Closed;
         menu.ShowAt(target, new FlyoutShowOptions { Position = position });

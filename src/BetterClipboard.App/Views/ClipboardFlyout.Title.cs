@@ -64,7 +64,7 @@ public sealed partial class ClipboardFlyout
     /// <param name="menu">The card's menu.</param>
     /// <param name="item">The card.</param>
     private void AddTitleItem(MenuFlyout menu, ClipItemViewModel item) =>
-        menu.Items.Add(MenuItem(UiText.Translate("Title…"), TitleGlyph, "Ctrl+T", () => DispatcherQueue.TryEnqueue(() => ShowTitleFlyout(item))));
+        menu.Items.Add(MenuItem(UiText.Translate("Title…"), TitleGlyph, "Ctrl+T", () => DispatcherQueue.TryEnqueueGuarded(() => ShowTitleFlyout(item))));
 
     /// <summary>
     /// Opens the title dialog at a card (see the class remarks).

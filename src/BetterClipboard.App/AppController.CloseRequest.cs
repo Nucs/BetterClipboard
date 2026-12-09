@@ -102,7 +102,7 @@ public sealed partial class AppController
 
         // High priority: ahead of a list refresh or thumbnail decodes queued meanwhile. ExitAsync ignores a second call, so a
         // user's Exit at the same moment is harmless. A queue that is already gone means the app is ending anyway.
-        ui.TryEnqueue(DispatcherQueuePriority.High, () => _ = ExitAsync());
+        ui.TryEnqueueGuarded(DispatcherQueuePriority.High, () => _ = ExitAsync());
     }
 
     /// <summary>

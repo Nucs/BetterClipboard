@@ -189,7 +189,7 @@ public sealed partial class AppController
         }
 
         ratingSaveQueued = true;
-        ui.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        ui.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
         {
             ratingSaveQueued = false;
             if (!exiting)

@@ -174,9 +174,9 @@ public sealed partial class AppController
         {
             claudePrompts = new AgentPromptsIntegration(History, new ClaudeCodePromptSource());
             codexPrompts = new AgentPromptsIntegration(History, new CodexPromptSource());
-            claudePrompts.StatusChanged += (_, _) => ui.TryEnqueue(() => PromptsStatusChanged?.Invoke(this, PromptAgent.ClaudeCode));
-            codexPrompts.StatusChanged += (_, _) => ui.TryEnqueue(() => PromptsStatusChanged?.Invoke(this, PromptAgent.Codex));
-            History.PromptsChanged += (_, e) => ui.TryEnqueue(() =>
+            claudePrompts.StatusChanged += (_, _) => ui.TryEnqueueGuarded(() => PromptsStatusChanged?.Invoke(this, PromptAgent.ClaudeCode));
+            codexPrompts.StatusChanged += (_, _) => ui.TryEnqueueGuarded(() => PromptsStatusChanged?.Invoke(this, PromptAgent.Codex));
+            History.PromptsChanged += (_, e) => ui.TryEnqueueGuarded(() =>
             {
                 // The first prompts of an agent whose folder was empty make its tab appear.
                 if (e.Added > 0 && !(e.Agent == PromptAgent.Codex ? codexHasPrompts : claudeHasPrompts))
@@ -258,12 +258,12 @@ public sealed partial class AppController
                 codexHasPrompts = codexHas;
                 if (claudeChanged)
                 {
-                    ui.TryEnqueue(() => PromptsStatusChanged?.Invoke(this, PromptAgent.ClaudeCode));
+                    ui.TryEnqueueGuarded(() => PromptsStatusChanged?.Invoke(this, PromptAgent.ClaudeCode));
                 }
 
                 if (codexChanged)
                 {
-                    ui.TryEnqueue(() => PromptsStatusChanged?.Invoke(this, PromptAgent.Codex));
+                    ui.TryEnqueueGuarded(() => PromptsStatusChanged?.Invoke(this, PromptAgent.Codex));
                 }
             }
             catch (Exception ex)

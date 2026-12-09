@@ -63,7 +63,7 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Normal, RecoverKeyboardFromToolTip);
+        DispatcherQueue.TryEnqueueGuarded(DispatcherQueuePriority.Normal, RecoverKeyboardFromToolTip);
     }
 
     /// <summary>

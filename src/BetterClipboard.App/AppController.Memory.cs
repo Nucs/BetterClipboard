@@ -177,7 +177,7 @@ public sealed partial class AppController
     /// </summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Nothing.</param>
-    private void KeepTimer_Tick(DispatcherQueueTimer sender, object args)
+    private void KeepTimer_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() =>
     {
         sender.Stop();
         if (exiting)
@@ -193,7 +193,7 @@ public sealed partial class AppController
         }
 
         RequestMemoryReclaim($"the panel unused for {PanelMemory.DescribeForLog(keep)}", TimeSpan.Zero);
-    }
+    });
 
     /// <summary>
     /// The hidden panel reloaded its list because copies came in: give back the cards it replaced once the copies stop
@@ -242,7 +242,7 @@ public sealed partial class AppController
     /// <summary>The pending reclaim may be due: run it on the pool, or wait while the panel or Settings shows.</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Nothing.</param>
-    private void MemoryTimer_Tick(DispatcherQueueTimer sender, object args)
+    private void MemoryTimer_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() =>
     {
         if (exiting || reclaiming)
         {
@@ -276,7 +276,7 @@ public sealed partial class AppController
         var keep = KeepPanelInMemorySeconds;
         bool trim = PanelMemory.ShouldTrim(keep, lastPanelUseUtc, DateTimeOffset.UtcNow);
         _ = ReclaimMemoryAsync(string.Join(", ", reasons), trim, keep);
-    }
+    });
 
     /// <summary>
     /// Gives memory back on a pool thread and logs what it gave when that was worth a line. Never throws (fire-and-forget

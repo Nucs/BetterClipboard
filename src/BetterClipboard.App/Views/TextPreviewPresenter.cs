@@ -540,7 +540,7 @@ internal sealed class TextPreviewPresenter
         }
 
         gutterQueued = true;
-        editor.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        editor.DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             gutterQueued = false;
             UpdateGutter();

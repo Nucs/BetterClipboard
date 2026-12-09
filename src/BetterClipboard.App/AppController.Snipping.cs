@@ -52,7 +52,7 @@ public sealed partial class AppController
         {
             CatchUpLimit = () => Settings.Current.MaxScreenshotsCatchUp,
         };
-        snipping.StatusChanged += (_, _) => ui.TryEnqueue(() => SnippingStatusChanged?.Invoke(this, EventArgs.Empty));
+        snipping.StatusChanged += (_, _) => ui.TryEnqueueGuarded(() => SnippingStatusChanged?.Invoke(this, EventArgs.Empty));
         _ = StartSnippingAsync(snipping, Settings.Current.ImportWindowsScreenshots);
     }
 

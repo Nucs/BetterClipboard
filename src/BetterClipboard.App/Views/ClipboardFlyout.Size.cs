@@ -76,7 +76,7 @@ public sealed partial class ClipboardFlyout
         }
 
         AppLog.Info($"Panel resized to {width} × {height} DIPs (remembered for the next summons).");
-        DispatcherQueue.TryEnqueue(() =>
+        DispatcherQueue.TryEnqueueGuarded(() =>
         {
             try
             {

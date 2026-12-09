@@ -53,11 +53,11 @@ public sealed partial class SettingsWindow
     /// </summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Nothing.</param>
-    private void StoredRefresh_Tick(DispatcherQueueTimer sender, object args)
+    private void StoredRefresh_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() =>
     {
         _ = ViewModel.RefreshStoredAsync();
         _ = ViewModel.RefreshRetentionAsync();
-    }
+    });
 
     /// <summary>Asks for a recount of what the integrations stored, two seconds from now (see <see cref="storedRefresh"/>).</summary>
     private void ScheduleStoredRefresh()
