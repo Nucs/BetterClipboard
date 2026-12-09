@@ -1135,6 +1135,25 @@ public sealed record AppSettings
     public int? KeepPanelInMemorySeconds { get; init; }
 
     /// <summary>
+    /// Start BetterClipboard again by itself after a crash, or after it stopped responding for a minute (Settings › App ›
+    /// Restart after a crash, CLAUDE.md §2.85): a small watcher process waits for it and starts it again in the notification
+    /// area, until it crashed <see cref="Diagnostics.CrashWatch.CrashesToGiveUp"/> times within ten minutes, when it stays
+    /// closed and says so. On by default.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Only crashes and freezes are recovered: quitting from the tray, an update, Windows closing the app, and Task Manager's
+    /// <em>End task</em> leave it closed (<see cref="Diagnostics.CrashWatchExit"/>). Off ends the watcher at once; on starts
+    /// one.
+    /// </para>
+    /// <para>
+    /// Footgun: a version from before this member drops it when it saves the settings file, and the next version that has it
+    /// reads the default (on), also after the user turned it off.
+    /// </para>
+    /// </remarks>
+    public bool RestartAfterCrash { get; init; } = true;
+
+    /// <summary>
     /// Serve the <c>bclip</c> command line (scripts, AI assistants): list, search, read, copy and add
     /// history items over a named pipe restricted to this Windows account.
     /// </summary>

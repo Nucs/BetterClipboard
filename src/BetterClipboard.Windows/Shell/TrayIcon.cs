@@ -549,6 +549,44 @@ public sealed class TrayIcon : IDisposable
     }
 
     /// <summary>
+    /// The icon window of another BetterClipboard process (<see cref="FindHostWindow"/>), for the crash watcher (CLAUDE.md
+    /// §2.85): it notes the window while the app runs, because a crashed app's window is gone and can no longer be found,
+    /// while Explorer keeps showing its icon until the mouse passes over it.
+    /// </summary>
+    /// <param name="processId">The process.</param>
+    /// <returns>The window, or 0 when that process has none (yet: the icon is made a moment after the start).</returns>
+    internal static nint FindHostWindowOf(int processId) => FindHostWindow(processId);
+
+    /// <summary>
+    /// Removes the icon a crashed BetterClipboard left in the notification area: Explorer keys an icon by its window and id,
+    /// and keeps one whose window is gone until the mouse passes over it, so a watcher that starts the app again would
+    /// otherwise show two icons for a while, one of them dead.
+    /// </summary>
+    /// <param name="hostWindow">The crashed process's icon window as noted while it ran (<see cref="FindHostWindowOf"/>); the window itself is gone.</param>
+    /// <returns><see langword="true"/> when Explorer removed an icon; <see langword="false"/> for 0, or when Explorer had none for that window.</returns>
+    /// <remarks>
+    /// Called right after the process ended. Explorer removes only the icon with this window and this id
+    /// (<see cref="IconId"/>), and Windows hands a destroyed window's handle to a new window only after many others (each
+    /// handle carries a reuse count), so the noted handle names no other program's icon by then.
+    /// </remarks>
+    internal static unsafe bool RemoveLeftover(nint hostWindow)
+    {
+        if (hostWindow == 0)
+        {
+            return false;
+        }
+
+        // Only the window and the id identify the icon for a removal; no other member is read.
+        var data = new NOTIFYICONDATAW
+        {
+            cbSize = (uint)sizeof(NOTIFYICONDATAW),
+            hWnd = hostWindow,
+            uID = IconId,
+        };
+        return Shell_NotifyIcon(NIM_DELETE, data);
+    }
+
+    /// <summary>
     /// Finds the icon window of another BetterClipboard process: a top-level window titled <see cref="HostWindowTitle"/>
     /// that belongs to <paramref name="processId"/>.
     /// </summary>

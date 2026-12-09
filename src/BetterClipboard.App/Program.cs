@@ -25,12 +25,17 @@ public static class Program
     /// the installer's way to pick the shortcuts, <c>--set-update-check on|off</c> its way to install with the
     /// automatic update check off, and <c>--apply-portable-update …</c> (<see cref="Core.Updates.PortableUpdate"/>) makes
     /// this program the helper that puts a new version into a portable copy's folder (see remarks).
+    /// <c>--watch-crashes …</c> (<see cref="Core.Diagnostics.CrashWatchArguments"/>) makes it the crash watcher the app starts
+    /// for itself, and <c>--crash-watch token:pid:startTicks</c> (with <c>--background</c>) is that watcher's start of the app
+    /// after a crash or a freeze (CLAUDE.md §2.85).
     /// </param>
     /// <returns>
-    /// Process exit code (0; the helper's own codes for <c>--read-console-history</c>,
+    /// Process exit code (0; <see cref="Core.Diagnostics.CrashWatch.StartupFailedExitCode"/> when the app's start failed, so
+    /// that a crash watcher tries again; the helper's own codes for <c>--read-console-history</c>,
     /// <see cref="BetterClipboard.Windows.Input.HotkeySetupCommand"/>'s for <c>--set-hotkeys</c>,
-    /// <see cref="Core.Updates.UpdateSetupCommand"/>'s for <c>--set-update-check</c>, and
-    /// <see cref="BetterClipboard.Windows.Updates.PortableUpdateCommand"/>'s for <c>--apply-portable-update</c>).
+    /// <see cref="Core.Updates.UpdateSetupCommand"/>'s for <c>--set-update-check</c>,
+    /// <see cref="BetterClipboard.Windows.Updates.PortableUpdateCommand"/>'s for <c>--apply-portable-update</c>, and
+    /// <see cref="BetterClipboard.Windows.Diagnostics.CrashWatchCommand"/>'s for <c>--watch-crashes</c>).
     /// </returns>
     /// <remarks>
     /// <para>
@@ -58,6 +63,11 @@ public static class Program
     /// BetterClipboard itself, instead of opening the older copy's Settings (<see cref="TakeOverFromOlderCopy"/>,
     /// CLAUDE.md §2.29).
     /// </para>
+    /// <para>
+    /// <b>The crash watcher</b> (<c>--watch-crashes</c>) runs right after the integrity level is lowered, before every other
+    /// mode: a small process of this program that waits for the app to end and starts it again after a crash or a freeze
+    /// (CLAUDE.md §2.85). It takes no lock, no COM and no XAML, so nothing it holds can keep a restarted app from starting.
+    /// </para>
     /// </remarks>
     [STAThread]
     public static int Main(string[] args)
@@ -68,6 +78,13 @@ public static class Program
         // what UI access is for (its always-on-top windows stand above Start) and is an ordinary app of the user otherwise.
         // A no-op for every other start; the outcome is logged once the log is set up (AppController).
         BetterClipboard.Windows.Input.UiAccess.LowerIntegrityIfGranted();
+
+        // The crash watcher (CLAUDE.md §2.85): a mode of this program, started by BetterClipboard itself. Before everything
+        // else of the app (no lock, no COM, no XAML): it must take nothing a restarted BetterClipboard needs.
+        if (BetterClipboard.Windows.Diagnostics.CrashWatchCommand.Matches(args))
+        {
+            return BetterClipboard.Windows.Diagnostics.CrashWatchCommand.Run(args, SingleInstance.IsRunning);
+        }
 
         if (BetterClipboard.Windows.Updates.PortableUpdateCommand.Matches(args))
         {
@@ -163,6 +180,15 @@ public static class Program
 
         using var instance = SingleInstance.Acquire(paths.InstanceName, storeEdition);
 
+        // A start after a crash (CLAUDE.md §2.85): the crashed process could not release the lock. When a handle to it
+        // outlived that process (the watcher looking whether BetterClipboard runs, or another start in the same moment),
+        // the lock still exists, abandoned, and Acquire does not take it; this does. A lock some other BetterClipboard
+        // holds stays that copy's, and the start below hands over to it as any start does.
+        if (options.WatchedBy is not null)
+        {
+            instance.TryBecomePrimary();
+        }
+
         // The lock's own handles to the command events now keep a command sent during the switch.
         keptCommands?.Dispose();
         if (!instance.IsPrimary)
@@ -229,7 +255,8 @@ public static class Program
             new App(options, instance, bridge);
         });
 
-        return 0;
+        // A start that failed tells a crash watcher so (CLAUDE.md §2.85): it tries again, counted like a crash.
+        return App.StartupFailed ? unchecked((int)Core.Diagnostics.CrashWatch.StartupFailedExitCode) : 0;
     }
 
     /// <summary>

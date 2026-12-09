@@ -97,6 +97,10 @@ public sealed partial class AppController
             AppLog.Info($"Windows asked BetterClipboard to close ({reason}) while it was starting: exiting.");
         }
 
+        // Before the deadline exists: an exit that stalls and is ended by it is meant too, and must not be taken for a crash
+        // (AppController.CrashRecovery.cs). Only the stop here: the rest of crash recovery belongs to the UI thread.
+        SignalCrashWatchStop();
+
         // First, so a UI thread that never gets to the exit (stuck, or already torn down) cannot keep the process past it.
         closeRequestDeadlineTimer = new Timer(_ => EndStalledExit(reason), null, CloseRequestDeadline, Timeout.InfiniteTimeSpan);
 

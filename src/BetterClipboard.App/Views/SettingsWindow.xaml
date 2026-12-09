@@ -1571,6 +1571,20 @@
                     </StackPanel>
                 </controls:SettingsCard>
                 <!--
+                  Crash recovery (AppSettings.RestartAfterCrash, CLAUDE.md §2.85; on by default): the owner's "Can we auto-recover
+                  unless we crash 5 times in a span of 10 minutes", built as a small watcher process (AppController.CrashRecovery.cs).
+                  Next to Start with Windows: both keep BetterClipboard running without the user starting it. Turned off, the
+                  watcher is told to stop at once; turned on, one starts at once. E95E = a heart with a pulse line, the
+                  heartbeat the watcher listens for (Health, checked by rendering).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text='If BetterClipboard crashes, or stops responding for a minute, a small helper starts it again in the notification area. The 5th time within 10 minutes, it stops trying and leaves an icon that starts it. Quitting it, an update or ending it in Task Manager never starts it again.'}"
+                    Glyph="&#xE95E;"
+                    Header="{loc:Tr Text='Restart after a crash'}"
+                    Keywords="{loc:Tr Text='crash, recover, restart, freeze, hang, not responding, watchdog'}">
+                    <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.RestartAfterCrash, Mode=TwoWay}" />
+                </controls:SettingsCard>
+                <!--
                   How long the panel's memory stays in BetterClipboard's working set after its last use
                   (AppSettings.KeepPanelInMemorySeconds, PanelMemory, CLAUDE.md §2.69; issue #14): the left end "Never keep in
                   memory" (the pages go back to Windows at the reclaim after every use: Task Manager's "Memory" reads a few

@@ -1,4 +1,5 @@
 using System.Globalization;
+using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Windows.Shell;
 
 namespace BetterClipboard.App;
@@ -42,6 +43,13 @@ public sealed record StartupOptions(bool Background, InstanceCommand Command, bo
     /// </summary>
     public string? TookOverFrom { get; init; }
 
+    /// <summary>
+    /// The crash watcher that started this process again after a crash or a freeze (<see cref="CrashWatch.TokenSwitch"/>,
+    /// CLAUDE.md §2.85), or <see langword="null"/> for any other start. Such a start adopts that watcher instead of starting
+    /// one of its own, so its count of crashes goes on, and it takes the single-instance lock the crashed process abandoned.
+    /// </summary>
+    public CrashWatchHandOver? WatchedBy { get; init; }
+
     /// <summary>Switch that opens the flyout in the running instance.</summary>
     public const string ShowFlyoutSwitch = "--show-flyout";
 
@@ -68,6 +76,7 @@ public sealed record StartupOptions(bool Background, InstanceCommand Command, bo
         bool fromAllUsers = Has(StartupRegistration.AllUsersSwitch);
         RestartTarget? restartAfter = null;
         uint? clipboardSequence = null;
+        CrashWatchHandOver? watchedBy = null;
         for (int i = 0; i + 1 < args.Count; i++)
         {
             if (string.Equals(args[i], RestartSwitch, StringComparison.OrdinalIgnoreCase) && RestartTarget.TryParse(args[i + 1], out var target))
@@ -79,9 +88,18 @@ public sealed record StartupOptions(bool Background, InstanceCommand Command, bo
             {
                 clipboardSequence = sequence;
             }
+            else if (string.Equals(args[i], CrashWatch.TokenSwitch, StringComparison.OrdinalIgnoreCase)
+                && CrashWatchHandOver.TryParse(args[i + 1]) is { } handOver)
+            {
+                // Malformed text is no hand-over: the start then starts a watcher of its own, as any other start does.
+                watchedBy = handOver;
+            }
         }
 
-        return new StartupOptions(Has(StartupRegistration.BackgroundSwitch) || fromAllUsers, command, fromAllUsers, restartAfter, clipboardSequence);
+        return new StartupOptions(Has(StartupRegistration.BackgroundSwitch) || fromAllUsers, command, fromAllUsers, restartAfter, clipboardSequence)
+        {
+            WatchedBy = watchedBy,
+        };
     }
 }
 

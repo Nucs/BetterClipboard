@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.15) / **简体中文**
 
-<!-- source sha256:86e839009447e49d347f06ea895aaff358325b6176379e929250c01c67f4158b -->
+<!-- source sha256:ad399b0d6c6c682ec6d11c41915bcb645f6aa008beefd23371406f34e8f47eb3 -->
 
 BetterClipboard 0.2.15
 
@@ -11,6 +11,8 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 **标题优先。** 当你搜索的词出现在卡片的标题中时，面板现在只列出标题匹配的卡片，底部会显示按标题找到了多少张卡片。一旦没有标题匹配，按文本匹配的卡片就会重新出现。
 
 **错误会指明行号。** 当 BetterClipboard 出现问题时，它的日志现在会写明问题出在其代码的哪个文件、哪一行，因此你报告的问题能更快地查明和修复。
+
+**崩溃后自动恢复。** 如果 BetterClipboard 崩溃，或者一分钟没有响应，现在会有一个小助手在通知区域中重新启动它。在十分钟内第五次出现这种情况时，它会停止尝试，用一条通知说明这一点，并留下一个可以启动它的图标。*设置 › 应用 › 崩溃后重新启动* 可以关闭此功能；退出它、更新它，或在任务管理器中 *结束任务*，都不会让它重新启动。
 
 **修复**
 - BetterClipboard 在更新其面板或窗口时，如果出现意外错误，可能会不声不响地关闭，Microsoft Store 将这些情况计为崩溃。现在，这类错误会连同发生的位置一起写入它的日志，BetterClipboard 则会继续运行。

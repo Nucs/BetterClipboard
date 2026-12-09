@@ -298,7 +298,10 @@ public sealed partial class AppController
 
         // Program.Main took the lock over from an older copy before the log existed (it writes to the same file): said here.
         string tookOver = options.TookOverFrom is { } older ? $", took over from BetterClipboard {older}, which was asked to exit" : string.Empty;
-        AppLog.Info($"BetterClipboard {Version} starting (data: {paths.DataDirectory}, background: {options.Background}{restarted}{edition}{tookOver}).");
+
+        // The crash watcher's start after a crash or a freeze (CLAUDE.md §2.85); its own line said why, just before.
+        string afterCrash = options.WatchedBy is not null ? ", started again by the crash watcher" : string.Empty;
+        AppLog.Info($"BetterClipboard {Version} starting (data: {paths.DataDirectory}, background: {options.Background}{restarted}{edition}{tookOver}{afterCrash}).");
 
         // Program.Main lowered the level of a copy that runs with UI access before the log existed (CLAUDE.md §2.63).
         if (UiAccess.AtStart?.Describe() is { } uiAccess)
@@ -545,6 +548,10 @@ public sealed partial class AppController
         // Settings › App › Keep the panel in memory: logged, and with a keep time its timer counts from the start until the
         // first use (the start's reclaim above trims when the keep time is shorter).
         ApplyPanelMemorySetting(atStart: true);
+
+        // Once everything a crash would take down runs (AppController.CrashRecovery.cs, CLAUDE.md §2.85), and before the
+        // language question: a crash while the picker waits is recovered too.
+        StartCrashRecovery();
 
         // A start whose user never chose a language asks for it before any other window is built: a first start, and the
         // first start after an update from a version that never asked. The panel and Settings read their labels when they
@@ -1300,6 +1307,11 @@ public sealed partial class AppController
 
         exiting = true;
         AppLog.Info("Exiting.");
+
+        // Before anything that can stall or fail: this end is meant, so the crash watcher leaves and never starts the app
+        // again, whatever the exit code turns out to be (AppController.CrashRecovery.cs).
+        StopCrashRecovery();
+
         // Release the shortcut first so Win+V instantly belongs to Windows again.
         hotkeys?.Dispose();
 
@@ -1738,6 +1750,13 @@ public sealed partial class AppController
             if (!exiting)
             {
                 ApplyPanelMemorySetting();
+            }
+
+            // Idempotent too: Settings › App › Restart after a crash starts the crash watcher or tells it to stop
+            // (AppController.CrashRecovery.cs).
+            if (!exiting)
+            {
+                ApplyCrashRecoverySetting(next);
             }
 
             // Idempotent too: the header's buttons follow Settings › Buttons in the panel, the pin its state, and a pinned
