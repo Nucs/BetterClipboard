@@ -244,7 +244,7 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     /// <param name="sender">The poll timer.</param>
     /// <param name="e">Unused.</param>
-    private void ShiftPoll_Tick(object? sender, object e)
+    private void ShiftPoll_Tick(object? sender, object e) => UiCallbacks.Run(() =>
     {
         if (shiftWaitKind is not { } kind)
         {
@@ -294,5 +294,5 @@ public sealed partial class ClipboardFlyout
 
             // WaitForShift: look again at the next tick.
         }
-    }
+    });
 }

@@ -19,6 +19,18 @@ public partial class App : Application
     private AppController? controller;
 
     /// <summary>
+    /// Whether the controller's start failed and the app quit for it: <c>Program.Main</c> then ends the process with
+    /// <see cref="Core.Diagnostics.CrashWatch.StartupFailedExitCode"/> instead of 0.
+    /// </summary>
+    /// <remarks>
+    /// Why: a crash watcher that started this process again after a crash (CLAUDE.md §2.85) reads its exit code. Exit code 0
+    /// means "it ended on its own", which is never started again, while a start that failed right after a crash (a file
+    /// the crashed process held, held a moment longer) is worth another try, counted like a crash so that a lasting failure
+    /// still ends at the same limit. A start nobody watches ends the same way; nothing else reads the code.
+    /// </remarks>
+    internal static bool StartupFailed { get; private set; }
+
+    /// <summary>
     /// Creates the application.
     /// </summary>
     /// <param name="options">Parsed command line.</param>
@@ -73,6 +85,7 @@ public partial class App : Application
 
             // A silent restart's bridge would hold the shortcuts until its timer let go: give them back now.
             bridge?.Dispose();
+            StartupFailed = true;
             Exit();
             return;
         }
@@ -95,7 +108,7 @@ public partial class App : Application
     /// <param name="dispatcher">The UI thread's dispatcher, where every command is carried out.</param>
     private void Listen(DispatcherQueue dispatcher)
     {
-        instance.Listen(command => dispatcher.TryEnqueue(() =>
+        instance.Listen(command => dispatcher.TryEnqueueGuarded(() =>
         {
             switch (command)
             {

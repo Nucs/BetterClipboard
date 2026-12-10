@@ -24,8 +24,8 @@ public enum PanelButton
 
     /// <summary>
     /// The update button (CLAUDE.md §2.29). Hidden, the tray menu's <i>Update to …</i> still opens the update dialog (over
-    /// the Settings button then), Settings › Updates keeps its own dialog, and the weekly reminder, which is this button's
-    /// tooltip, stays quiet.
+    /// the Settings button then), Settings › Updates keeps its own dialog, and the update tip points at the Settings button
+    /// instead (CLAUDE.md §2.30).
     /// </summary>
     Updates,
 

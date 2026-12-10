@@ -372,7 +372,7 @@ public sealed partial class ClipboardFlyout
     private void OnFocuslessKey(PanelKey key)
     {
         int generation = Volatile.Read(ref focuslessGeneration);
-        if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => HandleFocuslessKey(key, generation)))
+        if (!DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => HandleFocuslessKey(key, generation)))
         {
             // The queue is shutting down (app exit): the key is dropped, and the hook is told so it does not wait for it.
             focuslessInput?.Acknowledge(key.Sequence);
@@ -385,7 +385,7 @@ public sealed partial class ClipboardFlyout
     private void OnFocuslessLeave(FocuslessLeave leave, nint window)
     {
         int generation = Volatile.Read(ref focuslessGeneration);
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => HandleLeave(leave, generation));
+        DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => HandleLeave(leave, generation));
     }
 
     /// <summary>
@@ -498,6 +498,9 @@ public sealed partial class ClipboardFlyout
             case VirtualKey.Escape when drag is { IsMoving: true } moving:
                 AppWindow.Move(new global::Windows.Graphics.PointInt32(moving.WindowStart.X, moving.WindowStart.Y));
                 EndDrag();
+                break;
+            case VirtualKey.Escape when UpdateTip.IsOpen:
+                LaterUpdateTip("Esc");
                 break;
             case VirtualKey.Escape when KeepOpenTip.IsOpen:
                 DismissKeepOpenTip("Esc");

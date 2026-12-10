@@ -42,8 +42,9 @@ public sealed partial class UpdateView : UserControl
 {
     /// <summary>
     /// The language the reader picked on a release's language line, or <see langword="null"/> until such a click. Static:
-    /// the panel's dialog and Settings' each own a view, and a reader who chose English in one does not expect Chinese in
-    /// the other. Not saved: the next start opens the notes in the interface language again, the owner's default.
+    /// the panel's dialog and Settings' each own a view, the panel's update tip draws the same notes
+    /// (<see cref="UpdateTipView"/>), and a reader who chose English in one does not expect Chinese in another. Not saved:
+    /// the next start opens the notes in the interface language again, the owner's default.
     /// </summary>
     private static string? pickedNotesLanguage;
 
@@ -57,7 +58,7 @@ public sealed partial class UpdateView : UserControl
     /// The most Markdown blocks drawn per release. Real notes have a few dozen; the limit keeps notes that are thousands
     /// of lines long from freezing the dialog while it builds an element for each.
     /// </summary>
-    private const int MaxBlocksPerRelease = 400;
+    internal const int MaxBlocksPerRelease = 400;
 
     /// <summary>How long a button says "Copied" after it copied a command.</summary>
     private static readonly TimeSpan CopiedFeedback = TimeSpan.FromSeconds(1.6);
@@ -300,8 +301,8 @@ public sealed partial class UpdateView : UserControl
         skipLinkSkips = !snapshot.IsSkipped;
         SkipLink.Content = snapshot.IsSkipped ? UiText.Translate("Stop skipping this version") : UiText.Translate("Skip this version");
         ToolTipService.SetToolTip(SkipLink, snapshot.IsSkipped
-            ? UiText.Translate("Highlight the update button for this version again.")
-            : UiText.Translate("Do not highlight the update button for this version. The next version highlights it again."));
+            ? UiText.Translate("Remind me of this version and highlight the update button for it again.")
+            : UiText.Translate("Do not remind me of this version or highlight the update button for it. The next version does again."));
         SkipLink.Visibility = canSkip ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -352,13 +353,13 @@ public sealed partial class UpdateView : UserControl
     /// <summary>The "Copied" feedback has shown long enough: the buttons of the last state come back.</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Nothing.</param>
-    private void CopiedTimer_Tick(DispatcherQueueTimer sender, object args)
+    private void CopiedTimer_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() =>
     {
         if (lastSnapshot is { } snapshot)
         {
             RenderButtons(snapshot);
         }
-    }
+    });
 
     /// <summary>
     /// Stops the "Copied" timer and takes this view's handler off it (its window is closing; CLAUDE.md §2.45). A
@@ -479,7 +480,7 @@ public sealed partial class UpdateView : UserControl
     /// <param name="a">One changelog.</param>
     /// <param name="b">The other.</param>
     /// <returns><see langword="true"/> when nothing visible differs.</returns>
-    private static bool SameNotes(Changelog a, Changelog b)
+    internal static bool SameNotes(Changelog a, Changelog b)
     {
         if (ReferenceEquals(a, b))
         {
@@ -508,7 +509,19 @@ public sealed partial class UpdateView : UserControl
     /// The language the notes are wanted in: the one picked on a language line, else the interface language (the owner's
     /// choice, 2026-11-21: "The app's language"). A release without that translation is shown in English.
     /// </summary>
-    private static string WantedNotesLanguage => pickedNotesLanguage ?? UiText.Current.Tag;
+    internal static string WantedNotesLanguage => pickedNotesLanguage ?? UiText.Current.Tag;
+
+    /// <summary>
+    /// Keeps the language the reader picked on a language line, for every view of release notes in this process (the
+    /// update dialog's and the update tip's): the next drawing of each follows it.
+    /// </summary>
+    /// <param name="language">The language tag the clicked link stands for (<see cref="ReleaseNotesLanguages.LanguageOfLink"/>).</param>
+    /// <exception cref="ArgumentException"><paramref name="language"/> is <see langword="null"/>, empty or white space.</exception>
+    internal static void PickNotesLanguage(string language)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+        pickedNotesLanguage = language;
+    }
 
     /// <summary>
     /// A release's notes split into their languages, computed once per notes text: <see cref="Render"/> runs for every
@@ -516,7 +529,7 @@ public sealed partial class UpdateView : UserControl
     /// </summary>
     /// <param name="notes">The release's notes (the string instance the release holds).</param>
     /// <returns>The variants.</returns>
-    private static ReleaseNotesVariants SplitNotes(string notes) => SplitCache.GetValue(notes, static text => ReleaseNotesLanguages.Split(text));
+    internal static ReleaseNotesVariants SplitNotes(string notes) => SplitCache.GetValue(notes, static text => ReleaseNotesLanguages.Split(text));
 
     /// <summary>
     /// Where "View on GitHub" leads: the offered release's page, else the first release's, else the list of releases. When
@@ -562,11 +575,11 @@ public sealed partial class UpdateView : UserControl
             return;
         }
 
-        pickedNotesLanguage = language;
+        PickNotesLanguage(language);
         var focusState = XamlRoot is { } root && FocusManager.GetFocusedElement(root) is Hyperlink focused
             ? focused.FocusState
             : FocusState.Unfocused;
-        DispatcherQueue.TryEnqueue(() =>
+        DispatcherQueue.TryEnqueueGuarded(() =>
         {
             if (lastSnapshot is not { } snapshot)
             {
@@ -599,7 +612,7 @@ public sealed partial class UpdateView : UserControl
     /// <summary>The first link among inlines, nested spans included.</summary>
     /// <param name="inlines">The inlines of a text block or a span.</param>
     /// <returns>The link, or <see langword="null"/> when there is none.</returns>
-    private static Hyperlink? FindLink(InlineCollection inlines)
+    internal static Hyperlink? FindLink(InlineCollection inlines)
     {
         foreach (var inline in inlines)
         {

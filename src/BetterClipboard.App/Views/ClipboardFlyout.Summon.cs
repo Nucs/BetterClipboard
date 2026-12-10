@@ -177,9 +177,10 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
-        // The weekly update reminder is a tooltip, a window of its own: it must not stay on screen without its panel
-        // (ClipboardFlyout.UpdateReminder.cs). Every way the panel goes away passes here, so this is the one place.
-        CancelUpdateReminder();
+        // The update tip is a window of its own: it must not stay on screen without its panel. Its day counts only once it
+        // was seen long enough, so a panel that goes at once leaves it for the next summon (ClipboardFlyout.UpdateReminder.cs).
+        // Every way the panel goes away passes here, so this is the one place.
+        EndUpdateTip();
 
         // Nor the pin's tip, for the same reason; taken off the screen without spending it, so a pinned panel shows it
         // again at its next summon until the user closes it (ClipboardFlyout.KeepOpenTip.cs).
@@ -191,6 +192,10 @@ public sealed partial class ClipboardFlyout
 
         presented = false;
         finishPending = true;
+
+        // The crash watcher reads this after a crash: a panel put away is not shown again by a restart (CLAUDE.md §2.85). One
+        // kernel call under the link's lock, like the heartbeat: nothing like the layout work a paste keeps out of its way.
+        controller.NotePanelOnScreen(false);
 
         // Arrow keys waiting for a search act on no list once the panel is away (ClipboardFlyout.SearchDelay.cs).
         movesForSearch.Clear();
@@ -215,7 +220,7 @@ public sealed partial class ClipboardFlyout
             ForegroundHelper.Activate(handTo);
         }
 
-        if (finishSoon && !DispatcherQueue.TryEnqueue(FinishPuttingAway))
+        if (finishSoon && !DispatcherQueue.TryEnqueueGuarded(FinishPuttingAway))
         {
             // The queue is shutting down (app exit): nothing would run it later.
             FinishPuttingAway();
@@ -323,7 +328,7 @@ public sealed partial class ClipboardFlyout
         }
 
         concealedRefreshQueued = true;
-        bool queued = DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        bool queued = DispatcherQueue.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
         {
             concealedRefreshQueued = false;
             _ = RefreshConcealedListAsync();
@@ -424,6 +429,11 @@ public sealed partial class ClipboardFlyout
         enterPending = false;
         enterSerial++;
         presented = true;
+
+        // Should the app crash or freeze from here on, the crash watcher starts it again with this panel on screen (the first
+        // crash within its span, CLAUDE.md §2.85). The panel's other ways back on screen (a pinned panel brought forward)
+        // never put it away, so the mark set here stays true for them.
+        controller.NotePanelOnScreen(true);
 
         // Arrow keys still waiting for a search belong to the last use (ClipboardFlyout.SearchDelay.cs).
         movesForSearch.Clear();

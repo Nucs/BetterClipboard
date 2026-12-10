@@ -18,9 +18,9 @@ namespace BetterClipboard.App.Views;
 /// nothing to do, filled with the accent color while an update waits that the user did not skip, and a small ring while
 /// an approved update downloads or is installed. Its tooltip and accessible name say the same in words
 /// (<see cref="UpdateText.ButtonTip"/>). It is hidden when the update system did not start, and when Settings hides it
-/// (Buttons in the panel, CLAUDE.md §2.55): the dialog then opens over the Settings button. Once a week, while an update
-/// waits, that tooltip opens by itself for a few seconds after a summon (ClipboardFlyout.UpdateReminder.cs) — not while the
-/// button is hidden.
+/// (Buttons in the panel, CLAUDE.md §2.55): the dialog then opens over the Settings button. While an update waits, a tip
+/// at the button suggests it on the series' reminder days — day 1, 3, 7 and every seventh day after — with its three
+/// buttons (ClipboardFlyout.UpdateReminder.cs); at the Settings button while this one is hidden.
 /// </para>
 /// <para>
 /// <b>The dialog</b> (<see cref="UpdateDialog"/>) is the button's flyout: the decision buttons on top, the release notes
@@ -116,19 +116,21 @@ public sealed partial class ClipboardFlyout
         // reopen it at once: the click that light-dismisses the bubble also reaches the button).
         UpdateButton.Flyout = updateDialog.Flyout;
 
-        // The tooltip as an object, so the weekly reminder can open it from code (ClipboardFlyout.UpdateReminder.cs).
+        // The tooltip as an object, so its place can change while the update tip stands over the button, and the tip's own
+        // buttons wired (ClipboardFlyout.UpdateReminder.cs).
         InitializeUpdateToolTip();
+        InitializeUpdateTip();
         controller.UpdateStatusChanged += OnUpdateStatusChanged;
         Activated += OnActivatedDuringUpdateDialog;
         ApplyUpdateButton();
     }
 
-    /// <summary>Stops following the update status and closes the dialog and the reminder (the window is closing for good).</summary>
+    /// <summary>Stops following the update status and closes the dialog and the update tip (the window is closing for good).</summary>
     private void DisposeUpdateButton()
     {
         controller.UpdateStatusChanged -= OnUpdateStatusChanged;
         Activated -= OnActivatedDuringUpdateDialog;
-        DisposeUpdateReminder();
+        DisposeUpdateTip();
         updateDialog?.Hide();
     }
 
@@ -187,18 +189,18 @@ public sealed partial class ClipboardFlyout
             : UpdateButtonLook.Normal;
         // Shown while there is an update system and Settings does not hide it (Buttons in the panel, CLAUDE.md §2.55), checked
         // at every call: the setting changes without the look changing. Hidden, the dialog opens over Settings instead
-        // (ShowUpdateDialog), and the weekly reminder, which is this button's tooltip, stays quiet (ScheduleUpdateReminder).
+        // (ShowUpdateDialog), and so does the update tip (UpdateTipTarget).
         var shown = look != UpdateButtonLook.Hidden && !PanelButtons.IsHidden(controller.Settings.Current.HiddenPanelButtons, PanelButton.Updates)
             ? Visibility.Visible
             : Visibility.Collapsed;
         if (UpdateButton.Visibility != shown)
         {
             UpdateButton.Visibility = shown;
-            if (shown == Visibility.Collapsed)
-            {
-                CancelUpdateReminder();
-            }
-            else
+
+            // An open update tip moves to the element it now points at: this button, or the Settings button while it is
+            // hidden (ClipboardFlyout.UpdateReminder.cs).
+            RetargetUpdateTip();
+            if (shown == Visibility.Visible)
             {
                 // One button more in the header: a panel on screen narrower than that needs is widened (ClipboardFlyout.KeepOpen.cs).
                 FitHeaderWhileShown();
@@ -223,7 +225,7 @@ public sealed partial class ClipboardFlyout
             updateButtonTip = tip;
 
             // The words go into the tooltip the button already owns: setting a new one would close a tooltip that is
-            // open (the weekly reminder, or the mouse resting on the button during a download's progress).
+            // open (the mouse resting on the button during a download's progress).
             if (updateToolTip is { } owned)
             {
                 owned.Content = tip;
@@ -236,11 +238,9 @@ public sealed partial class ClipboardFlyout
             AutomationProperties.SetName(UpdateButton, tip);
         }
 
-        // A reminder that waits or shows is about an update the user can take. Approved, skipped or gone: it ends.
-        if (updateReminderStage != UpdateReminderStage.None && !UpdateReminder.IsWanted(snapshot))
-        {
-            CancelUpdateReminder();
-        }
+        // An update tip that waits or shows is about an update the user can take: approved, skipped or gone, it ends; a
+        // newer version, or a check that ended, gives it new words (ClipboardFlyout.UpdateReminder.cs).
+        RefreshUpdateTip(snapshot);
     }
 
     /// <summary>
@@ -261,9 +261,9 @@ public sealed partial class ClipboardFlyout
             QueueSearchCaretUpdate(restartBlink: false);
         }
 
-        // The dialog says everything the reminder says, and more: a reminder that waits or shows gives way to it. (The
-        // dialog itself starts the reminder's new week, UpdateDialog.OnOpening.)
-        CancelUpdateReminder();
+        // The dialog says everything the update tip says, and more: a tip that waits or shows gives way to it. (The dialog
+        // itself counts as the day's reminder, UpdateDialog.OnOpening.)
+        EndUpdateTip();
     }
 
     /// <summary>
@@ -329,7 +329,7 @@ public sealed partial class ClipboardFlyout
 
         // Asked after the switch has completed (the event arrives in the middle of it). "Another process is in front" is
         // the test that can never mistake the dialog's own window for the user leaving.
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
         {
             if (dialog.IsOpen && ForegroundHelper.IsAnotherProcessInForeground())
             {

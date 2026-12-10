@@ -221,6 +221,18 @@ public sealed class QuietProcess : IDisposable
     public bool WaitForExit(TimeSpan timeout) =>
         handle == 0 || WaitForSingleObject(handle, (uint)Math.Clamp(timeout.TotalMilliseconds, 0, uint.MaxValue - 1)) == WAIT_OBJECT_0;
 
+    /// <summary>
+    /// Hands the process handle to the caller and leaves this object as if disposed: for a caller that goes on following the
+    /// process with the handle (the crash watcher keeps watching the BetterClipboard it started again, CLAUDE.md §2.85). The
+    /// handle carries every right <c>CreateProcess</c> or the shell gave this process on the new one.
+    /// </summary>
+    /// <returns>The handle, which the caller now owns and must close; 0 when this object had none left.</returns>
+    /// <remarks>
+    /// Taken atomically, like <see cref="Dispose"/>: a dispose racing it closes nothing the caller holds, and the caller gets
+    /// a handle nobody else closes.
+    /// </remarks>
+    public nint DetachHandle() => Interlocked.Exchange(ref handle, 0);
+
     /// <summary>Closes the process handle; the process itself keeps running.</summary>
     public void Dispose()
     {

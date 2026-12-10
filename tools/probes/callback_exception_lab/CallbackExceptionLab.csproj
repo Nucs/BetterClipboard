@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Callback exception lab (CLAUDE.md §2.84): a tiny WinUI 3 app that throws from one kind of callback per case — a
+    DispatcherQueue callback, a timer's tick, an AppWindow event, a backdrop's connection, and the callbacks WinUI routes
+    to Application.UnhandledException — and records whether the process survives. The guarded cases run the same throw
+    through BetterClipboard's own guard, compiled in from src below, so they test exactly the code the app runs. Same
+    Windows App SDK components (versions from Directory.Packages.props) and the same custom Main as BetterClipboard.App;
+    self-contained. Not part of BetterClipboard.sln. Nothing is shown: see the header of CallbackExceptionLab.cs.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>CallbackExceptionLab</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK.Base" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The app's guard as it is: its queue helper, the guard with its throttle, and the log the guard writes to. -->
+    <Compile Include="..\..\..\src\BetterClipboard.App\UiCallbacks.cs" Link="Guard\UiCallbacks.cs" />
+    <Compile Include="..\..\..\src\BetterClipboard.Core\Diagnostics\CallbackGuard.cs" Link="Guard\CallbackGuard.cs" />
+    <Compile Include="..\..\..\src\BetterClipboard.Core\Diagnostics\AppLog.cs" Link="Guard\AppLog.cs" />
+  </ItemGroup>
+</Project>

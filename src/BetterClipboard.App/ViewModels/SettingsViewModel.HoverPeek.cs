@@ -218,7 +218,7 @@ public sealed partial class SettingsViewModel
     /// <summary>A delay slider rested: saves the delays the sliders show.</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Unused.</param>
-    private void HoverPeekDelayTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => SaveHoverPeekDelays();
+    private void HoverPeekDelayTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() => SaveHoverPeekDelays());
 
     /// <summary>
     /// Saves the delays the sliders show that have not been saved yet (<see cref="AppSettings.PicturePeekDelayMs"/>,

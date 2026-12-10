@@ -1135,6 +1135,25 @@ public sealed record AppSettings
     public int? KeepPanelInMemorySeconds { get; init; }
 
     /// <summary>
+    /// Start BetterClipboard again by itself after a crash, or after it stopped responding for a minute (Settings › App ›
+    /// Restart after a crash, CLAUDE.md §2.85): a small watcher process waits for it and starts it again in the notification
+    /// area, until it crashed <see cref="Diagnostics.CrashWatch.CrashesToGiveUp"/> times within ten minutes, when it stays
+    /// closed and says so. On by default.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Only crashes and freezes are recovered: quitting from the tray, an update, Windows closing the app, and Task Manager's
+    /// <em>End task</em> leave it closed (<see cref="Diagnostics.CrashWatchExit"/>). Off ends the watcher at once; on starts
+    /// one.
+    /// </para>
+    /// <para>
+    /// Footgun: a version from before this member drops it when it saves the settings file, and the next version that has it
+    /// reads the default (on), also after the user turned it off.
+    /// </para>
+    /// </remarks>
+    public bool RestartAfterCrash { get; init; } = true;
+
+    /// <summary>
     /// Serve the <c>bclip</c> command line (scripts, AI assistants): list, search, read, copy and add
     /// history items over a named pipe restricted to this Windows account.
     /// </summary>
@@ -1174,23 +1193,48 @@ public sealed record AppSettings
     public string SkippedUpdateVersion { get; init; } = string.Empty;
 
     /// <summary>
-    /// When the user was last reminded of an update that waits: the tooltip that opens by itself at the panel's update
-    /// button was on screen, or they opened the update dialog while an update was offered. <see langword="null"/> for
+    /// When the user was last reminded of an update that waits: the update tip that opens by itself at the panel's update
+    /// button counted as shown, or they opened the update dialog while an update was offered. <see langword="null"/> for
     /// never.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// It only spaces the reminders (<see cref="Updates.UpdateReminder"/>: at most one in seven days). It is not a
-    /// switch, and the reminder has none of its own: it follows <see cref="CheckForUpdates"/>, and
+    /// It only spaces the reminders, with <see cref="UpdateReminderVersion"/> and <see cref="UpdateReminderFirstShownUtc"/>
+    /// (<see cref="Updates.UpdateReminder"/>: day 1, day 3, day 7 and every seventh day of a version's series). It is not a
+    /// switch, and the tip has none of its own: it follows <see cref="CheckForUpdates"/>, and
     /// <see cref="SkippedUpdateVersion"/> silences it for one version.
     /// </para>
     /// <para>
-    /// Footguns: a time in the future (written while the clock was wrong) would postpone the reminder, so the reader
-    /// takes one more than a day ahead for "never". An older version that saves the settings file drops this member; the
-    /// next newer version then reminds once more, at most a week early.
+    /// Until 2026-12-10 it was the time of the weekly reminder tooltip, read alone; a file from then has no
+    /// <see cref="UpdateReminderVersion"/>, so its next tip starts a series at day 1.
+    /// </para>
+    /// <para>
+    /// Footguns: a time in the future (written while the clock was wrong) would postpone the tips, so the reader takes one
+    /// more than a day ahead for a series to start over. An older version that saves the settings file keeps this member
+    /// and drops the two others; the next newer version then starts a new series at day 1.
     /// </para>
     /// </remarks>
     public DateTimeOffset? UpdateReminderShownUtc { get; init; }
+
+    /// <summary>
+    /// The offered version the update tip's current series of reminders is about, as <see cref="Updates.SemanticVersion"/>
+    /// prints it (<c>0.2.15</c>); <see langword="null"/> until the first tip.
+    /// </summary>
+    /// <remarks>
+    /// A different version on offer starts a new series at day 1 (<see cref="Updates.UpdateReminder.StartsNewSeries"/>). Read
+    /// and written with <see cref="UpdateReminderFirstShownUtc"/> and <see cref="UpdateReminderShownUtc"/> through
+    /// <see cref="Updates.UpdateReminderRecord"/>. Footgun: a version from before 2026-12-10 drops it when it saves the file.
+    /// </remarks>
+    public string? UpdateReminderVersion { get; init; }
+
+    /// <summary>
+    /// When the update tip was first shown for <see cref="UpdateReminderVersion"/>: day 1 of its series, from which the
+    /// reminder days (3, 7, 14…) are counted in calendar days. <see langword="null"/> until the first tip.
+    /// </summary>
+    /// <remarks>
+    /// Footgun: a version from before 2026-12-10 drops it when it saves the file, and the next tip starts a series at day 1.
+    /// </remarks>
+    public DateTimeOffset? UpdateReminderFirstShownUtc { get; init; }
 
     /// <summary>
     /// How many pastes the Microsoft Store edition counted toward its rating banner (<see cref="Presentation.RatingPrompt"/>):
@@ -1589,9 +1633,12 @@ public sealed record AppSettings
             // Free text from the file: kept short, compared as a version by the updater (anything else skips nothing).
             SkippedUpdateVersion = (SkippedUpdateVersion ?? string.Empty).Trim() is { Length: <= 64 } skipped ? skipped : string.Empty,
 
-            // One spelling in the file whatever offset a hand edit used. Whether the time makes sense is the reader's
-            // question (UpdateReminder.IsDue): this method has no clock.
+            // One spelling in the file whatever offset a hand edit used. Whether the times make sense is the reader's
+            // question (UpdateReminder.StartsNewSeries): this method has no clock. The version, free text from the file, is
+            // kept short like the skipped one; a blank one is no series.
             UpdateReminderShownUtc = UpdateReminderShownUtc?.ToUniversalTime(),
+            UpdateReminderFirstShownUtc = UpdateReminderFirstShownUtc?.ToUniversalTime(),
+            UpdateReminderVersion = UpdateReminderVersion?.Trim() is { Length: > 0 and <= 64 } reminded ? reminded : null,
 
             // The rating banner's count within what counting reaches (a hand-edited negative is none), and its start in
             // one spelling; whether that start makes sense is RatingPrompt's question (this method has no clock).

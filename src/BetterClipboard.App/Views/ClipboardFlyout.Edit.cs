@@ -143,7 +143,7 @@ public sealed partial class ClipboardFlyout
     {
         if (item.CanEdit)
         {
-            menu.Items.Add(MenuItem(UiText.Translate("Edit"), EditGlyph, "F2", () => DispatcherQueue.TryEnqueue(() => EditCard(item))));
+            menu.Items.Add(MenuItem(UiText.Translate("Edit"), EditGlyph, "F2", () => DispatcherQueue.TryEnqueueGuarded(() => EditCard(item))));
         }
     }
 
@@ -509,7 +509,7 @@ public sealed partial class ClipboardFlyout
         }
 
         edit.UpdateQueued = true;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             edit.UpdateQueued = false;
             if (textViewer == state && state.Edit == edit)

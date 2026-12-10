@@ -149,7 +149,7 @@ public sealed partial class LanguageWindow : Window
         ForegroundHelper.Activate(hwnd);
 
         // Focus the selected row, not the list: the arrow keys then move the selection right away.
-        DispatcherQueue.TryEnqueue(() =>
+        DispatcherQueue.TryEnqueueGuarded(() =>
         {
             if (LanguageList.ContainerFromIndex(LanguageList.SelectedIndex) is ListViewItem row)
             {

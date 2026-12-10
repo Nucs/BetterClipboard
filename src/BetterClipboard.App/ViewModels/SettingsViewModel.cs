@@ -274,6 +274,14 @@ public sealed partial class SettingsViewModel : ObservableObject
     public partial bool AlwaysOpenInAll { get; set; }
 
     /// <summary>
+    /// Settings › App › Restart after a crash (<see cref="AppSettings.RestartAfterCrash"/>, CLAUDE.md §2.85): a small watcher
+    /// process starts BetterClipboard again after a crash or a freeze, unless it crashed five times within ten minutes. Turned
+    /// off, the watcher is told to stop at once; turned on, one starts at once (AppController.CrashRecovery.cs).
+    /// </summary>
+    [ObservableProperty]
+    public partial bool RestartAfterCrash { get; set; }
+
+    /// <summary>
     /// Settings › Panel › Card titles › <i>Bold titles</i> (<see cref="AppSettings.BoldCardTitles"/>, CLAUDE.md §2.73): the
     /// titles users give cards drawn bold. Applied to the panel at once, also while it shows.
     /// </summary>
@@ -552,6 +560,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             MoveToTopOnPaste = settings.MoveToTopOnPaste;
             PinnedOnTop = settings.PinnedOnTop;
             AlwaysOpenInAll = settings.AlwaysOpenInAll;
+            RestartAfterCrash = settings.RestartAfterCrash;
             BoldCardTitles = settings.BoldCardTitles;
             CardTitlePlaceIndex = (int)settings.CardTitlePlaceValue;
             CardTitleHidesSource = settings.CardTitleHidesSource;
@@ -1372,6 +1381,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <param name="value">New value.</param>
     partial void OnAlwaysOpenInAllChanged(bool value) => Update(s => s with { AlwaysOpenInAll = value });
 
+    /// <summary>
+    /// Persists the change; the crash watcher follows it when the controller sees the new settings (it starts, or is told to
+    /// stop, at once: AppController.CrashRecovery.cs).
+    /// </summary>
+    /// <param name="value">New value.</param>
+    partial void OnRestartAfterCrashChanged(bool value) => Update(s => s with { RestartAfterCrash = value });
+
     /// <summary>Persists the change; the cards follow it when the controller sees the new settings (ClipboardFlyout.ApplyCardTitles).</summary>
     /// <param name="value">New value.</param>
     partial void OnBoldCardTitlesChanged(bool value) => Update(s => s with { BoldCardTitles = value });
@@ -1579,7 +1595,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>The slider rested: saves the level it shows.</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Unused.</param>
-    private void BackgroundTransparencyTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => SaveBackgroundTransparency();
+    private void BackgroundTransparencyTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() => SaveBackgroundTransparency());
 
     /// <summary>
     /// Saves the level the slider shows when it has not been saved yet (<see cref="AppSettings.BackgroundTransparency"/>); the
@@ -1633,7 +1649,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>The memory slider rested: saves the keep time it shows.</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Unused.</param>
-    private void PanelMemoryTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => SavePanelMemory();
+    private void PanelMemoryTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() => SavePanelMemory());
 
     /// <summary>
     /// Saves the keep time the memory slider shows when it has not been saved yet

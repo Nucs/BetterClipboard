@@ -90,7 +90,7 @@ public static class UpdateCatalog
     /// </summary>
     /// <remarks>
     /// It decides the "always offer the latest release" rule (<see cref="FindUpdate(SemanticVersion, IReadOnlyList{ReleaseInfo}, IReadOnlyList{ReleaseInfo}, string)"/>)
-    /// and keeps the weekly reminder away from developers (<see cref="UpdateReminder.IsWanted"/>). Only the first
+    /// and keeps the panel's update tip away from developers (<see cref="UpdateReminder.IsWanted"/>). Only the first
     /// identifier counts: <c>0.2.6-devtools.1</c> and <c>0.2.6-rc.dev</c> are not development builds.
     /// </remarks>
     /// <param name="version">The version.</param>

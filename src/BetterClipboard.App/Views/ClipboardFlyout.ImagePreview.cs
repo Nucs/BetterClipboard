@@ -311,11 +311,11 @@ public sealed partial class ClipboardFlyout
     private DispatcherTimer CreateHoverTimer()
     {
         var timer = new DispatcherTimer { Interval = PeekDelay(HoverPeekKind.Picture) };
-        timer.Tick += (_, _) =>
+        timer.Tick += (_, _) => UiCallbacks.Run(() =>
         {
             timer.Stop();
             PeekRested(HoverPeekKind.Picture);
-        };
+        });
         return timer;
     }
 

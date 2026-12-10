@@ -264,8 +264,8 @@ public sealed partial class ClipboardFlyout
     /// </returns>
     /// <remarks>
     /// The rectangle is the element's whole layout box, also a part scrolled out of view: good enough for telling a replay
-    /// from a real exit, which is all it answers. The update reminder's tooltip check does the same arithmetic
-    /// (ClipboardFlyout.UpdateReminder.cs).
+    /// from a real exit, which is all it answers. The check of the update button's tooltip does the same arithmetic
+    /// (<see cref="IsPointerOverUpdateToolTip"/>, ClipboardFlyout.UpdateReminder.cs).
     /// </remarks>
     private bool CursorIsOver(FrameworkElement element)
     {

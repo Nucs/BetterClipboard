@@ -23,8 +23,9 @@
          registry), this user's DisabledHotkeys untouched and Explorer not restarted (its process id unchanged).
       4. As SYSTEM again, without -NoLaunch, while this account runs the copy (how Intune or an RMM agent updates it
          under someone at work): exit code 0; that copy closed; BetterClipboard from the install folder running again
-         as this account, in the same Windows session, in the notification area (--background); no scheduled task and
-         no folder of the restart left behind; the log naming whom it started again. Only where this account has a
+         as this account, in the same Windows session, in the notification area (--background), with its crash watcher
+         (the same program started with --watch-crashes, naming that app's process id); no scheduled task and no
+         folder of the restart left behind; the log naming whom it started again. Only where this account has a
          desktop in this script's session (Explorer of this account there, not session 0), no BetterClipboard runs as
          this account there yet, and the copy keeps running: a CI runner's service session may not run the app, and
          Windows' task scheduler starts nothing for an account without an interactive session. Elsewhere the pass says
@@ -468,15 +469,29 @@ try {
         $code = Invoke-InstallerAsSystem 'system-relaunch' "-Package `"$zip`""
         Add-Check 'system relaunch' 'exit code 0' ($code -eq 0) "$code"
         Add-Check 'system relaunch' 'this account''s copy closed for the change' $running.HasExited "process $($running.Id)"
-        # The restart's scheduled task has ended when the installer has; the app itself may take a moment to show up.
+        # The restart's scheduled task has ended when the installer has; the app itself may take a moment to show up,
+        # and its crash watcher a moment after it (it is started once the app has opened its history). The watcher is the
+        # same program started with --watch-crashes (CLAUDE.md section 2.85), so it is told apart by its command line:
+        # counted together with the app, a relaunch that worked read as two copies (CI run 48305567542, 2026-12-09).
+        $watcherSwitch = '(^|\s)--watch-crashes(\s|$)'
+        $backApps = @()
+        $backWatchers = @()
         $deadline = (Get-Date).AddSeconds(20)
         do {
             $back = @(Get-AppCopies | Where-Object { $_.Id -ne $running.Id -and $_.Sid -eq $mine -and $_.Session -eq $session -and $_.Path -eq $exe })
-            if ($back.Count -gt 0) { break }
+            $backApps = @($back | Where-Object { $_.CommandLine -notmatch $watcherSwitch })
+            $backWatchers = @($back | Where-Object { $_.CommandLine -match $watcherSwitch })
+            # Both, or the deadline: the checks below then say which one did not come back.
+            if ($backApps.Count -gt 0 -and $backWatchers.Count -gt 0) { break }
             Start-Sleep -Milliseconds 500
         } while ((Get-Date) -lt $deadline)
-        $command = if ($back.Count -gt 0) { $back[0].CommandLine } else { 'none' }
-        Add-Check 'system relaunch' 'started again as this account, in its session, in the notification area' ($back.Count -eq 1 -and $command -match '--background') "session $session, $command"
+        $command = if ($backApps.Count -gt 0) { $backApps[0].CommandLine } else { 'none' }
+        Add-Check 'system relaunch' 'started again as this account, in its session, in the notification area' ($backApps.Count -eq 1 -and $command -match '--background') "session $session, $command"
+        # Crash recovery is on by default, so the app started again starts its watcher, which names that app by its
+        # process id (--app <pid>:<start ticks>). -and stops at the first false, so no index below reads an empty list
+        # (StrictMode refuses one).
+        $watching = $backApps.Count -eq 1 -and $backWatchers.Count -eq 1 -and ($backWatchers[0].CommandLine -match "--app\s+$($backApps[0].Id):")
+        Add-Check 'system relaunch' 'with its crash watcher' $watching "$($backWatchers.Count) watcher(s)"
         $tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'BetterClipboard start *' })
         $folders = @(Get-ChildItem -LiteralPath $env:ProgramData -Directory -Filter 'BetterClipboard-start-*' -ErrorAction SilentlyContinue)
         Add-Check 'system relaunch' 'no task or folder of the restart left behind' ($tasks.Count -eq 0 -and $folders.Count -eq 0) "tasks $($tasks.Count), folders $($folders.Count)"

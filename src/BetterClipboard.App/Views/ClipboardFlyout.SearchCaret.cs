@@ -246,7 +246,7 @@ public sealed partial class ClipboardFlyout
         }
 
         caretUpdateQueued = true;
-        if (!DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Normal, UpdateSearchCaret))
+        if (!DispatcherQueue.TryEnqueueGuarded(DispatcherQueuePriority.Normal, UpdateSearchCaret))
         {
             // The queue shuts down (the app exits): nothing is drawn any more.
             caretUpdateQueued = false;
@@ -775,7 +775,7 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Unused.</param>
-    private void CaretTimer_Tick(DispatcherQueueTimer sender, object args)
+    private void CaretTimer_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() =>
     {
         sender.Stop();
         if (SearchCaretBar.Visibility != Visibility.Visible)
@@ -796,7 +796,7 @@ public sealed partial class ClipboardFlyout
 
         SearchCaretBar.Opacity = caretBlink.IsOnAt(since) ? caretOnOpacity : 0;
         ScheduleCaretBlink(since);
-    }
+    });
 
     /// <summary>Hides the caret and stops its timer, its blink and its watch of the keyboard (nothing runs while it is hidden).</summary>
     private void HideSearchCaret()

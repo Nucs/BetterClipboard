@@ -139,7 +139,7 @@ public sealed partial class ClipboardFlyout
             AppLog.Info($"The tab strip selected {TabName(stray)} by itself (the keyboard focus was on {DescribeFocusForTabLog()}); the panel stays in {ViewModel.Filter}.");
         }
 
-        if (!DispatcherQueue.TryEnqueue(DispatcherQueuePriority.High, () => RestoreShownTab(stray)))
+        if (!DispatcherQueue.TryEnqueueGuarded(DispatcherQueuePriority.High, () => RestoreShownTab(stray)))
         {
             AppLog.Warn("Could not queue the tab strip's way back to the tab shown.");
         }

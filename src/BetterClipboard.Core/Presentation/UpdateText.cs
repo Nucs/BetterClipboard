@@ -121,6 +121,57 @@ public static class UpdateText
     }
 
     /// <summary>
+    /// The line under the update tip's title (the panel's reminder at the update button, CLAUDE.md §2.30): which version
+    /// runs, and what the tip's first button does. Shorter than <see cref="Detail"/>, which also names the release date
+    /// and a command: the tip has no button for a command, and its notes sit right under the line.
+    /// </summary>
+    /// <param name="snapshot">The state; the tip shows only while an update is offered.</param>
+    /// <returns>
+    /// "You have 0.2.14. Updating restarts BetterClipboard and keeps your history." for a copy that installs updates
+    /// itself (<see cref="UpdateSnapshot.CanInstall"/>), else the sentence that sends to the download page.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshot"/> is <see langword="null"/>.</exception>
+    public static string TipDetail(UpdateSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        // A copy that does not replace itself (extracted by hand where it cannot write, or offered a release older than
+        // the in-place helper) gets the download page from the tip's first button: the line says so instead of promising
+        // a restart.
+        return snapshot.CanInstall
+            ? UiText.Format($"You have {snapshot.CurrentVersion}. Updating restarts BetterClipboard and keeps your history.")
+            : UiText.Format($"You have {snapshot.CurrentVersion}. This copy does not replace itself: get the new version from the download page.");
+    }
+
+    /// <summary>The label of the update tip's first button: what <see cref="TipDetail"/> promises.</summary>
+    /// <param name="snapshot">The state.</param>
+    /// <returns><see cref="ApproveButton"/>'s label for a copy that installs updates itself, else "Download page".</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshot"/> is <see langword="null"/>.</exception>
+    public static string TipApproveButton(UpdateSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        return snapshot.CanInstall ? ApproveButton(snapshot) : UiText.Translate("Download page");
+    }
+
+    /// <summary>
+    /// The update tip's name for screen readers: its title and the line under it as one line. A screen reader that
+    /// announces the tip as it opens then says what is offered and what the first button does, not the title alone.
+    /// </summary>
+    /// <param name="snapshot">The state; the tip shows only while an update is offered.</param>
+    /// <returns>
+    /// E.g. "BetterClipboard 0.2.15 is available. You have 0.2.14. Updating restarts BetterClipboard and keeps your
+    /// history."; in a right-to-left language one embedded line, as Settings' status (<see cref="UiText.JoinLine(string, IEnumerable{string})"/>).
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshot"/> is <see langword="null"/>.</exception>
+    public static string TipName(UpdateSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        // The title ends with no stop of its own (it is a heading): made a sentence first, so the two read as two sentences.
+        return UiText.JoinLine(" ", [AsSentence(Title(snapshot)), TipDetail(snapshot)]);
+    }
+
+    /// <summary>
     /// A failure's message in the interface language. The update system words it once, in English, for the log as well
     /// (<see cref="UpdateMessages"/>); what came from outside the app inside it (the installer's own report, a network or
     /// file system reason) stays as it came.

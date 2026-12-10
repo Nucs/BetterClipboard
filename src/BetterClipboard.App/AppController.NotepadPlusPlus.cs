@@ -57,7 +57,7 @@ public sealed partial class AppController
     private void StartNotepadPlusPlus()
     {
         notepadPlusPlus = new NotepadPlusPlusIntegration(History, () => Settings.Current.MaxItemSizeMB * 1024L * 1024L);
-        notepadPlusPlus.StatusChanged += (_, _) => ui.TryEnqueue(() => NotepadPlusPlusStatusChanged?.Invoke(this, EventArgs.Empty));
+        notepadPlusPlus.StatusChanged += (_, _) => ui.TryEnqueueGuarded(() => NotepadPlusPlusStatusChanged?.Invoke(this, EventArgs.Empty));
         _ = StartNotepadPlusPlusAsync(notepadPlusPlus, Settings.Current);
     }
 

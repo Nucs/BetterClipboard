@@ -352,7 +352,7 @@ public sealed partial class ClipboardFlyout
     {
         if (sender is TextBlock block && args.NewValue is ClipItemViewModel)
         {
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                 (block.DataContext as ClipItemViewModel)?.ReportTextTrimmed(block.IsTextTrimmed));
         }
     }
@@ -523,7 +523,7 @@ public sealed partial class ClipboardFlyout
                 }
 
                 // Out of the tree again on the next turn (not while it is being loaded), and back to its own size.
-                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                 {
                     Root.Children.Remove(view);
                     view.ClearValue(FrameworkElement.WidthProperty);
@@ -777,11 +777,11 @@ public sealed partial class ClipboardFlyout
     private DispatcherTimer CreateTextHoverTimer()
     {
         var timer = new DispatcherTimer { Interval = PeekDelay(HoverPeekKind.Text) };
-        timer.Tick += (_, _) =>
+        timer.Tick += (_, _) => UiCallbacks.Run(() =>
         {
             timer.Stop();
             PeekRested(HoverPeekKind.Text);
-        };
+        });
         return timer;
     }
 
@@ -1418,7 +1418,7 @@ public sealed partial class ClipboardFlyout
 
             // The menu's closing gave the keyboard to the panel's search box (Popup_Closed): the peek's text takes it back,
             // queued after that, so Esc and Ctrl+C keep working on the peek.
-            DispatcherQueue.TryEnqueue(() =>
+            DispatcherQueue.TryEnqueueGuarded(() =>
             {
                 if (textPeekPopup is not null)
                 {
@@ -2044,11 +2044,11 @@ public sealed partial class ClipboardFlyout
         if (state.SaveSize is null)
         {
             state.SaveSize = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
-            state.SaveSize.Tick += (_, _) =>
+            state.SaveSize.Tick += (_, _) => UiCallbacks.Run(() =>
             {
                 state.SaveSize.Stop();
                 controller.Settings.Update(s => s with { TextViewerTextSize = state.TextSize });
-            };
+            });
         }
 
         state.SaveSize.Stop();
@@ -2197,7 +2197,7 @@ public sealed partial class ClipboardFlyout
             }
 
             // Popup_Closed gave the keyboard to the panel behind the viewer: the viewer takes it back (Esc must close it).
-            DispatcherQueue.TryEnqueue(() =>
+            DispatcherQueue.TryEnqueueGuarded(() =>
             {
                 if (textViewer == state)
                 {

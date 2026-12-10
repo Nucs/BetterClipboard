@@ -164,7 +164,8 @@ public sealed partial class ClipboardFlyout
     /// back. Nothing moves while the order is already right, the usual case, since this runs after every settings change.
     /// </para>
     /// <para>
-    /// The pin's tip points at the pin, which may have moved: an open tip is placed again (<see cref="RepositionKeepOpenTip"/>).
+    /// The pin's tip points at the pin, and the update tip at the update button, which may have moved: an open tip is placed
+    /// again (<see cref="RepositionKeepOpenTip"/>, <see cref="RepositionUpdateTip"/>).
     /// A change after the first is logged, content-free (button names only).
     /// </para>
     /// </remarks>
@@ -196,6 +197,7 @@ public sealed partial class ClipboardFlyout
         if (moved)
         {
             RepositionKeepOpenTip();
+            RepositionUpdateTip();
             if (headerOrderApplied)
             {
                 AppLog.Info($"The panel's header buttons, left to right: {string.Join(", ", order)}, then Settings.");
@@ -267,6 +269,7 @@ public sealed partial class ClipboardFlyout
             // The same as below, without the activation and the focus: the app keeps the keyboard.
             SuspendPointerSelection();
             PrefetchSelected();
+            ScheduleUpdateTip();
             UpdateKeepOpenTip();
             return;
         }
@@ -283,8 +286,10 @@ public sealed partial class ClipboardFlyout
         // The selected card's formats, for an Enter right away (reading ahead only runs while the panel shows).
         PrefetchSelected();
 
-        // The pin's tip, should it be due and not on screen (its open still waiting, or given up after an error the timer
-        // logged): asked for again. Idempotent, so a tip that shows stays as it is (ClipboardFlyout.KeepOpenTip.cs).
+        // The update tip on a reminder day, then the pin's tip, should either be due and not on screen (its open still
+        // waiting, or given up after an error the timer logged): asked for again. Both are idempotent, so a tip that shows
+        // stays as it is (ClipboardFlyout.UpdateReminder.cs, ClipboardFlyout.KeepOpenTip.cs).
+        ScheduleUpdateTip();
         UpdateKeepOpenTip();
     }
 
@@ -476,7 +481,7 @@ public sealed partial class ClipboardFlyout
     /// <summary>The once-a-second check while a pinned panel shows (<see cref="OnTopCheckInterval"/>).</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Unused.</param>
-    private void OnTopTimer_Tick(DispatcherQueueTimer sender, object args) => KeepOnTop();
+    private void OnTopTimer_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() => KeepOnTop());
 
     /// <summary>
     /// Stops following the foreground window and checking the flag for good (the window is closing for the app's exit): the

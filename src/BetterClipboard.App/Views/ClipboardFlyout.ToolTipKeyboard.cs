@@ -19,8 +19,9 @@ namespace BetterClipboard.App.Views;
 /// the panel was summoned again.
 /// </para>
 /// <para>
-/// A mouse rarely clicks the tooltip it just made appear. It matters since the update button's tooltip opens by itself
-/// once a week and says "Update available" (ClipboardFlyout.UpdateReminder.cs): that one gets clicked.
+/// A mouse rarely clicks the tooltip it just made appear. It mattered most while the update button's tooltip opened by
+/// itself once a week and said "Update available" (until 2026-12-10, when a tip with buttons took its place, CLAUDE.md
+/// §2.30): that one got clicked. The repair stays for every tooltip of the panel.
 /// </para>
 /// <para>
 /// <b>The repair.</b> Whenever an element of the panel loses the keyboard while a tooltip is open, the panel looks at
@@ -63,7 +64,7 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Normal, RecoverKeyboardFromToolTip);
+        DispatcherQueue.TryEnqueueGuarded(DispatcherQueuePriority.Normal, RecoverKeyboardFromToolTip);
     }
 
     /// <summary>

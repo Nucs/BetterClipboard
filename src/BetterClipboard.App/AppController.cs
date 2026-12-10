@@ -37,7 +37,9 @@ namespace BetterClipboard.App;
 /// <para>
 /// <b>Threads.</b> Public members are called on the UI thread unless noted. Services raise events on their
 /// own threads (history worker, clipboard thread, input thread, tray thread); this class marshals them to
-/// the UI with <see cref="DispatcherQueue.TryEnqueue(DispatcherQueueHandler)"/> before touching windows.
+/// the UI with <see cref="UiCallbacks.TryEnqueueGuarded(DispatcherQueue, DispatcherQueueHandler, string, string, int)"/>
+/// before touching windows: never with <see cref="DispatcherQueue.TryEnqueue(DispatcherQueueHandler)"/> itself, whose
+/// callback ends the process without a trace when it throws (CLAUDE.md §2.84).
 /// </para>
 /// <para>
 /// <b>Lifetime.</b> Created once by <see cref="App"/>; lives until <see cref="ExitAsync"/>. Windows are
@@ -296,7 +298,12 @@ public sealed partial class AppController
 
         // Program.Main took the lock over from an older copy before the log existed (it writes to the same file): said here.
         string tookOver = options.TookOverFrom is { } older ? $", took over from BetterClipboard {older}, which was asked to exit" : string.Empty;
-        AppLog.Info($"BetterClipboard {Version} starting (data: {paths.DataDirectory}, background: {options.Background}{restarted}{edition}{tookOver}).");
+
+        // The crash watcher's start after a crash or a freeze (CLAUDE.md §2.85); its own line said why, just before.
+        string afterCrash = options.WatchedBy is null ? string.Empty
+            : options.RestorePanel ? ", started again by the crash watcher, its panel shown again"
+            : ", started again by the crash watcher";
+        AppLog.Info($"BetterClipboard {Version} starting (data: {paths.DataDirectory}, background: {options.Background}{restarted}{edition}{tookOver}{afterCrash}).");
 
         // Program.Main lowered the level of a copy that runs with UI access before the log existed (CLAUDE.md §2.63).
         if (UiAccess.AtStart?.Describe() is { } uiAccess)
@@ -407,20 +414,20 @@ public sealed partial class AppController
 
         var store = preopened is null ? OpenMachineBoundStore() : NoteStoreOpened(preopened);
         history = new ClipHistoryService(store, new WinRtImageAnalyzer(), () => rules);
-        history.Changed += (_, e) => ui.TryEnqueue(() => HistoryChanged?.Invoke(this, e));
+        history.Changed += (_, e) => ui.TryEnqueueGuarded(() => HistoryChanged?.Invoke(this, e));
 
         // An unsaved edit of a card that left the history goes with it (AppController.Edit.cs).
-        history.Changed += (_, e) => ui.TryEnqueue(() => NoteHistoryChangeForDrafts(e));
-        history.GroupsChanged += (_, _) => ui.TryEnqueue(() => GroupsChanged?.Invoke(this, EventArgs.Empty));
-        history.ForgottenChanged += (_, _) => ui.TryEnqueue(() => ForgottenChanged?.Invoke(this, EventArgs.Empty));
+        history.Changed += (_, e) => ui.TryEnqueueGuarded(() => NoteHistoryChangeForDrafts(e));
+        history.GroupsChanged += (_, _) => ui.TryEnqueueGuarded(() => GroupsChanged?.Invoke(this, EventArgs.Empty));
+        history.ForgottenChanged += (_, _) => ui.TryEnqueueGuarded(() => ForgottenChanged?.Invoke(this, EventArgs.Empty));
 
         // Before the start's prune below: the service keeps a warning's mark when it raises it, so a warning nobody listened
         // to would never come again. Queued to the UI thread, it runs once this start is done and the tray icon exists.
-        history.BudgetWarning += (_, warning) => ui.TryEnqueue(() => ShowBudgetWarning(warning));
+        history.BudgetWarning += (_, warning) => ui.TryEnqueueGuarded(() => ShowBudgetWarning(warning));
 
         // The Run and Snipping tabs show only with something in them: the worker tells when a tab got its first entry or
         // lost its last (also right after it starts, for a history that has some), through each tab's own status event.
-        history.TabContentChanged += (_, tab) => ui.TryEnqueue(() =>
+        history.TabContentChanged += (_, tab) => ui.TryEnqueueGuarded(() =>
         {
             if (tab == ClipFilter.Run)
             {
@@ -453,7 +460,7 @@ public sealed partial class AppController
         {
             CatchUpLimit = () => Settings.Current.MaxShareXCatchUp,
         };
-        shareX.StatusChanged += (_, _) => ui.TryEnqueue(() => ShareXStatusChanged?.Invoke(this, EventArgs.Empty));
+        shareX.StatusChanged += (_, _) => ui.TryEnqueueGuarded(() => ShareXStatusChanged?.Invoke(this, EventArgs.Empty));
         _ = StartShareXAsync(shareX, settings.Current.ImportShareXScreenshots);
 
         // Windows' own screenshots (the Snipping tab): the Screenshots folder is looked up on the pool, then watched
@@ -472,7 +479,7 @@ public sealed partial class AppController
 
         // The first look (and, on first activation, the import of Windows' 26) runs on the pool; the watch starts first.
         runHistory = new RunHistoryIntegration(history);
-        runHistory.StatusChanged += (_, _) => ui.TryEnqueue(() => RunHistoryStatusChanged?.Invoke(this, EventArgs.Empty));
+        runHistory.StatusChanged += (_, _) => ui.TryEnqueueGuarded(() => RunHistoryStatusChanged?.Invoke(this, EventArgs.Empty));
         _ = StartRunHistoryAsync(runHistory, settings.Current.RecordRunHistory);
 
         // The shell tabs (Pwsh, Cmd): PowerShell's file is only read when its tab loads; cmd windows are read on a
@@ -492,7 +499,7 @@ public sealed partial class AppController
 
         // High priority: the summon goes ahead of whatever else is queued (a list refresh, thumbnail decodes), since every
         // millisecond until the panel is in front is a millisecond in which typed keys still reach the app underneath.
-        hotkeys.Pressed += (_, context) => ui.TryEnqueue(DispatcherQueuePriority.High, () => OnHotkey(context));
+        hotkeys.Pressed += (_, context) => ui.TryEnqueueGuarded(DispatcherQueuePriority.High, () => OnHotkey(context));
 
         // After a silent restart the bridge still holds the shortcuts: it lets go once ours are registered, and a press it
         // caught meanwhile opens the panel then (AppController.SilentRestart.cs).
@@ -503,8 +510,8 @@ public sealed partial class AppController
         // old process could not (then the icon was missing for the moment in between).
         tray = RestartBridge?.TakeTray() ?? new TrayIcon(IconPath, TrayTooltip(settings.Current));
         tray.Reveal();
-        tray.Invoked += (_, _) => ui.TryEnqueue(() => ShowFlyout(ForegroundContext.CursorOnly()));
-        tray.NotificationClicked += (_, tag) => ui.TryEnqueue(() => OnNotificationClicked(tag));
+        tray.Invoked += (_, _) => ui.TryEnqueueGuarded(() => ShowFlyout(ForegroundContext.CursorOnly()));
+        tray.NotificationClicked += (_, tag) => ui.TryEnqueueGuarded(() => OnNotificationClicked(tag));
         tray.MenuProvider = BuildTrayMenu;
 
         // Windows' request to close the app (a package update or removal, an installer through the Restart Manager) reaches
@@ -544,6 +551,10 @@ public sealed partial class AppController
         // first use (the start's reclaim above trims when the keep time is shorter).
         ApplyPanelMemorySetting(atStart: true);
 
+        // Once everything a crash would take down runs (AppController.CrashRecovery.cs, CLAUDE.md §2.85), and before the
+        // language question: a crash while the picker waits is recovered too.
+        StartCrashRecovery();
+
         // A start whose user never chose a language asks for it before any other window is built: a first start, and the
         // first start after an update from a version that never asked. The panel and Settings read their labels when they
         // are built, so waiting for the choice spares a restart. Capture, shortcuts and the tray already run meanwhile;
@@ -561,6 +572,15 @@ public sealed partial class AppController
         if (!options.Background)
         {
             ShowSettings();
+        }
+
+        // The crash watcher's start when the panel was on screen at the crash (AppController.CrashRecovery.cs, CLAUDE.md
+        // §2.85): queued, so the start's own work queued so far goes first, and the panel shows as a summon before the
+        // warm-up does (the warm-up then finds it built and skips). Not in the branch above: a start that asks for a language
+        // had no panel to lose, since the panel cannot open before a language is chosen.
+        if (options.RestorePanel)
+        {
+            ui.TryEnqueueGuarded(RestorePanelAfterCrash);
         }
     }
 
@@ -674,7 +694,7 @@ public sealed partial class AppController
         try
         {
             await Task.Delay(FlyoutWarmUpDelay).ConfigureAwait(false);
-            ui.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            ui.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
             {
                 if (!exiting && flyout is null)
                 {
@@ -752,7 +772,7 @@ public sealed partial class AppController
         // they always did. Before the panel, these four lookups (two of them queries of the prompt archive) cost a summon
         // 0 to 2 ms with the app's memory in place, and 0.1 to 1.2 s in a test desktop once it had been paged out to disk
         // (CLAUDE.md §2.53).
-        ui.TryEnqueue(DispatcherQueuePriority.Low, RefreshTabSourcesAfterSummon);
+        ui.TryEnqueueGuarded(DispatcherQueuePriority.Low, RefreshTabSourcesAfterSummon);
     }
 
     /// <summary>
@@ -1298,6 +1318,11 @@ public sealed partial class AppController
 
         exiting = true;
         AppLog.Info("Exiting.");
+
+        // Before anything that can stall or fail: this end is meant, so the crash watcher leaves and never starts the app
+        // again, whatever the exit code turns out to be (AppController.CrashRecovery.cs).
+        StopCrashRecovery();
+
         // Release the shortcut first so Win+V instantly belongs to Windows again.
         hotkeys?.Dispose();
 
@@ -1660,7 +1685,7 @@ public sealed partial class AppController
         // Thread-safe and cheap (it announces a change only when the update settings themselves changed): the automatic
         // check follows its switch at once, and a skipped version stops highlighting the update button.
         ApplyUpdateSettings();
-        ui.TryEnqueue(async () =>
+        ui.TryEnqueueGuarded(async () =>
         {
             tray?.SetTooltip(TrayTooltip(next));
 
@@ -1738,6 +1763,13 @@ public sealed partial class AppController
                 ApplyPanelMemorySetting();
             }
 
+            // Idempotent too: Settings › App › Restart after a crash starts the crash watcher or tells it to stop
+            // (AppController.CrashRecovery.cs).
+            if (!exiting)
+            {
+                ApplyCrashRecoverySetting(next);
+            }
+
             // Idempotent too: the header's buttons follow Settings › Buttons in the panel, the pin its state, and a pinned
             // panel starts or stops following the window in front (ClipboardFlyout.KeepOpen.cs). The cards show the lines
             // Settings › Lines per card asks for, and draw their titles bold or not as Settings › Card titles says, also while
@@ -1772,7 +1804,7 @@ public sealed partial class AppController
             try
             {
                 var integration = new EverythingIntegration();
-                integration.StatusChanged += (_, _) => ui.TryEnqueue(() => EverythingStatusChanged?.Invoke(this, EventArgs.Empty));
+                integration.StatusChanged += (_, _) => ui.TryEnqueueGuarded(() => EverythingStatusChanged?.Invoke(this, EventArgs.Empty));
                 everything = integration;
                 _ = integration.RefreshAsync(forceInstallation: true);
             }
@@ -1789,7 +1821,7 @@ public sealed partial class AppController
             AppLog.Info("Everything tab switched off.");
         }
 
-        ui.TryEnqueue(() => EverythingStatusChanged?.Invoke(this, EventArgs.Empty));
+        ui.TryEnqueueGuarded(() => EverythingStatusChanged?.Invoke(this, EventArgs.Empty));
     }
 
     /// <summary>
@@ -2018,7 +2050,7 @@ public sealed partial class AppController
             commandLineGate.Release();
         }
 
-        ui.TryEnqueue(() => CommandLineStatusChanged?.Invoke(this, EventArgs.Empty));
+        ui.TryEnqueueGuarded(() => CommandLineStatusChanged?.Invoke(this, EventArgs.Empty));
     }
 
     /// <summary>The listener accounting in the command line's wire shape.</summary>
@@ -2034,8 +2066,8 @@ public sealed partial class AppController
         var current = Settings.Current;
         List<TrayMenuItem> items =
         [
-            new TrayMenuItem(UiText.Format($"Open clipboard\t{current.OpenHotkey}"), () => ui.TryEnqueue(() => ShowFlyout(ForegroundContext.CursorOnly()))),
-            new TrayMenuItem(UiText.Translate("Settings…"), () => ui.TryEnqueue(ShowSettings)),
+            new TrayMenuItem(UiText.Format($"Open clipboard\t{current.OpenHotkey}"), () => ui.TryEnqueueGuarded(() => ShowFlyout(ForegroundContext.CursorOnly()))),
+            new TrayMenuItem(UiText.Translate("Settings…"), () => ui.TryEnqueueGuarded(ShowSettings)),
         ];
 
         // Only while an update waits that the user did not skip: the same condition that highlights the panel's update
@@ -2043,13 +2075,13 @@ public sealed partial class AppController
         if (UpdateStatus is { IsInstalling: false, IsSkipped: false, Offer: not null } waiting)
         {
             // "Install 0.2.9…" when the offer is the way back from a development build: "Update to" an older version misleads.
-            items.Add(new TrayMenuItem(UpdateText.OfferAction(waiting), () => ui.TryEnqueue(ShowUpdate)));
+            items.Add(new TrayMenuItem(UpdateText.OfferAction(waiting), () => ui.TryEnqueueGuarded(ShowUpdate)));
         }
 
         items.Add(TrayMenuItem.Separator);
-        items.Add(new TrayMenuItem(UiText.Translate("Pause capturing"), () => ui.TryEnqueue(() => Settings.Update(s => s with { IsCapturePaused = !s.IsCapturePaused })), IsChecked: current.IsCapturePaused));
+        items.Add(new TrayMenuItem(UiText.Translate("Pause capturing"), () => ui.TryEnqueueGuarded(() => Settings.Update(s => s with { IsCapturePaused = !s.IsCapturePaused })), IsChecked: current.IsCapturePaused));
         items.Add(TrayMenuItem.Separator);
-        items.Add(new TrayMenuItem(UiText.Translate("Exit"), () => ui.TryEnqueue(() => _ = ExitAsync())));
+        items.Add(new TrayMenuItem(UiText.Translate("Exit"), () => ui.TryEnqueueGuarded(() => _ = ExitAsync())));
         return items;
     }
 
