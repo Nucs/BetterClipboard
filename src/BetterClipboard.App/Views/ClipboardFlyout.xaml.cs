@@ -503,9 +503,9 @@ public sealed partial class ClipboardFlyout : Window
             // Nor may the update dialog: a summon starts with the panel alone (the tray's "Update…" opens it again below).
             CloseUpdateDialog();
 
-            // Nor the weekly update reminder of a panel that is summoned again while it shows: the panel is about to
-            // move, and a tooltip stays where it opened (it is asked for again at the end of this summon).
-            CancelUpdateReminder();
+            // Nor the update tip of a panel that is summoned again while it shows: the panel is about to move, and the
+            // summon asks for the tip again at its end (ClipboardFlyout.UpdateReminder.cs).
+            EndUpdateTip();
 
             // A popup count that no open popup accounts for is stale (a Closed that never came). Left alone it
             // would mute the whole key model (IsPopupKey) and keep deactivation from hiding the panel.
@@ -602,14 +602,15 @@ public sealed partial class ClipboardFlyout : Window
             // The tray menu's "Update…" summons the panel for its update dialog: open it now that the panel is on screen.
             OpenPendingUpdateDialog();
 
-            // A pinned panel whose tip the user never closed shows it again, a moment after the summon
-            // (ClipboardFlyout.KeepOpenTip.cs). Before the update reminder, which gives way to it.
-            UpdateKeepOpenTip();
+            // On a reminder day, while an update waits, the update tip suggests it a moment after the summon
+            // (ClipboardFlyout.UpdateReminder.cs). Asked last, after everything a summon owes the user: the tip must never be
+            // in the way of the panel appearing or of its list.
+            ScheduleUpdateTip();
 
-            // Once a week, while an update waits, the update button says so by itself for a few seconds
-            // (ClipboardFlyout.UpdateReminder.cs). Asked last, after everything a summon owes the user: the reminder must
-            // never be on the way of the panel appearing or of its list.
-            ScheduleUpdateReminder();
+            // A pinned panel whose tip the user never closed shows it again, a moment after the summon
+            // (ClipboardFlyout.KeepOpenTip.cs). After the update tip was asked for: the pin's tip waits while that one waits
+            // or shows.
+            UpdateKeepOpenTip();
         }
         catch (Exception ex)
         {
@@ -980,6 +981,11 @@ public sealed partial class ClipboardFlyout : Window
                 // flyout stays open and the search is kept.
                 AppWindow.Move(new PointInt32(moving.WindowStart.X, moving.WindowStart.Y));
                 EndDrag();
+                break;
+            case VirtualKey.Escape when UpdateTip.IsOpen:
+                // The update tip takes the first Esc, as a viewer does: "Later", like its X; the search and the panel stay
+                // (ClipboardFlyout.UpdateReminder.cs).
+                LaterUpdateTip("Esc");
                 break;
             case VirtualKey.Escape when KeepOpenTip.IsOpen:
                 // The pin's tip takes the first Esc, as a viewer does: closed for good, like with its X; the search and the

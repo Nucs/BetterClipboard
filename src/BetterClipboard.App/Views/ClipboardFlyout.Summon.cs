@@ -177,9 +177,10 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
-        // The weekly update reminder is a tooltip, a window of its own: it must not stay on screen without its panel
-        // (ClipboardFlyout.UpdateReminder.cs). Every way the panel goes away passes here, so this is the one place.
-        CancelUpdateReminder();
+        // The update tip is a window of its own: it must not stay on screen without its panel. Its day counts only once it
+        // was seen long enough, so a panel that goes at once leaves it for the next summon (ClipboardFlyout.UpdateReminder.cs).
+        // Every way the panel goes away passes here, so this is the one place.
+        EndUpdateTip();
 
         // Nor the pin's tip, for the same reason; taken off the screen without spending it, so a pinned panel shows it
         // again at its next summon until the user closes it (ClipboardFlyout.KeepOpenTip.cs).

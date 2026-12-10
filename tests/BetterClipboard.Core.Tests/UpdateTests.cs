@@ -1138,19 +1138,42 @@ public sealed class UpdateDialogLayoutTests
 }
 
 /// <summary>
-/// Tests for <see cref="UpdateReminder"/> and its setting: when the update button's tooltip opens by itself, how often,
-/// and where.
+/// Tests for <see cref="UpdateReminder"/>, <see cref="UpdateReminderRecord"/> and their settings: on which Win+V the panel's
+/// update tip opens by itself for an offered version (days 1, 3, 7, then every seven days, CLAUDE.md §2.30).
 /// </summary>
 public sealed class UpdateReminderTests
 {
-    /// <summary>A fixed "now".</summary>
-    private static readonly DateTimeOffset Now = new(2026, 10, 12, 9, 30, 0, TimeSpan.Zero);
+    /// <summary>A fixed "now": the first day of every walk below.</summary>
+    private static readonly DateTimeOffset Now = new(2026, 12, 10, 9, 30, 0, TimeSpan.Zero);
 
-    /// <summary>A copy running 0.2.6 that checks by itself and is offered 0.2.7: the state that calls for reminders.</summary>
+    /// <summary>A zone two hours ahead of UTC with no daylight saving time: local midnight is 22:00 UTC.</summary>
+    private static readonly TimeZoneInfo Plus2 = TimeZoneInfo.CreateCustomTimeZone("BC-TEST +2", TimeSpan.FromHours(2), "BC-TEST +2", "BC-TEST +2");
+
+    /// <summary>
+    /// A zone one hour ahead of UTC that moves its clocks forward an hour at 02:00 on March 29 and back at 03:00 on
+    /// October 25, so that a calendar day lasts 23 or 25 hours around those dates.
+    /// </summary>
+    private static readonly TimeZoneInfo SummerTime = TimeZoneInfo.CreateCustomTimeZone(
+        "BC-TEST summer time",
+        TimeSpan.FromHours(1),
+        "BC-TEST summer time",
+        "BC-TEST standard",
+        "BC-TEST summer",
+        [
+            TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(
+                new DateTime(2000, 1, 1),
+                new DateTime(2099, 12, 31),
+                TimeSpan.FromHours(1),
+                TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 2, 0, 0), 3, 29),
+                TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 3, 0, 0), 10, 25)),
+        ]);
+
+    /// <summary>A copy running 0.2.6 that checks by itself and is offered a release: the state that calls for the tip.</summary>
+    /// <param name="version">The offered version.</param>
     /// <returns>The snapshot.</returns>
-    private static UpdateSnapshot Offered()
+    private static UpdateSnapshot Offered(string version = "0.2.7")
     {
-        var release = UpdateTestData.Release("0.2.7");
+        var release = UpdateTestData.Release(version);
         return new UpdateSnapshot
         {
             CurrentVersion = UpdateTestData.Version("0.2.6"),
@@ -1158,70 +1181,249 @@ public sealed class UpdateReminderTests
             AutomaticChecks = true,
             LastChecked = Now.AddHours(-1),
             Latest = release,
-            Offer = new UpdateOffer(release, release.FindAsset("BetterClipboard-0.2.7-win-x64.zip")!, release.FindAsset(UpdateCatalog.ChecksumsFileName)!),
+            Offer = new UpdateOffer(release, release.FindAsset($"BetterClipboard-{version}-win-x64.zip")!, release.FindAsset(UpdateCatalog.ChecksumsFileName)!),
         };
     }
 
-    /// <summary>An offered update that was never reminded of is due at once.</summary>
+    /// <summary>
+    /// Plays the panel's part for a series of Win+V presses: at each one, the tip opens when it is due, and the showing is
+    /// noted as the panel notes it.
+    /// </summary>
+    /// <param name="summons">The moments Win+V is pressed, in order.</param>
+    /// <param name="zone">The user's time zone.</param>
+    /// <param name="snapshot">The update state at every press; the default offer when <see langword="null"/>.</param>
+    /// <param name="record">The record to start from; none when <see langword="null"/>.</param>
+    /// <returns>The indexes of the presses that showed the tip, and the record after the last one.</returns>
+    private static (List<int> Shown, UpdateReminderRecord Record) Walk(IReadOnlyList<DateTimeOffset> summons, TimeZoneInfo zone, UpdateSnapshot? snapshot = null, UpdateReminderRecord? record = null)
+    {
+        var state = snapshot ?? Offered();
+        var current = record ?? default;
+        var shown = new List<int>();
+        for (int i = 0; i < summons.Count; i++)
+        {
+            if (UpdateReminder.IsDue(state, current, summons[i], zone))
+            {
+                current = UpdateReminder.Note(current, state, summons[i]);
+                shown.Add(i);
+            }
+        }
+
+        return (shown, current);
+    }
+
+    /// <summary>The moments of one Win+V on each of the given days of the series, at the time of day of <see cref="Now"/>.</summary>
+    /// <param name="days">The days, 1 being the day of <see cref="Now"/>.</param>
+    /// <returns>The moments.</returns>
+    private static DateTimeOffset[] OnDays(params int[] days) => days.Select(day => Now.AddDays(day - 1)).ToArray();
+
+    /// <summary>An offered version that was never shown is due at once, and its first showing starts its series there.</summary>
     [Fact]
-    public void FirstReminder_IsDueAtOnce()
+    public void FirstTip_IsDueAtOnce_AndStartsTheSeries()
     {
         Assert.True(UpdateReminder.IsWanted(Offered()));
-        Assert.True(UpdateReminder.IsDue(Offered(), lastShown: null, Now));
+        Assert.True(UpdateReminder.IsDue(Offered(), default, Now, TimeZoneInfo.Utc));
+
+        var record = UpdateReminder.Note(default, Offered(), Now.ToOffset(TimeSpan.FromHours(3)));
+        Assert.Equal("0.2.7", record.Version);
+        Assert.Equal(Now, record.FirstShownUtc);
+        Assert.Equal(Now, record.LastShownUtc);
+        Assert.Equal(TimeSpan.Zero, record.FirstShownUtc!.Value.Offset);
+        Assert.Equal(TimeSpan.Zero, record.LastShownUtc!.Value.Offset);
+        Assert.False(UpdateReminder.IsDue(Offered(), record, Now.AddMinutes(1), TimeZoneInfo.Utc));
     }
 
-    /// <summary>The next reminder comes a week after the last one, to the second, and stays due after that.</summary>
-    /// <param name="hoursAgo">How long ago the last reminder was.</param>
-    /// <param name="due">Whether a reminder is due.</param>
-    [Theory]
-    [InlineData(0, false)]
-    [InlineData(1, false)]
-    [InlineData(24 * 6, false)]
-    [InlineData((24 * 7) - 1, false)]
-    [InlineData(24 * 7, true)]
-    [InlineData(24 * 8, true)]
-    [InlineData(24 * 400, true)]
-    public void OnceAWeek(int hoursAgo, bool due)
-    {
-        Assert.Equal(due, UpdateReminder.IsDue(Offered(), Now.AddHours(-hoursAgo), Now));
-    }
-
-    /// <summary>The boundary itself: one second short of a week is not due, a week is.</summary>
+    /// <summary>
+    /// The owner's schedule: with Win+V pressed every day, the tip opens on day 1, day 3, day 7, and then every seven days
+    /// on and on.
+    /// </summary>
     [Fact]
-    public void TheWeekIsExact()
+    public void EveryDay_ShowsOnDays1_3_7_AndEverySevenDays()
     {
-        Assert.Equal(TimeSpan.FromDays(7), UpdateReminder.Interval);
-        Assert.False(UpdateReminder.IsDue(Offered(), Now - UpdateReminder.Interval + TimeSpan.FromSeconds(1), Now));
-        Assert.True(UpdateReminder.IsDue(Offered(), Now - UpdateReminder.Interval, Now));
+        var summons = OnDays(Enumerable.Range(1, 64).ToArray());
+        var (shown, _) = Walk(summons, TimeZoneInfo.Utc);
+        Assert.Equal([1, 3, 7, 14, 21, 28, 35, 42, 49, 56, 63], shown.Select(i => i + 1));
+    }
+
+    /// <summary>Only the first Win+V of a reminder day opens the tip; the later ones that day do not.</summary>
+    [Fact]
+    public void SeveralTimesADay_OnlyTheFirstWinV()
+    {
+        DateTimeOffset[] summons =
+        [
+            Now, Now.AddHours(2), Now.AddHours(12),
+            Now.AddDays(1), Now.AddDays(1).AddHours(5),
+            Now.AddDays(2).AddHours(-9), Now.AddDays(2), Now.AddDays(2).AddHours(10),
+        ];
+        var (shown, _) = Walk(summons, TimeZoneInfo.Utc);
+        Assert.Equal([0, 5], shown);
+    }
+
+    /// <summary>
+    /// A missed reminder day waits for the next Win+V, and comes once: missed days never pile up, and the series' own
+    /// days keep their place.
+    /// </summary>
+    [Fact]
+    public void MissedDays_ComeOnce_AtTheNextWinV()
+    {
+        int[] days = [1, 5, 6, 9, 10, 13, 14, 30, 31, 34, 35];
+        var (shown, _) = Walk(OnDays(days), TimeZoneInfo.Utc);
+        Assert.Equal([1, 5, 9, 14, 30, 35], shown.Select(i => days[i]));
+    }
+
+    /// <summary>
+    /// Days are the user's calendar days, not periods of 24 hours: a series begun just before midnight reaches day 3
+    /// two days and minutes later, and day 2 starts at the next midnight.
+    /// </summary>
+    [Fact]
+    public void DaysAreCalendarDays_InTheUsersZone()
+    {
+        var first = new DateTimeOffset(2026, 12, 10, 23, 50, 0, TimeSpan.FromHours(2));
+        DateTimeOffset[] summons =
+        [
+            first,
+            first.AddMinutes(20),            // 00:10 on the 11th: day 2
+            first.AddDays(1).AddMinutes(14), // 00:04 on the 12th: day 3, two days and 14 minutes later
+            first.AddDays(1).AddMinutes(16), // the same day again
+        ];
+        var (shown, _) = Walk(summons, Plus2);
+        Assert.Equal([0, 2], shown);
+
+        Assert.Equal(1, UpdateReminder.DayOf(first, first.AddMinutes(9), Plus2));
+        Assert.Equal(2, UpdateReminder.DayOf(first, first.AddMinutes(10), Plus2));
+        Assert.Equal(1, UpdateReminder.DayOf(first, first.AddMinutes(10), TimeZoneInfo.Utc));
+    }
+
+    /// <summary>
+    /// Around a change of the clocks a calendar day lasts 23 or 25 hours, and the days still follow the calendar: day 3
+    /// comes less than 24 hours after a series begun late on the evening before the spring change, and 48 hours are
+    /// still day 2 across the autumn change.
+    /// </summary>
+    [Fact]
+    public void ClockChanges_KeepCalendarDays()
+    {
+        // 23:30 on March 28 (UTC+1); the clocks go forward at 02:00 on the 29th.
+        var spring = new DateTimeOffset(2026, 3, 28, 22, 30, 0, TimeSpan.Zero);
+        var thirtiethJustAfterMidnight = new DateTimeOffset(2026, 3, 29, 22, 10, 0, TimeSpan.Zero); // 00:10 on the 30th (UTC+2)
+        Assert.Equal(3, UpdateReminder.DayOf(spring, thirtiethJustAfterMidnight, SummerTime));
+        Assert.Equal(2, UpdateReminder.DayOf(spring, thirtiethJustAfterMidnight.AddMinutes(-20), SummerTime));
+        var (springShown, _) = Walk([spring, thirtiethJustAfterMidnight], SummerTime);
+        Assert.Equal([0, 1], springShown);
+
+        // 00:30 on October 24 (UTC+2); the clocks go back at 03:00 on the 25th, which lasts 25 hours. 48 hours later it is
+        // 23:30 on the 25th (UTC+1), still day 2; an hour after that, 00:30 on the 26th, day 3.
+        var autumn = new DateTimeOffset(2026, 10, 23, 22, 30, 0, TimeSpan.Zero);
+        Assert.Equal(2, UpdateReminder.DayOf(autumn, autumn.AddHours(48), SummerTime));
+        Assert.Equal(3, UpdateReminder.DayOf(autumn, autumn.AddHours(49), SummerTime));
+        var (autumnShown, _) = Walk([autumn, autumn.AddHours(48), autumn.AddHours(49)], SummerTime);
+        Assert.Equal([0, 2], autumnShown);
+    }
+
+    /// <summary>
+    /// Later, or the update dialog opened by hand, counts as a showing: the next tip waits for the next day in the list
+    /// after that day.
+    /// </summary>
+    [Fact]
+    public void LaterOrTheDialog_WaitForTheNextDayInTheList()
+    {
+        var started = UpdateReminder.Note(default, Offered(), Now);
+
+        var dialogOnDay2 = UpdateReminder.Note(started, Offered(), Now.AddDays(1));
+        Assert.True(UpdateReminder.IsDue(Offered(), dialogOnDay2, Now.AddDays(2), TimeZoneInfo.Utc));
+
+        var dialogOnDay4 = UpdateReminder.Note(started, Offered(), Now.AddDays(3));
+        Assert.False(UpdateReminder.IsDue(Offered(), dialogOnDay4, Now.AddDays(4), TimeZoneInfo.Utc));
+        Assert.False(UpdateReminder.IsDue(Offered(), dialogOnDay4, Now.AddDays(5), TimeZoneInfo.Utc));
+        Assert.True(UpdateReminder.IsDue(Offered(), dialogOnDay4, Now.AddDays(6), TimeZoneInfo.Utc));
+
+        var dialogOnDay9 = UpdateReminder.Note(started, Offered(), Now.AddDays(8));
+        Assert.False(UpdateReminder.IsDue(Offered(), dialogOnDay9, Now.AddDays(12), TimeZoneInfo.Utc));
+        Assert.True(UpdateReminder.IsDue(Offered(), dialogOnDay9, Now.AddDays(13), TimeZoneInfo.Utc));
+    }
+
+    /// <summary>The update dialog opened before any tip starts the series too: the tip then waits for day 3.</summary>
+    [Fact]
+    public void TheDialogFirst_StartsTheSeries()
+    {
+        var record = UpdateReminder.Note(default, Offered(), Now);
+        var (shown, _) = Walk(OnDays(1, 2, 3, 4), TimeZoneInfo.Utc, record: record);
+        Assert.Equal([2], shown);
+    }
+
+    /// <summary>A newer version starts over at day 1, whatever day the series of the older one had reached.</summary>
+    [Fact]
+    public void ANewerVersion_StartsOver()
+    {
+        var (_, record) = Walk(OnDays(1, 2, 3, 4), TimeZoneInfo.Utc);
+        Assert.False(UpdateReminder.IsDue(Offered(), record, Now.AddDays(4), TimeZoneInfo.Utc));
+
+        var newer = Offered("0.2.8");
+        Assert.True(UpdateReminder.StartsNewSeries(record, newer, Now.AddDays(4)));
+        Assert.True(UpdateReminder.IsDue(newer, record, Now.AddDays(4), TimeZoneInfo.Utc));
+
+        var restarted = UpdateReminder.Note(record, newer, Now.AddDays(4));
+        Assert.Equal(new UpdateReminderRecord("0.2.8", Now.AddDays(4), Now.AddDays(4)), restarted);
+        var (shown, _) = Walk(OnDays(6, 7, 8), TimeZoneInfo.Utc, newer, restarted);
+        Assert.Equal([1], shown); // day 7 of the old series is day 3 of the new one
+    }
+
+    /// <summary>The version is compared without regard to case: a pre-release tag edited by hand is the same version.</summary>
+    [Fact]
+    public void TheVersion_IgnoresCase()
+    {
+        var local = Offered("0.2.10-dev.15.g77faa1f");
+        var record = new UpdateReminderRecord("0.2.10-DEV.15.G77FAA1F", Now, Now);
+        Assert.False(UpdateReminder.StartsNewSeries(record, local, Now.AddHours(1)));
+        Assert.True(UpdateReminder.StartsNewSeries(record with { Version = "0.2.10-dev.16.g77faa1f" }, local, Now.AddHours(1)));
     }
 
     /// <summary>
     /// A remembered time a little ahead of the clock (a clock set back by minutes) is believed, so a correction does not
-    /// show the reminder twice; one far ahead cannot be right and counts as never, or it would silence reminders for good.
+    /// open the tip twice; one more than a day ahead cannot be right and starts a new series, or it would keep the tip
+    /// away for good.
     /// </summary>
     [Fact]
-    public void ATimeInTheFuture_IsBelievedOnlyWithinADay()
+    public void ATimeAhead_IsBelievedOnlyWithinADay()
     {
-        Assert.False(UpdateReminder.IsDue(Offered(), Now.AddMinutes(5), Now));
-        Assert.False(UpdateReminder.IsDue(Offered(), Now + UpdateReminder.ClockSlack, Now));
-        Assert.True(UpdateReminder.IsDue(Offered(), Now + UpdateReminder.ClockSlack + TimeSpan.FromSeconds(1), Now));
-        Assert.True(UpdateReminder.IsDue(Offered(), Now.AddYears(3), Now));
-        Assert.True(UpdateReminder.ClockSlack < UpdateReminder.Interval);
+        var ahead = new UpdateReminderRecord("0.2.7", Now.AddMinutes(5), Now.AddMinutes(5));
+        Assert.False(UpdateReminder.StartsNewSeries(ahead, Offered(), Now));
+        Assert.False(UpdateReminder.IsDue(Offered(), ahead, Now, TimeZoneInfo.Utc));
+
+        var atTheSlack = new UpdateReminderRecord("0.2.7", Now + UpdateReminder.ClockSlack, Now + UpdateReminder.ClockSlack);
+        Assert.False(UpdateReminder.StartsNewSeries(atTheSlack, Offered(), Now));
+
+        var pastTheSlack = new UpdateReminderRecord("0.2.7", Now + UpdateReminder.ClockSlack + TimeSpan.FromSeconds(1), Now + UpdateReminder.ClockSlack + TimeSpan.FromSeconds(1));
+        Assert.True(UpdateReminder.StartsNewSeries(pastTheSlack, Offered(), Now));
+        Assert.True(UpdateReminder.IsDue(Offered(), pastTheSlack, Now, TimeZoneInfo.Utc));
+
+        var lastFarAhead = new UpdateReminderRecord("0.2.7", Now.AddDays(-2), Now.AddYears(3));
+        Assert.True(UpdateReminder.StartsNewSeries(lastFarAhead, Offered(), Now));
     }
 
-    /// <summary>The time may be written with any offset: the instant counts, not its spelling.</summary>
+    /// <summary>A showing noted at a moment before the last one (a clock set back) keeps the later time.</summary>
     [Fact]
-    public void TheOffsetOfTheRememberedTime_DoesNotMatter()
+    public void Note_KeepsTheLatestShowing()
     {
-        var sixDaysAgo = Now.AddDays(-6).ToOffset(TimeSpan.FromHours(11));
-        var eightDaysAgo = Now.AddDays(-8).ToOffset(TimeSpan.FromHours(-9));
-        Assert.False(UpdateReminder.IsDue(Offered(), sixDaysAgo, Now));
-        Assert.True(UpdateReminder.IsDue(Offered(), eightDaysAgo, Now.ToOffset(TimeSpan.FromHours(3))));
+        var record = new UpdateReminderRecord("0.2.7", Now, Now.AddHours(5));
+        Assert.Equal(record, UpdateReminder.Note(record, Offered(), Now.AddHours(2)));
+        Assert.Equal(record with { LastShownUtc = Now.AddHours(6) }, UpdateReminder.Note(record, Offered(), Now.AddHours(6)));
+    }
+
+    /// <summary>A showing needs an offer to name; the arguments that must be given are checked.</summary>
+    [Fact]
+    public void Arguments_AreChecked()
+    {
+        Assert.Throws<ArgumentException>(() => UpdateReminder.Note(default, Offered() with { Offer = null }, Now));
+        Assert.Throws<ArgumentNullException>(() => UpdateReminder.Note(default, null!, Now));
+        Assert.Throws<ArgumentNullException>(() => UpdateReminder.IsDue(Offered(), default, Now, null!));
+        Assert.Throws<ArgumentNullException>(() => UpdateReminder.DayOf(Now, Now, null!));
+        Assert.Throws<ArgumentNullException>(() => UpdateReminder.StartsNewSeries(default, null!, Now));
+        Assert.Throws<ArgumentNullException>(() => UpdateReminderRecord.From(null!));
+        Assert.Throws<ArgumentNullException>(() => default(UpdateReminderRecord).ApplyTo(null!));
     }
 
     /// <summary>
-    /// No reminder, however old the last one, when there is nothing to remind of or the user decided against it: no
-    /// update system, no offer, a skipped version, a copy that does not check by itself, an update on its way.
+    /// No tip, whatever the record, when there is nothing to remind of or the user decided against it: no update system,
+    /// no offer, a skipped version, a copy that does not check by itself, an update on its way, a development build.
     /// </summary>
     [Fact]
     public void NotWanted_IsNeverDue()
@@ -1234,32 +1436,35 @@ public sealed class UpdateReminderTests
             offered with { IsSkipped = true },
             offered with { AutomaticChecks = false },
             offered with { AutomaticChecks = false, InstallKind = UpdateInstallKind.Chocolatey },
+            offered with { AutomaticChecks = false, InstallKind = UpdateInstallKind.AllUsers },
             offered with { Phase = UpdatePhase.Downloading },
             offered with { Phase = UpdatePhase.Verifying },
             offered with { Phase = UpdatePhase.Installing },
+            offered with { CurrentVersion = UpdateTestData.Version("0.2.7-dev.3.gabcdef0") },
         ];
 
+        var old = new UpdateReminderRecord("0.2.7", Now.AddDays(-30), Now.AddDays(-30));
         foreach (var snapshot in silent)
         {
             Assert.False(UpdateReminder.IsWanted(snapshot));
-            Assert.False(UpdateReminder.IsDue(snapshot, lastShown: null, Now));
-            Assert.False(UpdateReminder.IsDue(snapshot, Now.AddDays(-30), Now));
+            Assert.False(UpdateReminder.IsDue(snapshot, default, Now, TimeZoneInfo.Utc));
+            Assert.False(UpdateReminder.IsDue(snapshot, old, Now, TimeZoneInfo.Utc));
         }
     }
 
     /// <summary>
     /// A check that runs while the update is offered changes nothing (the offer is still there), and a copy that is sent
-    /// to the download page is reminded like one that updates itself.
+    /// to the download page gets the tip like one that updates itself.
     /// </summary>
     [Fact]
     public void StillWanted_WhileCheckingAndForAPortableCopy()
     {
-        Assert.True(UpdateReminder.IsDue(Offered() with { Phase = UpdatePhase.Checking }, lastShown: null, Now));
-        Assert.True(UpdateReminder.IsDue(Offered() with { InstallKind = UpdateInstallKind.Portable }, Now.AddDays(-7), Now));
-        Assert.True(UpdateReminder.IsDue(Offered() with { CheckProblem = new UpdateProblem(UpdateFailure.Network, "The server could not be reached.") }, lastShown: null, Now));
+        Assert.True(UpdateReminder.IsDue(Offered() with { Phase = UpdatePhase.Checking }, default, Now, TimeZoneInfo.Utc));
+        Assert.True(UpdateReminder.IsDue(Offered() with { InstallKind = UpdateInstallKind.Portable }, default, Now, TimeZoneInfo.Utc));
+        Assert.True(UpdateReminder.IsDue(Offered() with { CheckProblem = new UpdateProblem(UpdateFailure.Network, "The server could not be reached.") }, default, Now, TimeZoneInfo.Utc));
     }
 
-    /// <summary>The reminder is exactly as wanted as the button is highlighted, except for copies that do not check by themselves.</summary>
+    /// <summary>The tip is exactly as wanted as the button is highlighted, except for copies that do not check by themselves.</summary>
     [Fact]
     public void FollowsTheHighlight_ExceptWithoutAutomaticChecks()
     {
@@ -1276,63 +1481,149 @@ public sealed class UpdateReminderTests
         Assert.False(UpdateReminder.IsWanted(skipped));
     }
 
-    /// <summary>Over the window when there is room for a tooltip there; beside the button otherwise, also for a measure that is not a number.</summary>
-    /// <param name="roomAbove">The free height over the window in DIPs.</param>
-    /// <param name="above">Whether the reminder opens over the window.</param>
+    /// <summary>The reminder day a day reaches: day 1 until day 3, day 3 until day 7, then the last multiple of seven.</summary>
+    /// <param name="day">The day of the series.</param>
+    /// <param name="reminderDay">The latest reminder day on or before it.</param>
     [Theory]
-    [InlineData(300, true)]
-    [InlineData(56, true)]
-    [InlineData(55.9, false)]
-    [InlineData(0, false)]
-    [InlineData(-200, false)]
-    [InlineData(double.NaN, false)]
-    [InlineData(double.PositiveInfinity, true)]
-    [InlineData(double.NegativeInfinity, false)]
-    public void FitsAbove_NeedsRoomForATooltip(double roomAbove, bool above)
+    [InlineData(int.MinValue, 0)]
+    [InlineData(-5, 0)]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    [InlineData(3, 3)]
+    [InlineData(6, 3)]
+    [InlineData(7, 7)]
+    [InlineData(13, 7)]
+    [InlineData(14, 14)]
+    [InlineData(20, 14)]
+    [InlineData(21, 21)]
+    [InlineData(int.MaxValue, 2147483646)]
+    public void ReminderDayAtOrBefore_FollowsTheSchedule(int day, int reminderDay)
     {
-        Assert.Equal(above, UpdateReminder.FitsAbove(roomAbove));
-        Assert.Equal(56, UpdateReminder.RoomAboveDip);
+        Assert.Equal(reminderDay, UpdateReminder.ReminderDayAtOrBefore(day));
     }
 
-    /// <summary>The time of the last reminder is unset by default, survives a save and a load, and is kept as UTC.</summary>
-    [Fact]
-    public void Setting_DefaultsToNever_AndRoundTripsAsUtc()
+    /// <summary>The next reminder day after a day, also at the end of the integers, where it stops instead of overflowing.</summary>
+    /// <param name="day">The day of the series.</param>
+    /// <param name="next">The next reminder day after it.</param>
+    [Theory]
+    [InlineData(-3, 1)]
+    [InlineData(0, 1)]
+    [InlineData(1, 3)]
+    [InlineData(2, 3)]
+    [InlineData(3, 7)]
+    [InlineData(6, 7)]
+    [InlineData(7, 14)]
+    [InlineData(13, 14)]
+    [InlineData(14, 21)]
+    [InlineData(2147483641, 2147483646)]
+    [InlineData(int.MaxValue, int.MaxValue)]
+    public void NextReminderDay_FollowsTheSchedule(int day, int next)
     {
-        Assert.Null(new AppSettings().Normalize().UpdateReminderShownUtc);
+        Assert.Equal(next, UpdateReminder.NextReminderDay(day));
+    }
+
+    /// <summary>The two agree for every day of a long series: the next reminder day is a reminder day, after the day, and none lies between.</summary>
+    [Fact]
+    public void TheScheduleFunctions_Agree()
+    {
+        for (int day = 1; day <= 400; day++)
+        {
+            int next = UpdateReminder.NextReminderDay(day);
+            Assert.True(next > day);
+            Assert.Equal(next, UpdateReminder.ReminderDayAtOrBefore(next));
+            Assert.Equal(UpdateReminder.ReminderDayAtOrBefore(day), UpdateReminder.ReminderDayAtOrBefore(next - 1));
+            Assert.True(UpdateReminder.ReminderDayAtOrBefore(day) <= day);
+        }
+    }
+
+    /// <summary>The day a record reached: none before a first showing, day 1 without a later one, never before day 1.</summary>
+    [Fact]
+    public void ShownDay_ReadsTheRecord()
+    {
+        Assert.Equal(0, UpdateReminder.ShownDay(default, TimeZoneInfo.Utc));
+        Assert.Equal(1, UpdateReminder.ShownDay(new UpdateReminderRecord("0.2.7", Now, null), TimeZoneInfo.Utc));
+        Assert.Equal(5, UpdateReminder.ShownDay(new UpdateReminderRecord("0.2.7", Now, Now.AddDays(4)), TimeZoneInfo.Utc));
+        Assert.Equal(1, UpdateReminder.ShownDay(new UpdateReminderRecord("0.2.7", Now, Now.AddDays(-3)), TimeZoneInfo.Utc));
+    }
+
+    /// <summary>Dates at the ends of the calendar count days without throwing (a settings file edited by hand).</summary>
+    [Fact]
+    public void DayOf_SurvivesTheEndsOfTheCalendar()
+    {
+        Assert.Equal(1, UpdateReminder.DayOf(DateTimeOffset.MinValue, DateTimeOffset.MinValue, Plus2));
+        Assert.True(UpdateReminder.DayOf(DateTimeOffset.MinValue, DateTimeOffset.MaxValue, Plus2) > 3_000_000);
+        Assert.True(UpdateReminder.DayOf(DateTimeOffset.MaxValue, DateTimeOffset.MinValue, SummerTime) < -3_000_000);
+        Assert.True(UpdateReminder.IsDue(Offered(), new UpdateReminderRecord("0.2.7", DateTimeOffset.MinValue, DateTimeOffset.MinValue), Now, Plus2));
+    }
+
+    /// <summary>The three settings are unset by default, survive a save and a load, and are kept as UTC; the record carries them both ways.</summary>
+    [Fact]
+    public void Settings_DefaultToNever_AndRoundTripAsUtc()
+    {
+        var defaults = new AppSettings().Normalize();
+        Assert.Null(defaults.UpdateReminderShownUtc);
+        Assert.Null(defaults.UpdateReminderFirstShownUtc);
+        Assert.Null(defaults.UpdateReminderVersion);
+        Assert.Equal(default, UpdateReminderRecord.From(defaults));
 
         using var temp = TestData.NewTempDirectory();
         var path = Path.Combine(temp.Path, "settings.json");
         var store = new SettingsStore(path);
         store.Load();
-        var shown = new DateTimeOffset(2026, 10, 12, 14, 5, 6, 789, TimeSpan.FromHours(3));
-        store.Update(s => s with { UpdateReminderShownUtc = shown });
+        var first = new DateTimeOffset(2026, 12, 10, 14, 5, 6, 789, TimeSpan.FromHours(3));
+        var last = first.AddDays(6);
+        var record = new UpdateReminderRecord("0.2.15", first, last);
+        store.Update(s => record.ApplyTo(s));
 
         var reloaded = new SettingsStore(path).Load();
-        Assert.Equal(shown, reloaded.UpdateReminderShownUtc);
+        Assert.Equal(record, UpdateReminderRecord.From(reloaded));
+        Assert.Equal(TimeSpan.Zero, reloaded.UpdateReminderFirstShownUtc!.Value.Offset);
         Assert.Equal(TimeSpan.Zero, reloaded.UpdateReminderShownUtc!.Value.Offset);
-        Assert.Contains("\"UpdateReminderShownUtc\": \"2026-10-12T11:05:06.789+00:00\"", File.ReadAllText(path), StringComparison.Ordinal);
+        var json = File.ReadAllText(path);
+        Assert.Contains("\"UpdateReminderVersion\": \"0.2.15\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"UpdateReminderFirstShownUtc\": \"2026-12-10T11:05:06.789+00:00\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"UpdateReminderShownUtc\": \"2026-12-16T11:05:06.789+00:00\"", json, StringComparison.Ordinal);
 
-        store.Update(s => s with { UpdateReminderShownUtc = null });
-        Assert.Null(new SettingsStore(path).Load().UpdateReminderShownUtc);
+        store.Update(s => default(UpdateReminderRecord).ApplyTo(s));
+        Assert.Equal(default, UpdateReminderRecord.From(new SettingsStore(path).Load()));
+    }
+
+    /// <summary>A version edited by hand is trimmed; a blank one, or one longer than a version can be, reads as none.</summary>
+    /// <param name="written">The value in the file.</param>
+    /// <param name="read">The value the settings hold after normalizing.</param>
+    [Theory]
+    [InlineData(" 0.2.15 ", "0.2.15")]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData(null, null)]
+    [InlineData("0123456789012345678901234567890123456789012345678901234567890123", "0123456789012345678901234567890123456789012345678901234567890123")]
+    [InlineData("01234567890123456789012345678901234567890123456789012345678901234", null)]
+    public void Setting_Version_IsCleaned(string? written, string? read)
+    {
+        Assert.Equal(read, (new AppSettings { UpdateReminderVersion = written }).Normalize().UpdateReminderVersion);
     }
 
     /// <summary>
-    /// A settings file from before the reminder, and one that says "never" in so many words, load as never; the other
+    /// A settings file from before the series (the weekly reminder kept only the time of its last showing), and one that
+    /// says "never" in so many words, load without a series: the next offer starts one at its first Win+V. The other
     /// settings in the file are kept.
     /// </summary>
     /// <param name="content">The settings file.</param>
     [Theory]
     [InlineData("{ \"OpenHotkey\": \"Win+V\", \"MaxItems\": 500 }")]
     [InlineData("{ \"MaxItems\": 500, \"UpdateReminderShownUtc\": null }")]
-    public void Setting_FromBeforeTheReminder_IsNever(string content)
+    [InlineData("{ \"MaxItems\": 500, \"UpdateReminderShownUtc\": \"2026-12-09T12:30:00+03:00\" }")]
+    public void Setting_FromBeforeTheSeries_StartsOne(string content)
     {
         using var temp = TestData.NewTempDirectory();
         var path = Path.Combine(temp.Path, "settings.json");
         File.WriteAllText(path, content);
         var loaded = new SettingsStore(path).Load();
-        Assert.Null(loaded.UpdateReminderShownUtc);
+        Assert.Null(loaded.UpdateReminderVersion);
+        Assert.Null(loaded.UpdateReminderFirstShownUtc);
         Assert.Equal(500, loaded.MaxItems);
-        Assert.True(UpdateReminder.IsDue(Offered(), loaded.UpdateReminderShownUtc, Now));
+        Assert.True(UpdateReminder.IsDue(Offered(), UpdateReminderRecord.From(loaded), Now, TimeZoneInfo.Utc));
     }
 
     /// <summary>A time written by hand with another offset is read as the same instant.</summary>
@@ -1341,11 +1632,11 @@ public sealed class UpdateReminderTests
     {
         using var temp = TestData.NewTempDirectory();
         var path = Path.Combine(temp.Path, "settings.json");
-        File.WriteAllText(path, "{ \"UpdateReminderShownUtc\": \"2026-10-04T12:30:00+03:00\" }");
-        var loaded = new SettingsStore(path).Load();
-        Assert.Equal(new DateTimeOffset(2026, 10, 4, 9, 30, 0, TimeSpan.Zero), loaded.UpdateReminderShownUtc);
-        Assert.True(UpdateReminder.IsDue(Offered(), loaded.UpdateReminderShownUtc, Now));
-        Assert.False(UpdateReminder.IsDue(Offered(), loaded.UpdateReminderShownUtc, Now.AddDays(-2)));
+        File.WriteAllText(path, "{ \"UpdateReminderVersion\": \"0.2.7\", \"UpdateReminderFirstShownUtc\": \"2026-12-10T12:30:00+03:00\", \"UpdateReminderShownUtc\": \"2026-12-10T12:30:00+03:00\" }");
+        var record = UpdateReminderRecord.From(new SettingsStore(path).Load());
+        Assert.Equal(new DateTimeOffset(2026, 12, 10, 9, 30, 0, TimeSpan.Zero), record.FirstShownUtc);
+        Assert.False(UpdateReminder.IsDue(Offered(), record, Now.AddDays(1), TimeZoneInfo.Utc));
+        Assert.True(UpdateReminder.IsDue(Offered(), record, Now.AddDays(2), TimeZoneInfo.Utc));
     }
 }
 

@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.15) / **简体中文**
 
-<!-- source sha256:d7f31cf8b419be9cf49df8c14a21b810a5f681017ed41a0fdf9a2d29f2e9b05c -->
+<!-- source sha256:6be071e0a5ebc84bc965107d6ee9eec1948f2e4c0c74b1e3b2a1007972181a2c -->
 
 BetterClipboard 0.2.15
 
@@ -13,6 +13,8 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 **错误会指明行号。** 当 BetterClipboard 出现问题时，它的日志现在会写明问题出在其代码的哪个文件、哪一行，因此你报告的问题能更快地查明和修复。
 
 **崩溃后自动恢复。** 如果 BetterClipboard 崩溃，或者一分钟没有响应，现在会有一个小助手在通知区域中重新启动它。如果当时面板是打开的，面板也会重新打开（仅限十分钟内第一次崩溃或无响应时）。在十分钟内第五次出现这种情况时，它会停止尝试，用一条通知说明这一点，并留下一个可以启动它的图标。*设置 › 应用 › 崩溃后重新启动* 可以关闭此功能；退出它、更新它，或在任务管理器中 *结束任务*，都不会让它重新启动。
+
+**及时提醒更新。** 除 Microsoft Store 版外，BetterClipboard 现在会在更新按钮旁用一个提示建议你更新到新版本：新版本发布后你第一次打开面板时提醒一次，两天后再提醒一次，第七天再提醒一次，之后每周一次。提示中有 *更新并重启*、*新增内容*（直接在提示中展开发行说明）和 *跳过此版本*；点它的 X 后，它会在下一个提醒日再次出现。关闭 *自动检查更新* 后，它永远不会出现。
 
 **修复**
 - BetterClipboard 在更新其面板或窗口时，如果出现意外错误，可能会不声不响地关闭，Microsoft Store 将这些情况计为崩溃。现在，这类错误会连同发生的位置一起写入它的日志，BetterClipboard 则会继续运行。

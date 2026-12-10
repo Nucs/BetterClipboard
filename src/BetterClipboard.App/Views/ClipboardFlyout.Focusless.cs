@@ -499,6 +499,9 @@ public sealed partial class ClipboardFlyout
                 AppWindow.Move(new global::Windows.Graphics.PointInt32(moving.WindowStart.X, moving.WindowStart.Y));
                 EndDrag();
                 break;
+            case VirtualKey.Escape when UpdateTip.IsOpen:
+                LaterUpdateTip("Esc");
+                break;
             case VirtualKey.Escape when KeepOpenTip.IsOpen:
                 DismissKeepOpenTip("Esc");
                 break;

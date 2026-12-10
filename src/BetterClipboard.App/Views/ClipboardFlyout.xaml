@@ -390,6 +390,39 @@
             Subtitle="{loc:Tr Text='The panel now stays open after pasting: click item after item, and each goes into the app you were last in. Click the pin again to unpin.'}" />
 
         <!--
+            The update tip (ClipboardFlyout.UpdateReminder.cs, CLAUDE.md §2.30): suggests an update that waits, on day 1 (the
+            first summon after it was found), day 3, day 7 and every seventh day after, with three buttons — Update and
+            restart, What is new (unfolds the notes, UpdateTipView), Skip this version — and its X for "Later". It points at
+            the update button, or at the gear while the update button is hidden. Set up like the pin's tip above: not
+            light-dismiss, no keyboard taken, a window of its own, zero-sized here; its title, the line under it, its name,
+            target and placement are set from code.
+            Wider than WinUI lets a teaching tip be (TeachingTipMaxWidth 336): the owner chose notes that scroll inside a tip
+            400 DIPs wide. The template binds its size limits to these resources (WinUI's generic.xaml, TeachingTip), but in
+            the QA they did not reach it: once the tip opened, an element of its template still had the smaller limit, most
+            likely because the template's parts live in the tip's popup, whose lookups do not pass through the tip. So the
+            code raises the limits once the tip opens (FitUpdateTipTemplate, logged once a session); these resources stay
+            for a WinUI that does find them here.
+        -->
+        <TeachingTip
+            x:Name="UpdateTip"
+            Grid.ColumnSpan="2"
+            Width="0"
+            Height="0"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Top"
+            Closed="UpdateTip_Closed"
+            IsLightDismissEnabled="False"
+            PreferredPlacement="Top"
+            ShouldConstrainToRootBounds="False">
+            <TeachingTip.Resources>
+                <x:Double x:Key="TeachingTipMinWidth">416</x:Double>
+                <x:Double x:Key="TeachingTipMaxWidth">416</x:Double>
+                <x:Double x:Key="TeachingTipMaxHeight">720</x:Double>
+            </TeachingTip.Resources>
+            <views:UpdateTipView x:Name="UpdateTipContent" />
+        </TeachingTip>
+
+        <!--
             Groups column: the user's group icons, "+" at the bottom. Cards dropped on an icon join that group. A click
             shows one group; Ctrl+click and Shift+click show several, merged into one list (code-behind: ClickGroup).
             The arrow keys reach the column too (Up from the list's top row), and while several groups are merged, Space

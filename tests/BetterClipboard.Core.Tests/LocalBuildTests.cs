@@ -520,7 +520,7 @@ public sealed class LocalBuildTextTests
     {
         Assert.False(UpdateReminder.IsWanted(Offering("0.2.10-dev.12", UpdateTestData.Release("0.2.9"))));
         Assert.False(UpdateReminder.IsWanted(Offering("0.2.10-dev.12", Local("0.2.10-dev.15"))));
-        Assert.False(UpdateReminder.IsDue(Offering("0.2.10-dev.12", UpdateTestData.Release("0.2.10")), null, Now));
+        Assert.False(UpdateReminder.IsDue(Offering("0.2.10-dev.12", UpdateTestData.Release("0.2.10")), default, Now, TimeZoneInfo.Utc));
         Assert.True(UpdateReminder.IsWanted(Offering("0.2.9", Local("0.2.10-dev.15"))));
         Assert.True(UpdateReminder.IsWanted(Offering("0.2.9", UpdateTestData.Release("0.2.10"))));
     }

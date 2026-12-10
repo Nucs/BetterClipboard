@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The panel's update tip's content (hosted in the TeachingTip "UpdateTip" of ClipboardFlyout.xaml; CLAUDE.md §2.30): the
+  three buttons the owner chose on 2026-12-10 ("Tip with buttons": Update and restart, What is new, Skip this version),
+  and the release notes "What is new" unfolds ("Scrolling notes").
+
+  Layout: three rows. The buttons are the middle one. The notes box goes into the row on the far side of the buttons from
+  the tip's tail (SetNotesPlacement): above them when the tip opens above the update button, below them when it opens
+  downward. So unfolding the notes grows the tip away from the button it points at, and the three buttons stay where the
+  mouse is.
+
+  The Width is fixed at the tip's content width (UpdateTipLayout.ContentWidthDip): the notes wrap, and the tip around
+  them is a fixed 416 DIPs (the TeachingTip's own MaxWidth, raised in ClipboardFlyout.xaml).
+
+  Nothing here takes the keyboard (AllowFocusOnInteraction="False"): the search box keeps it while the tip shows (§2.66),
+  so typing searches and Enter pastes as always, and Esc closes the tip.
+
+  The styles are the update dialog's (UpdateView.xaml), for the same reason: the notes are built in code
+  (MarkdownRenderer.cs), and a style's ThemeResource setters resolve in the element's own theme, the panel's.
+-->
+<UserControl
+    x:Class="BetterClipboard.App.Views.UpdateTipView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:BetterClipboard.App.Controls"
+    xmlns:loc="using:BetterClipboard.App.Localization"
+    Width="374">
+    <UserControl.Resources>
+        <Style x:Key="NotesTextStyle" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style
+            x:Key="NotesSecondaryTextStyle"
+            BasedOn="{StaticResource NotesTextStyle}"
+            TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <!--  The line over one release's notes ("0.2.15 · 12 Dec 2026"), when the tip shows several releases.  -->
+        <Style
+            x:Key="NotesReleaseHeadingStyle"
+            BasedOn="{StaticResource BodyStrongTextBlockStyle}"
+            TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="NotesCodeBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="8,6" />
+        </Style>
+        <Style x:Key="NotesQuoteBorderStyle" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{ThemeResource ControlStrongStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="3,0,0,0" />
+            <Setter Property="Padding" Value="10,0,0,0" />
+        </Style>
+        <Style x:Key="NotesRuleStyle" TargetType="Border">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Margin" Value="0,6,0,6" />
+            <Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+        </Style>
+        <Style x:Key="NotesTableCellStyle" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Padding" Value="0,4,10,4" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid x:Name="Layout">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!--
+          The notes: a divider, then a box that scrolls. Its MaxHeight is set in code for the room the tip has
+          (UpdateTipLayout.Choose): the TeachingTip's own scroller measures its content with an unlimited height, so
+          without it the notes would make the tip as tall as they are long.
+        -->
+        <Border
+            x:Name="NotesBox"
+            Grid.Row="2"
+            Margin="0,12,0,0"
+            Padding="0,10,0,0"
+            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+            BorderThickness="0,1,0,0"
+            Visibility="Collapsed">
+            <ScrollViewer
+                x:Name="NotesScroller"
+                Margin="0,0,-8,0"
+                Padding="0,0,14,0"
+                AllowFocusOnInteraction="False"
+                AutomationProperties.Name="{loc:Tr Text='Release notes'}"
+                HorizontalScrollBarVisibility="Disabled"
+                HorizontalScrollMode="Disabled"
+                IsTabStop="False"
+                MaxHeight="260"
+                VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="NotesPanel" Spacing="6" />
+            </ScrollViewer>
+        </Border>
+
+        <controls:WrapRowPanel
+            x:Name="ButtonRow"
+            Grid.Row="1"
+            RowSpacing="8"
+            Spacing="8">
+            <Button
+                x:Name="ApproveButton"
+                AllowFocusOnInteraction="False"
+                Click="ApproveButton_Click"
+                IsTabStop="False"
+                Style="{StaticResource AccentButtonStyle}" />
+            <controls:ExpandCollapseButton
+                x:Name="NotesButton"
+                AllowFocusOnInteraction="False"
+                AutomationProperties.Name="{loc:Tr Text='What is new'}"
+                IsTabStop="False">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock x:Name="NotesLabel" Text="{loc:Tr Text='What is new'}" />
+                    <!--  Turned in code: it points where the notes open (SetNotesPlacement), and back once they did.  -->
+                    <FontIcon
+                        x:Name="NotesChevron"
+                        VerticalAlignment="Center"
+                        FontSize="12"
+                        Glyph="&#xE70E;" />
+                </StackPanel>
+            </controls:ExpandCollapseButton>
+            <Button
+                x:Name="SkipButton"
+                AllowFocusOnInteraction="False"
+                Click="SkipButton_Click"
+                Content="{loc:Tr Text='Skip this version'}"
+                IsTabStop="False"
+                ToolTipService.ToolTip="{loc:Tr Text='Do not remind me of this version or highlight the update button for it. The next version does again.'}" />
+        </controls:WrapRowPanel>
+    </Grid>
+</UserControl>

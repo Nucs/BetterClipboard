@@ -68,11 +68,11 @@ public sealed partial class AppController
     private LocalBuildsWatcher? localBuildsWatcher;
 
     /// <summary>
-    /// When <see cref="NoteUpdateReminderShown"/> last started a new week in this session, or <see langword="null"/>.
-    /// The settings get the same time a moment later (a queued write); until then, and if that write fails, this is what
-    /// keeps the reminder from showing twice. UI thread only.
+    /// The update tip's series as <see cref="NoteUpdateReminderShown"/> last noted it in this session, or
+    /// <see langword="null"/> before the first note. The settings get the same state a moment later (a queued write); until
+    /// then, and if that write fails, this is what keeps the tip from showing twice on one reminder day. UI thread only.
     /// </summary>
-    private DateTimeOffset? updateReminderNoted;
+    private UpdateReminderRecord? updateReminderNoted;
 
     /// <summary>
     /// Raised on the UI thread when anything about updates changed: a check started or ended, an update was found, a
@@ -324,60 +324,80 @@ public sealed partial class AppController
     }
 
     /// <summary>
-    /// Whether the panel should show its update reminder now: an update waits that the user did not skip, this copy
-    /// checks for updates by itself, and the last reminder is a week old or there never was one
-    /// (<see cref="UpdateReminder.IsDue"/>). Cheap: it reads two snapshots. UI thread only.
+    /// The update tip's series as it stands: what this session noted last (<see cref="updateReminderNoted"/>), else what the
+    /// settings keep. UI thread only.
     /// </summary>
-    public bool IsUpdateReminderDue =>
-        !exiting && UpdateReminder.IsDue(UpdateStatus, updateReminderNoted ?? Settings.Current.UpdateReminderShownUtc, DateTimeOffset.UtcNow);
+    private UpdateReminderRecord CurrentReminderRecord => updateReminderNoted ?? UpdateReminderRecord.From(Settings.Current);
 
     /// <summary>
-    /// Notes that the user has just been told about the offered update — the panel's reminder was on screen long enough
-    /// to be read, or they opened the update dialog — so the next reminder is a week away. Does nothing while no reminder
-    /// is wanted (nothing is offered, the version is skipped, this copy does not check by itself): there is no week to
-    /// start then, and the settings file is left alone. UI thread only.
+    /// Whether the panel should show its update tip now (CLAUDE.md §2.30): an update waits that the user did not skip, this
+    /// copy checks for updates by itself, it is not a development build, and today is a reminder day of the offered
+    /// version's series the tip has not shown on yet — day 1 (the first summon after the update was found), day 3, day 7
+    /// and every seventh day after that; a missed day comes at the next summon, once (<see cref="UpdateReminder.IsDue"/>).
+    /// Cheap: it reads two snapshots. UI thread only.
+    /// </summary>
+    public bool IsUpdateReminderDue =>
+        !exiting && UpdateReminder.IsDue(UpdateStatus, CurrentReminderRecord, DateTimeOffset.UtcNow, TimeZoneInfo.Local);
+
+    /// <summary>
+    /// Notes that the user has just been told about the offered update — the panel's update tip was on screen long enough
+    /// to be read or was acted on, or they opened the update dialog — so the next tip waits for the series' next reminder
+    /// day (<see cref="UpdateReminder.Note"/>: day 1 of a new series when the offer is another version than the one the
+    /// settings remember). Does nothing while no tip is wanted (nothing is offered, the version is skipped, this copy does
+    /// not check by itself, a development build): there is no series to keep then, and the settings file is left alone.
+    /// UI thread only.
     /// </summary>
     /// <remarks>
     /// <para>
     /// The settings file is written at low priority on the UI thread, not inside this call: the callers are in the middle
-    /// of showing something (a tooltip while the user may be typing, a dialog that is opening), and a file write has no
-    /// place there. <see cref="IsUpdateReminderDue"/> answers from the new time at once (<see cref="updateReminderNoted"/>).
+    /// of showing something (a tip while the user may be typing, a dialog that is opening), and a file write has no place
+    /// there. <see cref="IsUpdateReminderDue"/> answers from the new state at once (<see cref="updateReminderNoted"/>).
     /// </para>
     /// <para>
-    /// A failed write is logged and costs one extra reminder after the next start: this session does not remind again.
+    /// A failed write is logged and costs one extra tip after the next start: this session does not show it again.
     /// </para>
     /// </remarks>
     /// <param name="byReminder">
-    /// <see langword="true"/> when the reminder itself was shown, which is logged (once a week at most; the line names the
-    /// offered version and nothing else); <see langword="false"/> when the user opened the update dialog.
+    /// <see langword="true"/> when the tip itself was shown, which is logged once per reminder day (the line names the
+    /// offered version and the series' days, nothing else); <see langword="false"/> when the user opened the update dialog.
     /// </param>
     /// <returns>
-    /// <see langword="true"/> when a new week started; <see langword="false"/> when no reminder is wanted, so nothing
-    /// changed (the update dialog then asks once more when it closes, in case an offer arrived meanwhile).
+    /// <see langword="true"/> when the showing was noted; <see langword="false"/> when no tip is wanted, so nothing changed
+    /// (the update dialog then asks once more when it closes, in case an offer arrived meanwhile).
     /// </returns>
     public bool NoteUpdateReminderShown(bool byReminder)
     {
-        if (exiting || !UpdateReminder.IsWanted(UpdateStatus))
+        if (exiting || !UpdateReminder.IsWanted(UpdateStatus) || UpdateStatus is not { } snapshot)
         {
             return false;
         }
 
+        var record = CurrentReminderRecord;
         var now = DateTimeOffset.UtcNow;
-        updateReminderNoted = now;
-        if (byReminder && UpdateStatus?.Offer is { } offer)
+        var next = UpdateReminder.Note(record, snapshot, now);
+        updateReminderNoted = next;
+
+        // One line per reminder day the tip showed on: an action on a tip that already counted notes the same day again,
+        // and the dialog's notes are not the tip's.
+        if (byReminder)
         {
-            AppLog.Info($"Update reminder shown at the update button (BetterClipboard {offer.Release.Version} waits); the next one is due in {UpdateReminder.Interval.TotalDays:0} days.");
+            var zone = TimeZoneInfo.Local;
+            int day = UpdateReminder.ShownDay(next, zone);
+            if (UpdateReminder.StartsNewSeries(record, snapshot, now) || day != UpdateReminder.ShownDay(record, zone))
+            {
+                AppLog.Info($"Update tip shown (BetterClipboard {next.Version} waits; day {day} of its reminders); the next one is due on day {UpdateReminder.NextReminderDay(day)}.");
+            }
         }
 
         ui.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
         {
             try
             {
-                Settings.Update(s => s with { UpdateReminderShownUtc = now });
+                Settings.Update(s => next.ApplyTo(s));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                AppLog.Warn($"Saving the time of the update reminder failed: {ex.Message}");
+                AppLog.Warn($"Saving the update tip's reminder days failed: {ex.Message}");
             }
         });
         return true;

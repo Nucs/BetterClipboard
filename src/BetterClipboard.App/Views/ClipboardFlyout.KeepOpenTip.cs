@@ -35,7 +35,7 @@ namespace BetterClipboard.App.Views;
 /// </para>
 /// <para>
 /// <b>Where</b> (<see cref="ChooseKeepOpenTipPlacement"/>). Over the panel's window, its tail pointing down at the pin, where it
-/// covers nothing of the panel — the place the owner chose for the weekly update reminder (CLAUDE.md §2.30). With too little
+/// covers nothing of the panel — the place the owner chose for the update tip (CLAUDE.md §2.30). With too little
 /// room over the window (the panel at the top of the screen), to the left of the pin, over the header's title; with no room
 /// there either, under the pin. A tip in a window of its own (<c>ShouldConstrainToRootBounds</c> off) checks nothing itself:
 /// WinUI then takes the preferred placement as it is (its <c>DetermineEffectivePlacement</c>, read 2026-11-20), so the room is
@@ -61,8 +61,9 @@ namespace BetterClipboard.App.Views;
 /// opens (WinUI's <c>OnPopupOpened</c>); should the keyboard still be found inside it after it opened, the search box takes it
 /// back (<see cref="GiveKeyboardBackFromKeepOpenTip"/>). Its window reaches a little over the header, where a press would not
 /// bring a pinned panel forward: the panel does that itself while the tip shows (<see cref="Root_PointerPressedUnderKeepOpenTip"/>).
-/// The weekly update reminder, which points at the header from above too, gives way while it shows, and the pin's own tooltip
-/// opens under the button meanwhile, instead of over the tip's tail.
+/// The update tip, which points at the header from above too, goes first: this tip waits while that one waits or shows
+/// (<see cref="KeepOpenTipWanted"/>), and comes back once it ended. The pin's own tooltip opens under the button meanwhile,
+/// instead of over the tip's tail.
 /// </para>
 /// <para>UI thread only.</para>
 /// </remarks>
@@ -152,13 +153,14 @@ public sealed partial class ClipboardFlyout
     /// but Windows does not bring the panel forward — the press went to the tip's window. Found in the live QA (2026-11-20): a
     /// click on the pin of a pinned panel waiting behind Notepad unpinned it, and the panel, no longer staying open and not in
     /// front, went away at once (<see cref="ApplyHeaderButtons"/>), where the same click without the tip brought it forward.
-    /// Only while the tip shows: otherwise Windows does it itself.
+    /// Only while a tip shows (this one, or the update tip, whose window reaches over the header the same way): otherwise
+    /// Windows does it itself.
     /// </remarks>
     private void Root_PointerPressedUnderKeepOpenTip(object sender, PointerRoutedEventArgs e)
     {
         // Without the keyboard the panel is never brought forward by a press (ClipboardFlyout.Focusless.cs): the press reaches
         // the control under the tip, which acts without the keyboard.
-        if (!KeepOpenTip.IsOpen || !IsOpen || focusless || ForegroundHelper.IsForeground(hwnd))
+        if ((!KeepOpenTip.IsOpen && !UpdateTip.IsOpen) || !IsOpen || focusless || ForegroundHelper.IsForeground(hwnd))
         {
             return;
         }
@@ -197,12 +199,15 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
-    /// Whether the tip should be on screen now: the panel shows, the app is not exiting, and the tip is due
-    /// (<see cref="AppSettings.KeepOpenTipDue"/>: pinned, with the pin shown, never closed by the user).
+    /// Whether the tip should be on screen now: the panel shows, the app is not exiting, the tip is due
+    /// (<see cref="AppSettings.KeepOpenTipDue"/>: pinned, with the pin shown, never closed by the user), and no update tip
+    /// waits or shows: both point at the header from above, and the update tip goes first (it asks the pin's tip again when
+    /// it ends, ClipboardFlyout.UpdateReminder.cs).
     /// </summary>
     /// <returns><see langword="true"/> while the tip should show.</returns>
     private bool KeepOpenTipWanted() =>
-        presented && !closingForExit && controller.Settings.Current.KeepOpenTipDue && KeepOpenButton.Visibility == Visibility.Visible;
+        presented && !closingForExit && controller.Settings.Current.KeepOpenTipDue && KeepOpenButton.Visibility == Visibility.Visible
+        && updateTipStage == UpdateTipStage.None;
 
     /// <summary>
     /// Takes the tip off the screen now, without spending it (the panel going away, unpinned, the pin hidden, the app
@@ -311,12 +316,11 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
-    /// Opens the tip where there is room for it (<see cref="ChooseKeepOpenTipPlacement"/>). The weekly update reminder closes
-    /// first: both point at the header from above.
+    /// Opens the tip where there is room for it (<see cref="ChooseKeepOpenTipPlacement"/>). Never while an update tip waits
+    /// or shows: <see cref="KeepOpenTipWanted"/> says no then.
     /// </summary>
     private void OpenKeepOpenTip()
     {
-        CancelUpdateReminder();
         KeepOpenTip.PreferredPlacement = ChooseKeepOpenTipPlacement();
 
         // The pin's own tooltip would open over the tip's tail, flush on the button (its default place): under the button
