@@ -401,7 +401,9 @@ function Publish-Architecture {
     .DESCRIPTION
         The folder is deleted first, so nothing of an earlier build (or an earlier signing) survives into this one.
         Both programs are self-contained; bclip goes into the same folder and shares the app's identical runtime files.
-        Both carry their portable PDBs (see the script's description), checked against their DLLs at the end.
+        Both are published with the architecture's Platform, so the libraries they share (Core) are compiled once, the
+        same way, and whichever publish's copy of such a library ends up in the folder matches its PDB. Both carry their
+        portable PDBs (see the script's description), checked against their DLLs at the end.
     .PARAMETER Architecture
         x64 or arm64.
     .OUTPUTS
@@ -425,7 +427,16 @@ function Publish-Architecture {
     # identical runtime files, so it adds only its own few hundred KB. The Settings "Add to PATH" button
     # and install.ps1 -AddToPath put exactly this folder on PATH. Its publish writes the libraries it shares with the
     # app (Core among them) again, with their PDBs: the check below proves each pair is still one build's.
-    & dotnet publish $cliProject -c Release -r "win-$Architecture" --self-contained true `
+    #
+    # bclip gets the app's Platform too, so the two publishes build Core alike. A Platform given to a project reaches the
+    # libraries it references; the runtime identifier does not (Core is RID-agnostic, so the SDK undefines it). Without
+    # the Platform, bclip's publish built Core for AnyCPU in a folder of its own, one build for every architecture: for
+    # the second architecture that build was already up to date, so publish's copy-if-newer (the SDK's
+    # _CopyResolvedFilesToPublishPreserveNewest) took bclip's freshly precompiled Core.dll but skipped its older
+    # Core.pdb, and the folder held the halves of two builds. The v0.2.15 release run stopped at the check below for
+    # win-arm64 that way (CI publishes x64 alone, so nothing had published a second architecture since the check came).
+    # With one Platform, every Core.dll and Core.pdb that either publish writes comes from one compilation.
+    & dotnet publish $cliProject -c Release -r "win-$Architecture" --self-contained true "-p:Platform=$($platforms[$Architecture])" `
         "-p:Version=$Version" @symbolOptions -o $publish --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish of bclip failed for win-$Architecture (exit $LASTEXITCODE)." }
 
@@ -440,7 +451,8 @@ function Publish-Architecture {
 # Publish and SigningRequest stages make no archive at all.
 $sevenZip = if ($SkipArchives -or $Stage -eq 'Publish' -or $Stage -eq 'SigningRequest') { $null } else { Get-SevenZip }
 
-# WinUI needs a concrete Platform that matches the runtime identifier (see BetterClipboard.App.csproj).
+# WinUI needs a concrete Platform that matches the runtime identifier (see BetterClipboard.App.csproj). bclip is published
+# with the same one, so both programs build the libraries they share alike (Publish-Architecture says why).
 $platforms = @{ x64 = 'x64'; arm64 = 'ARM64' }
 
 if ($Stage -eq 'All' -or $Stage -eq 'Publish') {
