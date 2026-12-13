@@ -52,8 +52,17 @@ public sealed record TrayMenuItem(string Text, Action? Invoke, bool IsChecked = 
 /// [verified: the running 1.2.13.0 was ended 35.8 s into an update, event "Application Hang" 1002]. A <c>WM_CLOSE</c> sent
 /// to this window counts as the same request: another publisher reports Windows sending one to an app that does not exit
 /// (WindowsAppSDK issue 6797), and a program that closes every window of a process sends one. <c>taskkill</c> without
-/// <c>/F</c> closes only visible windows, which here is the panel, and the panel takes that like Alt+F4 [verified: the app
-/// stayed]. <see cref="CloseRequested"/> tells the app to exit; the icon itself only reports.
+/// <c>/F</c> closes only visible windows, which here is the panel: since 2026-12-13 the panel tells that close from the
+/// user's and lets it go, and BetterClipboard exits (<see cref="WindowCloseWatch"/>) [verified on the Store edition
+/// 1.2.16.0; before, the panel took it like Alt+F4 and the app stayed]. <see cref="CloseRequested"/> tells the app to
+/// exit; the icon itself only reports.
+/// </para>
+/// <para>
+/// <b>What the app heard of Windows' end.</b> The icon also keeps what its window heard of Windows ending the app or the
+/// session (<see cref="EndSession"/>), for the clipboard panel: during a package update the panel's own window was closed
+/// about 2 ms after this window had answered <c>WM_QUERYENDSESSION</c> [verified 2026-12-13 with the Store edition
+/// 1.2.17.0], so the panel weighs this window's state with its own to tell Windows' close of it from another program's
+/// (<see cref="WindowCloseWatch.Attribute"/>).
 /// </para>
 /// </remarks>
 public sealed class TrayIcon : IDisposable
@@ -138,6 +147,12 @@ public sealed class TrayIcon : IDisposable
     private volatile string? closeRequest;
 
     /// <summary>
+    /// <see cref="EndSession"/> as two bits (1 = <see cref="EndSessionState.Ending"/>, 2 = <see cref="EndSessionState.AppAlone"/>),
+    /// so the UI thread can read it while the tray thread writes it. Written on the tray thread only.
+    /// </summary>
+    private int endSessionBits;
+
+    /// <summary>
     /// Creates the tray icon: visible immediately, or registered but hidden (<paramref name="startHidden"/>) for a silent
     /// restart's new process, whose icon the old process reveals when it lets go of its own (<see cref="HandOverTo"/>).
     /// </summary>
@@ -207,6 +222,26 @@ public sealed class TrayIcon : IDisposable
     /// the subscriber's check for a request that came before it listened.
     /// </summary>
     public string? CloseRequest => closeRequest;
+
+    /// <summary>
+    /// What the icon's window has heard of Windows ending this app or the session (any thread): Windows asked
+    /// <c>WM_QUERYENDSESSION</c>, or announced the end, and has not called it off since. The clipboard panel weighs it with
+    /// its own window's state when its window is closed (<see cref="WindowCloseWatch.Attribute"/>).
+    /// </summary>
+    /// <remarks>
+    /// It follows the same rule as an <see cref="EndSessionWatch"/> (<see cref="EndSessionState.After"/>), noted before the
+    /// icon answers, so a window Windows closes right after this one agreed already sees it. Unlike
+    /// <see cref="CloseRequest"/>, it also records the end of the whole session (a sign-out, a shutdown), which raises no
+    /// close request: a window closed then must not be refused either.
+    /// </remarks>
+    public EndSessionState EndSession
+    {
+        get
+        {
+            int now = Volatile.Read(ref endSessionBits);
+            return new EndSessionState((now & 1) != 0, (now & 2) != 0);
+        }
+    }
 
     /// <summary>The icon's host window (internal: tests post Explorer's callback messages to it).</summary>
     internal nint HostWindow => window.Handle;
@@ -372,6 +407,13 @@ public sealed class TrayIcon : IDisposable
             return 0;
         }
 
+        if (msg is WM_QUERYENDSESSION or WM_ENDSESSION)
+        {
+            // Noted first, before the answer goes back: Windows may close the panel's window right after this one agreed (about
+            // 2 ms later during a package update, CLAUDE.md §2.82), and the panel reads this state then (EndSession).
+            NoteEndSession(msg, wParam, lParam);
+        }
+
         if (msg == WM_QUERYENDSESSION)
         {
             // Agreed, and nothing closes yet: another app's answer can still call the end of a session off, and when only this
@@ -452,6 +494,19 @@ public sealed class TrayIcon : IDisposable
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// Updates <see cref="EndSession"/> for one end-session message (<see cref="EndSessionState.After"/>). Tray thread; the
+    /// rule is arithmetic on two bits and never throws into the window procedure.
+    /// </summary>
+    /// <param name="msg"><c>WM_QUERYENDSESSION</c> or <c>WM_ENDSESSION</c>.</param>
+    /// <param name="wParam">Its wParam (for <c>WM_ENDSESSION</c>: nonzero when the end goes ahead).</param>
+    /// <param name="lParam">Its lParam (the <c>ENDSESSION_*</c> flags).</param>
+    private void NoteEndSession(uint msg, nint wParam, nint lParam)
+    {
+        var next = EndSession.After(msg, wParam, lParam);
+        Volatile.Write(ref endSessionBits, (next.Ending ? 1 : 0) | (next.AppAlone ? 2 : 0));
     }
 
     /// <summary>

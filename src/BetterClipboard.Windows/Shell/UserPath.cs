@@ -17,6 +17,12 @@ namespace BetterClipboard.Windows.Shell;
 /// After a change, <c>WM_SETTINGCHANGE("Environment")</c> is broadcast so Explorer reloads the environment
 /// for programs it starts next. Already-open terminals keep their old <c>PATH</c> until restarted.
 /// </para>
+/// <para>
+/// <b>Never on a UI thread.</b> That broadcast goes out with <c>SendMessageTimeout</c>, which waits up to 2 s for every
+/// top-level window that is slow to answer without being hung (a hung one is skipped at once), so a change can take
+/// many seconds. Call <see cref="Add"/> and <see cref="Remove"/> from a thread-pool thread, as the app's Settings
+/// does (<c>AppController.AddCommandLineToPathAsync</c>): on a UI thread they would freeze its windows meanwhile.
+/// </para>
 /// </remarks>
 public static class UserPath
 {

@@ -145,9 +145,43 @@ public sealed partial class ClipboardFlyout : Window
 
     private readonly AppController controller;
     private readonly nint hwnd;
+
+    /// <summary>
+    /// Tells who closes the panel's window (<see cref="OnClosing"/>): the person at the PC (Alt+F4, the system menu), whose
+    /// close only puts the panel away, or another program (Task Manager's <em>End task</em>, <c>taskkill</c> without
+    /// <c>/F</c>, a script's <c>CloseMainWindow</c>), whose close goes through and ends BetterClipboard (CLAUDE.md §2.82).
+    /// Windows' own close while it ends the app reads like another program's here; <see cref="endSessionWatch"/> tells it.
+    /// <see langword="null"/> when Windows refused the watch (logged): every close then reads as the user's, as it did before.
+    /// </summary>
+    private readonly WindowCloseWatch? closeWatch;
+
+    /// <summary>
+    /// What this window has heard of Windows ending the app or the session (<c>WM_QUERYENDSESSION</c>,
+    /// <c>WM_ENDSESSION</c>), noted before WinUI handles them. <see cref="OnClosing"/> weighs it with what the tray icon heard
+    /// (<c>AppController.WindowsEndSession</c>): Windows closes this window during a package update, and that close must go
+    /// and be counted as Windows' (CLAUDE.md §2.82). <see langword="null"/> when Windows refused the watch (logged): the tray
+    /// icon's record then stands alone.
+    /// </summary>
+    private readonly EndSessionWatch? endSessionWatch;
+
     private ScrollViewer? scrollViewer;
     private int openPopups;
     private bool closingForExit;
+
+    /// <summary>
+    /// Whether <see cref="TearDownForExit"/> ran: it runs once, whether the app's exit closed the window
+    /// (<see cref="CloseForExit"/>) or Windows or another program did (<see cref="CloseFromOutside"/>).
+    /// </summary>
+    private bool tornDown;
+
+    /// <summary>
+    /// Whether the window is closing or closed for good: a WinUI window that was closed must not be closed again, and nothing
+    /// may be shown in it any more.
+    /// </summary>
+    private bool windowClosed;
+
+    /// <summary>Whether a close the watch could not place was logged this session (<see cref="OnClosing"/>; once is enough).</summary>
+    private bool unknownCloseLogged;
     private bool reloadPending;
 
     /// <summary>
@@ -196,6 +230,14 @@ public sealed partial class ClipboardFlyout : Window
 
         Activated += OnActivated;
         AppWindow.Closing += OnClosing;
+
+        // Who closes the window decides what the close does (OnClosing). Installed after AppWindow, whose hook raises Closing
+        // inside the close message: comctl32 calls the newest subclass first, so the watch has counted the message by then.
+        closeWatch = WatchCloses();
+
+        // Newest of all, so it notes Windows' end-session messages before WinUI, which closes the window on them: the close
+        // that follows then reads as Windows' (OnClosing).
+        endSessionWatch = WatchEndSession();
         controller.HistoryChanged += OnHistoryChanged;
         controller.EditDraftsChanged += OnEditDraftsChanged;
         controller.ShareXStatusChanged += OnShareXStatusChanged;
@@ -645,17 +687,158 @@ public sealed partial class ClipboardFlyout : Window
         CloseByUser(restoreFocus);
     }
 
-    /// <summary>Really closes the window during app exit (normal closes are turned into a conceal, <see cref="OnClosing"/>).</summary>
+    /// <summary>
+    /// Really closes the window during the app's exit (<c>AppController.ExitAsync</c>): the closes the user makes are turned
+    /// into a conceal (<see cref="OnClosing"/>), so only this one, and Windows' or another program's
+    /// (<see cref="CloseFromOutside"/>), let the window go.
+    /// </summary>
+    /// <remarks>
+    /// Safe to call after Windows or another program closed the window (it then closes nothing) and more than once: the
+    /// teardown runs once (<see cref="TearDownForExit"/>), and a closed WinUI window must not be closed again.
+    /// </remarks>
     public void CloseForExit()
     {
         closingForExit = true;
+        TearDownForExit(insideClose: false);
+
+        // The watches would remove themselves when the window is destroyed; going first means the exit's own close is never
+        // even looked at (it is not the user's, nor another program's, and OnClosing lets it through anyway).
+        closeWatch?.Dispose();
+        endSessionWatch?.Dispose();
+        if (windowClosed)
+        {
+            return;
+        }
+
+        windowClosed = true;
+        Close();
+    }
+
+    /// <summary>
+    /// The panel's window was closed from outside: by Windows ending the app or the session (a package update or removal,
+    /// an installer, a sign-out), or by another program (Task Manager's <em>End task</em>, <c>taskkill</c> without
+    /// <c>/F</c>, a script's <c>CloseMainWindow</c>). The close goes through, and BetterClipboard exits (CLAUDE.md §2.82).
+    /// Runs inside the window's close (<see cref="OnClosing"/>), on the UI thread.
+    /// </summary>
+    /// <param name="source">
+    /// Who closed it, as <see cref="WindowCloseWatch.Attribute"/> decided: <see cref="WindowCloseSource.Windows"/> or
+    /// <see cref="WindowCloseSource.OtherProgram"/>. Only the log's words and the controller's reason differ.
+    /// </param>
+    /// <param name="heard">
+    /// What the app had heard of Windows' end when the close came (this window's and the tray icon's, merged): which end it is,
+    /// for the log.
+    /// </param>
+    /// <param name="seen">What the close watch made of the close by itself, for the log (it reads Windows' close like another program's).</param>
+    /// <remarks>
+    /// <para>
+    /// <b>Why the close goes through.</b> Until 2026-12-13 every close was cancelled and taken like Alt+F4 (the panel was put
+    /// away). Task Manager's <em>End task</em> then waited for windows that never went, logged "Application Hang" (event
+    /// 1002) about 0.75 s later, and ended the process: the Microsoft Store counts that as a hang [verified 2026-12-13 on
+    /// Windows 11 26200 with the Microsoft Store edition 1.2.15.0]. Letting the window go answers Task Manager in
+    /// milliseconds; it ends the process right after (exit code 1), which the crash watcher never starts again, and a close
+    /// that ends nothing (<c>taskkill</c> without <c>/F</c>) gets the usual exit. Windows' own close during a package
+    /// update went through already (it reads like another program's), but was logged as another program's.
+    /// </para>
+    /// <para>
+    /// <b>Quick.</b> The closer waits for the window inside its own call (Task Manager, and Windows while it ends the app), so
+    /// nothing here may wait: an open editor's change is kept (its write is queued; the history drains it if the process lives
+    /// that long), the controller is told (it forgets this window and asks for the exit,
+    /// <c>AppController.PanelClosedFromOutside</c>), and the window lets go of what refers to it
+    /// (<see cref="TearDownForExit"/>, with the one part that can wait sent to the thread pool).
+    /// </para>
+    /// </remarks>
+    private void CloseFromOutside(WindowCloseSource source, EndSessionState heard, WindowCloseSource seen)
+    {
+        // First: nothing may show in this window or close it again from here on, and the panel's own checks of closingForExit
+        // (its timers, hooks and queued work) stop acting on it.
+        windowClosed = true;
+        closingForExit = true;
+        bool byWindows = source == WindowCloseSource.Windows;
+        if (byWindows)
+        {
+            // Which end it is comes from Windows' own flag (ENDSESSION_CLOSEAPP); the close watch's reading is kept for the
+            // log, so a way of closing that reads otherwise during an update shows up there.
+            string ending = heard.AppAlone
+                ? "BetterClipboard (a package update or removal, or an installer)"
+                : "the session (a sign-out or a shutdown)";
+            AppLog.Info($"Windows closed the panel's window while it ends {ending} (close watch: {seen}): BetterClipboard exits.");
+        }
+        else
+        {
+            AppLog.Info("Another program closed the panel's window (Task Manager's End task, taskkill, a script's CloseMainWindow): BetterClipboard exits.");
+        }
+
+        // An unsaved edit is kept before anything else can end the process: Task Manager ends it about 50 ms after the window
+        // is gone, and Windows about 30 s after its question at the latest. The exit's own keeping (AppController.ExitAsync) no
+        // longer reaches this window once the controller forgot it, and asked twice the editor keeps its change once (its edit
+        // is marked done).
+        try
+        {
+            KeepUnsavedEditForExit();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Keeping the open editor's change failed while the panel's window was closed from outside: {ex.GetType().Name}: {ex.Message}");
+        }
+
+        // The controller forgets this window (a later summon would otherwise show a closed one, and the exit would close it
+        // again) and asks for the exit, with its deadline, exactly as Windows' own request to the tray icon does.
+        controller.PanelClosedFromOutside(byWindows);
+        TearDownForExit(insideClose: true);
+    }
+
+    /// <summary>
+    /// Lets go of everything that refers to this window or runs for it: the image and text overlays, the pin's tip, the hooks
+    /// of a panel shown without the keyboard and of a pinned panel, the update dialog, the focus guards, the timers of the
+    /// hover peeks and the drawn caret, and the controller's events. Runs once, whichever close came first.
+    /// </summary>
+    /// <param name="insideClose">
+    /// Called from inside the window's close (Windows' or another program's, <see cref="CloseFromOutside"/>): the part that can
+    /// wait (the key hooks' thread, which waits up to 2 s for key-ups) goes to the thread pool, and the size hook is left to
+    /// remove itself when the window is destroyed (its procedure is on the stack for this very close).
+    /// <see langword="false"/> from the exit's own close (<see cref="CloseForExit"/>), before the window is closed: all of it
+    /// runs here, as it always did.
+    /// </param>
+    private void TearDownForExit(bool insideClose)
+    {
+        if (tornDown)
+        {
+            return;
+        }
+
+        tornDown = true;
         CloseImageOverlays();
 
         // The pin's tip is a window of its own, and its timer and window event refer to this window.
         DisposeKeepOpenTip();
 
-        // The key and mouse hooks of a panel shown without the keyboard (ClipboardFlyout.Focusless.cs).
-        DisposeFocusless();
+        // The key and mouse hooks of a panel shown without the keyboard (ClipboardFlyout.Focusless.cs). Their disposal waits
+        // for their own thread, at most 2 s for a key's key-up: never inside a close from outside, which its closer waits for
+        // (Task Manager counts a window that is not gone within about 0.75 s as hung). The hooks stop taking keys at once
+        // either way (the dispose's first step), and Windows removes them with the process at the latest.
+        if (insideClose)
+        {
+            focusless = false;
+            if (focuslessInput is { } input)
+            {
+                focuslessInput = null;
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        input.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn($"Removing the panel's key hooks after its window was closed from outside failed: {ex.GetType().Name}: {ex.Message}");
+                    }
+                });
+            }
+        }
+        else
+        {
+            DisposeFocusless();
+        }
 
         // The WinEvent hook of a pinned panel goes with the window (Windows would remove it with the thread anyway).
         DisposeForegroundTracking();
@@ -665,7 +848,21 @@ public sealed partial class ClipboardFlyout : Window
         // The focus guard listens to a static event, which would keep this window alive and run for every focus move of
         // the app's other windows.
         DisposeSearchFocusGuard();
-        sizeHook?.Dispose();
+
+        // The timers no dispose above stops: a tick of a hover peek, the wait for Shift or the drawn caret would otherwise
+        // run on after the window went, touching elements of a closed window.
+        StopHoverTimer();
+        textHoverTimer?.Stop();
+        StopShiftWait();
+        caretTimer?.Stop();
+
+        // The size hook's procedure is on the stack for a close from outside; it removes itself at WM_NCDESTROY, which that
+        // close sends in a moment (WindowSizeHook).
+        if (!insideClose)
+        {
+            sizeHook?.Dispose();
+        }
+
         controller.HistoryChanged -= OnHistoryChanged;
         controller.EditDraftsChanged -= OnEditDraftsChanged;
         controller.ShareXStatusChanged -= OnShareXStatusChanged;
@@ -673,9 +870,52 @@ public sealed partial class ClipboardFlyout : Window
         controller.NotepadPlusPlusStatusChanged -= OnNotepadPlusPlusStatusChanged;
         controller.EverythingStatusChanged -= OnEverythingStatusChanged;
         controller.RunHistoryStatusChanged -= OnRunHistoryStatusChanged;
+
+        // Missing here until 2026-12-13: the Cmd and Pwsh tabs' status kept reaching a closed window during the exit's drain.
+        controller.ShellHistoryStatusChanged -= OnShellHistoryStatusChanged;
         controller.PromptsStatusChanged -= OnPromptsStatusChanged;
         controller.GroupsChanged -= OnGroupsChanged;
-        Close();
+    }
+
+    /// <summary>
+    /// Starts the watch that tells who closes this window (<see cref="closeWatch"/>, <see cref="OnClosing"/>).
+    /// </summary>
+    /// <returns>
+    /// The watch, or <see langword="null"/> when Windows refused it (logged once): every close then counts as the user's and
+    /// puts the panel away, as before 2026-12-13, so another program's close would again wait for a window that never goes.
+    /// </returns>
+    private WindowCloseWatch? WatchCloses()
+    {
+        try
+        {
+            return new WindowCloseWatch(hwnd);
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            AppLog.Warn($"Windows refused the watch on who closes the panel's window ({ex.NativeErrorCode}: {ex.Message}); every close is taken as the user's.");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Starts the watch that notes Windows' end-session messages to this window (<see cref="endSessionWatch"/>,
+    /// <see cref="OnClosing"/>).
+    /// </summary>
+    /// <returns>
+    /// The watch, or <see langword="null"/> when Windows refused it (logged): Windows' own close of the window is then told
+    /// only by what the tray icon heard (<c>AppController.WindowsEndSession</c>), which comes first during a package update.
+    /// </returns>
+    private EndSessionWatch? WatchEndSession()
+    {
+        try
+        {
+            return new EndSessionWatch(hwnd);
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            AppLog.Warn($"Windows refused the watch on its end-session messages to the panel's window ({ex.NativeErrorCode}: {ex.Message}); only the tray icon's record of them counts.");
+            return null;
+        }
     }
 
     /// <summary>Applies window chrome (see class remarks).</summary>
@@ -768,18 +1008,55 @@ public sealed partial class ClipboardFlyout : Window
     }
 
     /// <summary>
-    /// Turns user/system close requests (Alt+F4) into a conceal, so the drawn window is reused by the next summon. A close the
-    /// user asked for, so a pinned panel goes away too (<see cref="CloseByUser"/>).
+    /// Decides what a close of the panel's window does, by who asked (<see cref="WindowCloseWatch"/>, weighed with what the app
+    /// heard of Windows' end, <see cref="WindowCloseWatch.Attribute"/>): the user's (Alt+F4, the system menu, UI Automation's
+    /// Close) is turned into a conceal, so the drawn window is reused by the next summon, and a pinned panel goes away too
+    /// (<see cref="CloseByUser"/>); Windows' while it ends the app or the session (a package update, a sign-out) and another
+    /// program's (Task Manager's <em>End task</em>, <c>taskkill</c> without <c>/F</c>) go through, and BetterClipboard exits
+    /// (<see cref="CloseFromOutside"/>); the exit's own (<see cref="CloseForExit"/>) goes through.
     /// </summary>
     /// <param name="sender">The app window.</param>
-    /// <param name="args">Close data.</param>
+    /// <param name="args">Close data; <c>Cancel</c> keeps the window.</param>
+    /// <remarks>
+    /// <para>
+    /// While Windows ends the app or the session, no close is refused, also one that reads like the user's: a window that stays
+    /// is what Windows ends about 30 s later and the Microsoft Store counts as a hang. What the app heard is this window's own
+    /// record (<see cref="endSessionWatch"/>) or the tray icon's (<c>AppController.WindowsEndSession</c>), whichever says the
+    /// end is under way: during a package update the tray icon is asked first, and Windows closes this window about 2 ms after
+    /// it agreed [verified 2026-12-13 on Windows 11 26200].
+    /// </para>
+    /// <para>
+    /// A close the watch cannot place (no close message seen: a way to close a window not met so far, or no watch at all)
+    /// counts as the user's, as every close did before 2026-12-13, and is logged once per session with what was seen, so a
+    /// new way shows up in the log rather than as a hang.
+    /// </para>
+    /// </remarks>
     private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args) => UiCallbacks.Run(() =>
     {
-        if (!closingForExit)
+        if (closingForExit)
         {
-            args.Cancel = true;
-            CloseByUser(restoreFocus: true);
+            return;
         }
+
+        var seen = closeWatch?.Source ?? WindowCloseSource.Unknown;
+        var heard = (endSessionWatch?.State ?? default).Or(controller.WindowsEndSession);
+        var source = WindowCloseWatch.Attribute(seen, heard);
+        if (source is WindowCloseSource.Windows or WindowCloseSource.OtherProgram)
+        {
+            // Not cancelled: the window goes, which is all such a close waits for (Task Manager's End task logs a hang for a
+            // window still there about 0.75 s later; Windows ends the process about 30 s after its question).
+            CloseFromOutside(source, heard, seen);
+            return;
+        }
+
+        if (source == WindowCloseSource.Unknown && !unknownCloseLogged)
+        {
+            unknownCloseLogged = true;
+            AppLog.Info($"The panel's window was asked to close in a way BetterClipboard does not know ({(closeWatch is null ? "no watch" : "no close message seen")}): taken as the user's, the panel is put away.");
+        }
+
+        args.Cancel = true;
+        CloseByUser(restoreFocus: true);
     });
 
     /// <summary>
@@ -1902,7 +2179,7 @@ public sealed partial class ClipboardFlyout : Window
 
     /// <summary>Opens Explorer with the first file of a file-list entry selected.</summary>
     /// <param name="item">The card.</param>
-    /// <returns>A task completing when Explorer was launched.</returns>
+    /// <returns>A task completing once Explorer's start was queued (<see cref="RevealPath"/>).</returns>
     private async Task RevealFilesAsync(ClipItemViewModel item)
     {
         var formats = await controller.History.GetFormatsAsync(item.Id);
@@ -1916,25 +2193,60 @@ public sealed partial class ClipboardFlyout : Window
 
     /// <summary>Opens Explorer with one path selected.</summary>
     /// <param name="path">A file or folder path.</param>
-    private static void RevealPath(string path) =>
-        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true })?.Dispose();
+    /// <remarks>
+    /// Started from a thread-pool thread and not awaited: a start through the shell runs Windows' own message loop, which
+    /// must not run inside the menu's click on the UI thread, where WinUI could re-enter while the menu closes (CLAUDE.md
+    /// §4). A failure is logged without the path.
+    /// </remarks>
+    private static void RevealPath(string path)
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Showing a file in Explorer failed: {DescribeStartFailure(ex)}");
+            }
+        });
+    }
 
     /// <summary>
     /// Opens a file or folder with its default program (a pick's "Open", what double-clicking it in Everything did).
     /// Failures (gone, no association) are logged without the path.
     /// </summary>
     /// <param name="path">The path.</param>
+    /// <remarks>
+    /// Started from a thread-pool thread and not awaited, for the reason <see cref="RevealPath"/> gives: a packaged app
+    /// (Photos, say) is activated by the shell with just such a message loop, which ended the app inside a click in
+    /// CLAUDE.md §2.49.
+    /// </remarks>
     private static void OpenPath(string path)
     {
-        try
+        _ = Task.Run(() =>
         {
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
-        {
-            AppLog.Warn($"Opening a file from the Everything tab failed: {ex.Message}");
-        }
+            try
+            {
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Opening a file from the Everything tab failed: {DescribeStartFailure(ex)}");
+            }
+        });
     }
+
+    /// <summary>
+    /// Words a failed start of a path for the log without the path: Windows' own reason for a
+    /// <see cref="System.ComponentModel.Win32Exception"/> or an <see cref="InvalidOperationException"/> ("The system
+    /// cannot find the file specified."), else only the kind of failure, since some exceptions' messages name the file.
+    /// </summary>
+    /// <param name="ex">The failure.</param>
+    /// <returns>A content-free description.</returns>
+    private static string DescribeStartFailure(Exception ex) =>
+        ex is System.ComponentModel.Win32Exception or InvalidOperationException ? ex.Message : ex.GetType().Name;
 
     /// <summary>Shows the first file of a stored file list in Everything (it may have moved since it was copied).</summary>
     /// <param name="item">A Files card.</param>
@@ -1945,7 +2257,7 @@ public sealed partial class ClipboardFlyout : Window
         var drop = formats.FirstOrDefault(f => f.Name == ClipFormatNames.HDrop);
         if ((drop is null ? null : DropFilesCodec.Decode(drop.Data).FirstOrDefault()) is { } first)
         {
-            controller.ShowInEverything(first);
+            await controller.ShowInEverythingAsync(first);
         }
     }
 
@@ -2114,7 +2426,7 @@ public sealed partial class ClipboardFlyout : Window
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(MenuItem(UiText.Translate("Open"), "\uE8E5", null, () => { Dismiss(false); OpenPath(pick.FullPath); }));
         menu.Items.Add(MenuItem(UiText.Translate("Show in Explorer"), "\uE8B7", null, () => { Dismiss(false); RevealPath(pick.FullPath); }));
-        menu.Items.Add(MenuItem(UiText.Translate("Show in Everything"), "\uE721", null, () => controller.ShowInEverything(pick.FullPath)));
+        menu.Items.Add(MenuItem(UiText.Translate("Show in Everything"), "\uE721", null, () => _ = controller.ShowInEverythingAsync(pick.FullPath)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(BuildGroupsSubMenu(item));
         menu.Items.Add(new MenuFlyoutSeparator());
@@ -2129,9 +2441,13 @@ public sealed partial class ClipboardFlyout : Window
     /// <summary>"Start Everything" in the empty Everything tab: starts it in the background; the tab reloads when it is up.</summary>
     /// <param name="sender">Button.</param>
     /// <param name="e">Click data.</param>
-    private void StartEverythingButton_Click(object sender, RoutedEventArgs e)
+    /// <remarks>
+    /// The start runs on a thread-pool thread (<see cref="AppController.StartEverythingAsync"/> says why); the tab's
+    /// words change once it was started. A second click meanwhile starts nothing new: Everything runs once per instance.
+    /// </remarks>
+    private async void StartEverythingButton_Click(object sender, RoutedEventArgs e)
     {
-        if (controller.StartEverything())
+        if (await controller.StartEverythingAsync())
         {
             ViewModel.ShowStartEverything = false;
             ViewModel.EmptyTitle = UiText.Translate("Starting Everything…");

@@ -42,15 +42,15 @@ public sealed partial class SettingsWindow
     /// <summary>"Open Windows settings" on the card of Windows' own clipboard history (Store edition).</summary>
     /// <param name="sender">The button.</param>
     /// <param name="e">Click data.</param>
-    private void OpenWindowsClipboardSettings_Click(object sender, RoutedEventArgs e) => AppController.OpenWindowsSettingsPage("clipboard");
+    private void OpenWindowsClipboardSettings_Click(object sender, RoutedEventArgs e) => _ = AppController.OpenWindowsSettingsPageAsync("clipboard");
 
     /// <summary>"Open Startup apps" on the Start with Windows card, shown while Windows' list has the app turned off (Store edition).</summary>
     /// <param name="sender">The button.</param>
     /// <param name="e">Click data.</param>
-    private void OpenStartupApps_Click(object sender, RoutedEventArgs e) => AppController.OpenWindowsSettingsPage("startupapps");
+    private void OpenStartupApps_Click(object sender, RoutedEventArgs e) => _ = AppController.OpenWindowsSettingsPageAsync("startupapps");
 
     /// <summary>"Open in Microsoft Store" on the Store edition's Updates card.</summary>
     /// <param name="sender">The button.</param>
     /// <param name="e">Click data.</param>
-    private void OpenStorePage_Click(object sender, RoutedEventArgs e) => AppController.OpenStorePage();
+    private void OpenStorePage_Click(object sender, RoutedEventArgs e) => _ = AppController.OpenStorePageAsync();
 }

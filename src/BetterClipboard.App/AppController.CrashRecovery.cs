@@ -207,7 +207,7 @@ public sealed partial class AppController
     /// </remarks>
     private void RestorePanelAfterCrash()
     {
-        if (exiting || flyout is { IsOpen: true })
+        if (ClosingDown || flyout is { IsOpen: true })
         {
             return;
         }

@@ -407,11 +407,22 @@ public sealed partial class AppController
     /// Opens a web link from the update dialog (a release page, a link inside release notes) in the default browser.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Only http and https: release notes are text from the network, and a link in them must never start a program or
     /// open a local file. The Markdown parser already keeps other schemes out; this is the second lock on the same door.
+    /// </para>
+    /// <para>
+    /// The browser is started from a thread-pool thread and not awaited: a start through the shell runs Windows' own
+    /// message loop, which must not run inside a XAML event on the UI thread (CLAUDE.md §4), and a browser that is slow
+    /// to answer the shell must not hold the panel or Settings. Any thread may call this: the update tip calls it from
+    /// the pool already. The rights to bring the browser forward are the process's, so its window still comes to the front.
+    /// </para>
     /// </remarks>
     /// <param name="link">The link.</param>
-    /// <returns><see langword="true"/> when the link was handed to Windows.</returns>
+    /// <returns>
+    /// <see langword="true"/> when the link is a web link and its start was queued (a failure is logged);
+    /// <see langword="false"/> for anything else.
+    /// </returns>
     public bool OpenWebLink(Uri? link)
     {
         if (link is not { IsAbsoluteUri: true } || (link.Scheme != Uri.UriSchemeHttps && link.Scheme != Uri.UriSchemeHttp))
@@ -419,16 +430,21 @@ public sealed partial class AppController
             return false;
         }
 
-        try
+        string address = link.AbsoluteUri;
+        _ = Task.Run(() =>
         {
-            Process.Start(new ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true })?.Dispose();
-            return true;
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            AppLog.Warn($"Opening a link in the browser failed: {ex.Message}");
-            return false;
-        }
+            try
+            {
+                Process.Start(new ProcessStartInfo(address) { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                // Content-free: the reason Windows gave, never the address. Nothing awaits this start, so every failure
+                // is caught here; one that escaped would reach only the unobserved-task log.
+                AppLog.Warn($"Opening a link in the browser failed: {ex.Message}");
+            }
+        });
+        return true;
     }
 
     /// <summary>
@@ -457,7 +473,7 @@ public sealed partial class AppController
     /// <summary>Opens the panel with the update dialog showing (the tray menu's "Update…" entry).</summary>
     public void ShowUpdate()
     {
-        if (exiting || updates is null)
+        if (ClosingDown || updates is null)
         {
             return;
         }

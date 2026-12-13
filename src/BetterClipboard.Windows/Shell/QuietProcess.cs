@@ -124,8 +124,13 @@ public sealed class QuietProcess : IDisposable
     /// <b>No launch feedback only from the background.</b> The shell takes no <c>STARTF_FORCEOFFFEEDBACK</c>, so whether the
     /// "app starting" pointer shows is Windows' own choice. Measured in a test desktop (2026-11-21): a start from a process
     /// that was not in front showed no busy pointer while the new process went 3 s without a message; the same start from
-    /// the process in front showed it the whole time. The silent restart (the one caller) happens only while BetterClipboard
-    /// has no window in front.
+    /// the process in front showed it the whole time. The silent restart, the start this was measured for, happens only
+    /// while BetterClipboard has no window in front.
+    /// </para>
+    /// <para>
+    /// <b>Never on a UI thread.</b> The shell waits for Windows' AppInfo service in a message loop of its own on the calling
+    /// thread, which on a WinUI thread runs the app's queued work in the middle of the call (CLAUDE.md §4): a UI thread
+    /// awaits <see cref="StartThroughShellAsync"/> instead. The crash watcher calls this on an STA thread of its own.
     /// </para>
     /// <para>
     /// The program gets this process's rights (the AppInfo service adds UI access when the program asks for it), inherits no
@@ -175,6 +180,63 @@ public sealed class QuietProcess : IDisposable
         }
 
         return new QuietProcess(process, (int)GetProcessId(process));
+    }
+
+    /// <summary>
+    /// <see cref="StartThroughShell"/> on a short-lived single-threaded apartment of its own, for a caller on a UI thread (the
+    /// silent restart of a copy with UI access, CLAUDE.md §2.46 and §2.63). The task completes on that thread once the shell
+    /// has answered; an awaiting caller goes on in its own context.
+    /// </summary>
+    /// <param name="executablePath">The program's full path.</param>
+    /// <param name="arguments">Its arguments, already quoted where they need it.</param>
+    /// <param name="workingDirectory">Its working folder.</param>
+    /// <returns>
+    /// A task giving the started process (dispose it to close its handle; the process keeps running). It ends with the start's
+    /// own exception when the start fails: <see cref="Win32Exception"/> when Windows refused it,
+    /// <see cref="InvalidOperationException"/> when the shell handed back no process.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// <b>Why not on the caller's thread.</b> The shell hands a program that asks for UI access to Windows' AppInfo service
+    /// through a COM call, and the calling thread waits for it in a message loop of its own. On a WinUI thread that loop runs
+    /// the app's own queued work in the middle of the call: the way a shell start on the UI thread ended the app inside
+    /// <c>ShellExecuteExW</c> on 2026-11-13 (CLAUDE.md §4). A thread of its own also keeps a slow AppInfo service from
+    /// stopping the UI thread, whose heartbeat the crash watcher reads (CLAUDE.md §2.85).
+    /// </para>
+    /// <para>
+    /// <b>Single-threaded, not the thread pool:</b> the shell asks its callers for an STA, since it may hand the start to
+    /// shell extensions. The thread is a background thread, so it never keeps the process alive.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">A path is empty (thrown at once, before any thread starts).</exception>
+    public static Task<QuietProcess> StartThroughShellAsync(string executablePath, string arguments, string workingDirectory)
+    {
+        // Checked here, on the caller's thread, so a programming error surfaces where it was made, not inside the task.
+        ArgumentException.ThrowIfNullOrEmpty(executablePath);
+        ArgumentException.ThrowIfNullOrEmpty(workingDirectory);
+
+        // RunContinuationsAsynchronously: the awaiting code must not run on the short-lived thread, whose apartment and name
+        // belong to the shell's start alone.
+        var completion = new TaskCompletionSource<QuietProcess>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                completion.SetResult(StartThroughShell(executablePath, arguments, workingDirectory));
+            }
+            catch (Exception ex)
+            {
+                // Carried to the awaiting caller, whose catch decides what a failed start means.
+                completion.SetException(ex);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "BetterClipboard.Shell start",
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return completion.Task;
     }
 
     /// <summary>

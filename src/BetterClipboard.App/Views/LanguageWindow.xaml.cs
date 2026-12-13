@@ -35,10 +35,13 @@ namespace BetterClipboard.App.Views;
 /// moment their row is selected.
 /// </para>
 /// <para>
-/// <b>Closed by Windows.</b> When Windows ends the app or the session while the picker shows (an update or removal of the
-/// Microsoft Store edition, an installer, a sign-out), WinUI closes the window as if its close button had been pressed.
-/// That is nobody's answer: <see cref="ClosedByWindows"/> says so, and the caller saves nothing, so the next start asks
-/// again (CLAUDE.md §2.82). The window hears Windows' question through an <see cref="EndSessionWatch"/>.
+/// <b>Closed from outside.</b> When Windows ends the app or the session while the picker shows (an update or removal of
+/// the Microsoft Store edition, an installer, a sign-out), WinUI closes the window as if its close button had been
+/// pressed; so does another program's close (Task Manager's <em>End task</em>, <c>taskkill</c> without <c>/F</c>, a
+/// script's <c>CloseMainWindow</c>). Neither is anybody's answer: <see cref="ClosedFromOutside"/> says so, and the caller
+/// saves nothing and exits, so the next start asks again (CLAUDE.md §2.82). The window hears Windows' question through an
+/// <see cref="EndSessionWatch"/>, and tells another program's close from the user's through a
+/// <see cref="WindowCloseWatch"/>.
 /// </para>
 /// </remarks>
 public sealed partial class LanguageWindow : Window
@@ -65,11 +68,25 @@ public sealed partial class LanguageWindow : Window
     private readonly nint hwnd;
 
     /// <summary>
-    /// Notes Windows' question before it ends the app or the session (<see cref="ClosedByWindows"/>);
+    /// Notes Windows' question before it ends the app or the session (<see cref="ClosedFromOutside"/>);
     /// <see langword="null"/> when the window could not be watched (the picker then works as before, and such a close
     /// counts as the user's).
     /// </summary>
     private readonly EndSessionWatch? endSession;
+
+    /// <summary>
+    /// Tells another program's close of the window (Task Manager's <em>End task</em>, <c>taskkill</c> without <c>/F</c>, a
+    /// script's <c>CloseMainWindow</c>) from the user's (<see cref="ClosedFromOutside"/>); <see langword="null"/> when
+    /// the window could not be watched (such a close then counts as the user's choice, as it always did).
+    /// </summary>
+    private readonly WindowCloseWatch? closeWatch;
+
+    /// <summary>
+    /// Set by <see cref="FinishAndClose"/> before it closes the window itself, so that close is never read as another
+    /// program's: whether WinUI's <see cref="Window.Close"/> goes through a <c>WM_CLOSE</c> (which the close watch would
+    /// read as a bare one, another program's) is WinUI's own business, and may change with its version.
+    /// </summary>
+    private bool closingItself;
 
     /// <summary>
     /// Creates the picker (not yet shown; call <see cref="Present"/>).
@@ -94,6 +111,19 @@ public sealed partial class LanguageWindow : Window
         catch (Win32Exception ex)
         {
             AppLog.Warn($"The language picker cannot tell Windows' close from the user's (error {ex.NativeErrorCode}); a close counts as the user's choice.");
+        }
+
+        // The same for another program's close (Task Manager's End task, taskkill): refusing it, or taking it as a choice,
+        // would leave a window that Task Manager waits for, logs as hung and then ends with the process (CLAUDE.md §2.82).
+        // Made after WinUI's own window procedure exists, so the watch stands in front of it and counts the close message
+        // WinUI raises Closed inside (WindowCloseWatch's remarks: Order). A failure costs only that telling.
+        try
+        {
+            closeWatch = new WindowCloseWatch(hwnd);
+        }
+        catch (Win32Exception ex)
+        {
+            AppLog.Warn($"The language picker cannot tell another program's close from the user's (error {ex.NativeErrorCode}); such a close counts as the user's choice.");
         }
 
         Title = "BetterClipboard";
@@ -121,7 +151,7 @@ public sealed partial class LanguageWindow : Window
         ApplyLanguage(Options[LanguageList.SelectedIndex].Language ?? UiText.English);
 
         // Closing the window (its close button, Alt+F4, the app exiting) is a choice too: the selected row. Unless Windows
-        // closed it (ClosedByWindows): the caller then takes it as no answer.
+        // or another program closed it (ClosedFromOutside): the caller then takes it as no answer, and exits.
         Closed += OnClosed;
     }
 
@@ -130,16 +160,30 @@ public sealed partial class LanguageWindow : Window
 
     /// <summary>
     /// The chosen language: completes once, when the user finishes or the window closes. Never faults or cancels. Read
-    /// <see cref="ClosedByWindows"/> before taking it as the user's answer.
+    /// <see cref="ClosedFromOutside"/> before taking it as the user's answer.
     /// </summary>
     public Task<UiLanguage> Choice => choice.Task;
 
     /// <summary>
-    /// Whether the window closed because Windows was ending the app or the session (it had asked
-    /// <c>WM_QUERYENDSESSION</c> and not called it off): the selected row is then no answer, and the caller saves nothing.
-    /// Set before <see cref="Choice"/> completes; <see langword="false"/> for every close of the user's, and while open.
+    /// Whether the window was closed from outside: by Windows ending the app or the session (it had asked
+    /// <c>WM_QUERYENDSESSION</c> and not called it off), or by another program (<see cref="ClosedByAnotherProgram"/>).
+    /// The selected row is then no answer: the caller saves nothing, and exits. Set before <see cref="Choice"/>
+    /// completes; <see langword="false"/> for every close of the user's (the close button, Alt+F4, the check, Enter, Esc,
+    /// a double click), for the app's own <see cref="Window.Close"/> at an exit, and while open.
     /// </summary>
-    public bool ClosedByWindows { get; private set; }
+    /// <remarks>
+    /// A close the watches could not place (<see cref="WindowCloseSource.Unknown"/>, or a window that could not be
+    /// watched) counts as the user's, as every close did before Windows' and other programs' closes were told apart.
+    /// </remarks>
+    public bool ClosedFromOutside { get; private set; }
+
+    /// <summary>
+    /// Whether another program closed the window (Task Manager's <em>End task</em>, <c>taskkill</c> without <c>/F</c>, a
+    /// script's <c>CloseMainWindow</c>: <see cref="WindowCloseSource.OtherProgram"/>), as opposed to Windows ending the app
+    /// or the session. Implies <see cref="ClosedFromOutside"/>; it only picks the words of the caller's log line. Set
+    /// before <see cref="Choice"/> completes.
+    /// </summary>
+    public bool ClosedByAnotherProgram { get; private set; }
 
     /// <summary>Shows the picker in front and puts the keyboard on the selected row (arrows move, Enter finishes).</summary>
     public void Present()
@@ -210,7 +254,7 @@ public sealed partial class LanguageWindow : Window
 
     /// <summary>
     /// The window closed (its close button, Alt+F4, the app exiting, or <see cref="FinishAndClose"/>): that is a choice too,
-    /// the selected row's, unless Windows closed it to end the app or the session (<see cref="ClosedByWindows"/>). The
+    /// the selected row's, unless Windows or another program closed it (<see cref="ClosedFromOutside"/>). The
     /// handler takes itself off: a <see cref="Window"/> is outside WinUI's reference tracking, so a handler left on it that
     /// holds this window would keep the closed picker in memory for good (CLAUDE.md §2.45).
     /// </summary>
@@ -220,17 +264,25 @@ public sealed partial class LanguageWindow : Window
     {
         Closed -= OnClosed;
 
-        // Read before Choice completes: its continuation decides what to save. The watch heard Windows' question before
-        // WinUI closed the window (EndSessionWatch updates its state ahead of the window's own procedure).
-        ClosedByWindows = endSession?.IsEnding == true;
+        // Read before Choice completes: its continuation decides what to save. The end-session watch heard Windows' question
+        // before WinUI closed the window (EndSessionWatch updates its state ahead of the window's own procedure). The close
+        // watch answers only inside the close message, which WinUI raises Closed within: read it here, never later. A close
+        // of the picker's own (FinishAndClose) is never another program's, whatever path WinUI's Close takes.
+        // Windows' close is read first: WinUI may close the window inside a message Windows sent from another thread, which
+        // the close watch would read as another program's; the log line must name Windows then.
+        bool byWindows = endSession?.IsEnding == true;
+        ClosedByAnotherProgram = !closingItself && !byWindows && closeWatch?.Source == WindowCloseSource.OtherProgram;
+        ClosedFromOutside = byWindows || ClosedByAnotherProgram;
         endSession?.Dispose();
+        closeWatch?.Dispose();
         Finish();
     }
 
-    /// <summary>Finishes with the selection and closes the window.</summary>
+    /// <summary>Finishes with the selection and closes the window (the user's answer: never read as a close from outside).</summary>
     private void FinishAndClose()
     {
         Finish();
+        closingItself = true;
         Close();
     }
 
