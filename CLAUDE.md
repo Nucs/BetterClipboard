@@ -9923,6 +9923,20 @@ test-signed Store packages, updates by `Add-AppxPackage -ForceApplicationShutdow
 - **In the notes** (2026-12-06): a **Fixed** bullet in 0.2.14's, the owner's choice when the notes were picked (§5);
   the first pass had left it out as small.
 
+**In the field** (2026-12-13; the owner pasted the Store's digest for 2026-12-06 to 12-12, "Failures: 5 hangs, 1 crash")
+**[verified]** from the activity archive (`9d46fa8`, read only):
+- All six are on 1.2.13.0. None is on 1.2.14.0, live since 2026-12-06 07:30 UTC (the catalog's last update), or on
+  1.2.15.0, live since 2026-12-10 15:45 UTC.
+- The five hangs (12-06 Hong Kong, 12-07 Chile, 12-09 China and South Korea, 12-10 Belgium) fall in the days the Store
+  updated running copies of 1.2.13.0. Hong Kong's and China's first usage on 1.2.14.0 is the day of their hang.
+  Belgium's one install had the same hang at the update before (2026-11-30, on 1.2.12.0) **[inferred: the same
+  device]**. Each copy that still runs 1.2.13.0 when the Store updates it makes one more; 1.2.14.0 and later answer.
+- The crash (12-07, Brazil, 1.2.13.0, 10.0.26300) is the one §2.84 counted. Partner Center still gives none of them a
+  name, a hash or a stack.
+- Partner Center adds a day's failures 2 to 3 days later: the rows of 12-06, 12-07, 12-09 and 12-10 first appeared 2,
+  2, 3 and 2.5 days after their day. The first update from 1.2.14.0 (to 1.2.15.0: at least four devices, between 12-10
+  and 12-11) therefore shows from about 2026-12-14. No hang there is the fix seen in the field.
+
 **Verified:** see §5.
 
 **Limits / not built:**
@@ -13702,7 +13716,9 @@ scratchpad, `store/`; `site/review.html` is the reviewed page).
     a Settings switch and a *Privacy* paragraph first (§2.8, §4).
 - **Windows' request to close** (2026-12-05, §2.82), next steps:
   - see the Store's health data after 0.2.14 ships: hangs filed against 1.2.14.0 and later should be only Modern Standby's
-    (a process Windows keeps suspended cannot answer);
+    (a process Windows keeps suspended cannot answer). Through 2026-12-10 there are none, and every hang of the week
+    0.2.14 shipped is a copy of 1.2.13.0 being updated (§2.82, "In the field"). The first update from 1.2.14.0 (to
+    1.2.15.0, 2026-12-10/11) shows in the archive from about 2026-12-14;
   - for that case, `uap17:UpdateWhileInUse="defer"` in the manifest (Windows 11 24H2 and later; older Windows needs it in
     `IgnorableNamespaces`): Windows then refuses a forced update while the app runs instead of ending it, so for an app
     that always runs updates wait until it is not running (when Windows completes a deferred update was not checked).
