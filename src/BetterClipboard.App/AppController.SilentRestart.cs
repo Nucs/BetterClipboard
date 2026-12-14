@@ -144,6 +144,8 @@ public sealed partial class AppController
             SettingsUsed = settingsUsedSinceStart && !silentRestartGivenUp,
             Exiting = ClosingDown,
             LanguageWouldBeAsked = current is null || LanguageChoice.ShouldAsk(current.LanguageChosen, current.InterfaceLanguage),
+            ErrorReportQuestionWouldBeAsked = ErrorReportQuestionWouldBeAsked,
+            ErrorReportWindowOpen = errorReportWindow is not null,
             SettingsOpen = settingsWindow is not null,
             LanguagePickerOpen = languageWindow is not null,
             PanelOpen = flyout?.IsOpen == true,

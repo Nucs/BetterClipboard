@@ -65,6 +65,7 @@ clipboard is sent.
 | `-NoShortcut` | No Start menu shortcut. |
 | `-NoLaunch` | Do not start BetterClipboard after installing, also not again for other users whose copy the installer closed. |
 | `-NoUpdateCheck` | Install with the daily update check off: BetterClipboard then never asks GitHub by itself. *Settings › Updates* has *Check now*, and the switch to turn the check on. Needs 0.2.6 or newer. |
+| `-NoErrorReports` | Install with error reports off: BetterClipboard then never sends a report of a crash or a freeze, and never asks whether it may. *Settings › Privacy › Error reports* changes the answer later. With `-AllUsers` it changes nothing: every user answers for themselves. Needs 0.2.16 or newer. |
 | `-Package <zip>` | Install from a release zip on disk instead of downloading one (see [Offline, or a pinned version](#offline-or-a-pinned-version)). |
 | `-PackageSha256 <hash>` | With `-Package`: the SHA-256 the zip must have. A zip with another hash is not installed. |
 | `-AllUsers` | Install for every user of the PC, in PowerShell as administrator: everyone who signs in gets BetterClipboard, with their own history. Run as SYSTEM (Intune, RMM tools), the installer does this by itself ([Intune, RMM tools and scripts](intune-and-rmm.md)). |

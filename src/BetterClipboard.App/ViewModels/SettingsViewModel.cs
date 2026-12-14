@@ -4,6 +4,7 @@ using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Integrations;
 using BetterClipboard.Core.Presentation;
+using BetterClipboard.Core.Reports;
 using BetterClipboard.Core.Settings;
 using BetterClipboard.Core.Startup;
 using BetterClipboard.Windows.Clipboard;
@@ -426,6 +427,18 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool EnableCommandLine { get; set; }
 
+    /// <summary>
+    /// Settings › Privacy › Error reports (<see cref="AppSettings.ErrorReports"/>, CLAUDE.md §2.86): 0 "Ask each time", 1 "Send
+    /// automatically", 2 "Don't send"; -1, nothing selected (the list shows "Not chosen yet"), while the question was never
+    /// answered (<see cref="ErrorReportsIndexOf"/>, <see cref="OnErrorReportsIndexChanged(int)"/>).
+    /// </summary>
+    /// <remarks>
+    /// Picking an entry answers the question for good: the window that asks it at a start does not show any more. "Don't
+    /// send" also deletes the reports kept on this PC (the controller follows the setting, AppController.ErrorReports.cs).
+    /// </remarks>
+    [ObservableProperty]
+    public partial int ErrorReportsIndex { get; set; } = -1;
+
     /// <summary>See <see cref="AppSettings.ImportShareXScreenshots"/> (on by default).</summary>
     [ObservableProperty]
     public partial bool ImportShareXScreenshots { get; set; }
@@ -593,6 +606,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 !option.IsSystem && string.Equals(option.Selection, settings.InterfaceLanguage, StringComparison.OrdinalIgnoreCase)));
             RefreshLaunchAtStartup(settings);
             EnableCommandLine = settings.EnableCommandLine;
+            ErrorReportsIndex = ErrorReportsIndexOf(settings.ErrorReports);
             ImportShareXScreenshots = settings.ImportShareXScreenshots;
             ImportWindowsScreenshots = settings.ImportWindowsScreenshots;
             KeepNotepadPlusPlusTabs = settings.KeepNotepadPlusPlusTabs;
@@ -1424,6 +1438,37 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>Persists the change; the controller starts or stops the pipe when it sees the new settings.</summary>
     /// <param name="value">New value.</param>
     partial void OnEnableCommandLineChanged(bool value) => Update(s => s with { EnableCommandLine = value });
+
+    /// <summary>
+    /// Persists the error-report answer picked in the list (see <see cref="ErrorReportsIndex"/>); the controller follows it
+    /// when it sees the new settings.
+    /// </summary>
+    /// <param name="value">New list index; -1 (nothing selected: never answered) or an index past the list changes nothing.</param>
+    partial void OnErrorReportsIndexChanged(int value)
+    {
+        string? name = value switch
+        {
+            0 => ErrorReportChoice.AskName,
+            1 => ErrorReportChoice.AutomaticName,
+            2 => ErrorReportChoice.OffName,
+            _ => null,
+        };
+        if (name is not null)
+        {
+            Update(s => s with { ErrorReports = name });
+        }
+    }
+
+    /// <summary>The error-report list's entry for a stored answer (the inverse of <see cref="OnErrorReportsIndexChanged(int)"/>).</summary>
+    /// <param name="stored">The settings' value (<see cref="AppSettings.ErrorReports"/>).</param>
+    /// <returns>0 ask each time, 1 automatically, 2 don't send, -1 never answered.</returns>
+    private static int ErrorReportsIndexOf(string? stored) => ErrorReportChoice.Parse(stored) switch
+    {
+        ErrorReportConsent.Ask => 0,
+        ErrorReportConsent.Automatic => 1,
+        ErrorReportConsent.Off => 2,
+        _ => -1,
+    };
 
     /// <summary>Persists the ShareX import switch (the controller starts or stops the folder watch).</summary>
     /// <param name="value">New value.</param>

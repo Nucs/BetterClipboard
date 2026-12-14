@@ -23,17 +23,21 @@ public static class Program
     /// shortcuts and the tray icon over (<see cref="RestartBridge"/>, CLAUDE.md §2.46);
     /// <c>--read-console-history &lt;pid&gt;</c> is the Cmd tab's helper, <c>--set-hotkeys [--validate] SHORTCUT...</c>
     /// the installer's way to pick the shortcuts, <c>--set-update-check on|off</c> its way to install with the
-    /// automatic update check off, and <c>--apply-portable-update …</c> (<see cref="Core.Updates.PortableUpdate"/>) makes
+    /// automatic update check off, <c>--set-error-reports off|ask|automatic</c> its way to answer the error-report question
+    /// (CLAUDE.md §2.86), and <c>--apply-portable-update …</c> (<see cref="Core.Updates.PortableUpdate"/>) makes
     /// this program the helper that puts a new version into a portable copy's folder (see remarks).
     /// <c>--watch-crashes …</c> (<see cref="Core.Diagnostics.CrashWatchArguments"/>) makes it the crash watcher the app starts
     /// for itself, and <c>--crash-watch token:pid:startTicks</c> (with <c>--background</c>) is that watcher's start of the app
-    /// after a crash or a freeze (CLAUDE.md §2.85).
+    /// after a crash or a freeze (CLAUDE.md §2.85); <c>--read-frozen-stack pid:startTicks FILE</c> is the watcher's helper that
+    /// reads a frozen app's stack for its error report (CLAUDE.md §2.86).
     /// </param>
     /// <returns>
     /// Process exit code (0; <see cref="Core.Diagnostics.CrashWatch.StartupFailedExitCode"/> when the app's start failed, so
     /// that a crash watcher tries again; the helper's own codes for <c>--read-console-history</c>,
     /// <see cref="BetterClipboard.Windows.Input.HotkeySetupCommand"/>'s for <c>--set-hotkeys</c>,
     /// <see cref="Core.Updates.UpdateSetupCommand"/>'s for <c>--set-update-check</c>,
+    /// <see cref="Core.Reports.ErrorReportSetupCommand"/>'s for <c>--set-error-reports</c>,
+    /// <see cref="BetterClipboard.Windows.Diagnostics.FrozenStackCommand"/>'s for <c>--read-frozen-stack</c>,
     /// <see cref="BetterClipboard.Windows.Updates.PortableUpdateCommand"/>'s for <c>--apply-portable-update</c>, and
     /// <see cref="BetterClipboard.Windows.Diagnostics.CrashWatchCommand"/>'s for <c>--watch-crashes</c>).
     /// </returns>
@@ -51,7 +55,8 @@ public static class Program
     /// </para>
     /// <para>
     /// <c>--set-update-check</c> runs before the lock for the same reasons (<see cref="Core.Updates.UpdateSetupCommand"/>):
-    /// the installer switches the check off while the app is closed, so that not even a first request is made.
+    /// the installer switches the check off while the app is closed, so that not even a first request is made. So does
+    /// <c>--set-error-reports</c> (<see cref="Core.Reports.ErrorReportSetupCommand"/>), so that the question never shows.
     /// </para>
     /// <para>
     /// <c>--apply-portable-update</c> runs first of all, before the lock: it is the <b>new</b> version, started from its
@@ -67,6 +72,8 @@ public static class Program
     /// <b>The crash watcher</b> (<c>--watch-crashes</c>) runs right after the integrity level is lowered, before every other
     /// mode: a small process of this program that waits for the app to end and starts it again after a crash or a freeze
     /// (CLAUDE.md §2.85). It takes no lock, no COM and no XAML, so nothing it holds can keep a restarted app from starting.
+    /// Its helper that reads a frozen app's stack for the error report (<c>--read-frozen-stack</c>, CLAUDE.md §2.86) comes
+    /// right after it, for the same reasons.
     /// </para>
     /// </remarks>
     [STAThread]
@@ -84,6 +91,14 @@ public static class Program
         if (BetterClipboard.Windows.Diagnostics.CrashWatchCommand.Matches(args))
         {
             return BetterClipboard.Windows.Diagnostics.CrashWatchCommand.Run(args, SingleInstance.IsRunning);
+        }
+
+        // The crash watcher's helper that reads a frozen app's UI thread stack for its error report (CLAUDE.md §2.86): a
+        // process of its own, so a fault in the runtime's debugging library never takes the watcher down. Before the rest for
+        // the watcher's reasons: it takes no lock, no COM and no XAML.
+        if (BetterClipboard.Windows.Diagnostics.FrozenStackCommand.Matches(args))
+        {
+            return BetterClipboard.Windows.Diagnostics.FrozenStackCommand.Run(args);
         }
 
         if (BetterClipboard.Windows.Updates.PortableUpdateCommand.Matches(args))
@@ -107,6 +122,11 @@ public static class Program
         if (Core.Updates.UpdateSetupCommand.Matches(args))
         {
             return SetUpdateCheck(args);
+        }
+
+        if (Core.Reports.ErrorReportSetupCommand.Matches(args))
+        {
+            return SetErrorReports(args);
         }
 
         var options = StartupOptions.Parse(args);
@@ -645,6 +665,32 @@ public static class Program
             using var stream = Console.OpenStandardOutput();
             using var output = new StreamWriter(stream, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false)) { AutoFlush = true, NewLine = "\n" };
             return Core.Updates.UpdateSetupCommand.Run(args, output, paths.SettingsPath, () => SingleInstance.IsRunning(paths.InstanceName));
+        }
+        finally
+        {
+            Core.Diagnostics.AppLog.Shutdown();
+        }
+    }
+
+    /// <summary>
+    /// Runs <c>--set-error-reports off|ask|automatic</c> against this data folder (the installer's <c>-NoErrorReports</c>,
+    /// CLAUDE.md §2.86), the way <see cref="SetUpdateCheck"/> runs its command: the same paths, log and output.
+    /// </summary>
+    /// <param name="args">The process's arguments, starting with <c>--set-error-reports</c>.</param>
+    /// <returns>The command's exit code (<see cref="Core.Reports.ErrorReportSetupCommand"/>).</returns>
+    /// <remarks>
+    /// The log is opened because what the app may send over the network changes, which belongs in the log, as for the update
+    /// check.
+    /// </remarks>
+    private static int SetErrorReports(string[] args)
+    {
+        var paths = ResolvePaths();
+        Core.Diagnostics.AppLog.Initialize(paths.LogDirectory);
+        try
+        {
+            using var stream = Console.OpenStandardOutput();
+            using var output = new StreamWriter(stream, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false)) { AutoFlush = true, NewLine = "\n" };
+            return Core.Reports.ErrorReportSetupCommand.Run(args, output, paths.SettingsPath, () => SingleInstance.IsRunning(paths.InstanceName));
         }
         finally
         {

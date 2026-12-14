@@ -1,0 +1,608 @@
+using BetterClipboard.App.Views;
+using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Localization;
+using BetterClipboard.Core.Reports;
+using BetterClipboard.Core.Settings;
+using BetterClipboard.Core.Updates;
+using BetterClipboard.Windows.Diagnostics;
+using BetterClipboard.Windows.Updates;
+
+namespace BetterClipboard.App;
+
+/// <summary>
+/// Error reports (CLAUDE.md §2.86): when BetterClipboard crashes or freezes, a report of it (the error, where in the code, the
+/// app's and Windows' versions) can go to the developer's Worker (<c>https://reports.nucs.dev</c>), which files a public
+/// GitHub issue through opensource-monitors. The owner's choices of 2026-12-14: opt in, asked once after the update in a window
+/// of its own that shows what is sent; after a failure under "Ask each time", a notification that opens the report.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Who writes a report.</b> The app itself, as a .NET exception ends it (<see cref="ErrorReportCapture"/>), and the crash
+/// watcher, after a freeze (with the UI thread's stack, <see cref="FrozenStackReader"/>) or a native fault (from the exit
+/// code). Both write into <c>&lt;data&gt;\error-reports</c> (<see cref="ErrorReportFolder"/>), and only while the answer is
+/// not "Don't send". Nothing leaves the PC there.
+/// </para>
+/// <para>
+/// <b>What a start does with them</b> (<see cref="StartErrorReports"/>), by the answer: never answered, the question window
+/// shows them at the end of the start; "Don't send" deletes them; "Ask each time" shows a notification for a report of the
+/// last hour (the start right after the failure), and sends the ones the user already approved; "Automatically" sends them
+/// half a minute after the start. A report that could not be sent stays for a later start, at most 30 days.
+/// </para>
+/// <para>
+/// <b>An isolated instance</b> (<c>BETTERCLIPBOARD_DATA_DIR</c>) keeps, asks and sends nothing unless a test gave it a
+/// stand-in Worker (<see cref="ErrorReportSender.OriginVariable"/>): end-to-end tests run isolated instances, and a question
+/// window in each would stop them; the installed app always sends to the real Worker.
+/// </para>
+/// <para>
+/// <b>Footgun:</b> the crash watcher learns the folder at its start (<see cref="NewCrashWatchLaunch"/>). A watcher started
+/// while reports were off writes none until the next start; one started while they were on still writes after they are
+/// turned off, and the next start deletes what it wrote.
+/// </para>
+/// </remarks>
+public sealed partial class AppController
+{
+    /// <summary>The tag of a failure's notification: a click opens its report (<see cref="OnNotificationClicked"/>).</summary>
+    private const string ErrorReportNotificationTag = "error-report";
+
+    /// <summary>
+    /// How long after the start "Automatically" waits before it sends: the start's own work goes first, and at sign-in the
+    /// network may need a moment.
+    /// </summary>
+    private static readonly TimeSpan ErrorReportSendDelay = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How recent a report must be for a start under "Ask each time" to show its notification: the start right after the
+    /// failure (the crash watcher's, two seconds later), not every start for a month. Older ones wait in Settings' answer.
+    /// </summary>
+    private static readonly TimeSpan ErrorReportNotifyWithin = TimeSpan.FromHours(1);
+
+    /// <summary>Cancels a send in flight when the app exits.</summary>
+    private readonly CancellationTokenSource errorReportStop = new();
+
+    /// <summary>The kept reports; <see langword="null"/> while this copy keeps none (an isolated instance without a stand-in Worker).</summary>
+    private ErrorReportFolder? errorReports;
+
+    /// <summary>Where reports go (the Worker, or a test's stand-in); <see langword="null"/> exactly when <see cref="errorReports"/> is.</summary>
+    private Uri? errorReportOrigin;
+
+    /// <summary>How this copy was installed, as its reports name it; set with <see cref="errorReports"/>.</summary>
+    private string? errorReportEdition;
+
+    /// <summary>The answer the capture and the folder follow now (UI thread), to see a change to "Don't send".</summary>
+    private ErrorReportConsent appliedErrorReportConsent;
+
+    /// <summary>The error-report window while it shows (UI thread); <see langword="null"/> otherwise.</summary>
+    private ErrorReportWindow? errorReportWindow;
+
+    /// <summary>1 while a send runs (a second one waits for a later start rather than sending a report twice).</summary>
+    private int errorReportSending;
+
+    /// <summary>The user's answer now (<see cref="AppSettings.ErrorReports"/>).</summary>
+    private ErrorReportConsent ErrorReportConsentNow => ErrorReportChoice.Parse(settings?.Current.ErrorReports);
+
+    /// <summary>
+    /// Whether a new start would show the question (never answered, and this copy reports): the silent restart then does not
+    /// happen at all (<see cref="SilentRestartState.ErrorReportQuestionWouldBeAsked"/>), as for the language picker.
+    /// </summary>
+    private bool ErrorReportQuestionWouldBeAsked => errorReports is not null && ErrorReportConsentNow == ErrorReportConsent.NotAsked;
+
+    /// <summary>Whether this start shows the question at its end: it would be asked, and this is no silent restart (which shows nothing).</summary>
+    private bool ErrorReportQuestionDue => ErrorReportQuestionWouldBeAsked && !options.IsSilentRestart;
+
+    /// <summary>
+    /// Starts error reports at the end of the start, before crash recovery (whose watcher learns the folder from here), UI
+    /// thread: decides whether this copy reports at all, sets up the crash capture, and handles the reports kept since the
+    /// last run on the thread pool (see the class remarks). Never throws: without reports, BetterClipboard works as before.
+    /// </summary>
+    private void StartErrorReports()
+    {
+        try
+        {
+            errorReportOrigin = ErrorReportSender.OriginFor(paths.InstanceScope is not null, Environment.GetEnvironmentVariable(ErrorReportSender.OriginVariable));
+            if (errorReportOrigin is null)
+            {
+                AppLog.Info($"Error reports: this isolated instance has no stand-in Worker ({ErrorReportSender.OriginVariable}), so it keeps, asks and sends nothing.");
+                return;
+            }
+
+            errorReportEdition = ErrorReportEditionOfThisCopy();
+            errorReports = new ErrorReportFolder(paths.ErrorReportsDirectory);
+            var consent = ErrorReportConsentNow;
+            ApplyErrorReportCapture(consent);
+            AppLog.Info($"Error reports: {DescribeErrorReportConsent(consent)} (this copy: {errorReportEdition}).");
+
+            // An id is needed only by a start that may send; made here, on the UI thread, where settings are written.
+            string? install = consent is ErrorReportConsent.Automatic or ErrorReportConsent.Ask ? EnsureErrorReportInstallId() : null;
+            _ = Task.Run(() => HandleKeptErrorReportsAsync(consent, install));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            errorReports = null;
+            errorReportOrigin = null;
+            ErrorReportCapture.Configure(null, null);
+            AppLog.Warn($"Error reports are off for this run: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Follows a change of Settings › Privacy › <em>Error reports</em> (UI thread; idempotent): the crash capture follows the
+    /// answer, and "Don't send" deletes what was kept.
+    /// </summary>
+    /// <param name="next">The settings now.</param>
+    private void ApplyErrorReportSetting(AppSettings next)
+    {
+        if (errorReports is not { } folder || exiting)
+        {
+            return;
+        }
+
+        var consent = ErrorReportChoice.Parse(next.ErrorReports);
+        if (consent == appliedErrorReportConsent)
+        {
+            return;
+        }
+
+        var before = appliedErrorReportConsent;
+        ApplyErrorReportCapture(consent);
+        AppLog.Info($"Error reports: {DescribeErrorReportConsent(consent)} (was: {DescribeErrorReportConsent(before)}).");
+        if (consent == ErrorReportConsent.Off)
+        {
+            _ = Task.Run(() =>
+            {
+                int deleted = folder.DeleteAll();
+                if (deleted > 0)
+                {
+                    AppLog.Info($"Error reports: deleted {deleted} kept report file(s), since they are not to be sent.");
+                }
+            });
+        }
+    }
+
+    /// <summary>Sets up the crash capture for an answer: reports are kept for every answer but "Don't send" (UI thread).</summary>
+    /// <param name="consent">The answer.</param>
+    private void ApplyErrorReportCapture(ErrorReportConsent consent)
+    {
+        appliedErrorReportConsent = consent;
+        if (errorReports is { } folder && errorReportEdition is { } edition && ErrorReportChoice.KeepsReports(consent))
+        {
+            ErrorReportCapture.Configure(folder, ErrorReportStamps.ForThisCopy(edition));
+        }
+        else
+        {
+            ErrorReportCapture.Configure(null, null);
+        }
+    }
+
+    /// <summary>
+    /// What a start does with the reports kept since the last run (see the class remarks), on the thread pool. Failures are
+    /// logged: the reports stay for the next start.
+    /// </summary>
+    /// <param name="consent">The answer at the start.</param>
+    /// <param name="install">This copy's id, for a start that may send; <see langword="null"/> otherwise.</param>
+    /// <returns>A task that completes once the kept reports were handled (sends included).</returns>
+    private async Task HandleKeptErrorReportsAsync(ErrorReportConsent consent, string? install)
+    {
+        try
+        {
+            if (errorReports is not { } folder)
+            {
+                return;
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            folder.Prune(now);
+            var kept = folder.List();
+            if (kept.Count == 0)
+            {
+                return;
+            }
+
+            switch (consent)
+            {
+                case ErrorReportConsent.Off:
+                    AppLog.Info($"Error reports: deleted {folder.DeleteAll()} kept report file(s), since they are not to be sent.");
+                    break;
+                case ErrorReportConsent.Automatic:
+                    await SendErrorReportsAsync(kept, install!, ErrorReportSending.Automatic, ErrorReportSendDelay).ConfigureAwait(false);
+                    break;
+                case ErrorReportConsent.Ask:
+                    // The ones the user pressed "Send" for, whose sending failed: they go without asking again.
+                    var approved = kept.Where(report => report.Approved).ToList();
+                    var fresh = kept.Where(report => !report.Approved && now - report.Report.Occurred <= ErrorReportNotifyWithin).ToList();
+                    if (fresh.Count > 0 && !options.IsSilentRestart)
+                    {
+                        ui.TryEnqueueGuarded(() => NotifyErrorReports(fresh));
+                    }
+
+                    if (approved.Count > 0)
+                    {
+                        await SendErrorReportsAsync(approved, install!, ErrorReportSending.Manual, ErrorReportSendDelay).ConfigureAwait(false);
+                    }
+
+                    break;
+                default:
+                    // Never answered: the question at the end of the start shows them.
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn($"Error reports: the kept reports could not be read ({ex.Message}); they wait for the next start.");
+        }
+    }
+
+    /// <summary>
+    /// Sends reports to the Worker, one after the other, and deletes each one it took (or refused for good). The first one
+    /// that does not arrive ends the round: the network is down, and the rest wait for a later start with it. Never throws.
+    /// </summary>
+    /// <param name="reports">The reports.</param>
+    /// <param name="install">This copy's id (<see cref="EnsureErrorReportInstallId"/>).</param>
+    /// <param name="sending">Whether the user sent them or they go by themselves (the Worker records which).</param>
+    /// <param name="delay">How long to wait first (zero for the window's "Send").</param>
+    /// <returns>How many were sent, and how many wait for a later start.</returns>
+    private async Task<ErrorReportSendSummary> SendErrorReportsAsync(IReadOnlyList<PendingErrorReport> reports, string install, ErrorReportSending sending, TimeSpan delay)
+    {
+        if (errorReports is not { } folder || errorReportOrigin is not { } origin || reports.Count == 0)
+        {
+            return new ErrorReportSendSummary(0, reports.Count);
+        }
+
+        if (Interlocked.Exchange(ref errorReportSending, 1) != 0)
+        {
+            // Another send runs (the start's, while the window's "Send" was pressed): these wait for a later start. Approved
+            // first, so a later start sends the user's choice without asking again.
+            ApproveForLater(folder, reports, sending);
+            return new ErrorReportSendSummary(0, reports.Count);
+        }
+
+        int sent = 0, refused = 0;
+        try
+        {
+            if (delay > TimeSpan.Zero)
+            {
+                await Task.Delay(delay, errorReportStop.Token).ConfigureAwait(false);
+            }
+
+            using var sender = new ErrorReportSender(origin, Version);
+            foreach (var report in reports)
+            {
+                var result = await sender.SendAsync(report.Report.ToBody(install, sending), errorReportStop.Token).ConfigureAwait(false);
+                if (result == ErrorReportSendResult.Failed)
+                {
+                    break;
+                }
+
+                folder.Delete(report);
+                if (result == ErrorReportSendResult.Sent)
+                {
+                    sent++;
+                }
+                else
+                {
+                    refused++;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The app exits: the rest wait for the next start.
+        }
+        finally
+        {
+            Volatile.Write(ref errorReportSending, 0);
+        }
+
+        int waiting = reports.Count - sent - refused;
+        if (waiting > 0)
+        {
+            ApproveForLater(folder, reports.Skip(sent + refused), sending);
+        }
+
+        AppLog.Info($"Error reports: sent {sent} of {reports.Count} ({(sending == ErrorReportSending.Automatic ? "automatically" : "as the user chose")})"
+            + (refused > 0 ? $"; the Worker refused {refused}, which were deleted" : string.Empty)
+            + (waiting > 0 ? $"; {waiting} could not be sent now and wait for a later start" : string.Empty) + ".");
+        return new ErrorReportSendSummary(sent, waiting);
+    }
+
+    /// <summary>Marks reports the user chose to send as approved, so a later start sends them without asking (nothing for automatic ones).</summary>
+    /// <param name="folder">The folder.</param>
+    /// <param name="reports">The reports that wait.</param>
+    /// <param name="sending">How they were being sent.</param>
+    private static void ApproveForLater(ErrorReportFolder folder, IEnumerable<PendingErrorReport> reports, ErrorReportSending sending)
+    {
+        if (sending != ErrorReportSending.Manual)
+        {
+            return;
+        }
+
+        foreach (var report in reports)
+        {
+            folder.Approve(report);
+        }
+    }
+
+    /// <summary>
+    /// The notification after a failure under "Ask each time" (UI thread): it says what happened and that a click sends the
+    /// developer a report. Shown once, at the start right after the failure (<see cref="ErrorReportNotifyWithin"/>).
+    /// </summary>
+    /// <param name="fresh">The failures' reports, oldest first.</param>
+    private void NotifyErrorReports(IReadOnlyList<PendingErrorReport> fresh)
+    {
+        if (ClosingDown || tray is null)
+        {
+            return;
+        }
+
+        string title = fresh.Count == 1 && fresh[0].Report.Kind == ErrorReportKind.Freeze
+            ? UiText.Translate("BetterClipboard stopped responding")
+            : UiText.Translate("BetterClipboard closed because of an error");
+        tray.ShowNotification(title, UiText.Translate("It started again. Click to send the developer a report."), ErrorReportNotificationTag);
+        AppLog.Info($"Error reports: a notification offers {fresh.Count} report(s) of the last hour (Ask each time).");
+    }
+
+    /// <summary>
+    /// A failure's notification was clicked (UI thread): the window opens with the reports waiting, exactly as they would be
+    /// sent, and "Send" or "Don't send" (see <see cref="ErrorReportWindow"/>).
+    /// </summary>
+    /// <returns>A task that completes once the window closed and its answer was carried out; never throws.</returns>
+    private async Task OfferKeptErrorReportsAsync()
+    {
+        if (errorReportWindow is { } open)
+        {
+            open.BringToFront();
+            return;
+        }
+
+        if (errorReports is not { } folder || ClosingDown)
+        {
+            return;
+        }
+
+        try
+        {
+            var waiting = (await Task.Run(folder.List)).Where(report => !report.Approved).ToList();
+            if (waiting.Count == 0 || ClosingDown || errorReportWindow is not null)
+            {
+                return;
+            }
+
+            string install = EnsureErrorReportInstallId();
+            var window = new ErrorReportWindow(
+                this,
+                ErrorReportWindowMode.Failure,
+                ErrorReportsText(waiting, install, ErrorReportSending.Manual),
+                waiting.Count,
+                waiting.Count == 1 ? waiting[0].Report.Kind : null,
+                () => SendErrorReportsAsync(waiting, install, ErrorReportSending.Manual, TimeSpan.Zero));
+            errorReportWindow = window;
+            window.Present();
+            var answer = await window.Answer;
+            errorReportWindow = null;
+            RequestMemoryReclaim("the error report window closed", SettingsClosedReclaimDelay);
+            if (exiting)
+            {
+                return;
+            }
+
+            if (window.ClosedFromOutside)
+            {
+                // No answer: the reports wait, as a question closed from outside does (CLAUDE.md §2.82).
+                TakeCloseRequest(window.ClosedByAnotherProgram ? "another program closed the error report window" : "the error report window", cameEarlier: false);
+                return;
+            }
+
+            if (!answer.SendShown)
+            {
+                int deleted = 0;
+                await Task.Run(() => deleted = waiting.Count(folder.Delete));
+                AppLog.Info($"Error reports: the user chose not to send {deleted} report(s); they were deleted.");
+            }
+
+            if (answer.Consent == ErrorReportConsent.Automatic)
+            {
+                Settings.Update(s => s with { ErrorReports = ErrorReportChoice.AutomaticName });
+            }
+        }
+        catch (Exception ex)
+        {
+            // Never stuck behind a broken window: the reports stay for the next notification.
+            errorReportWindow = null;
+            AppLog.Error("The error report window failed; the reports stay kept.", ex);
+        }
+    }
+
+    /// <summary>
+    /// The question, at the end of a start that may show one (UI thread): the window with "Send reports" or "Don't send",
+    /// then "Automatically" or "Ask each time", over a report kept since the last run or an example with this PC's values.
+    /// Saves the answer, sends what the user saw when they said yes, and deletes it when they said no.
+    /// </summary>
+    /// <returns>
+    /// A task giving whether the start goes on: <see langword="false"/> when the window closed through an exit (Windows or
+    /// another program closed it, or the app is exiting); <see langword="true"/> otherwise, also after a failure (logged:
+    /// the question comes again at the next start).
+    /// </returns>
+    private async Task<bool> AskAboutErrorReportsAsync()
+    {
+        if (errorReports is not { } folder)
+        {
+            return true;
+        }
+
+        try
+        {
+            var kept = await Task.Run(folder.List);
+            if (ClosingDown)
+            {
+                return false;
+            }
+
+            string install = EnsureErrorReportInstallId();
+            string text = kept.Count > 0
+                ? ErrorReportsText(kept, install, ErrorReportSending.Manual)
+                : ExampleErrorReport().ToBodyText(install, ErrorReportSending.Manual);
+            var window = new ErrorReportWindow(this, ErrorReportWindowMode.Question, text, kept.Count, kept.Count == 1 ? kept[0].Report.Kind : null, send: null);
+            errorReportWindow = window;
+            window.Present();
+            var answer = await window.Answer;
+            errorReportWindow = null;
+            RequestMemoryReclaim("the error report question closed", SettingsClosedReclaimDelay);
+            if (exiting)
+            {
+                return false;
+            }
+
+            if (window.ClosedFromOutside)
+            {
+                // Nobody answered: nothing is saved, so the next start asks again (the language picker's rule, CLAUDE.md §2.82).
+                AppLog.Info("The error report question was closed from outside (Windows or another program): nothing is saved, and the next start asks again.");
+                TakeCloseRequest(window.ClosedByAnotherProgram ? "another program closed the error report question" : "the error report question's window", cameEarlier: false);
+                return false;
+            }
+
+            var consent = answer.Consent ?? ErrorReportConsent.Off;
+            Settings.Update(s => s with { ErrorReports = ErrorReportChoice.NameOf(consent) });
+            AppLog.Info($"Error reports: the question was answered: {DescribeErrorReportConsent(consent)}.");
+            if (consent == ErrorReportConsent.Off)
+            {
+                // ApplyErrorReportSetting deletes what was kept, as for a change in Settings.
+                return true;
+            }
+
+            if (answer.SendShown && kept.Count > 0)
+            {
+                _ = SendErrorReportsAsync(kept, install, ErrorReportSending.Manual, TimeSpan.Zero);
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            errorReportWindow = null;
+            AppLog.Error("The error report question failed; it is asked again at the next start.", ex);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The question's place in a start that asks no language (see <see cref="StartCore"/>): the question, then what the start
+    /// does next (the panel's warm-up, Settings for a start that opens it, the panel the crash watcher asked to restore).
+    /// </summary>
+    /// <param name="showSettingsAfter">Whether this start opens Settings (a plain launch).</param>
+    /// <param name="restorePanel">Whether the crash watcher asked for the panel (<see cref="CrashWatch.RestorePanelSwitch"/>).</param>
+    /// <returns>A task completing once the start continued; never throws.</returns>
+    private async Task AskAboutErrorReportsThenContinueAsync(bool showSettingsAfter, bool restorePanel)
+    {
+        bool goOn = await AskAboutErrorReportsAsync();
+        if (!goOn || ClosingDown)
+        {
+            return;
+        }
+
+        _ = WarmUpFlyoutAsync();
+        if (showSettingsAfter)
+        {
+            ShowSettings();
+        }
+
+        if (restorePanel)
+        {
+            ui.TryEnqueueGuarded(RestorePanelAfterCrash);
+        }
+    }
+
+    /// <summary>
+    /// This copy's random id for its reports (<see cref="AppSettings.ErrorReportsInstallId"/>), made and saved the first time
+    /// (UI thread: settings are written there).
+    /// </summary>
+    /// <returns>The id.</returns>
+    private string EnsureErrorReportInstallId()
+    {
+        var current = Settings.Current.ErrorReportsInstallId;
+        if (ErrorReportChoice.IsInstallId(current))
+        {
+            return current!;
+        }
+
+        string id = ErrorReportChoice.NewInstallId();
+        Settings.Update(s => s with { ErrorReportsInstallId = id });
+        return id;
+    }
+
+    /// <summary>The reports as the window shows them: each request body, exactly as it would be sent, a blank line between.</summary>
+    /// <param name="reports">The reports.</param>
+    /// <param name="install">This copy's id.</param>
+    /// <param name="sending">How they would be sent.</param>
+    /// <returns>The text.</returns>
+    private static string ErrorReportsText(IReadOnlyList<PendingErrorReport> reports, string install, ErrorReportSending sending) =>
+        string.Join("\n\n", reports.Select(report => report.Report.ToBodyText(install, sending)));
+
+    /// <summary>
+    /// The example the question shows when no failure happened yet: this PC's real values (version, edition, Windows) and a
+    /// made-up error, worded in English like every report, so the user sees what a real one would hold.
+    /// </summary>
+    /// <returns>The example.</returns>
+    private ErrorReport ExampleErrorReport()
+    {
+        var now = DateTimeOffset.UtcNow;
+        return new ErrorReport(
+            ErrorReportKind.Crash,
+            new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second, TimeSpan.Zero),
+            ErrorReportStamps.ForThisCopy(errorReportEdition ?? ErrorReportStamp.Portable),
+            "System.InvalidOperationException",
+            "This is an example. A real report has the error's own message here.",
+            "   at BetterClipboard.Example.Run()");
+    }
+
+    /// <summary>How this copy was installed, as its reports name it (see <see cref="ErrorReportStamp.Editions"/>).</summary>
+    /// <returns>The edition.</returns>
+    private string ErrorReportEditionOfThisCopy()
+    {
+        if (IsStoreEdition)
+        {
+            return ErrorReportStamp.Store;
+        }
+
+        if (SemanticVersion.TryParse(Version, out var version) && UpdateCatalog.IsDevBuild(version))
+        {
+            return ErrorReportStamp.Dev;
+        }
+
+        var kind = InstalledCopyLocator.Detect(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), paths.InstallerStatePath, isolatedInstance: paths.InstanceScope is not null);
+        return kind switch
+        {
+            UpdateInstallKind.Installer or UpdateInstallKind.AllUsers => ErrorReportStamp.Installer,
+            UpdateInstallKind.Chocolatey => ErrorReportStamp.Chocolatey,
+            _ => ErrorReportStamp.Portable,
+        };
+    }
+
+    /// <summary>
+    /// What a new crash watcher keeps reports in, and the edition they name: the folder while reports are kept, nothing
+    /// otherwise (<see cref="CrashWatchLaunch.ReportsDirectory"/>).
+    /// </summary>
+    /// <returns>The folder and the edition, or two <see langword="null"/>s.</returns>
+    private (string? Folder, string? Edition) ErrorReportWatchArguments() =>
+        errorReports is { } folder && errorReportEdition is { } edition && ErrorReportChoice.KeepsReports(ErrorReportConsentNow)
+            ? (folder.DirectoryPath, edition)
+            : (null, null);
+
+    /// <summary>Stops error reports at the exit (UI thread): a send in flight is cancelled, and an open window closes.</summary>
+    private void StopErrorReports()
+    {
+        errorReportStop.Cancel();
+
+        // Closed by the app: its answer is the safe one of its step, which the caller ignores, since the app is exiting.
+        errorReportWindow?.Close();
+    }
+
+    /// <summary>An answer as the log says it.</summary>
+    /// <param name="consent">The answer.</param>
+    /// <returns>English words.</returns>
+    private static string DescribeErrorReportConsent(ErrorReportConsent consent) => consent switch
+    {
+        ErrorReportConsent.Off => "off (Don't send)",
+        ErrorReportConsent.Ask => "ask each time",
+        ErrorReportConsent.Automatic => "sent automatically",
+        _ => "not answered yet (the question shows at a start that may show it)",
+    };
+}

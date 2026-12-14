@@ -47,7 +47,11 @@
     Updates from inside the app: BetterClipboard 0.2.6 and newer ask GitHub once a day whether a newer release
     exists (a plain request for this project's public release list; nothing about you, your PC or your clipboard
     is sent) and light up an update button when one does. Nothing is downloaded until you approve it. Settings >
-    Updates switches the daily question off, and so does installing with -NoUpdateCheck. An approved update runs
+    Updates switches the daily question off, and so does installing with -NoUpdateCheck. Error reports (0.2.16 and
+    newer): when BetterClipboard crashes or stops responding, it can send its developer a report (the error and where
+    in its code it happened, never your clipboard), which becomes a public GitHub issue. It asks once before any is
+    sent; Settings > Privacy changes the answer, and installing with -NoErrorReports answers "Don't send" for you.
+    An approved update runs
     this script from the new release's own zip (as administrator, after Windows' consent prompt, for a copy in a folder only
     administrators may change, such as one with UI access) as:
 
@@ -72,6 +76,7 @@
     user's desktop, and when an administrator's run finds a copy for every user to update. The options that set one
     person's things (-Hotkey, -TakeOverWinV, -NoTakeOverWinV) work only when the signed-in user installs; -AddToPath then
     changes the PATH of every user, and -NoUpdateCheck has nothing to do: a copy for every user never checks by itself.
+    -NoErrorReports has nothing to do either: every user answers the error-report question for themselves.
 
 .PARAMETER UIAccess
     Give BetterClipboard Windows' UI access, so its panel opens above Start and Search as Windows' own clipboard history
@@ -122,6 +127,11 @@
     Settings > Updates still has "Check now" for when you want to know, and the switch to turn the automatic check
     back on. Releases before 0.2.6 have no update check, so there the option changes nothing.
 
+.PARAMETER NoErrorReports
+    Install with error reports off: BetterClipboard then never sends a report of a crash or a freeze, and never asks
+    whether it may. Settings > Privacy > Error reports changes the answer later. Releases before 0.2.16 send no error
+    reports, so there the option changes nothing.
+
 .PARAMETER Package
     Install from this release zip on disk (BetterClipboard-<version>-win-<arch>.zip) instead of downloading one:
     an offline install, or the app's own updater, which has downloaded and checked the zip already. The version is
@@ -138,8 +148,8 @@
     Explorer restart); the Installed-apps entry and installer.json only get the new version, and only when they
     belong to that folder. Only programs running from that folder are closed, and BetterClipboard is started
     again in the background when it was running. It cannot be combined with the options that change those things
-    (-Hotkey, -TakeOverWinV, -NoTakeOverWinV, -AddToPath, -NoStartup, -NoShortcut, -NoUpdateCheck, -UIAccess,
-    -NoUIAccess); a copy with Windows' UI access keeps it.
+    (-Hotkey, -TakeOverWinV, -NoTakeOverWinV, -AddToPath, -NoStartup, -NoShortcut, -NoUpdateCheck, -NoErrorReports,
+    -UIAccess, -NoUIAccess); a copy with Windows' UI access keeps it.
 
 .PARAMETER ResultPath
     Write the outcome to this file as JSON (version, ok, error, finishedUtc), before BetterClipboard is started
@@ -256,6 +266,9 @@ param(
     [switch] $NoUpdateCheck,
 
     [Parameter(ParameterSetName = 'Install')]
+    [switch] $NoErrorReports,
+
+    [Parameter(ParameterSetName = 'Install')]
     [string] $Package,
 
     # No validation attributes in this block: `irm ... | iex` turns it into variable declarations and checks every
@@ -343,6 +356,9 @@ $HotkeyOptionsMinimumVersion = [version] '0.2.6'
 # The first release that checks for updates by itself and whose BetterClipboard.exe knows --set-update-check, which
 # -NoUpdateCheck runs. Older versions have no check to switch off (and would start normally on the unknown argument).
 $UpdateCheckMinimumVersion = [version] '0.2.6'
+# The first release that sends error reports (CLAUDE.md section 2.86) and whose BetterClipboard.exe knows --set-error-reports,
+# which -NoErrorReports runs. Older versions send none (and would start normally on the unknown argument).
+$ErrorReportsMinimumVersion = [version] '0.2.16'
 # The first release whose app is safe with Windows' UI access: it lowers its integrity level to the user's normal one at
 # start, opens its panel above Start and Search, and starts its own helpers and restarts the way such a program must
 # (CLAUDE.md section 2.63). -UIAccess refuses older releases; a re-run of one over a copy with UI access installs it without.
@@ -2130,6 +2146,44 @@ function Set-UpdateCheck([string] $Exe, [bool] $Enabled) {
     }
 }
 
+function Set-ErrorReports([string] $Exe, [string] $Answer) {
+    <#
+    .SYNOPSIS
+        Runs "BetterClipboard.exe --set-error-reports off|ask|automatic", which saves the answer to the error-report
+        question in the app's own settings, so the question never shows (CLAUDE.md section 2.86).
+    .DESCRIPTION
+        Like Set-UpdateCheck: the app's settings store writes the file (it refuses while that BetterClipboard runs, so
+        call this while the app is closed), and Start-Process redirects the GUI program's standard output to a temp file.
+    .PARAMETER Exe
+        The installed BetterClipboard.exe (0.2.16 or newer: older versions start normally on the unknown argument).
+    .PARAMETER Answer
+        'off', 'ask' or 'automatic'.
+    #>
+    $outFile = [IO.Path]::GetTempFileName()
+    try {
+        $process = Start-Process -FilePath $Exe -ArgumentList @('--set-error-reports', $Answer) -WorkingDirectory (Split-Path -Parent $Exe) -NoNewWindow -PassThru -RedirectStandardOutput $outFile
+        # Windows PowerShell reports no exit code for a process whose handle was never taken while it ran.
+        $null = $process.Handle
+        if (-not $process.WaitForExit(60000)) {
+            $process.Kill()
+            throw "$ExeName did not answer within 60 s."
+        }
+
+        $lines = @([IO.File]::ReadAllLines($outFile) | Where-Object { $_ })
+        $code = $process.ExitCode
+    }
+    finally {
+        Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
+    }
+
+    # An exit code of 0 with nothing printed means the program never ran the command.
+    if ($code -ne 0 -or @($lines | Where-Object { $_ -eq "error-reports: $Answer" }).Count -eq 0) {
+        $reasons = @($lines | ForEach-Object { $_ -replace '^error:\s*', '' })
+        if ($reasons.Count -eq 0) { $reasons = @("exit code $code") }
+        throw ($reasons -join ' ')
+    }
+}
+
 function Test-ElevatedOverUac {
     <#
     .SYNOPSIS
@@ -2903,6 +2957,7 @@ function Install-BetterClipboard {
         if ($NoStartup) { $given += '-NoStartup' }
         if ($NoShortcut) { $given += '-NoShortcut' }
         if ($NoUpdateCheck) { $given += '-NoUpdateCheck' }
+        if ($NoErrorReports) { $given += '-NoErrorReports' }
         if ($UIAccess) { $given += '-UIAccess' }
         if ($NoUIAccess) { $given += '-NoUIAccess' }
         if ($given.Count -gt 0) {
@@ -3203,6 +3258,27 @@ function Install-BetterClipboard {
         }
     }
 
+    # Error reports, answered "Don't send" on request while the app is still closed, so the question never shows.
+    $hasErrorReports = $null -ne $comparableVersion -and $comparableVersion -ge $ErrorReportsMinimumVersion
+    if ($NoErrorReports -and $script:ForAllUsers) {
+        # The answer lives in each user's own settings, which an installation for every user does not write.
+        Write-Note 'Every user of a copy for every user answers the error-report question for themselves, so -NoErrorReports has nothing to set.'
+    }
+    elseif ($NoErrorReports) {
+        if (-not $hasErrorReports) {
+            Write-Note "BetterClipboard $semver sends no error reports, so there is nothing to turn off."
+        }
+        else {
+            Write-Step 'Turning error reports off'
+            try {
+                Set-ErrorReports -Exe $exe -Answer 'off'
+            }
+            catch {
+                Write-Warning "Error reports were not turned off ($($_.Exception.Message)). Turn them off in Settings > Privacy > Error reports."
+            }
+        }
+    }
+
     # After every step above that runs the new program directly, which Windows refuses for one that asks for UI access.
     $uiAccessGranted = Update-UiAccess -Exe $exe -Give $giveUiAccess -Previous $previousSigner
 
@@ -3497,7 +3573,17 @@ function Install-BetterClipboard {
         Write-Note 'switches that off; so does installing with -NoUpdateCheck.'
     }
 
-    if ($hasUpdateCheck) {
+    # The error reports, which go only with the user's answer: said where it is installed, with the way to turn them off.
+    if ($hasErrorReports -and $NoErrorReports -and -not $script:ForAllUsers) {
+        Write-Note 'Error reports are off: BetterClipboard never sends a report of a crash or a freeze, and never asks.'
+    }
+    elseif ($hasErrorReports) {
+        Write-Note 'If BetterClipboard crashes or stops responding, it can send its developer a report (the error and where in'
+        Write-Note 'its code it happened, never your clipboard), which becomes a public GitHub issue. It asks you once before'
+        Write-Note 'any is sent; Settings > Privacy changes the answer, and installing with -NoErrorReports turns them off.'
+    }
+
+    if ($hasUpdateCheck -or $hasErrorReports) {
         Write-Note "Privacy: https://github.com/$Repository#privacy"
     }
 }

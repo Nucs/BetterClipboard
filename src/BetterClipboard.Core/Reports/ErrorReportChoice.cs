@@ -1,0 +1,115 @@
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+
+namespace BetterClipboard.Core.Reports;
+
+/// <summary>
+/// The user's answer about error reports (Settings › Privacy › <em>Error reports</em>, CLAUDE.md §2.86). Nothing is ever
+/// sent without one of the two answers that send: the user said <see cref="Ask"/> and then pressed "Send" on a report, or
+/// said <see cref="Automatic"/>.
+/// </summary>
+/// <remarks>
+/// Not stored as this enum: the settings file keeps a lowercase name (<see cref="ErrorReportChoice.NameOf"/>), read leniently,
+/// because an enum written by name makes an older version set the whole settings file aside when a later one adds a member
+/// (CLAUDE.md §4).
+/// </remarks>
+public enum ErrorReportConsent
+{
+    /// <summary>
+    /// Not answered yet (no value in the settings file): the question window comes at the next start that may show it, and
+    /// reports of failures meanwhile are kept on this PC until then.
+    /// </summary>
+    NotAsked,
+
+    /// <summary>Don't send: nothing is kept, asked or sent; reports already kept are deleted.</summary>
+    Off,
+
+    /// <summary>
+    /// Ask each time: after a failure, a notification offers the report, which is sent only after the user read it and
+    /// pressed "Send".
+    /// </summary>
+    Ask,
+
+    /// <summary>Send automatically: a report is sent by itself at the next start after the failure.</summary>
+    Automatic,
+}
+
+/// <summary>
+/// The rules around <see cref="ErrorReportConsent"/> (CLAUDE.md §2.86): how the answer is stored, which answers keep, ask or
+/// send reports, and the copy's random id that lets the developer count PCs instead of reports.
+/// </summary>
+public static partial class ErrorReportChoice
+{
+    /// <summary>The stored name of <see cref="ErrorReportConsent.Off"/>.</summary>
+    public const string OffName = "off";
+
+    /// <summary>The stored name of <see cref="ErrorReportConsent.Ask"/>.</summary>
+    public const string AskName = "ask";
+
+    /// <summary>The stored name of <see cref="ErrorReportConsent.Automatic"/>.</summary>
+    public const string AutomaticName = "automatic";
+
+    /// <summary>
+    /// Reads the stored answer. Lenient: any case, blanks around. A name this version does not know (a later version's) reads
+    /// as <see cref="ErrorReportConsent.Off"/>, the answer that sends nothing and asks nothing, never as a question again.
+    /// </summary>
+    /// <param name="stored">The settings file's value; <see langword="null"/> or blank for never answered.</param>
+    /// <returns>The answer.</returns>
+    public static ErrorReportConsent Parse(string? stored)
+    {
+        if (string.IsNullOrWhiteSpace(stored))
+        {
+            return ErrorReportConsent.NotAsked;
+        }
+
+        return stored.Trim().ToLowerInvariant() switch
+        {
+            AskName => ErrorReportConsent.Ask,
+            AutomaticName => ErrorReportConsent.Automatic,
+            _ => ErrorReportConsent.Off,
+        };
+    }
+
+    /// <summary>The name an answer is stored as.</summary>
+    /// <param name="consent">The answer.</param>
+    /// <returns>The lowercase name; <see langword="null"/> for <see cref="ErrorReportConsent.NotAsked"/> (nothing stored).</returns>
+    public static string? NameOf(ErrorReportConsent consent) => consent switch
+    {
+        ErrorReportConsent.Off => OffName,
+        ErrorReportConsent.Ask => AskName,
+        ErrorReportConsent.Automatic => AutomaticName,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The stored value in its one spelling (the settings file's normalization): never answered stays <see langword="null"/>,
+    /// a known answer is its lowercase name, and anything else is <see cref="OffName"/> (see <see cref="Parse"/>).
+    /// </summary>
+    /// <param name="stored">The value read from the file.</param>
+    /// <returns>The value to keep.</returns>
+    public static string? Normalize(string? stored) => NameOf(Parse(stored));
+
+    /// <summary>
+    /// Whether failures are written down as reports on this PC under this answer: every answer but "Don't send" (a failure
+    /// before the question was answered is kept, so the question can show it, and is deleted if the answer is no).
+    /// </summary>
+    /// <param name="consent">The answer.</param>
+    /// <returns><see langword="true"/> to keep reports.</returns>
+    public static bool KeepsReports(ErrorReportConsent consent) => consent != ErrorReportConsent.Off;
+
+    /// <summary>A new random id for this copy: 64 random bits as 16 lowercase hexadecimal digits, no name and no machine id.</summary>
+    /// <returns>The id.</returns>
+    public static string NewInstallId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+
+    /// <summary>Whether a stored id is one <see cref="NewInstallId"/> makes (anything else is dropped and made again).</summary>
+    /// <param name="id">The stored value.</param>
+    /// <returns><see langword="true"/> for 16 lowercase hexadecimal digits.</returns>
+    public static bool IsInstallId(string? id) => id is not null && InstallIdPattern().IsMatch(id);
+
+    /// <summary>
+    /// What an install id must look like; <c>\z</c>, because .NET's <c>$</c> also matches before a final line break.
+    /// </summary>
+    /// <returns>The pattern.</returns>
+    [GeneratedRegex(@"^[0-9a-f]{16}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex InstallIdPattern();
+}

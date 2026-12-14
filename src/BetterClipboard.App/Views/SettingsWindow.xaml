@@ -985,6 +985,27 @@
                   can read the history.
                 -->
                 <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Privacy'}" />
+                <!--
+                  Error reports (AppSettings.ErrorReports, CLAUDE.md §2.86; since 2026-12-14): the answer to the question a start
+                  asks once, which this list changes at any time. First in Privacy: it is the only card about what leaves the
+                  PC. Nothing selected (the placeholder) while the question was never answered. EBE8 = Bug, as on the
+                  question's window. The description holds apostrophes, so it is quoted with &quot; (CLAUDE.md §4).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text=&quot;When BetterClipboard crashes or stops responding, it can send a report so the problem gets fixed: the error, where in its code it happened, and the app's and Windows' versions. Reports become public issues on GitHub. Your clipboard is never added, though an error's message can name a file or a folder.&quot;}"
+                    Glyph="&#xEBE8;"
+                    Header="{loc:Tr Text='Error reports'}"
+                    Keywords="{loc:Tr Text='error, crash, freeze, hang, report, bug, GitHub, send, developer'}">
+                    <ComboBox
+                        MinWidth="200"
+                        AutomationProperties.Name="{loc:Tr Text='Error reports'}"
+                        PlaceholderText="{loc:Tr Text='Not chosen yet'}"
+                        SelectedIndex="{x:Bind ViewModel.ErrorReportsIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="{loc:Tr Text='Ask each time'}" />
+                        <ComboBoxItem Content="{loc:Tr Text='Send automatically'}" />
+                        <ComboBoxItem Content="{loc:Tr Text=&quot;Don't send&quot;}" />
+                    </ComboBox>
+                </controls:SettingsCard>
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Never record copies from these apps (process names, one per line). Comes filled with known password managers and authenticator apps (1Password, Bitwarden, KeePass, KeePassXC, LastPass, Proton Pass, RoboForm and many more); delete any you do want recorded and they stay deleted. Managers that work only inside the browser cannot be told apart from the browser.'}"
                     Glyph="&#xEA18;"

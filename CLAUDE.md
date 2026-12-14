@@ -55,11 +55,13 @@ same code as an MSIX package).
 
 ### Data and overrides
 - `%LOCALAPPDATA%\BetterClipboard\`: `stores\{id}\history.db` + `history.key`, `settings.json`, `logs\betterclipboard-*.log`
-  (14 days), `installer.json`, `updates\`, `dev-builds\`. Every edition uses this folder; it stays after an uninstall.
+  (14 days), `installer.json`, `updates\`, `dev-builds\`, `error-reports\` (20 at most, 30 days). Every edition uses this
+  folder; it stays after an uninstall.
 - `BETTERCLIPBOARD_DATA_DIR` moves the data and scopes the instance (own lock, events, pipe, no takeover hook next to the real app):
   use it for every experiment.
 - Overrides honored by every instance: `BETTERCLIPBOARD_SHAREX_DIR`, `_SCREENSHOTS_DIR`, `_RUNMRU_KEY`, `_PSREADLINE_DIR`,
-  `_CLAUDE_DIR`, `_CODEX_DIR`, `_NOTEPADPP_DIR`, `_EVERYTHING_INSTANCE`; by isolated instances only: `_UPDATE_FEED`.
+  `_CLAUDE_DIR`, `_CODEX_DIR`, `_NOTEPADPP_DIR`, `_EVERYTHING_INSTANCE`; by isolated instances only: `_UPDATE_FEED`,
+  `_ERROR_REPORTS_URL` (a stand-in Worker; without it an isolated instance keeps, asks and sends no error report).
 - Test switches: `BETTERCLIPBOARD_CLIPBOARD_TESTS=1` (real clipboard), `BETTERCLIPBOARD_HOOK_TESTS=1` (real hooks),
   `BETTERCLIPBOARD_EVERYTHING_EXE` (a real portable Everything).
 
@@ -71,8 +73,10 @@ same code as an MSIX package).
 - App switches: plain start (opens Settings, or activates the running copy), `--background` (tray only), `--show-flyout`,
   `--exit` (drains queued captures).
 - Internal modes, recognized first in `Program.Main`: `--set-hotkeys [--validate]`, `--set-update-check on|off`,
-  `--read-console-history <pid>`, `--apply-portable-update …`, `--restart-after pid:ticks`, `--all-users-startup`,
-  `--clipboard-sequence`, `--watch-crashes …` (the crash watcher), which restarts the app with `--crash-watch` [`--restore-panel`].
+  `--set-error-reports off|ask|automatic`, `--read-console-history <pid>`, `--apply-portable-update …`, `--restart-after
+  pid:ticks`, `--all-users-startup`, `--clipboard-sequence`, `--watch-crashes …` (the crash watcher, with `--reports DIR
+  --edition E` while reports are kept), which restarts the app with `--crash-watch` [`--restore-panel`], and its helper
+  `--read-frozen-stack pid:ticks FILE`.
 - `python tools/launch_dev.py` runs a copy of the build next to the installed app (own data folder, Alt+Win+V, the user's
   environment); `--exit`, `--exit --clean`.
 - Release checks: `release_notes.py check`, `test-release-notes.py`, `test-update.ps1`, `test-iex.ps1`, `test-all-users.ps1`
@@ -116,8 +120,11 @@ same code as an MSIX package).
   every channel; the frozen SHA-256 fingerprint lives only in the encrypted store; Settings › Privacy lists them with *Allow
   again* (§2.12).
 - Logs never hold clipboard content, keys or identifiers; logs and `bclip` stay English (§2.8, §2.37).
-- The only request the app makes by itself is the daily update check of GitHub's public release list; the Store edition makes
-  none (§2.8).
+- The requests the app makes by itself: the daily update check of GitHub's public release list (never in the Store edition),
+  and the error reports the user allows (§2.8, §2.86).
+- Error reports, opt in, every edition: asked once in a window of its own that shows the report as it would be sent; then sent
+  automatically, after asking each time, or never (Settings › Privacy, `install.ps1 -NoErrorReports`); a crash or a freeze, with
+  its stack, goes as JSON to `https://reports.nucs.dev`, a Cloudflare Worker (§2.86).
 
 ### Win+V and shortcuts
 - Win+V is taken with `RegisterHotKey` when free, else a low-level hook that swallows the chord and taps an unassigned key so Start
@@ -292,14 +299,16 @@ same code as an MSIX package).
 - `install.ps1` (the README's `irm | iex` or a script block): verified download for the OS architecture, a folder swap, Start
   menu shortcut, Run entry, Installed-apps entry, Win+V taken over; a re-run keeps what Settings changed (§3.1, §2.25).
 - Installer options: `-Version`, `-Hotkey`, `-NoTakeOverWinV`, `-NoStartup`, `-NoShortcut`, `-NoLaunch`, `-AddToPath`,
-  `-NoUpdateCheck`, `-Package`, `-InstallDir`, `-AllUsers`, `-UIAccess`/`-NoUIAccess`, `-Uninstall [-RemoveData]`, `-KeepWinVReleased`.
+  `-NoUpdateCheck`, `-NoErrorReports`, `-Package`, `-InstallDir`, `-AllUsers`, `-UIAccess`/`-NoUIAccess`, `-Uninstall
+  [-RemoveData]`, `-KeepWinVReleased`.
 - For every user (`-AllUsers`): Program Files with protected rights, the machine Run entry each user can decline, self-elevating
   uninstall (§2.34).
 - With UI access (`-UIAccess`): a certificate made for this PC alone signs the program; the process lowers itself to Medium at
   start (§2.63).
 - Microsoft Store edition: the same app as MSIX (package version (X+1).Y.Z.0); a welcome with consent before anything is recorded;
-  moves another copy's history over and uninstalls it, checked first, all or nothing; shares the data folder; no network; a
-  startup task; bclip as its console alias; asks once for a rating after 100 pastes and 14 days (§2.47, §2.75).
+  moves another copy's history over and uninstalls it, checked first, all or nothing; shares the data folder; no network but the
+  error reports the user allows; a startup task; bclip as its console alias; asks once for a rating after 100 pastes and 14
+  days (§2.47, §2.75, §2.86).
 - Chocolatey package `betterclipboard`: embeds the release's .7z per architecture, built and tested in CI, not yet published
   (§3.2).
 - Whatever closes BetterClipboard for an install or an update starts it again for every user it ran for, in their session (§2.83).
@@ -309,7 +318,8 @@ same code as an MSIX package).
   close from Windows or another program ends the app, only the user's close may be refused (§2.82).
 - Every UI callback WinUI does not route to its unhandled-exception event runs through a guard that logs and goes on (§2.84).
 - Crash recovery: a watcher process restarts the app after a crash or a one-minute freeze (with the panel if it was on screen,
-  once per ten minutes), giving up at the fifth within ten minutes with an icon that starts it (§2.85).
+  once per ten minutes), giving up at the fifth within ten minutes with an icon that starts it (§2.85); while error reports are
+  kept it reads a frozen UI thread's stack first (a helper through the runtime's own DAC) and keeps a report of each (§2.86).
 - The silent restart after Settings keeps the shortcuts, the tray icon and every copy through the switch (§2.46).
 - Memory is given back after each use (compacting collections; working-set trim per *Keep the panel in memory*) (§2.45, §2.69).
 - Speed: ReadyToRun releases, tab lookups after the summon, slow summons and pastes log their stages (§2.53, §2.52).
@@ -345,6 +355,10 @@ same code as an MSIX package).
 - A Store update reaching a copy that Modern Standby keeps suspended still ends it as hung ~30 s later, one hang in the Store's
   report, before the new version starts; the deferred update above removes it (§2.82).
 - Keys typed within ~15–30 ms of Win+V reach the app below (needs a key buffer in the hook) (§2.27).
+- Error reports under *Ask each time*: the notification is the tray balloon (Windows' 5 s, not in the notification center), a
+  report over an hour old at a start gets none, and nothing else opens waiting reports, which go at 30 days (§2.86).
+- A native crash's report has no stack (its exit code only); a frozen copy with UI access or started elevated cannot be read
+  (§2.86).
 - A failed update's reason shows only in a notification and the log; the dialog then shows the plain offer again (§2.29).
 - Startup ends silently when another process holds the store's `-shm` file (§2.29).
 - A hand-made Ctrl+V into Explorer's rename box records the copy again (§2.59).

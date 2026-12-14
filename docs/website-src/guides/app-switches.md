@@ -14,10 +14,11 @@ and installers: open the panel, quit, start into the tray, or set a shortcut bef
 | `BetterClipboard.exe --exit` | Asks the running BetterClipboard to quit. It saves the copies it has queued first. With nothing running, it does nothing. |
 | `BetterClipboard.exe --set-hotkeys Win+V Ctrl+Alt+F9` | Saves the shortcuts that open the panel, replacing the old ones, while BetterClipboard is not running. Add `--validate` to only check them. |
 | `BetterClipboard.exe --set-update-check off` | Switches the daily update check off (`on` switches it on), while BetterClipboard is not running. |
+| `BetterClipboard.exe --set-error-reports off` | Answers the error-report question before it is asked: `off` (never send, never ask), `ask` (offer each report after a failure) or `automatic` (send each by itself), while BetterClipboard is not running. |
 
-`--set-hotkeys` and `--set-update-check` are what the installer uses for `-Hotkey`, `-NoTakeOverWinV` and
-`-NoUpdateCheck`. They exit with `0` when done, `2` for something that is not a shortcut (or not `on` or `off`), `3`
-when BetterClipboard runs (nothing is saved: the running app would overwrite the file), and `4` when the settings
+`--set-hotkeys`, `--set-update-check` and `--set-error-reports` are what the installer uses for `-Hotkey`,
+`-NoTakeOverWinV`, `-NoUpdateCheck` and `-NoErrorReports`. They exit with `0` when done, `2` for something that is not
+a shortcut (or not one of the words they take), `3` when BetterClipboard runs (nothing is saved: the running app would overwrite the file), and `4` when the settings
 could not be saved. Their output (the saved shortcuts, or `error:` lines) goes to standard output; BetterClipboard is a
 Windows program without a console, so redirect it to see it:
 

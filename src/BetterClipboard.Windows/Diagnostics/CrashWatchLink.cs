@@ -20,7 +20,13 @@ namespace BetterClipboard.Windows.Diagnostics;
 /// Whether this copy runs with Windows' UI access (CLAUDE.md §2.63): the watcher is then started without it
 /// (<c>RunAsInvoker</c>), and starts the app again through the shell, the only start that gives it UI access.
 /// </param>
-public sealed record CrashWatchLaunch(string ProgramPath, string LogDirectory, string InstanceName, string Language, bool UiAccess);
+/// <param name="ReportsDirectory">
+/// The error reports' folder, where the watcher keeps a report of a freeze or of a crash the app could not report itself
+/// (CLAUDE.md §2.86); <see langword="null"/> while the user turned reports off or this copy sends none: the watcher then
+/// reads no frozen stack and writes no report.
+/// </param>
+/// <param name="ReportEdition">How this copy was installed, for those reports; <see langword="null"/> exactly when <paramref name="ReportsDirectory"/> is.</param>
+public sealed record CrashWatchLaunch(string ProgramPath, string LogDirectory, string InstanceName, string Language, bool UiAccess, string? ReportsDirectory = null, string? ReportEdition = null);
 
 /// <summary>
 /// The app's side of crash recovery (CLAUDE.md §2.85): the three named events it shares with its watcher, the watcher's
@@ -391,7 +397,9 @@ public sealed class CrashWatchLink : IDisposable
             launch.LogDirectory,
             launch.InstanceName,
             launch.Language,
-            launch.UiAccess);
+            launch.UiAccess,
+            launch.ReportsDirectory,
+            launch.ReportEdition);
         FollowLocked(startWatcher(launch, arguments));
     }
 

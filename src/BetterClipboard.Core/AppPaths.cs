@@ -204,6 +204,12 @@ public sealed class AppPaths
     public string LogDirectory => Path.Combine(DataDirectory, "logs");
 
     /// <summary>
+    /// The error reports kept until the user decides or the next start sends them (CLAUDE.md §2.86,
+    /// <see cref="Reports.ErrorReportFolder"/>): written by the app as it crashes and by its crash watcher.
+    /// </summary>
+    public string ErrorReportsDirectory => Path.Combine(DataDirectory, Reports.ErrorReportFolder.DirectoryName);
+
+    /// <summary>
     /// The updater's working folder: the cached release list, a downloaded package until it is installed, the installer
     /// script taken from it, and the installer's result. Everything in it can be deleted at any time; the app empties it
     /// of old downloads when it starts.

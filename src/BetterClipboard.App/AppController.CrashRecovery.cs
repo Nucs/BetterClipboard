@@ -216,10 +216,16 @@ public sealed partial class AppController
         ShowFlyout(ForegroundContext.Capture());
     }
 
-    /// <summary>What every watcher of this process gets (see <see cref="CrashWatchLaunch"/>).</summary>
+    /// <summary>
+    /// What every watcher of this process gets (see <see cref="CrashWatchLaunch"/>), the error reports' folder included while
+    /// reports are kept (AppController.ErrorReports.cs, CLAUDE.md §2.86).
+    /// </summary>
     /// <returns>The launch.</returns>
-    private CrashWatchLaunch NewCrashWatchLaunch() =>
-        new(ExecutablePath, paths.LogDirectory, paths.InstanceName, UiText.Current.Tag, UiAccess.StartedWithUiAccess);
+    private CrashWatchLaunch NewCrashWatchLaunch()
+    {
+        var (reportsFolder, reportEdition) = ErrorReportWatchArguments();
+        return new(ExecutablePath, paths.LogDirectory, paths.InstanceName, UiText.Current.Tag, UiAccess.StartedWithUiAccess, reportsFolder, reportEdition);
+    }
 
     /// <summary>One heartbeat: the UI thread got here (see the class remarks).</summary>
     /// <param name="sender">The timer.</param>

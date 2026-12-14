@@ -551,6 +551,10 @@ public sealed partial class AppController
         // first use (the start's reclaim above trims when the keep time is shorter).
         ApplyPanelMemorySetting(atStart: true);
 
+        // Error reports (AppController.ErrorReports.cs, CLAUDE.md §2.86): before crash recovery, whose watcher learns where to
+        // keep a freeze's report from here. The question itself waits for the end of the start, below.
+        StartErrorReports();
+
         // Once everything a crash would take down runs (AppController.CrashRecovery.cs, CLAUDE.md §2.85), and before the
         // language question: a crash while the picker waits is recovered too.
         StartCrashRecovery();
@@ -562,6 +566,14 @@ public sealed partial class AppController
         if (LanguageChoice.ShouldAsk(settings.Current.LanguageChosen, settings.Current.InterfaceLanguage))
         {
             _ = AskForLanguageAsync(showSettingsAfter: !options.Background, afterUpdate: historyExisted);
+            return;
+        }
+
+        // The error-report question (CLAUDE.md §2.86), once, at the first start of the version that brings it, a background
+        // start included, as the language picker does: the start waits for it like for the picker, then goes on as below.
+        if (ErrorReportQuestionDue)
+        {
+            _ = AskAboutErrorReportsThenContinueAsync(showSettingsAfter: !options.Background, restorePanel: options.RestorePanel);
             return;
         }
 
@@ -603,6 +615,13 @@ public sealed partial class AppController
         // may still wait in the queue while the user's own choice was saved.
         bool goOn = await PickLanguageAsync(afterUpdate);
         if (!goOn || ClosingDown)
+        {
+            return;
+        }
+
+        // The error-report question comes right after the language is chosen, worded in it (CLAUDE.md §2.86): one window at a
+        // time, both before the panel and Settings are built.
+        if (ErrorReportQuestionDue && (!await AskAboutErrorReportsAsync() || ClosingDown))
         {
             return;
         }
@@ -1426,6 +1445,10 @@ public sealed partial class AppController
         // running: it waits for this process to end before it replaces the files.
         await DisposeUpdatesAsync();
 
+        // Nor to the error-report Worker: a send in flight is cancelled (the report stays for the next start), and an open
+        // error-report window closes (AppController.ErrorReports.cs).
+        StopErrorReports();
+
         // Stop answering bclip before the history it reads from is drained and disposed.
         await SetCommandLineAsync(enabled: false);
 
@@ -1857,6 +1880,13 @@ public sealed partial class AppController
             if (!exiting)
             {
                 ApplyCrashRecoverySetting(next);
+            }
+
+            // Idempotent too: Settings › Privacy › Error reports: the crash capture follows the answer, and "Don't send"
+            // deletes what was kept (AppController.ErrorReports.cs).
+            if (!exiting)
+            {
+                ApplyErrorReportSetting(next);
             }
 
             // Idempotent too: the header's buttons follow Settings › Buttons in the panel, the pin its state, and a pinned

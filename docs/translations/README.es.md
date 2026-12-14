@@ -103,6 +103,7 @@
 | `-UIAccess` / `-NoUIAccess` | Program Files, y el panel se abre sobre Inicio y la búsqueda (como administrador) / deshacerlo |
 | `-AddToPath` | Poner `bclip` en tu PATH (responde cuando *Línea de comandos (bclip)* está activada en la configuración) |
 | `-NoUpdateCheck` | Sin comprobación diaria de actualizaciones (*Configuración › Actualizaciones* la activa más tarde) |
+| `-NoErrorReports` | Sin informes de errores, y sin la pregunta sobre ellos (*Configuración › Privacidad* lo cambia más tarde) |
 | `-NoStartup` / `-NoShortcut` / `-NoLaunch` | Sin inicio con Windows / sin acceso directo en el menú Inicio / no abrirla ahora |
 | `-Version X.Y.Z` | Una versión distinta de la más reciente |
 | `-Package <zip>` / `-PackageSha256 <hash>` | Instalar un zip de versión desde el disco (sin conexión) / el SHA-256 que debe tener ese zip |
@@ -331,9 +332,10 @@ bclip prompts migration -a claude         # ¿qué le pregunté a Claude Code so
 <a id="privacy"></a>
 ## Privacidad
 
-**Tu portapapeles nunca sale de tu PC.** BetterClipboard no tiene telemetría ni cuenta, y no envía nada sobre ti, tu PC o tu portapapeles a nadie.
+**Tu portapapeles nunca sale de tu PC.** BetterClipboard no tiene telemetría ni cuenta, y no envía nada sobre ti, tu PC o tu portapapeles a nadie, aparte de los informes de errores que permitas.
 
 - **Una sola solicitud propia:** una vez al día pide a GitHub la lista pública de versiones de este proyecto (`https://api.github.com/repos/Nucs/BetterClipboard/releases`), indicando solo la versión de la aplicación ([declaración de privacidad de GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)). *Configuración › Actualizaciones*, o instalar con `-NoUpdateCheck`, la desactiva. La edición de Microsoft Store no hace ninguna.
+- **Informes de errores, solo con tu permiso:** cuando BetterClipboard se cierra por un error o deja de responder, puede enviar un informe a su desarrollador (a `https://reports.nucs.dev`, que funciona en Cloudflare): el tipo del error, su mensaje y en qué parte del código ocurrió, las versiones de la aplicación y de Windows, cómo se instaló, un número aleatorio de esta copia y la hora. Pregunta una vez antes de enviar ninguno y muestra lo que contiene un informe; con *Preguntar cada vez*, cada informe se muestra antes de enviarse. Los informes se convierten en incidencias públicas de GitHub; tu portapapeles nunca está en uno, aunque el mensaje de un error puede nombrar un archivo o una carpeta. *Configuración › Privacidad* cambia la respuesta, e instalar con `-NoErrorReports` los desactiva. El servidor guarda un informe 90 días, y el país de tu dirección de red, nunca la dirección ([política de privacidad de Cloudflare](https://www.cloudflare.com/privacypolicy/)).
 - **Todo lo demás es tu clic:** *Comprobar ahora*, *Actualizar y reiniciar*, el instalador, un vínculo que abres.
 - **Cifrado en reposo:** el historial solo se abre para tu cuenta, en esta PC.
 - **Fuera:** las copias marcadas como privadas, 46 administradores de contraseñas y todo aquello a lo que aplicas *Olvidar para siempre*.

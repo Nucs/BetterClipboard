@@ -869,6 +869,125 @@ public sealed class CrashWatcherTests : IAsyncDisposable
         Assert.Throws<ArgumentNullException>(() => new CrashWatcher(null!));
     }
 
+    /// <summary>
+    /// A freeze's error report (CLAUDE.md §2.86): the UI thread's stack is read once, before the app is ended (after, there is
+    /// nothing left to read), and the freeze is reported with that stack, its time without an answer and its exit code.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task Freeze_ReadsTheStackFirst_AndReportsIt()
+    {
+        var app = Track(StandIn.Start());
+        bool endedBeforeTheRead = false;
+        var system = new FakeSystem { Start = _ => Track(StandIn.Start()).Hand() };
+        system.StackReader = _ =>
+        {
+            endedBeforeTheRead = app.HasExited;
+            return FrozenStack.Of("   at BC.TEST.Frozen.Hold()");
+        };
+        var watch = RunWatch(system, Quick, app.Hand());
+        beat.Set();
+
+        Assert.True(app.WaitForExit(CrashTestWait.Deadline), "the frozen app was not ended");
+        Assert.True(await CrashTestWait.UntilAsync(() => !system.Failures.IsEmpty), "the freeze was not reported");
+        stop.Set();
+        await watch.WaitAsync(CrashTestWait.Deadline, TestContext.Current.CancellationToken);
+
+        Assert.Equal(app.Id, Assert.Single(system.StackReads));
+        Assert.False(endedBeforeTheRead);
+        var failure = Assert.Single(system.Failures);
+        Assert.Equal(CrashWatchExit.Frozen, failure.Exit);
+        Assert.Equal(CrashWatch.FrozenExitCode, failure.ExitCode);
+        Assert.Equal(app.Id, failure.ProcessId);
+        Assert.Equal(app.StartTicks, failure.StartTicks);
+        Assert.Equal("   at BC.TEST.Frozen.Hold()", failure.Stack?.Stack);
+        Assert.True(failure.FrozenFor >= Quick.FreezeAfter, $"frozen for {failure.FrozenFor}");
+    }
+
+    /// <summary>A crash is reported with its exit code and no stack (the app's own report, when it wrote one, is the system's to find).</summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task Crash_IsReported_WithItsExitCode()
+    {
+        var app = Track(StandIn.Start());
+        var system = new FakeSystem { Start = _ => Track(StandIn.Start()).Hand() };
+        var watch = RunWatch(system, Quick, app.Hand());
+        app.End(AccessViolation);
+
+        Assert.True(await CrashTestWait.UntilAsync(() => system.HandOvers.Count == 1), "the crash was not started again");
+        stop.Set();
+        await watch.WaitAsync(CrashTestWait.Deadline, TestContext.Current.CancellationToken);
+
+        Assert.Empty(system.StackReads);
+        var failure = Assert.Single(system.Failures);
+        Assert.Equal(CrashWatchExit.Crashed, failure.Exit);
+        Assert.Equal(AccessViolation, failure.ExitCode);
+        Assert.Null(failure.Stack);
+        Assert.Equal(TimeSpan.Zero, failure.FrozenFor);
+    }
+
+    /// <summary>
+    /// Ends that are no failure of the app are never reported: an end someone meant (Task Manager, an exit that did not tell
+    /// the watcher) and a failed start (no app ran, and Windows counts none).
+    /// </summary>
+    /// <param name="code">The exit code.</param>
+    /// <returns>A task completing when done.</returns>
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(1u)]
+    [InlineData(0xE0BC0001u)]
+    public async Task EndsThatAreNoFailure_AreNotReported(uint code)
+    {
+        var app = Track(StandIn.Start());
+        var system = new FakeSystem { Start = _ => Track(StandIn.Start()).Hand() };
+        var watch = RunWatch(system, Quick, app.Hand());
+        app.End(code);
+
+        if (code == CrashWatch.StartupFailedExitCode)
+        {
+            // Started again like a crash, so wait for that start before looking.
+            Assert.True(await CrashTestWait.UntilAsync(() => system.HandOvers.Count == 1), "the failed start was not tried again");
+        }
+
+        stop.Set();
+        await watch.WaitAsync(CrashTestWait.Deadline, TestContext.Current.CancellationToken);
+        Assert.Empty(system.Failures);
+        Assert.Empty(system.StackReads);
+    }
+
+    /// <summary>
+    /// An app that answers while its stack is read (a beat during the read) was only slow: it is not ended, and a later freeze
+    /// is read and ended anew.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task ABeatDuringTheRead_KeepsTheAppRunning()
+    {
+        var app = Track(StandIn.Start());
+        int reads = 0;
+        var system = new FakeSystem { Start = _ => Track(StandIn.Start()).Hand() };
+        system.StackReader = _ =>
+        {
+            // The first read: the app beats meanwhile, as one that answered after a minute does.
+            if (Interlocked.Increment(ref reads) == 1)
+            {
+                beat.Set();
+            }
+
+            return FrozenStack.Of($"   at BC.TEST.Read{Volatile.Read(ref reads)}()");
+        };
+        var watch = RunWatch(system, Quick, app.Hand());
+        beat.Set();
+
+        Assert.True(app.WaitForExit(CrashTestWait.Deadline), "the app that froze again was not ended");
+        Assert.True(await CrashTestWait.UntilAsync(() => !system.Failures.IsEmpty), "the second freeze was not reported");
+        stop.Set();
+        await watch.WaitAsync(CrashTestWait.Deadline, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, system.StackReads.Count);
+        Assert.Equal("   at BC.TEST.Read2()", Assert.Single(system.Failures).Stack?.Stack);
+    }
+
     /// <summary>Keeps <paramref name="standIn"/> for the end of the test, when it is ended.</summary>
     /// <param name="standIn">The stand-in.</param>
     /// <returns><paramref name="standIn"/>.</returns>
@@ -1072,6 +1191,25 @@ public sealed class CrashWatcherTests : IAsyncDisposable
 
         /// <inheritdoc/>
         public void Log(string level, string message) => Lines.Enqueue((level, message));
+
+        /// <summary>What a stack read answers (a test may set it): by default a made-up stack.</summary>
+        public Func<int, FrozenStack> StackReader { get; set; } = _ => FrozenStack.Of("   at BC.TEST.Frozen.Hold()");
+
+        /// <summary>Every stack read, by process id, in order.</summary>
+        public ConcurrentQueue<int> StackReads { get; } = new();
+
+        /// <summary>Every failure reported, in order.</summary>
+        public ConcurrentQueue<CrashWatchFailure> Failures { get; } = new();
+
+        /// <inheritdoc/>
+        public FrozenStack ReadFrozenStack(int processId, long startTicks)
+        {
+            StackReads.Enqueue(processId);
+            return StackReader(processId);
+        }
+
+        /// <inheritdoc/>
+        public void ReportFailure(CrashWatchFailure failure) => Failures.Enqueue(failure);
     }
 }
 

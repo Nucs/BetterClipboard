@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The error-report window (CLAUDE.md §2.86), a window of its own like the language picker (the owner's choice). Two uses:
+  the question, once, at the first start of the version that brings error reports ("Send reports" / "Don't send", then
+  "Automatically" / "Ask each time"), and after a failure, opened from its notification ("Send" / "Don't send", then
+  "Automatically from now on?"). Under the buttons, always, the report exactly as it would be sent (the owner: "so user
+  gets to see what is being sent"), or an example with this PC's values when no failure happened yet. Every text is set
+  by the code-behind per step, through UiText.
+-->
+<Window
+    x:Class="BetterClipboard.App.Views.ErrorReportWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid x:Name="Root" PreviewKeyDown="Root_PreviewKeyDown">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!--  Title bar: the app's name; the system draws the close button over its right end.  -->
+        <Grid
+            x:Name="TitleBar"
+            Height="40"
+            Padding="16,0,0,0"
+            ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Image
+                Width="16"
+                Height="16"
+                VerticalAlignment="Center"
+                Source="ms-appx:///Assets/AppIcon32.png" />
+            <TextBlock
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="BetterClipboard" />
+        </Grid>
+
+        <!--  The question of the step: heading, words, the two answers, and a status line while a report is sent.  -->
+        <StackPanel
+            Grid.Row="1"
+            Padding="28,8,28,12"
+            Spacing="10">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <!--  EBE8 = Bug, the glyph of Settings' Error reports card.  -->
+                <FontIcon
+                    VerticalAlignment="Top"
+                    FontSize="20"
+                    Glyph="&#xEBE8;" />
+                <TextBlock
+                    x:Name="Heading"
+                    Grid.Column="1"
+                    Style="{StaticResource SubtitleTextBlockStyle}"
+                    TextWrapping="Wrap" />
+            </Grid>
+            <TextBlock x:Name="Body" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button
+                    x:Name="PrimaryButton"
+                    MinWidth="120"
+                    Click="PrimaryButton_Click"
+                    Style="{StaticResource AccentButtonStyle}" />
+                <Button
+                    x:Name="SecondaryButton"
+                    MinWidth="120"
+                    Click="SecondaryButton_Click" />
+            </StackPanel>
+            <TextBlock
+                x:Name="Status"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
+        </StackPanel>
+
+        <!--
+          What is sent, as it is sent: the request body, read-only, in a fixed-width font, scrolling both ways. No spelling
+          checker or text prediction: it is JSON and code, and the checker would stay loaded (CLAUDE.md §2.45).
+        -->
+        <Grid
+            Grid.Row="2"
+            Padding="28,0,28,24"
+            RowSpacing="6">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock
+                x:Name="Caption"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                TextWrapping="Wrap" />
+            <TextBox
+                x:Name="ReportBox"
+                Grid.Row="1"
+                AcceptsReturn="True"
+                FontFamily="Cascadia Mono, Consolas, Courier New"
+                FontSize="12"
+                IsReadOnly="True"
+                IsSpellCheckEnabled="False"
+                IsTextPredictionEnabled="False"
+                ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                ScrollViewer.VerticalScrollBarVisibility="Auto"
+                TextWrapping="NoWrap" />
+        </Grid>
+    </Grid>
+</Window>

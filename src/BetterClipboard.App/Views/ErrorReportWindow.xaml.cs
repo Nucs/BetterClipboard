@@ -1,0 +1,369 @@
+using System.ComponentModel;
+using BetterClipboard.App.Interop;
+using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Localization;
+using BetterClipboard.Core.Reports;
+using BetterClipboard.Windows.Input;
+using BetterClipboard.Windows.Shell;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
+using Windows.System;
+using WinRT.Interop;
+
+namespace BetterClipboard.App.Views;
+
+/// <summary>Why the error-report window opens (<see cref="ErrorReportWindow"/>).</summary>
+public enum ErrorReportWindowMode
+{
+    /// <summary>
+    /// The question, asked once at the first start of the version that brings error reports: "Send reports" or "Don't send",
+    /// then "Automatically" or "Ask each time".
+    /// </summary>
+    Question,
+
+    /// <summary>
+    /// A failure's report, offered after its notification was clicked (the answer "Ask each time"): "Send" or "Don't send",
+    /// then, once sent, "Automatically from now on?".
+    /// </summary>
+    Failure,
+}
+
+/// <summary>What the user answered in the error-report window (<see cref="ErrorReportWindow.Answer"/>).</summary>
+/// <param name="Consent">The answer to save; <see langword="null"/> to leave the saved one as it is.</param>
+/// <param name="SendShown">
+/// For <see cref="ErrorReportWindowMode.Question"/>: whether the reports shown (a failure before the question) go now. For
+/// <see cref="ErrorReportWindowMode.Failure"/>: whether the user chose "Send" (the window sent them already).
+/// </param>
+public sealed record ErrorReportAnswer(ErrorReportConsent? Consent, bool SendShown);
+
+/// <summary>What a send from the window did (<see cref="ErrorReportWindow"/>'s send callback).</summary>
+/// <param name="Sent">How many reports the Worker took.</param>
+/// <param name="Kept">How many could not be sent now and go by themselves at a later start.</param>
+public sealed record ErrorReportSendSummary(int Sent, int Kept);
+
+/// <summary>
+/// The error-report window (CLAUDE.md §2.86): a window of its own, like the language picker (the owner's choice "A window of
+/// its own"), that asks about error reports and shows, under its buttons, exactly what would be sent (the owner: "so user
+/// gets to see what is being sent").
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Two steps in one window.</b> <see cref="ErrorReportWindowMode.Question"/>: "Send reports" or "Don't send", and after
+/// "Send reports", "Automatically" or "Ask each time" (the owner: "after asking to send and user agrees to send, ask again
+/// about automatic"). <see cref="ErrorReportWindowMode.Failure"/>: "Send" or "Don't send"; "Send" sends through the
+/// controller's callback while the window shows "Sending…", then asks "Automatically from now on?".
+/// </para>
+/// <para>
+/// <b>Closing is an answer, the safe one:</b> at the first step it is "Don't send" (nothing is sent, and the question is not
+/// asked again), at the second "Ask each time" (nothing goes by itself). Esc does the same. A close from outside (Windows
+/// ending the app or the session, Task Manager's <em>End task</em>) is no answer at all: <see cref="ClosedFromOutside"/>
+/// says so and the caller saves nothing, as for the language picker (CLAUDE.md §2.82).
+/// </para>
+/// </remarks>
+public sealed partial class ErrorReportWindow : Window
+{
+    /// <summary>The window's width in DIPs: room for a report's lines without much sideways scrolling.</summary>
+    private const double WidthDip = 640;
+
+    /// <summary>The window's height in DIPs: the question and about twenty lines of the report.</summary>
+    private const double HeightDip = 680;
+
+    /// <summary>Completes once, with the answer; continuations run off the closing window's call stack.</summary>
+    private readonly TaskCompletionSource<ErrorReportAnswer> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Why the window is open.</summary>
+    private readonly ErrorReportWindowMode mode;
+
+    /// <summary>For a failure: sends the reports shown (the controller's), answering what became of them.</summary>
+    private readonly Func<Task<ErrorReportSendSummary>>? send;
+
+    /// <summary>The window's handle.</summary>
+    private readonly nint hwnd;
+
+    /// <summary>Notes Windows' question before it ends the app or the session (see <see cref="ClosedFromOutside"/>).</summary>
+    private readonly EndSessionWatch? endSession;
+
+    /// <summary>Tells another program's close of the window from the user's (see <see cref="ClosedFromOutside"/>).</summary>
+    private readonly WindowCloseWatch? closeWatch;
+
+    /// <summary>Whether the user passed the first step (the second's close is "Ask each time", not "Don't send").</summary>
+    private bool secondStep;
+
+    /// <summary>For a failure: whether the reports were sent (or kept for a later start) from the first step's "Send".</summary>
+    private bool sentShown;
+
+    /// <summary>Set before the window closes itself, so that close is never read as another program's.</summary>
+    private bool closingItself;
+
+    /// <summary>
+    /// Creates the window (not yet shown; call <see cref="Present"/>).
+    /// </summary>
+    /// <param name="controller">App controller (theme and icon).</param>
+    /// <param name="mode">Why it opens.</param>
+    /// <param name="reportText">What is shown under the buttons: the reports exactly as they would be sent, or an example.</param>
+    /// <param name="reportCount">How many reports <paramref name="reportText"/> holds; 0 for an example.</param>
+    /// <param name="firstKind">For a single report, its kind (the heading of a failure says crash or freeze); <see langword="null"/> otherwise.</param>
+    /// <param name="send">For <see cref="ErrorReportWindowMode.Failure"/>: sends the reports shown. Ignored for a question.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="controller"/> or <paramref name="reportText"/> is <see langword="null"/>, or <paramref name="send"/> is for a failure.</exception>
+    public ErrorReportWindow(AppController controller, ErrorReportWindowMode mode, string reportText, int reportCount, ErrorReportKind? firstKind, Func<Task<ErrorReportSendSummary>>? send)
+    {
+        ArgumentNullException.ThrowIfNull(controller);
+        ArgumentNullException.ThrowIfNull(reportText);
+        if (mode == ErrorReportWindowMode.Failure)
+        {
+            ArgumentNullException.ThrowIfNull(send);
+        }
+
+        this.mode = mode;
+        this.send = send;
+        InitializeComponent();
+        hwnd = WindowNative.GetWindowHandle(this);
+
+        // Before anything can show it, on the window's own thread, as the language picker does: Windows may ask its question
+        // the moment the window exists. Each failure only costs telling that close from the user's.
+        try
+        {
+            endSession = new EndSessionWatch(hwnd);
+        }
+        catch (Win32Exception ex)
+        {
+            AppLog.Warn($"The error report window cannot tell Windows' close from the user's (error {ex.NativeErrorCode}); a close counts as the user's answer.");
+        }
+
+        try
+        {
+            closeWatch = new WindowCloseWatch(hwnd);
+        }
+        catch (Win32Exception ex)
+        {
+            AppLog.Warn($"The error report window cannot tell another program's close from the user's (error {ex.NativeErrorCode}); such a close counts as the user's answer.");
+        }
+
+        Title = "BetterClipboard";
+        AppWindow.SetIcon(AppController.IconPath);
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleBar);
+        SystemBackdrop = new MicaBackdrop();
+        controller.ApplyTheme(Root);
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            // Resizable, so a long report can be read in a larger window; never minimized, so a question cannot seem lost.
+            presenter.IsMaximizable = false;
+            presenter.IsMinimizable = false;
+        }
+
+        ReportBox.Text = reportText;
+        Caption.Text = reportCount == 0
+            ? UiText.Translate("What a report holds, with this PC's values and a made-up error:")
+            : UiText.Plural(reportCount, $"{reportCount:N0} report, exactly as it would be sent:", $"{reportCount:N0} reports, exactly as they would be sent:");
+        AutomationProperties.SetName(ReportBox, Caption.Text);
+        ShowFirstStep(reportCount, firstKind);
+        SizeAndCenter();
+        Closed += OnClosed;
+    }
+
+    /// <summary>The answer: completes once, when the user answers or the window closes. Never faults. Read <see cref="ClosedFromOutside"/> first.</summary>
+    public Task<ErrorReportAnswer> Answer => answer.Task;
+
+    /// <summary>
+    /// Whether Windows (ending the app or the session) or another program closed the window: no answer, and the caller saves
+    /// nothing (see the class remarks). Set before <see cref="Answer"/> completes.
+    /// </summary>
+    public bool ClosedFromOutside { get; private set; }
+
+    /// <summary>Whether another program closed it (Task Manager, taskkill, a script), not Windows; only the caller's log line uses it.</summary>
+    public bool ClosedByAnotherProgram { get; private set; }
+
+    /// <summary>Shows the window in front, the keyboard on its first answer.</summary>
+    public void Present()
+    {
+        AppWindow.Show(true);
+        Activate();
+        ForegroundHelper.Activate(hwnd);
+        DispatcherQueue.TryEnqueueGuarded(() => PrimaryButton.Focus(FocusState.Programmatic));
+    }
+
+    /// <summary>Brings the window back in front (its notification was clicked again, or the tray icon while it waits).</summary>
+    public void BringToFront()
+    {
+        AppWindow.Show(true);
+        Activate();
+        ForegroundHelper.Activate(hwnd);
+    }
+
+    /// <summary>Words the first step.</summary>
+    /// <param name="reportCount">How many reports are shown (0 for an example).</param>
+    /// <param name="firstKind">The single report's kind, when there is one.</param>
+    private void ShowFirstStep(int reportCount, ErrorReportKind? firstKind)
+    {
+        if (mode == ErrorReportWindowMode.Question)
+        {
+            Heading.Text = UiText.Translate("Send error reports to BetterClipboard's developer?");
+            Body.Text = UiText.Translate("When BetterClipboard crashes or stops responding, it can send a report so the problem gets fixed: the error, where in its code it happened, and the app's and Windows' versions. Reports become public issues on GitHub. Your clipboard is never added, though an error's message can name a file or a folder.");
+            PrimaryButton.Content = UiText.Translate("Send reports");
+            SecondaryButton.Content = UiText.Translate("Don't send");
+            return;
+        }
+
+        Heading.Text = reportCount != 1
+            ? UiText.Plural(reportCount, $"BetterClipboard failed {reportCount:N0} time", $"BetterClipboard failed {reportCount:N0} times")
+            : firstKind == ErrorReportKind.Freeze
+                ? UiText.Translate("BetterClipboard stopped responding")
+                : UiText.Translate("BetterClipboard closed because of an error");
+        Body.Text = reportCount == 1
+            ? UiText.Translate("It started again. Send the report below to BetterClipboard's developer, so the problem gets fixed? It becomes a public issue on GitHub.")
+            : UiText.Translate("It started again. Send the reports below to BetterClipboard's developer, so the problems get fixed? They become public issues on GitHub.");
+        PrimaryButton.Content = UiText.Translate("Send");
+        SecondaryButton.Content = UiText.Translate("Don't send");
+    }
+
+    /// <summary>Words the second step: automatically, or ask each time.</summary>
+    /// <param name="summary">For a failure, what the send did; <see langword="null"/> for the question.</param>
+    private void ShowSecondStep(ErrorReportSendSummary? summary)
+    {
+        secondStep = true;
+        Status.Visibility = Visibility.Collapsed;
+        if (summary is null)
+        {
+            Heading.Text = UiText.Translate("Send them automatically, or ask each time?");
+            Body.Text = UiText.Translate("Automatically: each report goes as soon as BetterClipboard runs again. Ask each time: after a failure, a notification offers the report, and nothing goes until you press Send. You can change this in Settings › Privacy.");
+        }
+        else
+        {
+            Heading.Text = summary.Kept == 0
+                ? UiText.Translate("Sent. Send such reports automatically from now on?")
+                : UiText.Translate("Not sent yet, so it goes at the next start. Send such reports automatically from now on?");
+            Body.Text = UiText.Translate("Then each report goes as soon as BetterClipboard runs again, without asking. You can change this in Settings › Privacy.");
+        }
+
+        PrimaryButton.Content = UiText.Translate("Automatically");
+        SecondaryButton.Content = UiText.Translate("Ask each time");
+        PrimaryButton.IsEnabled = true;
+        SecondaryButton.IsEnabled = true;
+        PrimaryButton.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>
+    /// The first answer of each step ("Send reports", "Send", "Automatically"). A failure's "Send" sends through the
+    /// controller, showing "Sending…" meanwhile.
+    /// </summary>
+    /// <param name="sender">The button.</param>
+    /// <param name="e">Click data.</param>
+    private async void PrimaryButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (secondStep)
+        {
+            Finish(new ErrorReportAnswer(ErrorReportConsent.Automatic, SendShown: mode == ErrorReportWindowMode.Question || sentShown));
+            return;
+        }
+
+        if (mode == ErrorReportWindowMode.Question)
+        {
+            ShowSecondStep(summary: null);
+            return;
+        }
+
+        // A failure's "Send": both answers wait while the report goes, so a second press sends nothing twice. An async void
+        // XAML handler reaches Application.UnhandledException (CLAUDE.md §2.84); the callback reports its own failures.
+        PrimaryButton.IsEnabled = false;
+        SecondaryButton.IsEnabled = false;
+        Status.Text = UiText.Translate("Sending…");
+        Status.Visibility = Visibility.Visible;
+        var summary = await send!();
+        sentShown = true;
+        if (!answer.Task.IsCompleted)
+        {
+            ShowSecondStep(summary);
+        }
+    }
+
+    /// <summary>The second answer of each step ("Don't send", "Ask each time").</summary>
+    /// <param name="sender">The button.</param>
+    /// <param name="e">Click data.</param>
+    private void SecondaryButton_Click(object sender, RoutedEventArgs e) => FinishWithSecondary();
+
+    /// <summary>The second answer, also Esc's: the safe one of the step (see the class remarks).</summary>
+    private void FinishWithSecondary() => Finish(SafeAnswer());
+
+    /// <summary>
+    /// The safe answer of the step the window is at: at the first, "Don't send" (for the question, nothing is ever sent; for a
+    /// failure, only these reports are not); at the second, "Ask each time" (the question's answer; for a failure, the answer
+    /// in force stays).
+    /// </summary>
+    /// <returns>The answer.</returns>
+    private ErrorReportAnswer SafeAnswer() => (secondStep, mode) switch
+    {
+        (false, ErrorReportWindowMode.Question) => new ErrorReportAnswer(ErrorReportConsent.Off, SendShown: false),
+        (false, _) => new ErrorReportAnswer(Consent: null, SendShown: false),
+        (true, ErrorReportWindowMode.Question) => new ErrorReportAnswer(ErrorReportConsent.Ask, SendShown: true),
+        (true, _) => new ErrorReportAnswer(Consent: null, SendShown: sentShown),
+    };
+
+    /// <summary>Completes the answer and closes the window (the user's answer: never read as a close from outside).</summary>
+    /// <param name="result">The answer.</param>
+    private void Finish(ErrorReportAnswer result)
+    {
+        if (answer.TrySetResult(result))
+        {
+            closingItself = true;
+            Close();
+        }
+    }
+
+    /// <summary>
+    /// The window closed: an answer when it was the user's close (see the class remarks), none when Windows or another program
+    /// closed it. The handler takes itself off, since a window is outside WinUI's reference tracking (CLAUDE.md §2.45).
+    /// </summary>
+    /// <param name="sender">This window.</param>
+    /// <param name="args">Close data.</param>
+    private void OnClosed(object sender, WindowEventArgs args)
+    {
+        Closed -= OnClosed;
+
+        // Read before the answer completes, inside the close message (the language picker's order: Windows' close first).
+        bool byWindows = endSession?.IsEnding == true;
+        ClosedByAnotherProgram = !closingItself && !byWindows && closeWatch?.Source == WindowCloseSource.OtherProgram;
+        ClosedFromOutside = !closingItself && (byWindows || ClosedByAnotherProgram);
+        endSession?.Dispose();
+        closeWatch?.Dispose();
+        // The close button or Alt+F4: the step's safe answer; from outside, no answer. An answer given already stays.
+        answer.TrySetResult(ClosedFromOutside ? new ErrorReportAnswer(Consent: null, SendShown: false) : SafeAnswer());
+    }
+
+    /// <summary>Esc gives the step's safe answer, as the close button does; nothing while a report is being sent.</summary>
+    /// <param name="sender">The root.</param>
+    /// <param name="e">Key data.</param>
+    private void Root_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Escape && SecondaryButton.IsEnabled)
+        {
+            e.Handled = true;
+            FinishWithSecondary();
+        }
+    }
+
+    /// <summary>
+    /// Sizes the window at the scale of the monitor under the mouse and centers it in that monitor's work area, as the
+    /// language picker does (a tray app's start does not know where the person looks otherwise).
+    /// </summary>
+    private void SizeAndCenter()
+    {
+        var cursor = ScreenPointer.Cursor();
+        var area = (cursor is { } point
+            ? DisplayArea.GetFromPoint(new PointInt32(point.X, point.Y), DisplayAreaFallback.Primary)
+            : DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary)).WorkArea;
+
+        // Twice: the window's scale is its monitor's, and before the first move it is on whichever monitor Windows chose.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            double scale = WindowInterop.GetScale(hwnd);
+            int width = Math.Min((int)(WidthDip * scale), area.Width);
+            int height = Math.Min((int)(HeightDip * scale), area.Height);
+            AppWindow.MoveAndResize(new RectInt32(area.X + ((area.Width - width) / 2), area.Y + ((area.Height - height) / 2), width, height));
+        }
+    }
+}

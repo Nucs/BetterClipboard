@@ -1183,6 +1183,38 @@ public sealed record AppSettings
     public bool CheckForUpdates { get; init; } = true;
 
     /// <summary>
+    /// The user's answer about error reports (Settings › Privacy › Error reports, CLAUDE.md §2.86): <c>off</c>, <c>ask</c> or
+    /// <c>automatic</c> (<see cref="Reports.ErrorReportChoice"/>); <see langword="null"/> while the question was never answered,
+    /// which shows the question window at the next start that may show one.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Nothing is sent without an answer that sends.</b> Until the user answers, a failure is only written down on this PC
+    /// (so the question can show it), and "Don't send" deletes what was written. <c>install.ps1 -NoErrorReports</c> answers
+    /// <c>off</c> before the first start.
+    /// </para>
+    /// <para>
+    /// A name, read leniently (<see cref="Reports.ErrorReportChoice.Parse"/>), never an enum written by name: an unknown name
+    /// would make an older version set the whole file aside. <see cref="Normalize"/> turns an unknown name into <c>off</c>, the
+    /// answer that sends and asks nothing. Footgun: a version from before this member drops it when it saves the file, and
+    /// the next version that has it asks the question again.
+    /// </para>
+    /// </remarks>
+    public string? ErrorReports { get; init; }
+
+    /// <summary>
+    /// This copy's random id in its error reports (16 hexadecimal digits, <see cref="Reports.ErrorReportChoice.NewInstallId"/>):
+    /// it lets the developer count PCs rather than reports, and is no name and no machine id. Made at the first report sent;
+    /// <see langword="null"/> before.
+    /// </summary>
+    /// <remarks>
+    /// Shown inside every report the window shows (its <c>install</c> field). <see cref="Normalize"/> drops a value that is not
+    /// such an id, and a new one is made at the next report. Footgun: a version from before this member drops it when it saves
+    /// the file, and the next report counts as a new PC.
+    /// </remarks>
+    public string? ErrorReportsInstallId { get; init; }
+
+    /// <summary>
     /// A release the user chose not to be reminded of ("Skip this version" in the update dialog), as its version text
     /// (<c>0.2.7</c>); empty for none.
     /// </summary>
@@ -1644,6 +1676,11 @@ public sealed record AppSettings
             // one spelling; whether that start makes sense is RatingPrompt's question (this method has no clock).
             RatingPromptPastes = Math.Clamp(RatingPromptPastes, 0, Presentation.RatingPrompt.MaxPastes),
             RatingPromptSinceUtc = RatingPromptSinceUtc?.ToUniversalTime(),
+
+            // One spelling of the error-report answer (a hand-edited "Automatic" becomes "automatic"; an unknown word becomes
+            // "off", which sends and asks nothing), and an install id only when it is one (a bad one is made again later).
+            ErrorReports = Reports.ErrorReportChoice.Normalize(ErrorReports),
+            ErrorReportsInstallId = Reports.ErrorReportChoice.IsInstallId(ErrorReportsInstallId) ? ErrorReportsInstallId : null,
             Placement = Enum.IsDefined(Placement) ? Placement : FlyoutPlacement.NearCaret,
             Theme = Enum.IsDefined(Theme) ? Theme : AppTheme.System,
         };

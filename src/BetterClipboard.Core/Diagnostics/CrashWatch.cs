@@ -470,7 +470,8 @@ public sealed record CrashWatchHandOver(string Token, int WatcherProcessId, long
 
 /// <summary>
 /// The watcher's command line (<see cref="Switch"/>), written by the app that starts it and read by <c>Program.Main</c>:
-/// <c>--watch-crashes --app pid:startTicks --token T --logs DIR --instance NAME --language TAG [--ui-access]</c>.
+/// <c>--watch-crashes --app pid:startTicks --token T --logs DIR --instance NAME --language TAG [--ui-access]
+/// [--reports DIR --edition E]</c>.
 /// </summary>
 /// <remarks>
 /// The watcher is the app's own program in another mode, so it learns everything from here and opens nothing of the app's
@@ -489,7 +490,17 @@ public sealed record CrashWatchHandOver(string Token, int WatcherProcessId, long
 /// The app runs with Windows' UI access (CLAUDE.md §2.63): the app starts the watcher without it (the compatibility layer's
 /// <c>RunAsInvoker</c>), and the watcher starts the app again through the shell, which gives it UI access back.
 /// </param>
-public sealed record CrashWatchArguments(int ProcessId, long StartTicks, string Token, string LogDirectory, string InstanceName, string Language, bool UiAccess)
+/// <param name="ReportsDirectory">
+/// Where the watcher keeps a report of a freeze or of a crash the app could not report itself (<c>&lt;data&gt;\error-reports</c>,
+/// CLAUDE.md §2.86); <see langword="null"/> when the user turned error reports off, or this copy sends none (an isolated
+/// instance without a stand-in Worker): the watcher then reads no frozen stack and writes no report.
+/// </param>
+/// <param name="ReportEdition">
+/// How the app was installed, for the reports the watcher writes (<see cref="Reports.ErrorReportStamp.Editions"/>): the watcher
+/// opens nothing of the app's, so it cannot tell by itself. <see langword="null"/> exactly when
+/// <paramref name="ReportsDirectory"/> is.
+/// </param>
+public sealed record CrashWatchArguments(int ProcessId, long StartTicks, string Token, string LogDirectory, string InstanceName, string Language, bool UiAccess, string? ReportsDirectory = null, string? ReportEdition = null)
 {
     /// <summary>The first argument of a watcher's command line.</summary>
     public const string Switch = "--watch-crashes";
@@ -511,6 +522,12 @@ public sealed record CrashWatchArguments(int ProcessId, long StartTicks, string 
 
     /// <summary>The flag for UI access.</summary>
     private const string UiAccessSwitch = "--ui-access";
+
+    /// <summary>The error reports' folder (CLAUDE.md §2.86).</summary>
+    private const string ReportsSwitch = "--reports";
+
+    /// <summary>The edition the watcher's reports name.</summary>
+    private const string EditionSwitch = "--edition";
 
     /// <summary>
     /// What a language tag looks like (BCP 47's shape, short of its rarer parts); <c>\z</c>, because .NET's <c>$</c> would
@@ -541,6 +558,16 @@ public sealed record CrashWatchArguments(int ProcessId, long StartTicks, string 
             arguments.Add(UiAccessSwitch);
         }
 
+        // Both or neither: a watcher that keeps reports must know the edition they name, and one with an edition but no folder
+        // would have nowhere to write.
+        if (ReportsDirectory is not null && ReportEdition is not null)
+        {
+            arguments.Add(ReportsSwitch);
+            arguments.Add(ReportsDirectory);
+            arguments.Add(EditionSwitch);
+            arguments.Add(ReportEdition);
+        }
+
         return arguments;
     }
 
@@ -559,7 +586,7 @@ public sealed record CrashWatchArguments(int ProcessId, long StartTicks, string 
 
         int pid = 0;
         long ticks = 0;
-        string? token = null, logs = null, instance = null, language = null;
+        string? token = null, logs = null, instance = null, language = null, reports = null, edition = null;
         bool uiAccess = false;
         for (int i = 1; i < args.Count; i++)
         {
@@ -603,11 +630,22 @@ public sealed record CrashWatchArguments(int ProcessId, long StartTicks, string 
                     language = value;
                     i++;
                     break;
+                case ReportsSwitch:
+                    reports = value;
+                    i++;
+                    break;
+                case EditionSwitch:
+                    edition = value;
+                    i++;
+                    break;
             }
         }
 
+        // The reports are what the watch can do without: a folder or an edition that is not one turns them off, never the
+        // watch (a crash is still started again, only without its report).
+        bool keepsReports = IsLogDirectory(reports) && Reports.ErrorReportStamp.IsEdition(edition);
         return pid > 0 && ticks > 0 && CrashWatch.IsValidToken(token) && IsLogDirectory(logs) && IsInstanceName(instance) && IsLanguage(language)
-            ? new CrashWatchArguments(pid, ticks, token!, logs!, instance!, language!, uiAccess)
+            ? new CrashWatchArguments(pid, ticks, token!, logs!, instance!, language!, uiAccess, keepsReports ? reports : null, keepsReports ? edition : null)
             : null;
     }
 
