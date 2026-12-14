@@ -1494,6 +1494,7 @@
   "{0:N0} prompts ({1:N0} sent){2}#other": "{0:N0} 条提示词（发送 {1:N0} 次）{2}",
   "{0:N0} prompts stored ({1})#other": "已保存 {0:N0} 条提示词（{1}）",
   "{0:N0} prompts{1}#other": "{0:N0} 条提示词{1}",
+  "{0:N0} reports, exactly as they were sent:#other": "{0:N0} 份报告，与已发送的内容完全一致：",
   "{0:N0} reports, exactly as they would be sent:#other": "{0:N0} 份报告，与发送时完全一致：",
   "{0:N0} sends#other": "发送 {0:N0} 次",
   "{0:N0} settings match#other": "{0:N0} 项设置匹配",

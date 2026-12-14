@@ -321,6 +321,27 @@ public sealed class ErrorReportChoiceTests : IDisposable
         Assert.Null(ErrorReportChoice.NameOf(ErrorReportConsent.NotAsked));
     }
 
+    /// <summary>
+    /// The crash watcher is replaced exactly when an answer starts or stops keeping reports: a "Don't send" in the question
+    /// (from "not asked") or in Settings, and a "yes" after it; never between the answers that all keep them.
+    /// </summary>
+    /// <param name="before">The answer until now.</param>
+    /// <param name="after">The new answer.</param>
+    /// <param name="changes">Whether keeping changes.</param>
+    [Theory]
+    [InlineData(ErrorReportConsent.NotAsked, ErrorReportConsent.Off, true)]
+    [InlineData(ErrorReportConsent.Ask, ErrorReportConsent.Off, true)]
+    [InlineData(ErrorReportConsent.Automatic, ErrorReportConsent.Off, true)]
+    [InlineData(ErrorReportConsent.Off, ErrorReportConsent.Ask, true)]
+    [InlineData(ErrorReportConsent.Off, ErrorReportConsent.Automatic, true)]
+    [InlineData(ErrorReportConsent.NotAsked, ErrorReportConsent.Ask, false)]
+    [InlineData(ErrorReportConsent.NotAsked, ErrorReportConsent.Automatic, false)]
+    [InlineData(ErrorReportConsent.Ask, ErrorReportConsent.Automatic, false)]
+    [InlineData(ErrorReportConsent.Automatic, ErrorReportConsent.Ask, false)]
+    [InlineData(ErrorReportConsent.Off, ErrorReportConsent.Off, false)]
+    public void ChangesKeeping_OnlyWhenReportsStartOrStopBeingKept(ErrorReportConsent before, ErrorReportConsent after, bool changes) =>
+        Assert.Equal(changes, ErrorReportChoice.ChangesKeeping(before, after));
+
     /// <summary>An install id is 16 lowercase hexadecimal digits, new each time; anything else is not one.</summary>
     [Fact]
     public void InstallIds_AreRandomHex()

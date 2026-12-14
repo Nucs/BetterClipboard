@@ -66,7 +66,10 @@ public sealed record ErrorReportSendSummary(int Sent, int Kept);
 /// </remarks>
 public sealed partial class ErrorReportWindow : Window
 {
-    /// <summary>The window's width in DIPs: room for a report's lines without much sideways scrolling.</summary>
+    /// <summary>
+    /// The window's width in DIPs: room for a report's short lines; longer ones wrap in the box, since a stack is one long JSON
+    /// string, and the live test showed that a box which does not wrap hides all of it but its first frame (CLAUDE.md §2.86).
+    /// </summary>
     private const double WidthDip = 640;
 
     /// <summary>The window's height in DIPs: the question and about twenty lines of the report.</summary>
@@ -80,6 +83,9 @@ public sealed partial class ErrorReportWindow : Window
 
     /// <summary>For a failure: sends the reports shown (the controller's), answering what became of them.</summary>
     private readonly Func<Task<ErrorReportSendSummary>>? send;
+
+    /// <summary>How many reports the box shows (0 for the question's example): the caption counts them.</summary>
+    private readonly int shownReports;
 
     /// <summary>The window's handle.</summary>
     private readonly nint hwnd;
@@ -120,6 +126,7 @@ public sealed partial class ErrorReportWindow : Window
 
         this.mode = mode;
         this.send = send;
+        shownReports = reportCount;
         InitializeComponent();
         hwnd = WindowNative.GetWindowHandle(this);
 
@@ -238,6 +245,12 @@ public sealed partial class ErrorReportWindow : Window
                 ? UiText.Translate("Sent. Send such reports automatically from now on?")
                 : UiText.Translate("Not sent yet, so it goes at the next start. Send such reports automatically from now on?");
             Body.Text = UiText.Translate("Then each report goes as soon as BetterClipboard runs again, without asking. You can change this in Settings › Privacy.");
+            if (shownReports > 0 && summary.Sent == shownReports)
+            {
+                // The box goes on showing them, now as what went: "would be sent" stays only while some still wait.
+                Caption.Text = UiText.Plural(shownReports, $"{shownReports:N0} report, exactly as it was sent:", $"{shownReports:N0} reports, exactly as they were sent:");
+                AutomationProperties.SetName(ReportBox, Caption.Text);
+            }
         }
 
         PrimaryButton.Content = UiText.Translate("Automatically");

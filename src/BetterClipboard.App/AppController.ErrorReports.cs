@@ -145,6 +145,16 @@ public sealed partial class AppController
         var before = appliedErrorReportConsent;
         ApplyErrorReportCapture(consent);
         AppLog.Info($"Error reports: {DescribeErrorReportConsent(consent)} (was: {DescribeErrorReportConsent(before)}).");
+
+        // The crash watcher got the folder (or none) on its command line for the answer it started under, and nothing tells
+        // a running one otherwise: it is replaced when that changes. Otherwise a "Don't send" given in the question (the
+        // watcher starts before it is answered) would still have the next freeze's stack read and written down, until the
+        // next start; found by the live test (CLAUDE.md §2.86).
+        if (ErrorReportChoice.ChangesKeeping(before, consent))
+        {
+            ReplaceCrashWatch(ErrorReportChoice.KeepsReports(consent) ? "error reports are kept again" : "error reports are no longer kept");
+        }
+
         if (consent == ErrorReportConsent.Off)
         {
             _ = Task.Run(() =>

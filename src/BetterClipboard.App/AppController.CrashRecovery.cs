@@ -147,6 +147,29 @@ public sealed partial class AppController
     /// </summary>
     private void SignalCrashWatchStop() => Volatile.Read(ref crashWatch)?.Stop();
 
+    /// <summary>
+    /// Replaces the running watcher with a new one, for a change its command line carries (the error reports' folder,
+    /// AppController.ErrorReports.cs): the old one is told to stop first, so it never takes the switch for a crash, then a new
+    /// one starts with what <see cref="NewCrashWatchLaunch"/> says now. UI thread. Nothing while crash recovery is off or not
+    /// started yet, or while the app exits: the next watcher gets the right command line anyway.
+    /// </summary>
+    /// <remarks>
+    /// The new watcher counts crashes afresh, as the one after Settings' silent restart does (§2.46): the change comes from
+    /// the user, not from a crash loop. Between the stop and the start (a few milliseconds) nothing watches the app.
+    /// </remarks>
+    /// <param name="why">Why, for the log.</param>
+    private void ReplaceCrashWatch(string why)
+    {
+        if (!crashRecoveryReady || exiting || Volatile.Read(ref crashWatch) is null)
+        {
+            return;
+        }
+
+        StopCrashRecovery();
+        AppLog.Info($"Crash recovery: the crash watcher is replaced, since {why}.");
+        StartNewCrashWatch();
+    }
+
     /// <summary>Starts a watcher of this process's own and follows it; a failure is logged and leaves crash recovery off.</summary>
     private void StartNewCrashWatch()
     {

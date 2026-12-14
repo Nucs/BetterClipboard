@@ -40,9 +40,10 @@ public sealed record FrozenStack(string? Stack, string? Problem)
 /// about to end and start again.
 /// </para>
 /// <para>
-/// <b>What it trusts:</b> only the debugging library of the runtime the app runs on, and only when that runtime's folder sits
-/// beside this process's own runtime folder (one .NET installation, one owner): a library is loaded into this process, so it
-/// is never taken from a folder anybody else could have written.
+/// <b>What it trusts:</b> only the debugging library of the runtime the app runs on, and only when that runtime's folder is
+/// this process's own (a self-contained copy: the reader is the same program as the app) or another version of the same shared
+/// .NET installation (<see cref="IsTrustedRuntimeFolder"/>): a library is loaded into this process, so it is never taken from a
+/// folder anybody else could have written.
 /// </para>
 /// <para>
 /// <b>The app is held still while it is read</b> (<see cref="NtSuspendProcess"/>), for the few milliseconds the walk takes,
@@ -206,9 +207,9 @@ public static unsafe class FrozenStackReader
     }
 
     /// <summary>
-    /// The debugging library of the app's runtime, when it may be loaded (see the class remarks): beside the app's
-    /// <c>coreclr.dll</c>, in a runtime folder that shares its parent with this process's own (another patch of the same .NET
-    /// installation is fine, another installation is not).
+    /// The debugging library of the app's runtime, when it may be loaded (see the class remarks and
+    /// <see cref="IsTrustedRuntimeFolder"/>): beside the app's <c>coreclr.dll</c>, in this process's own runtime folder or in
+    /// another version's folder of the same shared .NET installation.
     /// </summary>
     /// <param name="modules">The app's modules.</param>
     /// <returns>The library's path, or <see langword="null"/>.</returns>
@@ -219,19 +220,56 @@ public static unsafe class FrozenStackReader
             return null;
         }
 
-        // This process's runtime folder is where its System.Private.CoreLib was loaded from (a framework-dependent app: the
-        // shared runtime's versioned folder, such as ...\dotnet\shared\Microsoft.NETCore.App\10.0.1).
+        // This process's runtime folder is where its System.Private.CoreLib was loaded from: a self-contained copy's own folder
+        // (every release), or the shared runtime's versioned folder of a framework-dependent build (...\dotnet\shared\
+        // Microsoft.NETCore.App\10.0.1). A single-file build has no location at all, and then nothing is trusted.
         string? appRuntime = Path.GetDirectoryName(runtime.Path);
-        string? ownRuntime = Path.GetDirectoryName(typeof(object).Assembly.Location);
-        string? appInstall = appRuntime is null ? null : Path.GetDirectoryName(appRuntime);
-        string? ownInstall = string.IsNullOrEmpty(ownRuntime) ? null : Path.GetDirectoryName(ownRuntime);
-        if (appRuntime is null || appInstall is null || ownInstall is null || !string.Equals(appInstall, ownInstall, StringComparison.OrdinalIgnoreCase))
+        string ownLocation = typeof(object).Assembly.Location;
+        string? ownRuntime = string.IsNullOrEmpty(ownLocation) ? null : Path.GetDirectoryName(ownLocation);
+        if (appRuntime is null || ownRuntime is null || !IsTrustedRuntimeFolder(appRuntime, ownRuntime))
         {
             return null;
         }
 
         string library = Path.Combine(appRuntime, "mscordaccore.dll");
         return File.Exists(library) ? library : null;
+    }
+
+    /// <summary>
+    /// Whether this process may load the debugging library of the runtime in <paramref name="appRuntime"/>: it is this
+    /// process's own runtime folder (a self-contained copy, as every release is, runs on the runtime in its own folder, and so
+    /// does the helper that reads it, the same program), or another version's folder of the same shared .NET installation (a
+    /// framework-dependent build: the tests, and the app started with <c>dotnet</c> from a build folder).
+    /// </summary>
+    /// <remarks>
+    /// Only a folder named <c>Microsoft.NETCore.App</c> holds the versions of a shared installation, so a self-contained copy
+    /// never accepts a folder beside its own (<c>%LOCALAPPDATA%\Programs\Other</c> next to <c>…\Programs\BetterClipboard</c>),
+    /// which another program could have written: the library is loaded into this process. The first version of this check let
+    /// any two folders with one parent pass; the release's self-contained layout showed that this is too wide (CLAUDE.md
+    /// §2.86).
+    /// </remarks>
+    /// <param name="appRuntime">The folder the app's <c>coreclr.dll</c> was loaded from, as Windows lists it.</param>
+    /// <param name="ownRuntime">The folder this process's <c>System.Private.CoreLib.dll</c> was loaded from.</param>
+    /// <returns>
+    /// <see langword="true"/> when the two are the same folder, or two version folders of one shared installation (case does not
+    /// matter, as in Windows' paths); <see langword="false"/> for anything else, a drive's root included.
+    /// </returns>
+    internal static bool IsTrustedRuntimeFolder(string appRuntime, string ownRuntime)
+    {
+        string app = Path.TrimEndingDirectorySeparator(appRuntime);
+        string own = Path.TrimEndingDirectorySeparator(ownRuntime);
+        if (string.Equals(app, own, StringComparison.OrdinalIgnoreCase))
+        {
+            // A drive's root holds no runtime of ours; its parent would be null below anyway, so refuse it here too.
+            return Path.GetDirectoryName(own) is not null;
+        }
+
+        string? appInstall = Path.GetDirectoryName(app);
+        string? ownInstall = Path.GetDirectoryName(own);
+        return appInstall is not null
+            && ownInstall is not null
+            && string.Equals(appInstall, ownInstall, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Path.GetFileName(ownInstall), "Microsoft.NETCore.App", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The thread a process made first: BetterClipboard's <c>Main</c> thread, on which WinUI runs its message loop.</summary>

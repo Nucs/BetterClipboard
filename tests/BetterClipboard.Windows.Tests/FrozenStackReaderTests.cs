@@ -120,4 +120,26 @@ public sealed class FrozenStackReaderTests
         Assert.Equal(FrozenStackCommand.BadArguments, FrozenStackCommand.Run([FrozenStackCommand.Switch, "0:5678", @"C:\BC-TEST\out.txt"]));
         Assert.False(FrozenStackCommand.Matches(["--watch-crashes"]));
     }
+
+    /// <summary>
+    /// The debugging library is loaded only from the reader's own runtime folder (a self-contained copy: every release) or
+    /// another version of the same shared installation (a framework-dependent build): never from a folder beside a
+    /// self-contained copy, another installation, another framework or a drive's root.
+    /// </summary>
+    /// <param name="appRuntime">The folder of the app's <c>coreclr.dll</c>.</param>
+    /// <param name="ownRuntime">The folder of the reader's <c>System.Private.CoreLib.dll</c>.</param>
+    /// <param name="trusted">Whether the library there may be loaded.</param>
+    [Theory]
+    [InlineData(@"C:\Users\u\AppData\Local\Programs\BetterClipboard", @"C:\Users\u\AppData\Local\Programs\BetterClipboard", true)]
+    [InlineData(@"C:\Users\u\AppData\Local\Programs\BetterClipboard", @"c:\users\u\appdata\local\programs\betterclipboard\", true)]
+    [InlineData(@"C:\Users\u\AppData\Local\Programs\Other", @"C:\Users\u\AppData\Local\Programs\BetterClipboard", false)]
+    [InlineData(@"C:\Users\u\AppData\Local\Programs\BetterClipboard\sub", @"C:\Users\u\AppData\Local\Programs\BetterClipboard", false)]
+    [InlineData(@"C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.1", @"C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.2", true)]
+    [InlineData(@"C:\Users\u\.dotnet\shared\Microsoft.NETCore.App\10.0.1", @"C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.1", false)]
+    [InlineData(@"C:\Program Files\dotnet\shared\Microsoft.WindowsDesktop.App\10.0.1", @"C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.1", false)]
+    [InlineData(@"C:\", @"C:\", false)]
+    public void IsTrustedRuntimeFolder_OnlyItsOwnFolder_OrOneSharedInstallation(string appRuntime, string ownRuntime, bool trusted)
+    {
+        Assert.Equal(trusted, FrozenStackReader.IsTrustedRuntimeFolder(appRuntime, ownRuntime));
+    }
 }

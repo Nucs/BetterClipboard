@@ -97,6 +97,17 @@ public static partial class ErrorReportChoice
     /// <returns><see langword="true"/> to keep reports.</returns>
     public static bool KeepsReports(ErrorReportConsent consent) => consent != ErrorReportConsent.Off;
 
+    /// <summary>
+    /// Whether going from one answer to another changes whether failures are kept (<see cref="KeepsReports"/>). Then the
+    /// running crash watcher, which got the reports' folder or none on its command line when it started, is replaced by one
+    /// started with the new answer's: a "Don't send" given in the question or in Settings is followed at once (no frozen stack
+    /// read, nothing written down), and a "yes" after a "no" is not lost until the next start.
+    /// </summary>
+    /// <param name="before">The answer in force until now.</param>
+    /// <param name="after">The new answer.</param>
+    /// <returns><see langword="true"/> when exactly one of the two keeps reports.</returns>
+    public static bool ChangesKeeping(ErrorReportConsent before, ErrorReportConsent after) => KeepsReports(before) != KeepsReports(after);
+
     /// <summary>A new random id for this copy: 64 random bits as 16 lowercase hexadecimal digits, no name and no machine id.</summary>
     /// <returns>The id.</returns>
     public static string NewInstallId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
