@@ -325,6 +325,9 @@ same code as an MSIX package).
 - The Store listing kit (`docs/store-listing.md`) is the source of every listing text and its headline-frame screenshots (§3.5).
 
 ## Decided, not built
+- "Defer + self-update": Store updates wait while the app runs, and the app restarts into the waiting one at a quiet moment
+  through a helper outside the package. Built and tested: the rules, the switch, its helper, `PackageRegistration`; next
+  `AppController.StoreUpdate.cs`, then `uap17:UpdateWhileInUse` "defer", then a Store QA (§2.47).
 - Import from Ditto, read-only, in Settings › Integrations (pins, groups, `ClipOrigin.Ditto` with the Windows import's rules)
   (§2.32, `docs/ditto.md`).
 - Rich previews for Word, Teams, LibreOffice and web copies in three steps; the owner picks (§2.33, `docs/rich-previews.md`).
@@ -338,6 +341,8 @@ same code as an MSIX package).
 - README lines for every feature built since the README was last synced: only on the owner's word (§4).
 
 ## Known gaps
+- A Store update reaching a copy that Modern Standby keeps suspended still ends it as hung ~30 s later, one hang in the Store's
+  report, before the new version starts; the deferred update above removes it (§2.82).
 - Keys typed within ~15–30 ms of Win+V reach the app below (needs a key buffer in the hook) (§2.27).
 - A failed update's reason shows only in a notification and the log; the dialog then shows the plain offer again (§2.29).
 - Startup ends silently when another process holds the store's `-shm` file (§2.29).
@@ -388,6 +393,8 @@ same code as an MSIX package).
 - A window never refuses a close from Windows or another program (`WindowCloseWatch`, `EndSessionWatch`); test a new window with
   Task Manager's *End task*: both processes end, no Application Hang event.
 - A background start (`--background`, the silent restart) never shows anything; a question goes into `SilentRestartRules`.
+- `Packaging/StoreUpdateHelper.cs` is never compiled into the app: embedded C# 5 for Windows PowerShell 5.1's `Add-Type`
+  (mscorlib and System.dll only, comments on lines of their own, no multi-line string); `StoreUpdateSwitchTests` check both sides.
 - Never add a member to an enum `settings.json` stores by name: an older version would set the whole file aside; add a refining
   member or a leniently read name. Settings members are additive; an older version drops unknown ones when it saves.
 - Store schema changes stay additive (`CREATE … IF NOT EXISTS`, columns after a check); the forget fingerprint, the prompt keys

@@ -166,6 +166,20 @@ public sealed class AppPaths
     public string InstanceName => InstanceScope is { } scope ? $"{DefaultInstanceName}.{scope}" : DefaultInstanceName;
 
     /// <summary>
+    /// The name of this instance's single-instance mutex (<c>Local\{InstanceName}.Instance</c>): whoever holds it is the
+    /// running BetterClipboard of this instance, whichever edition. For code outside the app's assembly that must tell
+    /// whether BetterClipboard runs without being able to call the app's own lock (the Microsoft Store edition's update
+    /// switch helper, a Windows PowerShell process that waits for the new version to take the lock, CLAUDE.md §2.47).
+    /// </summary>
+    /// <remarks>
+    /// The app and <c>bclip</c> spell the same name themselves (<c>SingleInstance.Acquire</c> and
+    /// <c>SingleInstance.IsRunning</c> in the app, <c>IsInstanceRunning</c> in <c>bclip</c>'s <c>Program</c>), and a
+    /// test reads those sources, so this name and theirs cannot drift apart: a helper that watched another name would
+    /// never see the new version start, and would start it a second time.
+    /// </remarks>
+    public string InstanceLockName => $@"Local\{InstanceName}.Instance";
+
+    /// <summary>
     /// Where v0.1 pre-releases kept the <b>plaintext</b> history database. Only read once, to adopt it into
     /// the machine-bound store (see <see cref="Storage.MachineBoundHistory"/>); nothing writes here any more.
     /// </summary>

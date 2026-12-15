@@ -70,7 +70,10 @@ public sealed class SilentRestartTests
 
     /// <summary>
     /// The time since the last input is never negative and never more than the time Windows has been running (the tick
-    /// count it is measured against); the held-key read runs anywhere, also without an input desktop.
+    /// count it is measured against); the held-key read and the busy read (Windows' "do not disturb" state, which the
+    /// Microsoft Store edition's switch into a waiting update is to wait on, CLAUDE.md §2.47) run anywhere, also without an
+    /// input desktop. What the busy read answers depends on the machine (a CI runner has no full-screen app, a developer's
+    /// PC may), so only that it answers without throwing is checked.
     /// </summary>
     [Fact]
     public void UserActivity_ReadsSensibly()
@@ -79,6 +82,7 @@ public sealed class SilentRestartTests
         Assert.True(since >= TimeSpan.Zero);
         Assert.True(since <= TimeSpan.FromMilliseconds(Environment.TickCount64) + TimeSpan.FromSeconds(1), $"since last input {since}");
         _ = UserActivity.AnyModifierOrButtonHeld();
+        _ = UserActivity.UserBusy();
     }
 
     /// <summary>Holding nothing is refused before any hook is installed, like applying nothing.</summary>
