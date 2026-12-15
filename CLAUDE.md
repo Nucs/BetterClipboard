@@ -11,7 +11,7 @@ same code as an MSIX package).
 - Current state only: what exists and what is decided, as dash lines of one to three lines, in the present tense. No dates,
   versions, measurements, QA records or history: those belong in commit messages (extensive, per the global rules).
 - A feature line ends with its tag (§N.N); code comments cite it as `CLAUDE.md §N.N`. A new feature takes the next free number
-  (§2.86 on). A changed feature edits its line; a removed one deletes it.
+  (§2.87 on). A changed feature edits its line; a removed one deletes it.
 - The design notes, verified facts and history behind every tag, up to this rewrite: `git show a8393fb:CLAUDE.md`.
 - Longer write-ups live in `docs/`: `ditto.md`, `rich-previews.md`, `app-formats.md`, `microsoft-store.md`, `store-listing.md`
   (the Store listing kit), `chocolatey.md`, `code-signing.md`, `localization.md`, `release-notes-languages.md`,
