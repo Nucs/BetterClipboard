@@ -282,8 +282,9 @@ same code as an MSIX package).
 - A newer copy started by hand takes over from an older one; Start with Windows follows the copy that runs (§2.48).
 - Chocolatey and all-users copies never check by themselves and copy their command instead; the Store edition updates through
   the Store (§2.29, §2.34, §2.47).
-- Dev builds: a copy the installer installed also offers newer builds of `%LOCALAPPDATA%\BetterClipboard\dev-builds`; a dev build is
-  always offered GitHub's latest release as the way back (§2.39).
+- Dev builds: a copy the installer installed also offers newer builds of `%LOCALAPPDATA%\BetterClipboard\dev-builds` (it opens the
+  64 newest by the version in their names, so kept old builds hide nothing); a dev build is always offered GitHub's latest
+  release as the way back (§2.39).
 - The update tip at the button on day 1, 3, 7 and every 7th day while an update waits (never when checks are off) (§2.30).
 - Release notes in the reader's language where translated (ENG / 简体中文 line, translations hidden in the body) (§2.67).
 

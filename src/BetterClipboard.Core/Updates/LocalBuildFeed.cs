@@ -36,7 +36,9 @@ namespace BetterClipboard.Core.Updates;
 /// <para>
 /// <b>Bounds.</b> Every file read is size-capped and every failure is swallowed per build (<see cref="Read"/> never
 /// throws), because the folder is written by a script while the app watches it, and a half-written file must cost at most
-/// that one build until the next look.
+/// that one build until the next look. A look opens at most <see cref="MaxBuilds"/> folders, chosen by the version their
+/// names carry, newest first, after listing only the names: a folder that keeps every build ever published (nothing
+/// pruned) costs one listing more, never a hidden new build.
 /// </para>
 /// </remarks>
 public static class LocalBuildFeed
@@ -51,9 +53,16 @@ public static class LocalBuildFeed
     public const string NotesFileName = "notes.md";
 
     /// <summary>
-    /// The most build folders looked at in one read. The publish script keeps five; the cap only bounds a folder that
-    /// someone filled by hand.
+    /// The most build folders opened in one read: the newest by the version their names carry, so however many older builds
+    /// the folder keeps, the newest are among them. The publish script keeps five unless told to keep more (or kept from
+    /// pruning at all); the cap bounds the files read, not which builds can be offered.
     /// </summary>
+    /// <remarks>
+    /// Until 0.2.16 the cap counted folders in the folder's own order (by name, where <c>0.2.16-…</c> comes after every
+    /// <c>0.2.10-…</c>), so a folder of more than 64 entries hid its newest builds: on 2026-12-16 the owner's 66 folders hid
+    /// 0.2.16-dev.8 and dev.9 from 0.2.15, which never offered them. Copies of 0.2.15 and older still read that way: keep
+    /// their folder under 64 entries (older builds can wait in a dot-folder such as <c>.superseded</c>, which no reader opens).
+    /// </remarks>
     public const int MaxBuilds = 64;
 
     /// <summary>The largest <see cref="BuildFileName"/> read, in bytes (the real one is under 1 KB).</summary>
@@ -96,14 +105,10 @@ public static class LocalBuildFeed
                 return [];
             }
 
-            int looked = 0;
-            foreach (var folder in Directory.EnumerateDirectories(directory))
+            // The newest candidates first, chosen by their names alone: a cap applied in the folder's own order (by name)
+            // would read the oldest builds and never reach the newest once the folder keeps more than MaxBuilds.
+            foreach (var folder in NewestCandidates(directory))
             {
-                if (looked++ >= MaxBuilds)
-                {
-                    break;
-                }
-
                 if (TryReadBuild(folder, arch) is { } build)
                 {
                     builds.Add(build);
@@ -117,6 +122,36 @@ public static class LocalBuildFeed
 
         builds.Sort((a, b) => b.Version.CompareTo(a.Version));
         return builds;
+    }
+
+    /// <summary>
+    /// The folders <see cref="Read"/> opens: those whose names are exactly a version, newest version first, at most
+    /// <see cref="MaxBuilds"/>. Only the folder's listing is read here, no file of any build.
+    /// </summary>
+    /// <param name="directory">The dev-builds folder.</param>
+    /// <returns>The chosen folders' full paths, newest version first.</returns>
+    /// <exception cref="IOException">The folder cannot be listed now (gone, or a device error); <see cref="Read"/> reads it as empty.</exception>
+    /// <exception cref="UnauthorizedAccessException">Listing the folder is denied; <see cref="Read"/> reads it as empty.</exception>
+    private static List<string> NewestCandidates(string directory)
+    {
+        var candidates = new List<(SemanticVersion Version, string Folder)>();
+        foreach (var folder in Directory.EnumerateDirectories(directory))
+        {
+            // The same name rule as TryReadBuild: a folder whose name is not exactly a version can never be a build, so it
+            // takes no place among the newest (a staging folder, a renamed copy, an archive of old builds).
+            var name = Path.GetFileName(folder);
+            if (name.Length == 0 || name[0] == '.' ||
+                !SemanticVersion.TryParse(name, out var version) ||
+                !string.Equals(name, version.ToString(), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            candidates.Add((version, folder));
+        }
+
+        candidates.Sort((a, b) => b.Version.CompareTo(a.Version));
+        return candidates.Take(MaxBuilds).Select(candidate => candidate.Folder).ToList();
     }
 
     /// <summary>
