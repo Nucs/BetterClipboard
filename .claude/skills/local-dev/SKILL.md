@@ -78,6 +78,14 @@ then reads only its own. Only the publish script creates it, so it exists only o
 build when its name equals `build.json`'s `version` and the zip for this PC plus a `SHA256SUMS.txt` listing it are there;
 anything else (dot-folders included) is ignored. Delete builds by hand freely.
 
+A look opens at most 64 build folders (`LocalBuildFeed.MaxBuilds`). From 0.2.16 on, those are the 64 newest by the
+version in their names, so a folder that keeps every build hides nothing. **0.2.15 and older count the first 64 entries
+in the folder's own order** (by name, dot-folders included), where every `0.2.10-…` comes before `0.2.16-…`. With more
+than 64 entries, the newest builds are never offered, and no "Local builds:" line appears in the log. That happened on
+the owner's PC on 2026-12-16 (66 folders). Because the owner keeps every build, the 61 dev builds of 0.2.10–0.2.14 now
+wait in `dev-builds\.superseded`: one entry, never opened. Move more there while such a copy runs. After publishing,
+confirm the log says "… is offered".
+
 ## Bootstrap: the first dev install
 
 An installed **release** of 0.2.9 or older cannot read the folder. `publish-dev.ps1 -Install` installs the build with

@@ -103,7 +103,11 @@ public enum TrackedDocumentChange
     /// <summary>The text is the same: nothing to write.</summary>
     Unchanged,
 
-    /// <summary>Replace the entry's text where it is (it keeps its place, pins and groups).</summary>
+    /// <summary>
+    /// Replace the entry's text where it is (it keeps its place, pins and groups). The store does so only while the document
+    /// holds the entry alone (<see cref="Storage.ClipStore.RecordDocument"/>, CLAUDE.md §2.41); otherwise the version becomes a
+    /// new copy, as for <see cref="NewCopy"/>, because the entry's text is something else's too.
+    /// </summary>
     UpdateInPlace,
 
     /// <summary>Keep the entry as it is and store the new text as a new copy.</summary>

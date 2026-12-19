@@ -569,10 +569,10 @@ public sealed partial class SettingsWindow : Window
     /// <param name="e">Event data.</param>
     private void OnCommandLineStatusChanged(object? sender, EventArgs e) => ViewModel.RefreshCommandLineStatus();
 
-    /// <summary>"Add to PATH" on the command-line card.</summary>
+    /// <summary>"Add to PATH" on the command-line card (the change runs on a thread-pool thread: the view model says why).</summary>
     /// <param name="sender">Button.</param>
     /// <param name="e">Event data.</param>
-    private void AddCommandLineToPath_Click(object sender, RoutedEventArgs e) => ViewModel.AddCommandLineToPath();
+    private async void AddCommandLineToPath_Click(object sender, RoutedEventArgs e) => await ViewModel.AddCommandLineToPathAsync();
 
     /// <summary>
     /// Shortcuts re-applied: refresh the rows, and re-install the recorder's hook while the box listens — the shortcuts'

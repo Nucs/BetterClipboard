@@ -125,6 +125,21 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <summary>The WinEvent hook for desktop switches, or 0.</summary>
     private nint desktopHook;
 
+    /// <summary>
+    /// Keeps this object, and with it every hook procedure, alive while its hooks are installed, whoever else still refers to
+    /// it (hook thread: allocated when the hooks go in, freed when they come out).
+    /// </summary>
+    /// <remarks>
+    /// The hook thread does not refer to this object, and Windows holds only the procedures' function pointers. An owner that
+    /// loses an engaged instance (the panel did, on 2026-12-12: <see cref="CreateOnce"/>) would otherwise let a garbage
+    /// collection take the procedures while Windows still calls them, and .NET ends the process on the next key or click. With
+    /// the handle such an instance stays, its keys pass once the panel stops answering it (<see cref="UnresponsiveAfter"/>),
+    /// and only its thread is lost until the process ends. A disposal whose hook thread does not answer in time (see
+    /// <see cref="Dispose"/>) leaves the handle, and the object, in place on purpose: its hooks may still be installed, and a
+    /// small leak is the price of never crashing.
+    /// </remarks>
+    private GCHandle keptWhileHooked;
+
     /// <summary>The panel's window (hook thread): clicks on it, or on a window it owns, are inside.</summary>
     private nint panel;
 
@@ -356,6 +371,12 @@ public sealed class FocuslessPanelInput : IDisposable
                 return false;
             }
 
+            // From the first installed hook on, this object must outlive the hooks whatever its owner does (see the field).
+            if (!keptWhileHooked.IsAllocated)
+            {
+                keptWhileHooked = GCHandle.Alloc(this);
+            }
+
             // Without the mouse hook a click elsewhere in the same window would leave the panel taking keys: the panel then
             // still closes on Esc, on the shortcut and when another window comes to the front. Logged, not fatal.
             mouseHook = SetWindowsHookEx(WH_MOUSE_LL, Marshal.GetFunctionPointerForDelegate(mouseProcedure), module, 0);
@@ -416,6 +437,12 @@ public sealed class FocuslessPanelInput : IDisposable
             nint installed = desktopHook;
             desktopHook = 0;
             UnhookWinEvent(installed);
+        }
+
+        // Every hook is out: no callback can come any more, so the object may go with its owner (or without one).
+        if (keptWhileHooked.IsAllocated)
+        {
+            keptWhileHooked.Free();
         }
 
         down.Clear();

@@ -476,6 +476,51 @@ public sealed class ClipEditTests : IAsyncLifetime
         Assert.Equal("BC-TEST shared text", UnicodeTextCodec.Decode(store.GetFormats(copied.Id).Single().Data));
     }
 
+    /// <summary>
+    /// An edit that turns another card into the tab's text merges that card into the tab's card. The tab's card then holds
+    /// what the user typed and kept as well, so Notepad++'s next change to the tab becomes a new copy and leaves the card's
+    /// text as it is (CLAUDE.md §2.41).
+    /// </summary>
+    /// <returns>A task completing after the checks.</returns>
+    [Fact]
+    public async Task EditMergedIntoATabsCard_TheTabsNextChangeLeavesIt()
+    {
+        const string text = "BC-TEST the tab's words";
+        const string grown = text + ", and more";
+        var tab = store.RecordDocument(Tab(text, TestData.Now), Classify(text), isImport: false).Entry!;
+        var copy = await AddAsync("BC-TEST the tab words", TestData.Now.AddMinutes(1));
+        var outcome = await service.SaveEditAsync(Edit(copy.Id, text));
+        Assert.Equal(ClipEditOutcomeKind.Merged, outcome.Kind);
+        Assert.Equal(tab.Id, outcome.Entry!.Id);
+
+        var next = store.RecordDocument(Tab(grown, TestData.Now.AddHours(2)), Classify(grown), isImport: false);
+        Assert.Equal(TrackedDocumentOutcomeKind.NewCopy, next.Kind);
+        Assert.Equal(tab.Id, next.PreviousEntryId);
+        Assert.NotEqual(tab.Id, next.Entry!.Id);
+        Assert.Equal(text, UnicodeTextCodec.Decode(store.GetFormats(tab.Id).Single().Data));
+    }
+
+    /// <summary>
+    /// The editor never saves a tab's card in place, but an edit written in place onto it anyway (by a caller that skips
+    /// <see cref="ClipEdits.MustSaveAsCopy"/>) is still never replaced by the tab's next change, even one the split rule
+    /// would make in place: that change becomes a new copy (CLAUDE.md §2.41).
+    /// </summary>
+    [Fact]
+    public void EditWrittenInPlaceOntoATabsCard_TheTabsNextChangeLeavesIt()
+    {
+        const string text = "BC-TEST the tab's first words";
+        const string edited = "BC-TEST the user's own words";
+        const string grown = edited + ", and the tab's next words";
+        var tab = store.RecordDocument(Tab(text, TestData.Now), Classify(text), isImport: false).Entry!;
+        var edit = Edit(tab.Id, edited).Capture;
+        var written = store.ReplaceContent(tab.Id, edit, ContentClassifier.Classify(edit)!);
+        Assert.Equal(ClipEditOutcomeKind.InPlace, written?.Outcome.Kind);
+
+        var next = store.RecordDocument(Tab(grown, TestData.Now.AddHours(2)), Classify(grown), isImport: false);
+        Assert.Equal(TrackedDocumentOutcomeKind.NewCopy, next.Kind);
+        Assert.Equal(edited, UnicodeTextCodec.Decode(store.GetFormats(tab.Id).Single().Data));
+    }
+
     /// <summary>An edited Win+R command becomes a new card without a run time: it was never run, so the Run tab does not list it.</summary>
     [Fact]
     public async Task WinRCommand_EditIsACopyWithoutARunTime()

@@ -22,13 +22,35 @@ namespace BetterClipboard.Core.Storage;
 /// document's next change is recorded as a new entry, like a new copy. An import (the first activation) never resurrects
 /// content the user deleted or cleared (the tombstones and the last clear decide, as for every import).
 /// </para>
+/// <para>
+/// <b>Only an entry the document holds alone is updated in place.</b> Content is stored once (the content hash is unique),
+/// so the entry a document maps to may hold other things' text as well: a copy the user made of the tab, Windows' own
+/// history brought over at a start, an edit saved from the panel, another tab with the same text. Rewriting such an entry
+/// would take that text out of the history for good, and another tab's card would show this tab's text. So a version
+/// replaces the entry's text only while the document is its only holder (<see cref="IsSoleHolder"/>): the document made the
+/// entry (it did not merge into an existing one, nor follow its text onto one), nothing has merged into it since
+/// (<c>tracked_documents.owns_clip</c>, which every merge clears through <see cref="DisownEntry"/>), and no other document
+/// maps to it. Otherwise the entry stays exactly as it is (its text, place, pins, groups and title) and the version becomes
+/// a new copy that the document then holds alone, as after a split. Pasting the card, pinning it, grouping it or giving it
+/// a title adds no holder.
+/// </para>
+/// <para>
+/// <b>Mappings from before that rule</b> (<c>owns_clip</c> is <c>NULL</c>: written by a build without the column, or by an
+/// older build since) count as not holding their entry alone. Nothing stored says whether a copy merged into such an entry
+/// (a merge never changes an entry's origin), so the document's next change starts a new copy once, one card more per tab,
+/// rather than risk the user's copy; the document holds that copy alone from then on. A merge an older build makes into an
+/// entry this build marked as held alone is not seen (that build does not know the column); a mapping such a build adds
+/// for another document still is, because <see cref="IsSoleHolder"/> also looks for other mappings.
+/// </para>
 /// </remarks>
 public sealed partial class ClipStore
 {
     /// <summary>
     /// The mapping table (added by <see cref="EnsureTrackedDocumentsSchema"/>). <c>content_hash</c> is the text recorded or
     /// seen last; <c>lost_chars</c> and <c>peak_length</c> are the copy's <see cref="TrackedDocumentVersion"/>; <c>title</c>
-    /// is the name recorded last; <c>seen_utc</c> when the mapping last changed.
+    /// is the name recorded last; <c>seen_utc</c> when the mapping last changed. The nullable <c>owns_clip</c> (whether the
+    /// document holds its entry alone, see the class remarks) is not declared here: <see cref="EnsureTrackedDocumentsSchema"/>
+    /// adds it after the table, so a table an older build created gains it the same way.
     /// </summary>
     private const string SchemaTrackedDocuments =
         """
@@ -49,15 +71,23 @@ public sealed partial class ClipStore
 
     /// <summary>
     /// Records one version of a tracked document (see the class remarks and <see cref="TrackedDocumentRule"/>): the first
-    /// version becomes an entry; a later one updates the entry in place, or — when the entry's copy lost more than a fifth —
-    /// leaves it as it is and becomes a new copy; an unchanged text writes nothing.
+    /// version becomes an entry; a later one updates the entry in place while the document holds it alone, or — when the
+    /// entry's copy lost more than a fifth, or something else holds the entry too — leaves it as it is and becomes a new
+    /// copy; an unchanged text writes nothing.
     /// </summary>
     /// <remarks>
     /// <para>
     /// <b>In place</b> means: the entry's text, kind, preview, search text, hash, size and formats are replaced; its place in
     /// the list (<c>last_used_utc</c>), pins and groups stay; <c>edited_utc</c> is set to the version's time. When another
     /// entry already holds exactly the new text (the content hash is unique), the mapping moves to that entry instead, and the
-    /// old entry keeps its text — the history then holds both versions, which loses nothing.
+    /// old entry keeps its text — the history then holds both versions, which loses nothing; the document does not hold that
+    /// other entry alone, so its next change becomes a new copy rather than rewrite it.
+    /// </para>
+    /// <para>
+    /// <b>Only alone</b> (CLAUDE.md §2.41, see the class remarks): a change the rule would make in place, to an entry that a
+    /// copy, an import, an edit or another document holds too, leaves that entry exactly as it is and becomes a new copy
+    /// instead (<see cref="TrackedDocumentOutcomeKind.NewCopy"/>, with the entry as
+    /// <see cref="TrackedDocumentOutcome.PreviousEntryId"/>), which the document holds alone from then on.
     /// </para>
     /// <para>
     /// <b>A new copy</b> and a first version go through <see cref="UpsertCore"/> with the document's capture: a duplicate is
@@ -73,6 +103,9 @@ public sealed partial class ClipStore
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The classification carries no text (<see cref="ClassifiedClip.PlainText"/>).</exception>
     /// <exception cref="SqliteException">A read or write failed; nothing is changed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The entry just written cannot be read back inside its own transaction (a corrupt database); nothing is changed.
+    /// </exception>
     public TrackedDocumentOutcome RecordDocument(TrackedDocument document, ClassifiedClip classified, bool isImport)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -92,8 +125,9 @@ public sealed partial class ClipStore
             ClipEntry? renamed = null;
             if (!string.Equals(known.Title, document.Title, StringComparison.Ordinal) && document.Title is not null)
             {
+                // A new name is no new holder: whether the document holds its entry alone stays as it was.
                 RetitleEntry(connection, known.ClipId, document.Title);
-                WriteMapping(connection, document, known.ClipId, known.Hash, known.Version, when);
+                WriteMapping(connection, document, known.ClipId, known.Hash, known.Version, known.OwnsEntry, when);
                 renamed = known.ClipId is { } same ? GetEntry(connection, same) : null;
             }
 
@@ -104,8 +138,13 @@ public sealed partial class ClipStore
             var decision = TrackedDocumentRule.Decide(stored, text, existing.Version);
             outcome = decision.Change switch
             {
-                TrackedDocumentChange.Unchanged => KeepMapping(connection, document, clipId, classified.ContentHash, existing.Version, when),
-                TrackedDocumentChange.UpdateInPlace => UpdateInPlace(connection, document, classified, clipId, decision.Next, when),
+                TrackedDocumentChange.Unchanged => KeepMapping(connection, document, clipId, classified.ContentHash, existing.Version, existing.OwnsEntry, when),
+
+                // CLAUDE.md §2.41: in place only while nothing else holds the entry. An entry a copy, an import, an edit or
+                // another document holds too keeps its text (rewriting it would lose theirs), and the version falls through
+                // to a new copy, exactly as after a split.
+                TrackedDocumentChange.UpdateInPlace when IsSoleHolder(connection, document, clipId, existing) =>
+                    UpdateInPlace(connection, document, classified, clipId, decision.Next, when),
                 _ => StartNewCopy(connection, document, classified, clipId, isImport, when),
             };
         }
@@ -242,19 +281,43 @@ public sealed partial class ClipStore
         }
     }
 
-    /// <summary>Creates the tracked documents table when missing (idempotent, see the class remarks).</summary>
+    /// <summary>
+    /// Creates the tracked documents table when missing, and adds its nullable <c>owns_clip</c> column to a table from a build
+    /// before it (idempotent, see the class remarks).
+    /// </summary>
+    /// <remarks>
+    /// The column is added after a look at the table rather than declared in <see cref="SchemaTrackedDocuments"/>, so a new
+    /// table and an older one take the same path. Additive and unversioned like <see cref="EnsureSourceTitleAndEditedColumns"/>:
+    /// existing mappings start as <c>NULL</c>, which counts as not holding their entry alone (the class remarks say why); an
+    /// older build ignores the column, and its <c>INSERT OR REPLACE</c> of a mapping leaves it <c>NULL</c> again, the safe
+    /// reading. Metadata-only, so instant on any history size.
+    /// </remarks>
     /// <param name="connection">Open connection inside the migration transaction.</param>
-    /// <exception cref="SqliteException">The schema could not be created; the migration transaction rolls back.</exception>
-    private static void EnsureTrackedDocumentsSchema(SqliteConnection connection) => Execute(connection, SchemaTrackedDocuments);
+    /// <exception cref="SqliteException">The schema could not be created, read or altered; the migration transaction rolls back.</exception>
+    private static void EnsureTrackedDocumentsSchema(SqliteConnection connection)
+    {
+        Execute(connection, SchemaTrackedDocuments);
+        using (var columns = Command(connection, "SELECT 1 FROM pragma_table_info('tracked_documents') WHERE name = 'owns_clip';"))
+        {
+            if (columns.ExecuteScalar() is not null)
+            {
+                return;
+            }
+        }
+
+        // ADD COLUMN has no IF NOT EXISTS, hence the look above; without a default, every existing mapping reads NULL.
+        Execute(connection, "ALTER TABLE tracked_documents ADD COLUMN owns_clip INTEGER;");
+    }
 
     /// <summary>Reads a document's mapping.</summary>
     /// <param name="connection">Open connection (inside the caller's transaction).</param>
     /// <param name="scope">The scope.</param>
     /// <param name="key">The key.</param>
     /// <returns>The mapping, or <see langword="null"/> when the document is unknown.</returns>
+    /// <exception cref="SqliteException">The read failed; the caller's transaction rolls back.</exception>
     private static StoredMapping? ReadMapping(SqliteConnection connection, string scope, string key)
     {
-        using var command = Command(connection, "SELECT clip_id, content_hash, lost_chars, peak_length, title FROM tracked_documents WHERE scope = $scope AND doc_key = $key;");
+        using var command = Command(connection, "SELECT clip_id, content_hash, lost_chars, peak_length, title, owns_clip FROM tracked_documents WHERE scope = $scope AND doc_key = $key;");
         command.Parameters.AddWithValue("$scope", scope);
         command.Parameters.AddWithValue("$key", key);
         using var reader = command.ExecuteReader();
@@ -263,7 +326,11 @@ public sealed partial class ClipStore
                 reader.IsDBNull(0) ? null : reader.GetInt64(0),
                 reader.GetString(1),
                 new TrackedDocumentVersion(reader.GetInt64(2), reader.GetInt64(3)),
-                reader.IsDBNull(4) ? null : reader.GetString(4))
+                reader.IsDBNull(4) ? null : reader.GetString(4),
+
+                // NULL is a mapping from before the column (or one an older build wrote since): nothing says what else
+                // merged into its entry meanwhile, so it never counts as holding the entry alone (see the class remarks).
+                !reader.IsDBNull(5) && reader.GetInt64(5) != 0)
             : null;
     }
 
@@ -273,13 +340,21 @@ public sealed partial class ClipStore
     /// <param name="clipId">The entry holding its text, or <see langword="null"/>.</param>
     /// <param name="hash">The content hash recorded.</param>
     /// <param name="version">The copy's bookkeeping.</param>
+    /// <param name="ownsEntry">
+    /// Whether the document holds <paramref name="clipId"/> alone and may update it in place later (see the class remarks):
+    /// <see langword="true"/> only for an entry this document inserted, or one it held alone and just updated in place, and
+    /// the mapping's own value when the entry stays the same (an unchanged text, a new name); <see langword="false"/> for an
+    /// entry it merged into or followed its text onto, and with no entry. A wrong <see langword="true"/> lets the document's
+    /// next change rewrite text that something else holds.
+    /// </param>
     /// <param name="when">The version's time (Unix milliseconds).</param>
-    private static void WriteMapping(SqliteConnection connection, TrackedDocument document, long? clipId, string hash, TrackedDocumentVersion version, long when)
+    /// <exception cref="SqliteException">The write failed; the caller's transaction rolls back.</exception>
+    private static void WriteMapping(SqliteConnection connection, TrackedDocument document, long? clipId, string hash, TrackedDocumentVersion version, bool ownsEntry, long when)
     {
         using var command = Command(connection,
             """
-            INSERT OR REPLACE INTO tracked_documents (scope, doc_key, clip_id, content_hash, lost_chars, peak_length, title, seen_utc)
-            VALUES ($scope, $key, $clip, $hash, $lost, $peak, $title, $when);
+            INSERT OR REPLACE INTO tracked_documents (scope, doc_key, clip_id, content_hash, lost_chars, peak_length, title, seen_utc, owns_clip)
+            VALUES ($scope, $key, $clip, $hash, $lost, $peak, $title, $when, $owns);
             """);
         command.Parameters.AddWithValue("$scope", document.Scope);
         command.Parameters.AddWithValue("$key", document.Key);
@@ -289,6 +364,68 @@ public sealed partial class ClipStore
         command.Parameters.AddWithValue("$peak", version.PeakLength);
         command.Parameters.AddWithValue("$title", (object?)document.Title ?? DBNull.Value);
         command.Parameters.AddWithValue("$when", when);
+
+        // Without an entry there is nothing to hold, whatever the caller passed.
+        command.Parameters.AddWithValue("$owns", ownsEntry && clipId is not null ? 1 : 0);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Whether a document holds its entry alone, so that a version may replace the entry's text in place (CLAUDE.md §2.41, see
+    /// the class remarks): its mapping says it made the entry and nothing merged into it since, and no other document maps to
+    /// the entry.
+    /// </summary>
+    /// <remarks>
+    /// The other mappings are looked up here as well as through the mapping's flag, so a document that met the entry without
+    /// any merge marking it (a mapping an older build wrote, without the column) still keeps this one from rewriting it. One
+    /// lookup through <c>ix_tracked_documents_clip</c>, inside the caller's transaction, so the answer and the write it allows
+    /// commit together or not at all.
+    /// </remarks>
+    /// <param name="connection">Open connection inside the caller's transaction.</param>
+    /// <param name="document">The document (its scope and key tell its own mapping apart from the others).</param>
+    /// <param name="clipId">The entry its mapping points to.</param>
+    /// <param name="mapping">Its mapping, as read in this transaction.</param>
+    /// <returns>
+    /// <see langword="true"/> when the entry may be updated in place; <see langword="false"/> when the version must become a
+    /// new copy instead.
+    /// </returns>
+    /// <exception cref="SqliteException">The read failed; the caller's transaction rolls back.</exception>
+    private static bool IsSoleHolder(SqliteConnection connection, TrackedDocument document, long clipId, StoredMapping mapping)
+    {
+        if (!mapping.OwnsEntry)
+        {
+            return false;
+        }
+
+        using var command = Command(connection,
+            "SELECT EXISTS (SELECT 1 FROM tracked_documents WHERE clip_id = $id AND NOT (scope = $scope AND doc_key = $key));");
+        command.Parameters.AddWithValue("$id", clipId);
+        command.Parameters.AddWithValue("$scope", document.Scope);
+        command.Parameters.AddWithValue("$key", document.Key);
+        return command.ExecuteScalar() is long shared && shared == 0;
+    }
+
+    /// <summary>
+    /// Ends every document's sole hold on an entry (CLAUDE.md §2.41, see the class remarks): the entry holds something else's
+    /// text now as well (a capture merged into it, an edit saved onto it, another document's text followed onto it), so no
+    /// document may replace that text in place any more; each one's next change starts a new copy instead.
+    /// </summary>
+    /// <remarks>
+    /// Called by every write that makes an existing entry hold more than one thing's content: <see cref="UpsertCore"/>'s merges
+    /// (every channel: live copies, imports, the integrations, a document's first version or new copy, an edit saved as a new
+    /// card), <see cref="ReplaceContent"/> (an edit saved onto an entry), and <see cref="UpdateInPlace"/>'s move onto the entry
+    /// that holds a document's new text already. Permanent on purpose: a holder that moves on later (another tab that changed)
+    /// leaves its version in this entry, which then only this entry keeps. Pasting, pinning, grouping and titling an entry
+    /// never call it, since they add no holder. One indexed update, which changes nothing for an entry no document maps to,
+    /// nearly every merge.
+    /// </remarks>
+    /// <param name="connection">Open connection inside the caller's transaction.</param>
+    /// <param name="clipId">The entry.</param>
+    /// <exception cref="SqliteException">The write failed; the caller's transaction rolls back.</exception>
+    private static void DisownEntry(SqliteConnection connection, long clipId)
+    {
+        using var command = Command(connection, "UPDATE tracked_documents SET owns_clip = 0 WHERE clip_id = $id AND owns_clip = 1;");
+        command.Parameters.AddWithValue("$id", clipId);
         command.ExecuteNonQuery();
     }
 
@@ -310,18 +447,26 @@ public sealed partial class ClipStore
     /// <param name="clipId">Its entry.</param>
     /// <param name="hash">The hash of the version.</param>
     /// <param name="version">The unchanged bookkeeping.</param>
+    /// <param name="ownsEntry">The mapping's own word on whether it holds the entry alone, kept: nothing was written to the entry.</param>
     /// <param name="when">The version's time.</param>
     /// <returns>An <see cref="TrackedDocumentOutcomeKind.Unchanged"/> outcome.</returns>
-    private static TrackedDocumentOutcome KeepMapping(SqliteConnection connection, TrackedDocument document, long clipId, string hash, TrackedDocumentVersion version, long when)
+    /// <exception cref="SqliteException">A write or read failed; the caller's transaction rolls back.</exception>
+    private static TrackedDocumentOutcome KeepMapping(SqliteConnection connection, TrackedDocument document, long clipId, string hash, TrackedDocumentVersion version, bool ownsEntry, long when)
     {
-        WriteMapping(connection, document, clipId, hash, version, when);
+        WriteMapping(connection, document, clipId, hash, version, ownsEntry, when);
         return new TrackedDocumentOutcome(TrackedDocumentOutcomeKind.Unchanged, GetEntry(connection, clipId));
     }
 
     /// <summary>
     /// Replaces an entry's text in place (see <see cref="RecordDocument"/>), or — when another entry already holds exactly the
-    /// new text — moves the mapping there and leaves both entries as they are.
+    /// new text — moves the mapping there and leaves both entries as they are. Only for a document that holds
+    /// <paramref name="clipId"/> alone (<see cref="IsSoleHolder"/>, checked by the caller): the text replaced is no one else's.
     /// </summary>
+    /// <remarks>
+    /// After the move the document does not hold the other entry alone (that text was something else's first), and every
+    /// document that did hold it alone no longer does (<see cref="DisownEntry"/>): this document's version is in it now too.
+    /// Either document's next change then becomes a new copy and leaves the entry as it is.
+    /// </remarks>
     /// <param name="connection">Open connection inside the caller's transaction.</param>
     /// <param name="document">The document and its capture.</param>
     /// <param name="classified">The capture's classification.</param>
@@ -329,6 +474,7 @@ public sealed partial class ClipStore
     /// <param name="next">The copy's bookkeeping after this update.</param>
     /// <param name="when">The version's time (Unix milliseconds).</param>
     /// <returns>An <see cref="TrackedDocumentOutcomeKind.Updated"/> outcome with the entry that holds the text now.</returns>
+    /// <exception cref="SqliteException">A read or write failed; the caller's transaction rolls back.</exception>
     private static TrackedDocumentOutcome UpdateInPlace(SqliteConnection connection, TrackedDocument document, ClassifiedClip classified, long clipId, TrackedDocumentVersion next, long when)
     {
         long? holder;
@@ -342,7 +488,9 @@ public sealed partial class ClipStore
         if (holder is { } other)
         {
             // The hash is unique: the text already has an entry. Follow it there; the old entry keeps the previous version.
-            WriteMapping(connection, document, other, classified.ContentHash, TrackedDocumentVersion.Start(classified.PlainText!), when);
+            // That entry is not this document's alone, and no longer any other document's alone either (CLAUDE.md §2.41).
+            DisownEntry(connection, other);
+            WriteMapping(connection, document, other, classified.ContentHash, TrackedDocumentVersion.Start(classified.PlainText!), ownsEntry: false, when);
             return new TrackedDocumentOutcome(TrackedDocumentOutcomeKind.Updated, GetEntry(connection, other));
         }
 
@@ -382,20 +530,29 @@ public sealed partial class ClipStore
         }
 
         InsertFormats(connection, clipId, capture.Formats);
-        WriteMapping(connection, document, clipId, classified.ContentHash, next, when);
+        WriteMapping(connection, document, clipId, classified.ContentHash, next, ownsEntry: true, when);
         return new TrackedDocumentOutcome(TrackedDocumentOutcomeKind.Updated, GetEntry(connection, clipId));
     }
 
     /// <summary>
-    /// Stores the version as an entry of its own (a first version, or a new copy after a split) and maps the document to it.
+    /// Stores the version as an entry of its own (a first version, or a new copy after a split or because the document's entry
+    /// is not its alone) and maps the document to it.
     /// </summary>
+    /// <remarks>
+    /// The document holds the entry alone only when this call inserted it (<see cref="UpsertResult.IsNew"/>). An existing
+    /// entry with the same text (the user's copy, an import, another document's text) is merged into instead, which ends any
+    /// document's sole hold on it (<see cref="UpsertCore"/> calls <see cref="DisownEntry"/>), this one's included: its next
+    /// change becomes a new copy rather than rewrite what that entry held first (CLAUDE.md §2.41).
+    /// </remarks>
     /// <param name="connection">Open connection inside the caller's transaction.</param>
     /// <param name="document">The document and its capture.</param>
     /// <param name="classified">The capture's classification.</param>
-    /// <param name="previousEntryId">The entry that keeps the version before (a split), or <see langword="null"/> (a first version).</param>
+    /// <param name="previousEntryId">The entry that keeps the version before (a split, or an entry not the document's alone), or <see langword="null"/> (a first version).</param>
     /// <param name="isImport">Whether an existing duplicate keeps its place (the first activation's import).</param>
     /// <param name="when">The version's time (Unix milliseconds).</param>
     /// <returns>Created / NewCopy with the entry, or Suppressed when the text is content the user deleted or cleared.</returns>
+    /// <exception cref="SqliteException">A read or write failed; the caller's transaction rolls back.</exception>
+    /// <exception cref="InvalidOperationException">The entry just written cannot be read back inside its own transaction (a corrupt database).</exception>
     private static TrackedDocumentOutcome StartNewCopy(SqliteConnection connection, TrackedDocument document, ClassifiedClip classified, long? previousEntryId, bool isImport, long when)
     {
         var upsert = UpsertCore(connection, document.Capture, classified, image: null, bumpIfExists: !isImport);
@@ -403,11 +560,11 @@ public sealed partial class ClipStore
         if (upsert is null)
         {
             // Deleted or cleared content: remember the text without an entry, so the same text is not offered again.
-            WriteMapping(connection, document, clipId: null, classified.ContentHash, version, when);
+            WriteMapping(connection, document, clipId: null, classified.ContentHash, version, ownsEntry: false, when);
             return new TrackedDocumentOutcome(TrackedDocumentOutcomeKind.Suppressed, null, previousEntryId);
         }
 
-        WriteMapping(connection, document, upsert.Entry.Id, classified.ContentHash, version, when);
+        WriteMapping(connection, document, upsert.Entry.Id, classified.ContentHash, version, ownsEntry: upsert.IsNew, when);
         return previousEntryId is null
             ? new TrackedDocumentOutcome(TrackedDocumentOutcomeKind.Created, upsert.Entry, null, upsert.IsNew)
             : new TrackedDocumentOutcome(TrackedDocumentOutcomeKind.NewCopy, upsert.Entry, previousEntryId, upsert.IsNew);
@@ -435,5 +592,9 @@ public sealed partial class ClipStore
     /// <param name="Hash">The content hash recorded last.</param>
     /// <param name="Version">The copy's bookkeeping.</param>
     /// <param name="Title">The name recorded last.</param>
-    private sealed record StoredMapping(long? ClipId, string Hash, TrackedDocumentVersion Version, string? Title);
+    /// <param name="OwnsEntry">
+    /// Whether the document made its entry and nothing merged into it since (<c>owns_clip</c>; <see langword="false"/> for a
+    /// mapping from before the column). Half of the sole-holder test: <see cref="IsSoleHolder"/> also looks for other mappings.
+    /// </param>
+    private sealed record StoredMapping(long? ClipId, string Hash, TrackedDocumentVersion Version, string? Title, bool OwnsEntry);
 }

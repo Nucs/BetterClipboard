@@ -139,7 +139,10 @@ public sealed record GroupRemoval(bool Removed, bool RetentionReset);
 /// (<see cref="Documents.TrackedDocumentRule"/>); <see cref="RecordDocument"/> updates the entry in place or starts a new
 /// copy, and moves the mapping, in one transaction (<c>ClipStore.Documents.cs</c>). <c>clips.source_title</c> (the tab's
 /// name) and <c>clips.edited_utc</c> (when the text was last replaced in place) are nullable columns. All three are added
-/// idempotently like the groups; an older build ignores them, and a row it bumps keeps them.
+/// idempotently like the groups; an older build ignores them, and a row it bumps keeps them. The nullable
+/// <c>tracked_documents.owns_clip</c> says whether a document still holds its entry alone, which in-place updates need
+/// (CLAUDE.md §2.41): every merge into a row clears it (<see cref="DisownEntry"/>), and <c>NULL</c> (a mapping from before
+/// the column, or an older build's) counts as not alone.
 /// </para>
 /// <para>
 /// <b>Source files.</b> <c>clips.file_path</c>, <c>file_size</c>, <c>file_created_utc</c>, <c>file_modified_utc</c> and
@@ -808,6 +811,12 @@ public sealed partial class ClipStore
     /// copy the picture, and the order of that copy and the file is not fixed. An import (no bump) adds a file only to a row
     /// that has none.
     /// </para>
+    /// <para>
+    /// Every merge into an existing row, a bump or an import that changes nothing visible, ends a tracked document's sole hold
+    /// on that row (CLAUDE.md §2.41, <see cref="DisownEntry"/>): the row then holds this capture's content as well, so the
+    /// document's next change becomes a new copy instead of rewriting it. A Notepad++ tab's text copied by the user is the
+    /// case this exists for.
+    /// </para>
     /// </remarks>
     /// <param name="capture">The raw capture (formats, time, source, origin, pin request, the file it was read from).</param>
     /// <param name="classified">Its classification from <see cref="ContentClassifier.Classify"/>.</param>
@@ -816,6 +825,9 @@ public sealed partial class ClipStore
     /// <returns>The result, or <see langword="null"/> when an import was skipped (tombstoned or cleared).</returns>
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="SqliteException">The database write failed (disk full, corruption, lock timeout).</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The row just written cannot be read back inside its own transaction (a corrupt database); nothing is changed.
+    /// </exception>
     public UpsertResult? Upsert(ClipCapture capture, ClassifiedClip classified, ImageAnalysis? image, bool bumpIfExists)
     {
         ArgumentNullException.ThrowIfNull(capture);
@@ -892,6 +904,15 @@ public sealed partial class ClipStore
             // An import must never undo the user's explicit delete/clear. Nothing was written yet: the caller ends its
             // transaction (Upsert rolls back; RecordDocument still records the document's mapping).
             return null;
+        }
+
+        if (existingId is { } merged)
+        {
+            // CLAUDE.md §2.41: the row holds this capture's content now too (a copy of a Notepad++ tab, Windows' history, an
+            // edit, another tab's text), so a tracked document that made it may no longer rewrite it in place: its next
+            // change becomes a new copy. Done for an import that changes nothing visible as well, since it holds the content
+            // all the same.
+            DisownEntry(connection, merged);
         }
 
         bool isNew = false;

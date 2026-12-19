@@ -169,13 +169,21 @@ public sealed partial class ClipboardFlyout
     {
         try
         {
-            focuslessInput ??= new FocuslessPanelInput(OnFocuslessKey, OnFocuslessLeave);
+            // Created once for the panel's life. The constructor waits for its hook thread's window, and that wait lets this
+            // thread run a second summon meanwhile (Win+V pressed again while the first one is still being prepared), which
+            // then creates its own: the one stored first is kept, the other was never engaged and is disposed on the pool (its
+            // disposal waits for its thread). A plain ??= let the later assignment replace an engaged instance, whose hooks
+            // then outlived its hook procedures (the crash of 2026-12-12).
+            var input = BetterClipboard.Windows.Interop.CreateOnce.Get(
+                ref focuslessInput,
+                () => new FocuslessPanelInput(OnFocuslessKey, OnFocuslessLeave),
+                extra => _ = Task.Run(extra.Dispose));
 
             // Whether Ctrl+A may go on to the app, before the first key comes: a hook created just now knows nothing yet
             // (ClipboardFlyout.SearchCaret.cs keeps it current from here on).
-            focuslessInput.SearchIsEmpty = string.IsNullOrEmpty(ViewModel.SearchText);
+            input.SearchIsEmpty = string.IsNullOrEmpty(ViewModel.SearchText);
             int generation = ++focuslessGeneration;
-            bool engaged = await focuslessInput.EngageAsync(hwnd, target);
+            bool engaged = await input.EngageAsync(hwnd, target);
             if (!engaged && generation == focuslessGeneration && focusless && presented)
             {
                 TakeKeyboard("the key hook could not be installed");

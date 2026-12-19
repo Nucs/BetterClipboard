@@ -54,6 +54,13 @@ public sealed partial class ClipStore
     /// own, and the later of the two places, and the edited card goes. Either way the replaced text is tombstoned. One
     /// transaction.
     /// </summary>
+    /// <remarks>
+    /// The card that holds the edit afterwards holds what the user typed, so a tracked document (a Notepad++ tab) that held it
+    /// alone no longer does (CLAUDE.md §2.41, <see cref="DisownEntry"/>): the tab's next change becomes a new copy instead of
+    /// rewriting the edit. That matters for the merge, whose card may be a tab's; the editor never changes a card a document
+    /// maps to in place (<see cref="ClipEdits.MustSaveAsCopy"/>), and the in-place branch disowns too only so that a caller
+    /// skipping that rule still cannot lose an edit.
+    /// </remarks>
     /// <param name="id">The edited card.</param>
     /// <param name="capture">The edited content (<see cref="ClipOrigin.Edited"/>; its time is the edit's).</param>
     /// <param name="classified">Its classification.</param>
@@ -144,6 +151,10 @@ public sealed partial class ClipStore
             // of its own, which the user gave that card on purpose.
             AdoptTitle(connection, other, id);
 
+            // The card that holds the text may be a Notepad++ tab's: it now also stands for what the user typed and kept, so
+            // the tab's next change must not rewrite it in place (CLAUDE.md §2.41).
+            DisownEntry(connection, other);
+
             using (var delete = Command(connection, "DELETE FROM clips WHERE id = $id;"))
             {
                 delete.Parameters.AddWithValue("$id", id);
@@ -185,6 +196,11 @@ public sealed partial class ClipStore
 
             InsertFormats(connection, id, capture.Formats);
             Tombstone(connection, oldHash, when);
+
+            // A card a document maps to is never edited in place (SaveEdit asks ClipEdits.MustSaveAsCopy on the worker), but
+            // should a caller skip that rule, the document must still not replace the user's edit at its next change
+            // (CLAUDE.md §2.41). Changes nothing otherwise.
+            DisownEntry(connection, id);
 
             // The user typed the new text, which is as explicit as copying it: a tombstone of a card deleted earlier with
             // the same text is lifted, as a live copy lifts it (UpsertCore).

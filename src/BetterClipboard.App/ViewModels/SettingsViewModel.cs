@@ -760,11 +760,18 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     /// <summary>Adds bclip's folder to the user PATH and refreshes the status text.</summary>
-    public void AddCommandLineToPath()
+    /// <returns>A task completing once the PATH was changed, or the change failed (logged), and the card was refreshed.</returns>
+    /// <remarks>
+    /// The change runs on a thread-pool thread (<see cref="AppController.AddCommandLineToPathAsync"/> says why). The
+    /// button is disabled meanwhile, so a second click cannot start a second change; the refresh enables it again while
+    /// the folder is still missing.
+    /// </remarks>
+    public async Task AddCommandLineToPathAsync()
     {
+        CanAddCommandLineToPath = false;
         try
         {
-            controller.AddCommandLineToPath();
+            await controller.AddCommandLineToPathAsync();
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {

@@ -222,6 +222,65 @@ public sealed class TrayIconTests
         Assert.True(IsWindow(second.HostWindow));
     }
 
+    /// <summary>
+    /// What the icon's window heard of Windows ending the app or the session (<see cref="TrayIcon.EndSession"/>, CLAUDE.md
+    /// §2.82): the question for this app alone, an end called off, a shutdown's and a sign-out's question (the session, not
+    /// this app alone), and a <c>WM_CLOSE</c> that says nothing; the state is already set when
+    /// <see cref="TrayIcon.CloseRequested"/> is raised, also for an end announced without a question, so a window Windows
+    /// closes right after reads Windows' end.
+    /// </summary>
+    [Fact]
+    public void EndSession_FollowsWindowsQuestion_AndIsSetBeforeTheRequest()
+    {
+        var shell = new FakeShell((_, _) => true);
+        using var tray = new TrayIcon(NoIcon, "BC-TEST", startHidden: false, shell.Notify, retryAddInterval: TimeSpan.FromMilliseconds(30));
+        EndSessionState? duringRequest = null;
+        tray.CloseRequested += (_, _) => duringRequest = tray.EndSession;
+        Assert.Equal(default(EndSessionState), tray.EndSession);
+
+        // A package update's question: this app alone.
+        Assert.Equal(1, Send(tray.HostWindow, WM_QUERYENDSESSION, 0, ENDSESSION_CLOSEAPP));
+        Assert.Equal(new EndSessionState(true, true), tray.EndSession);
+
+        // Another app refused: called off, nothing is ending.
+        Assert.Equal(0, Send(tray.HostWindow, WM_ENDSESSION, 0, ENDSESSION_CLOSEAPP));
+        Assert.Equal(default(EndSessionState), tray.EndSession);
+
+        // A shutdown's question (lParam 0) and a sign-out's: the session ends, not this app alone; no close request.
+        Assert.Equal(1, Send(tray.HostWindow, WM_QUERYENDSESSION, 0, 0));
+        Assert.Equal(new EndSessionState(true, false), tray.EndSession);
+        Assert.Equal(0, Send(tray.HostWindow, WM_ENDSESSION, 0, 0));
+        Assert.Equal(1, Send(tray.HostWindow, WM_QUERYENDSESSION, 0, EndSessionLogoff));
+        Assert.Equal(new EndSessionState(true, false), tray.EndSession);
+        Assert.Equal(0, Send(tray.HostWindow, WM_ENDSESSION, 0, EndSessionLogoff));
+        Assert.Equal(default(EndSessionState), tray.EndSession);
+        Assert.Null(tray.CloseRequest);
+        Assert.Null(duringRequest);
+
+        // An end for this app announced without a question (Windows may skip it): set before the request is raised.
+        Assert.Equal(0, Send(tray.HostWindow, WM_ENDSESSION, 1, ENDSESSION_CLOSEAPP));
+        Assert.Equal("WM_ENDSESSION for this app alone", tray.CloseRequest);
+        Assert.Equal(new EndSessionState(true, true), duringRequest);
+
+        // A WM_CLOSE afterwards says nothing about Windows' end, and leaves the state as it was.
+        Assert.Equal(0, Send(tray.HostWindow, WM_CLOSE, 0, 0));
+        Assert.Equal(new EndSessionState(true, true), tray.EndSession);
+    }
+
+    /// <summary>
+    /// A <c>WM_CLOSE</c> to the icon's window before any question (taskkill, a script) raises the close request and leaves
+    /// <see cref="TrayIcon.EndSession"/> as it was: it is no word of Windows ending anything.
+    /// </summary>
+    [Fact]
+    public void EndSession_AClose_SaysNothing()
+    {
+        var shell = new FakeShell((_, _) => true);
+        using var tray = new TrayIcon(NoIcon, "BC-TEST", startHidden: true, shell.Notify, retryAddInterval: TimeSpan.FromMilliseconds(30));
+        Assert.Equal(0, Send(tray.HostWindow, WM_CLOSE, 0, 0));
+        Assert.Equal("WM_CLOSE", tray.CloseRequest);
+        Assert.Equal(default(EndSessionState), tray.EndSession);
+    }
+
     /// <summary>A <see cref="TrayIcon.CloseRequested"/> handler that fails, as a buggy subscriber would.</summary>
     /// <param name="sender">The icon.</param>
     /// <param name="reason">What Windows sent.</param>

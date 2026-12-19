@@ -42,8 +42,38 @@ public sealed class SilentRestartTests
     }
 
     /// <summary>
+    /// The shell's start on a thread of its own (the silent restart of a copy with UI access, CLAUDE.md §2.63): a program
+    /// that does not exist comes back as the shell's own <see cref="Win32Exception"/> through the task, and empty paths are
+    /// refused at once, before any thread starts. The successful start is not run
+    /// here: the shell shows the program it starts (a console window would flash on the test machine), and the start itself
+    /// is <see cref="QuietProcess.StartThroughShell"/>, unchanged, which the silent restart of a copy with UI access ran live
+    /// (CLAUDE.md §2.63).
+    /// </summary>
+    /// <returns>A task completing when the test is done.</returns>
+    [Fact]
+    public async Task QuietProcess_ShellStartOnItsOwnThread_CarriesTheRefusal()
+    {
+        string missing = Path.Combine(Path.GetTempPath(), $"bc-test-missing-{Guid.NewGuid():N}.exe");
+
+        // Synchronous: a programming error surfaces in the caller, not inside the task.
+        Assert.ThrowsAny<ArgumentException>(() => { _ = QuietProcess.StartThroughShellAsync(string.Empty, string.Empty, Path.GetTempPath()); });
+        Assert.ThrowsAny<ArgumentException>(() => { _ = QuietProcess.StartThroughShellAsync(missing, string.Empty, string.Empty); });
+
+        var start = QuietProcess.StartThroughShellAsync(missing, string.Empty, Path.GetTempPath());
+
+        // Bounded: a thread that never ran would leave the task pending for good.
+        var refusal = await Assert.ThrowsAsync<Win32Exception>(
+            () => start.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        Assert.NotEqual(0, refusal.NativeErrorCode);
+        Assert.True(start.IsFaulted);
+    }
+
+    /// <summary>
     /// The time since the last input is never negative and never more than the time Windows has been running (the tick
-    /// count it is measured against); the held-key read runs anywhere, also without an input desktop.
+    /// count it is measured against); the held-key read and the busy read (Windows' "do not disturb" state, which the
+    /// Microsoft Store edition's switch into a waiting update is to wait on, CLAUDE.md §2.47) run anywhere, also without an
+    /// input desktop. What the busy read answers depends on the machine (a CI runner has no full-screen app, a developer's
+    /// PC may), so only that it answers without throwing is checked.
     /// </summary>
     [Fact]
     public void UserActivity_ReadsSensibly()
@@ -52,6 +82,7 @@ public sealed class SilentRestartTests
         Assert.True(since >= TimeSpan.Zero);
         Assert.True(since <= TimeSpan.FromMilliseconds(Environment.TickCount64) + TimeSpan.FromSeconds(1), $"since last input {since}");
         _ = UserActivity.AnyModifierOrButtonHeld();
+        _ = UserActivity.UserBusy();
     }
 
     /// <summary>Holding nothing is refused before any hook is installed, like applying nothing.</summary>

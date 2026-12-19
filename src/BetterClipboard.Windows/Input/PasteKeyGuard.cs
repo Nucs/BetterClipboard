@@ -135,7 +135,10 @@ public sealed class PasteKeyGuard : IDisposable
             {
                 try
                 {
-                    shared = new PasteKeyGuard();
+                    // A paste starts on the UI thread, and the constructor's wait for the guard's thread lets that thread run a
+                    // second paste meanwhile, which enters this lock again (the same thread may) and creates its own guard:
+                    // the one stored first is kept, the other is disposed on the pool (its disposal waits for its thread).
+                    CreateOnce.Get(ref shared, () => new PasteKeyGuard(), extra => _ = Task.Run(extra.Dispose));
                 }
                 catch (Win32Exception ex)
                 {

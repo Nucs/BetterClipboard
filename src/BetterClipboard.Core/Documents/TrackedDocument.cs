@@ -23,10 +23,17 @@ public enum TrackedDocumentOutcomeKind
     /// <summary>The document was seen for the first time (or its entry was gone) and its text became an entry, new or a duplicate's.</summary>
     Created,
 
-    /// <summary>The document's entry got the new text in place (it kept its place, pins and groups).</summary>
+    /// <summary>
+    /// The document's entry got the new text in place (it kept its place, pins and groups), which happens only while the
+    /// document holds the entry alone; or another entry held exactly that text already, and the document follows it there.
+    /// </summary>
     Updated,
 
-    /// <summary>The text lost more than a fifth: the old entry stays as it was, and the text is a new copy.</summary>
+    /// <summary>
+    /// The old entry stays as it was, and the text is a new copy: the text lost more than a fifth, or the entry was not the
+    /// document's alone (a copy, an import, an edit or another document holds it too, CLAUDE.md §2.41), so rewriting it would
+    /// have lost their text.
+    /// </summary>
     NewCopy,
 
     /// <summary>The text is the one recorded last: nothing was written (a new name may have been).</summary>
