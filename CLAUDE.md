@@ -224,9 +224,9 @@ same code as an MSIX package).
   copy merged by pixels); a catch-up at start; the ShareX tab while ShareX is installed; upload credentials never read (§2.10).
 - Snipping: every picture Windows saves into the Screenshots folder (Snipping Tool's auto-save, Win+PrtScn) once its file is
   complete; never locks the writer out; the tab shows once it has a picture (§2.22, §2.36).
-- Notepad++: its unsaved "new" tabs as cards updated in place (a new copy once a fifth of the text is lost), renamed with the tab;
-  the files it opens as path cards; asked through plugin messages after an Authenticode owner check; nothing written to it
-  (§2.41).
+- Notepad++: its unsaved "new" tabs as cards updated in place while the tab alone holds the card (a new copy once a fifth of the
+  text is lost, or once a copy, an import, an edit or another tab holds the card too), renamed with the tab; the files it opens
+  as path cards; asked through plugin messages after an Authenticode owner check; nothing written to it (§2.41).
 - Run: every Win+R command kept beyond Windows' 26; Ctrl+Enter runs it again, Ctrl+Shift+Enter as administrator where Windows
   can elevate it (grayed otherwise); Windows' list is never written (§2.17).
 - Pwsh: PowerShell's own history files (every host), read live when the tab opens with every sharing mode; Cmd: open Command

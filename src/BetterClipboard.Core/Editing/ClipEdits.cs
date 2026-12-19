@@ -61,7 +61,8 @@ public static class ClipEdits
     /// <remarks>
     /// <list type="bullet">
     /// <item>A Notepad++ tab's text (or any card a tracked document maps to, <paramref name="tracked"/>): Notepad++ keeps
-    /// updating it in place, and would overwrite the edit at its next backup.</item>
+    /// updating a card the tab holds alone in place, and would overwrite the edit at its next backup; a card it shares is the
+    /// tab's last recorded version, which its next change is measured against.</item>
     /// <item>A card with a Win+R run time: it is in the Run tab and runnable, and an edited command was never run.</item>
     /// <item>Every integration's origin (ShareX, Win+R, Everything, the shells, the prompt agents, the Screenshots folder,
     /// Notepad++): its own record of the item stays as that app had it.</item>

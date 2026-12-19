@@ -117,8 +117,9 @@ public enum ClipOrigin
 
     /// <summary>
     /// The text of an unsaved Notepad++ tab ("new 3"), read from the backup file Notepad++ keeps for it and tracked by the
-    /// Notepad++ integration (CLAUDE.md §2.41): updated in place while it changes a little, split into a new copy once more
-    /// than a fifth of its text is gone (<see cref="Documents.TrackedDocumentRule"/>).
+    /// Notepad++ integration (CLAUDE.md §2.41): updated in place while it changes a little and the tab alone holds the entry,
+    /// split into a new copy once more than a fifth of its text is gone (<see cref="Documents.TrackedDocumentRule"/>) or
+    /// once something else holds the entry too (a copy of it, an import, an edit, another tab with the same text).
     /// </summary>
     /// <remarks>
     /// The <see cref="ShareX"/> hybrid, for the same reason. Like a live copy a new version is a new event: pause skips it
