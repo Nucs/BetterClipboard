@@ -130,6 +130,9 @@ same code as an MSIX package).
 - Error reports, opt in, every edition: asked once in a window of its own that shows the report as it would be sent; then sent
   automatically, after asking each time, or never (Settings › Privacy, `install.ps1 -NoErrorReports`); a crash or a freeze, with
   its stack, goes as JSON to `https://reports.nucs.dev`, a Cloudflare Worker (§2.86).
+- Every report window's first step has an optional "What were you doing?" box, sent as the report's `note` and shown in its
+  preview; one written over the question's example waits for the next report. A launch by hand opens reports that wait for an
+  answer instead of Settings: the Store edition's notification click is such a launch (§2.86).
 
 ### Win+V and shortcuts
 - Win+V is taken with `RegisterHotKey` when free, else a low-level hook that swallows the chord and taps an unassigned key so Start
@@ -333,6 +336,8 @@ same code as an MSIX package).
 - Speed: ReadyToRun releases, tab lookups after the summon, slow summons and pastes log their stages (§2.53, §2.52).
 - The tray icon re-adds itself after Explorer restarts or adds it late; tray menu: Open clipboard, Pause/Resume capturing,
   Settings…, Update to…, Exit (§2.48).
+- A notification is taken down before its tray icon goes (an exit, a hand-over, a crash's leftover): Windows 11 keeps a deleted
+  icon's notification on screen, orphaned, with newer ones behind it. Each one's showing, click and timeout is logged (§2.48).
 
 ### Documentation, README, releases, Store listing
 - The docs site (docfx on GitHub Pages): README.md cut into pages plus hand-written guides, llms.txt; English only; built and
@@ -360,8 +365,10 @@ same code as an MSIX package).
 - On Windows older than 11 24H2 (which ignores the defer), a Store update reaching a copy that Modern Standby keeps suspended
   still ends it as hung ~30 s later, one hang in the Store's report, before the new version starts (§2.82).
 - Keys typed within ~15–30 ms of Win+V reach the app below (needs a key buffer in the hook) (§2.27).
-- Error reports under *Ask each time*: the notification is the tray balloon (Windows' 5 s, not in the notification center), a
-  report over an hour old at a start gets none, and nothing else opens waiting reports, which go at 30 days (§2.86).
+- Error reports under *Ask each time*: the notification is the tray balloon (Windows' 5 s, not in the notification center), and a
+  report over an hour old at a start gets none; a launch by hand opens waiting reports, which go at 30 days (§2.86).
+- A copy that crashes while its notification shows leaves it orphaned (Windows 11 has already dropped the icon, so nothing can
+  take it down): its click only takes it away, and the next notification waits behind it until then (§2.48, §2.86).
 - A native crash's report has no stack (its exit code only); a frozen copy with UI access or started elevated cannot be read
   (§2.86).
 - A failed update's reason shows only in a notification and the log; the dialog then shows the plain offer again (§2.29).

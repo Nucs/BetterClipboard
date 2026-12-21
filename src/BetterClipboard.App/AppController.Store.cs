@@ -1072,9 +1072,11 @@ public sealed partial class AppController
         var startup = await PackagedStartup.GetStateAsync();
         static bool IsWinV(string hotkey) => AppSettings.SameHotkeyText(hotkey, "Win+V");
 
+        // "Without your OK": opt-in error reports are the one thing that can leave the PC (CLAUDE.md §2.86), the listing says
+        // the same ("Nothing leaves it without your OK", docs/store-listing.md), and the two must change together.
         model.ShowPage(
             UiText.Translate("Welcome to BetterClipboard"),
-            UiText.Translate("Everything you copy, kept and searchable. Encrypted on this PC; nothing leaves it."),
+            UiText.Translate("Everything you copy, kept and searchable. Encrypted on this PC; nothing leaves it without your OK."),
             welcome: true);
         bool hadWinV = current.OpenHotkeys.Any(IsWinV);
         model.UseWinV = hadWinV;

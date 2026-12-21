@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.16) / **简体中文**
 
-<!-- source sha256:3de335269e2cbf883f2cc9277acee44204b901fec83f77a159b78d90e1333adb -->
+<!-- source sha256:67ea476bb382f3c5232ae636ba6a36b61f52dd8829d7c3c45f5ed04cca0982b9 -->
 
 BetterClipboard 0.2.16
 
@@ -10,7 +10,7 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 
 **按要求关闭。** 现在，任务管理器的 *结束任务*、`taskkill` 和脚本都可以关闭 BetterClipboard，即使设置、面板或编辑器正开着也可以，Windows 也不再把它记录为停止响应的程序。你正在编辑的文本会保留到下次启动。
 
-**错误报告，先征得你的同意。** BetterClipboard 会询问一次：在它崩溃或停止响应时，能否向开发者发送报告——内容是错误以及它在代码中发生的位置，绝不包含你的剪贴板内容。报告会成为 GitHub 上的公开 issue，你可以在“设置 › 隐私”中更改选择。
+**错误报告，先征得你的同意。** BetterClipboard 会询问一次：在它崩溃或停止响应时，能否向开发者发送报告——内容是错误以及它在代码中发生的位置，绝不包含你的剪贴板内容。你可以附上一句话，说明当时在做什么。报告会成为 GitHub 上的公开 issue，你可以在“设置 › 隐私”中更改选择。
 
 **修复**
 - 电脑睡眠时到达的 Microsoft Store 更新，可能会把 BetterClipboard 当作停止响应而结束。现在，在 Windows 11 24H2 及更高版本上，更新会在 BetterClipboard 运行期间等待，待键盘和鼠标闲置一分钟后，BetterClipboard 会重启到新版本。

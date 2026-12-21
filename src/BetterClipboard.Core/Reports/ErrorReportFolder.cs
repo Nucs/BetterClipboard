@@ -33,7 +33,8 @@ public sealed record PendingErrorReport(string Path, ErrorReport Report, int Pro
 /// </para>
 /// <para>
 /// File names: <c>20261214T140503.123Z-crash-1234-9f3a.json</c>, and <c>….approved.json</c> once the user pressed "Send".
-/// The content is <see cref="ErrorReport.ToFileText"/>.
+/// The content is <see cref="ErrorReport.ToFileText"/>, with the user's note once approved with one. Beside them, at most
+/// one <see cref="NoteFileName"/>: a note written before any failure, waiting for the next report (<see cref="SaveNote"/>).
 /// </para>
 /// </remarks>
 public sealed class ErrorReportFolder
@@ -156,8 +157,11 @@ public sealed class ErrorReportFolder
         return false;
     }
 
-    /// <summary>Marks a report as approved by the user (its sending failed, so a later start sends it without asking).</summary>
-    /// <param name="report">The report.</param>
+    /// <summary>
+    /// Marks a report as approved by the user (its sending failed, so a later start sends it without asking), with the note
+    /// the user sent it with (<see cref="ErrorReport.Note"/> of <paramref name="report"/>), which the later start sends too.
+    /// </summary>
+    /// <param name="report">The report, carrying the user's note when they wrote one.</param>
     /// <returns>The report under its new name; the same one when it was approved already or could not be renamed.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="report"/> is <see langword="null"/>.</exception>
     public PendingErrorReport Approve(PendingErrorReport report)
@@ -169,17 +173,94 @@ public sealed class ErrorReportFolder
         }
 
         string approvedPath = report.Path[..^Extension.Length] + ApprovedMark + Extension;
+        string temporary = report.Path + TemporaryExtension;
         try
         {
+            // The note goes into the file first, in place (the file holds the report as the crash wrote it, without one).
+            // Two steps, each atomic: a failure between them leaves an unapproved report that carries the note, which is
+            // asked about again, the safe side, with the note filled in.
+            if (ErrorReport.NoteAsSent(report.Report.Note).Length > 0)
+            {
+                File.WriteAllText(temporary, report.Report.ToFileText(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                File.Move(temporary, report.Path, overwrite: true);
+            }
+
             File.Move(report.Path, approvedPath, overwrite: false);
             return report with { Path = approvedPath, Approved = true };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Not marked: the next start asks about it again, which is the safe side.
+            // Not marked: the next start asks about it again, which is the safe side. A temporary copy goes now, or with a prune.
+            TryDelete(temporary);
             return report;
         }
     }
+
+    /// <summary>
+    /// The file of the note that waits for the next report (<see cref="SaveNote"/>), in the folder. Not a report's extension,
+    /// so <see cref="List"/> never reads it as a torn report (and deletes it) and <see cref="Prune"/> never takes it for a
+    /// report without a time.
+    /// </summary>
+    public const string NoteFileName = "note.txt";
+
+    /// <summary>The note's full path.</summary>
+    private string NotePath => System.IO.Path.Combine(DirectoryPath, NoteFileName);
+
+    /// <summary>
+    /// The note that waits for the next report: written in the error-report question over its example, when no failure had
+    /// happened yet (the owner's choice: it goes with the next real report). Read where that report shows (its window, filled
+    /// in with it) or goes by itself ("Automatically").
+    /// </summary>
+    /// <returns>
+    /// The note as it would be sent (<see cref="ErrorReport.NoteAsSent"/>); empty when none waits, or when it cannot be read
+    /// this moment (the report then goes without it, as with none).
+    /// </returns>
+    public string ReadNote()
+    {
+        try
+        {
+            return File.Exists(NotePath) ? ErrorReport.NoteAsSent(File.ReadAllText(NotePath, Encoding.UTF8)) : string.Empty;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Held by another process this moment (a scanner): no note this time; it stays for the next look.
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Keeps a note for the next report (see <see cref="ReadNote"/>), replacing one that waits; a blank one deletes it.
+    /// Written under a temporary name and then put in place, so a reader never sees half a note. Never throws.
+    /// </summary>
+    /// <param name="note">The note as typed.</param>
+    /// <returns>Whether the note is kept (for a blank one: whether none waits any more).</returns>
+    public bool SaveNote(string? note)
+    {
+        string text = ErrorReport.NoteAsSent(note);
+        if (text.Length == 0)
+        {
+            return DeleteNote();
+        }
+
+        string temporary = NotePath + TemporaryExtension;
+        try
+        {
+            Directory.CreateDirectory(DirectoryPath);
+            File.WriteAllText(temporary, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(temporary, NotePath, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Not kept: the next report goes without it. A temporary file left by a failed move goes now, or with a prune.
+            TryDelete(temporary);
+            return false;
+        }
+    }
+
+    /// <summary>Deletes the note that waits (it went with a report, or showed in a window the user answered). Never throws.</summary>
+    /// <returns>Whether none waits any more (also when none waited, or the folder does not exist).</returns>
+    public bool DeleteNote() => !File.Exists(NotePath) || TryDelete(NotePath);
 
     /// <summary>Deletes a report (sent, refused by the Worker, or turned down by the user).</summary>
     /// <param name="report">The report.</param>
@@ -191,8 +272,14 @@ public sealed class ErrorReportFolder
         return TryDelete(report.Path);
     }
 
-    /// <summary>Deletes every kept report and every leftover temporary file (the answer "Don't send").</summary>
-    /// <returns>How many files were deleted.</returns>
+    /// <summary>
+    /// Deletes every kept report, every leftover temporary file and the note that waits for the next report (the answer
+    /// "Don't send": nothing the user wrote stays behind either).
+    /// </summary>
+    /// <returns>
+    /// How many report and temporary files were deleted. The note is not counted, so the callers' log lines ("deleted N kept
+    /// report file(s)") stay about reports.
+    /// </returns>
     public int DeleteAll()
     {
         int deleted = 0;
@@ -204,6 +291,7 @@ public sealed class ErrorReportFolder
             }
         }
 
+        DeleteNote();
         return deleted;
     }
 

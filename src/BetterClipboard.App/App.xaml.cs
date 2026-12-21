@@ -128,7 +128,10 @@ public partial class App : Application
                     controller!.ExitOnRequest();
                     break;
                 default:
-                    controller!.ShowSettings();
+                    // A plain second launch: Settings, or the error reports that wait for the user's answer. The Microsoft
+                    // Store edition's failure notification arrives here too: Windows turns its click into a launch of the
+                    // packaged app, which hands it over to this copy (CLAUDE.md §2.86).
+                    controller!.ShowForLaunch();
                     break;
             }
         }));

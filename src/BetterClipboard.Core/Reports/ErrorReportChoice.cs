@@ -108,6 +108,26 @@ public static partial class ErrorReportChoice
     /// <returns><see langword="true"/> when exactly one of the two keeps reports.</returns>
     public static bool ChangesKeeping(ErrorReportConsent before, ErrorReportConsent after) => KeepsReports(before) != KeepsReports(after);
 
+    /// <summary>
+    /// Whether a launch by hand opens the error-report window instead of Settings (CLAUDE.md §2.86): the Start menu, a second
+    /// launch while BetterClipboard runs, a plain start, and the Microsoft Store edition's failure notification, whose click
+    /// Windows turns into such a launch of the packaged app (the review of 2026-12-21: it opened Settings, and the report
+    /// could not be reached). It does while reports wait for the user's answer under "Ask each time", and while the window is
+    /// open already (the question or a failure's: brought back to the front, never covered by Settings).
+    /// </summary>
+    /// <remarks>
+    /// The window's every answer settles the reports it shows (sent, kept for a later start as approved, or deleted), so a
+    /// launch opens it once and the next launch opens Settings again: no loop for a user who only wanted Settings. Under the
+    /// other answers nothing waits for the user ("Automatically" sends, "Don't send" keeps nothing, and a copy never asked
+    /// shows the question at its start).
+    /// </remarks>
+    /// <param name="consent">The answer in force.</param>
+    /// <param name="waitingForAnswer">How many kept reports wait for the user's answer (not approved already).</param>
+    /// <param name="reportWindowOpen">Whether the error-report window shows now.</param>
+    /// <returns><see langword="true"/> to open (or bring forward) the error-report window; <see langword="false"/> for Settings.</returns>
+    public static bool LaunchOpensReports(ErrorReportConsent consent, int waitingForAnswer, bool reportWindowOpen) =>
+        reportWindowOpen || (consent == ErrorReportConsent.Ask && waitingForAnswer > 0);
+
     /// <summary>A new random id for this copy: 64 random bits as 16 lowercase hexadecimal digits, no name and no machine id.</summary>
     /// <returns>The id.</returns>
     public static string NewInstallId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));

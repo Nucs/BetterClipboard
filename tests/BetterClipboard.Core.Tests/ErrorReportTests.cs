@@ -90,6 +90,48 @@ public sealed class ErrorReportTests
         Assert.Equal("It's <here> \"quoted\"\nline two", document.RootElement.GetProperty("error").GetProperty("message").GetString());
     }
 
+    /// <summary>
+    /// The user's note (the window's "What were you doing?" box) goes as the top-level <c>note</c>, right before the error,
+    /// with WinUI's lone <c>\r</c> line ends as <c>\n</c> and without the blanks around it; a blank note sends none, so a
+    /// report nobody wrote about looks exactly as before.
+    /// </summary>
+    [Fact]
+    public void ToBodyText_CarriesTheUsersNote_BeforeTheError()
+    {
+        var report = new ErrorReport(ErrorReportKind.Crash, TestData.Now, StoreStamp, "System.Exception", "BC-TEST", "   at A.B()")
+        {
+            Note = "  BC-TEST: I pasted a picture\rinto Word.\r\n",
+        };
+
+        using var document = JsonDocument.Parse(report.ToBodyText("0123456789abcdef", ErrorReportSending.Manual));
+        var names = document.RootElement.EnumerateObject().Select(p => p.Name).ToArray();
+        Assert.Equal(["app", "version", "package_version", "edition", "kind", "occurred", "os", "arch", "install", "consent", "note", "error"], names);
+        Assert.Equal("BC-TEST: I pasted a picture\ninto Word.", document.RootElement.GetProperty("note").GetString());
+
+        using var blank = JsonDocument.Parse((report with { Note = " \r\n " }).ToBodyText(null, ErrorReportSending.Automatic));
+        Assert.False(blank.RootElement.TryGetProperty("note", out _));
+    }
+
+    /// <summary>
+    /// The note is kept in the report's file too (a report the user approved, whose sending failed, goes later with it),
+    /// reads back as it was sent, and is cut at the Worker's limit, never inside a surrogate pair.
+    /// </summary>
+    [Fact]
+    public void Note_IsKeptInTheFile_AndCutAtTheWorkersLimit()
+    {
+        var report = new ErrorReport(ErrorReportKind.Freeze, new DateTimeOffset(2026, 12, 21, 18, 0, 0, TimeSpan.Zero), InstallerStamp, string.Empty, "Stuck.", string.Empty)
+        {
+            Note = "BC-TEST: line one\nline two",
+        };
+        Assert.Equal(report, ErrorReport.TryParse(report.ToFileText()));
+
+        var longNote = report with { Note = new string('n', ErrorReport.MaxNote - 1) + "😀tail" };
+        string kept = ErrorReport.TryParse(longNote.ToFileText())!.Note;
+        Assert.Equal(ErrorReport.MaxNote - 1, kept.Length);
+        Assert.False(char.IsHighSurrogate(kept[^1]));
+        Assert.Equal(kept, ErrorReport.NoteAsSent(kept));
+    }
+
     /// <summary>The file keeps everything but what is only known when it is sent, and reads back to the same report.</summary>
     [Fact]
     public void ToFileText_RoundTrips_WithoutInstallOrConsent()
@@ -139,6 +181,7 @@ public sealed class ErrorReportTests
     /// A report of a .NET exception keeps its type, its message and its stack, followed by its inner exceptions', and every
     /// frame line is one the Worker's pattern reads (its signature is made of the first five).
     /// </summary>
+    /// <exception cref="System.Diagnostics.UnreachableException">The thrower returned instead of throwing (a broken test helper).</exception>
     [Fact]
     public void FromException_KeepsTheChain_InFramesTheWorkerReads()
     {
@@ -342,6 +385,28 @@ public sealed class ErrorReportChoiceTests : IDisposable
     public void ChangesKeeping_OnlyWhenReportsStartOrStopBeingKept(ErrorReportConsent before, ErrorReportConsent after, bool changes) =>
         Assert.Equal(changes, ErrorReportChoice.ChangesKeeping(before, after));
 
+    /// <summary>
+    /// A launch by hand (the Start menu, a second launch, and the Microsoft Store edition's notification, whose click Windows
+    /// turns into a launch) opens the error-report window instead of Settings while reports wait for the user's answer under
+    /// "Ask each time", or while that window is open already; Settings otherwise, as before. The review of 2026-12-21: the Store
+    /// edition's notification opened Settings, so its report could not be reached.
+    /// </summary>
+    /// <param name="consent">The answer in force.</param>
+    /// <param name="waiting">How many kept reports wait for the user's answer.</param>
+    /// <param name="windowOpen">Whether the error-report window shows.</param>
+    /// <param name="opensReports">Whether the launch opens the reports.</param>
+    [Theory]
+    [InlineData(ErrorReportConsent.Ask, 1, false, true)]
+    [InlineData(ErrorReportConsent.Ask, 2, false, true)]
+    [InlineData(ErrorReportConsent.Ask, 0, false, false)]
+    [InlineData(ErrorReportConsent.Automatic, 2, false, false)]
+    [InlineData(ErrorReportConsent.Off, 0, false, false)]
+    [InlineData(ErrorReportConsent.NotAsked, 2, false, false)]
+    [InlineData(ErrorReportConsent.NotAsked, 0, true, true)]
+    [InlineData(ErrorReportConsent.Ask, 0, true, true)]
+    public void LaunchByHand_OpensWaitingReports(ErrorReportConsent consent, int waiting, bool windowOpen, bool opensReports) =>
+        Assert.Equal(opensReports, ErrorReportChoice.LaunchOpensReports(consent, waiting, windowOpen));
+
     /// <summary>An install id is 16 lowercase hexadecimal digits, new each time; anything else is not one.</summary>
     [Fact]
     public void InstallIds_AreRandomHex()
@@ -502,6 +567,57 @@ public sealed class ErrorReportFolderTests : IDisposable
     }
 
     /// <summary>
+    /// A report the user sent with a note, whose sending failed, keeps the note when it is approved: the later start that
+    /// sends it without asking sends the words the user wrote with it.
+    /// </summary>
+    [Fact]
+    public void Approve_KeepsTheUsersNote()
+    {
+        var folder = Folder;
+        var saved = folder.Save(Report(TestData.Now, ErrorReportKind.Crash), 3);
+
+        var approved = folder.Approve(saved with { Report = saved.Report with { Note = "BC-TEST: what I was doing" } });
+
+        var kept = Assert.Single(folder.List());
+        Assert.True(kept.Approved);
+        Assert.Equal(approved.Path, kept.Path);
+        Assert.Equal("BC-TEST: what I was doing", kept.Report.Note);
+        Assert.Empty(Directory.GetFiles(folder.DirectoryPath, "*.tmp"));
+    }
+
+    /// <summary>
+    /// The note written over the question's example waits for the next report: kept as it would be sent, never read or
+    /// pruned as a report, replaced by a newer one, removed by a blank one, and deleted with every report by "Don't send".
+    /// </summary>
+    [Fact]
+    public void PendingNote_WaitsForTheNextReport()
+    {
+        var folder = Folder;
+        Assert.Equal(string.Empty, folder.ReadNote());
+        Assert.False(Directory.Exists(folder.DirectoryPath));
+
+        Assert.True(folder.SaveNote(" BC-TEST: first\r\n"));
+        Assert.Equal("BC-TEST: first", folder.ReadNote());
+        Assert.True(folder.SaveNote("BC-TEST: second"));
+        Assert.Equal("BC-TEST: second", folder.ReadNote());
+
+        folder.Save(Report(TestData.Now, ErrorReportKind.Crash), 5);
+        Assert.Single(folder.List());
+        Assert.Equal(0, folder.Prune(TestData.Now));
+        Assert.Equal("BC-TEST: second", folder.ReadNote());
+
+        // "Don't send": the report is counted, and the note goes with it.
+        Assert.Equal(1, folder.DeleteAll());
+        Assert.Equal(string.Empty, folder.ReadNote());
+
+        Assert.True(folder.SaveNote("BC-TEST: third"));
+        Assert.True(folder.SaveNote("   "));
+        Assert.Equal(string.Empty, folder.ReadNote());
+        Assert.False(File.Exists(Path.Combine(folder.DirectoryPath, ErrorReportFolder.NoteFileName)));
+        Assert.Empty(Directory.GetFiles(folder.DirectoryPath, "*.tmp"));
+    }
+
+    /// <summary>
     /// The crash watcher tells by the process and its start whether the app wrote a report of its own end: one of an older
     /// process that had the same id does not count.
     /// </summary>
@@ -614,6 +730,7 @@ public sealed class ErrorReportSenderTests
     /// <param name="status">The Worker's answer; 0 for a network failure.</param>
     /// <param name="expected">What it means.</param>
     /// <returns>A task completing when done.</returns>
+    /// <exception cref="HttpRequestException">Never out of the test: the stand-in's network failure, which the sender takes as "not now".</exception>
     [Theory]
     [InlineData(200, ErrorReportSendResult.Sent)]
     [InlineData(201, ErrorReportSendResult.Sent)]

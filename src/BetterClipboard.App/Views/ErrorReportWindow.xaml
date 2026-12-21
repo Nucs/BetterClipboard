@@ -4,8 +4,10 @@
   the question, once, at the first start of the version that brings error reports ("Send reports" / "Don't send", then
   "Automatically" / "Ask each time"), and after a failure, opened from its notification ("Send" / "Don't send", then
   "Automatically from now on?"). Under the buttons, always, the report exactly as it would be sent (the owner: "so user
-  gets to see what is being sent"), or an example with this PC's values when no failure happened yet. Every text is set
-  by the code-behind per step, through UiText.
+  gets to see what is being sent"), or an example with this PC's values when no failure happened yet. On the first step,
+  between the two, a box for the user's own words (the owner: "add user's multiline textbox for the user to input to what
+  were you doing ... only show it on the send/dont send first dialog"), which the report below takes up as they type. Every
+  text is set by the code-behind per step, through UiText.
 -->
 <Window
     x:Class="BetterClipboard.App.Views.ErrorReportWindow"
@@ -79,6 +81,30 @@
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 TextWrapping="Wrap"
                 Visibility="Collapsed" />
+
+            <!--
+              "What were you doing?": optional, several lines, and only on the first step (the code-behind collapses it on the
+              second, and sets its header and its limit, the Worker's ErrorReport.MaxNote, so the two never drift apart). The
+              hint under it says the words go with the report and become public with it. No spelling checker or text
+              prediction, as in the report box: the checker would stay loaded for the rest of the process (CLAUDE.md §2.45).
+            -->
+            <StackPanel x:Name="NotePanel" Spacing="4">
+                <TextBox
+                    x:Name="NoteBox"
+                    MinHeight="60"
+                    MaxHeight="116"
+                    AcceptsReturn="True"
+                    IsSpellCheckEnabled="False"
+                    IsTextPredictionEnabled="False"
+                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                    TextChanged="NoteBox_TextChanged"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    x:Name="NoteHint"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
         </StackPanel>
 
         <!--

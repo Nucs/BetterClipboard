@@ -83,6 +83,11 @@ public sealed record ErrorReportStamp(string Version, string? PackageVersion, st
 /// Worker's own limits, so what the user is shown is what the Worker keeps. The Worker refuses a body over 64 KB; a report
 /// within these bounds stays well under it.
 /// </para>
+/// <para>
+/// <b>The user's own words</b> (<see cref="Note"/>): what they typed into the window's "What were you doing?" box travels
+/// as the body's top-level <c>note</c>, cut at <see cref="MaxNote"/>. It is the one part of a report the user writes, so it
+/// is exactly as private as they make it: the window says it goes with the report, and shows it in the body before it does.
+/// </para>
 /// </remarks>
 /// <param name="Kind">Crash or freeze.</param>
 /// <param name="Occurred">When it happened (UTC).</param>
@@ -104,6 +109,38 @@ public sealed record ErrorReport(ErrorReportKind Kind, DateTimeOffset Occurred, 
 
     /// <summary>The longest stack kept, in characters (the Worker's limit).</summary>
     public const int MaxStack = 16000;
+
+    /// <summary>
+    /// The longest note kept, in characters: the Worker's limit, and the window's box's (<c>MaxLength</c>), so a note is never
+    /// cut after the user saw it whole.
+    /// </summary>
+    public const int MaxNote = 2000;
+
+    /// <summary>
+    /// What the user wrote about the failure in the window's "What were you doing?" box (CLAUDE.md §2.86); empty for none.
+    /// Sent as the body's top-level <c>note</c> (<see cref="ToBody"/>) and kept in the report's file once the user approved
+    /// it (<see cref="ErrorReportFolder.Approve"/>), so a report whose sending failed goes later with the words it was sent
+    /// with.
+    /// </summary>
+    /// <remarks>
+    /// Kept as given; the text that goes is <see cref="NoteAsSent"/> of it (line breaks as <c>\n</c>, no blanks around it,
+    /// at most <see cref="MaxNote"/> characters), which is also what <see cref="TryParse"/> reads back. A note that is blank
+    /// once trimmed sends no <c>note</c> at all.
+    /// </remarks>
+    public string Note { get; init; } = string.Empty;
+
+    /// <summary>
+    /// A note as it is sent and kept: WinUI's text box ends its lines with a lone <c>\r</c>, which the body would show as
+    /// <c>\r</c> escapes, so every line break becomes <c>\n</c>; the blanks around it (the Enter after the last line) go; and
+    /// it is cut at <see cref="MaxNote"/>, never inside a surrogate pair.
+    /// </summary>
+    /// <param name="note">The note as typed; <see langword="null"/> for none.</param>
+    /// <returns>
+    /// The note to send; empty when there is none to send. Idempotent (blanks a cut leaves at the end go too), so a note
+    /// read back from a file (<see cref="TryParse"/>) is the very text that was sent or shown.
+    /// </returns>
+    public static string NoteAsSent(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? string.Empty : Cut(note.ReplaceLineEndings("\n").Trim(), MaxNote).TrimEnd();
 
     /// <summary>The words of <see cref="ErrorReportKind"/> as the Worker reads them.</summary>
     /// <param name="kind">The kind.</param>
@@ -181,7 +218,11 @@ public sealed record ErrorReport(ErrorReportKind Kind, DateTimeOffset Occurred, 
                 stamp,
                 error.ValueKind == JsonValueKind.Object ? Text(error, "type") : string.Empty,
                 Cut(error.ValueKind == JsonValueKind.Object ? Text(error, "message") : string.Empty, MaxMessage),
-                Cut(error.ValueKind == JsonValueKind.Object ? Text(error, "stack") : string.Empty, MaxStack));
+                Cut(error.ValueKind == JsonValueKind.Object ? Text(error, "stack") : string.Empty, MaxStack))
+            {
+                // Present only in the file of a report the user approved with a note (ErrorReportFolder.Approve).
+                Note = NoteAsSent(Text(root, "note")),
+            };
         }
         catch (JsonException)
         {
@@ -213,7 +254,10 @@ public sealed record ErrorReport(ErrorReportKind Kind, DateTimeOffset Occurred, 
     private static string Text(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : string.Empty;
 
-    /// <summary>Writes the report as JSON, in the Worker's field order (the order the user reads it in).</summary>
+    /// <summary>
+    /// Writes the report as JSON, in the Worker's field order (the order the user reads it in): the copy's facts, then the
+    /// user's note when there is one, then the error, so a note shows near the top of what the window displays.
+    /// </summary>
     /// <param name="includeConsent">Whether to write <c>install</c> and <c>consent</c> (the body) or not (the file).</param>
     /// <param name="install">The copy's id; <see langword="null"/> or empty writes none.</param>
     /// <param name="sending">The consent word.</param>
@@ -254,6 +298,14 @@ public sealed record ErrorReport(ErrorReportKind Kind, DateTimeOffset Occurred, 
                 }
 
                 writer.WriteString("consent", sending == ErrorReportSending.Automatic ? "automatic" : "manual");
+            }
+
+            // No field at all for no note: a report nobody wrote about reads exactly as before notes existed, and a Worker
+            // that predates them never sees one.
+            string note = NoteAsSent(Note);
+            if (note.Length > 0)
+            {
+                writer.WriteString("note", note);
             }
 
             writer.WriteStartObject("error");

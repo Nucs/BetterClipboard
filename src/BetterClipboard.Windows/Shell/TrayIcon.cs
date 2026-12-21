@@ -76,6 +76,24 @@ public sealed class TrayIcon : IDisposable
     /// </summary>
     internal const uint NotificationClickEvent = WM_USER + 5;
 
+    /// <summary>
+    /// The callback event Windows sends when a notification the icon asked for appears on screen (<c>NIN_BALLOONSHOW</c>);
+    /// only logged, to tell from the log when a notification really showed (it can wait behind others, or for the user).
+    /// </summary>
+    internal const uint NotificationShownEvent = WM_USER + 2;
+
+    /// <summary>
+    /// The callback event of a notification taken off the screen for a reason other than its time or a click, such as the
+    /// icon going away (<c>NIN_BALLOONHIDE</c>); only logged.
+    /// </summary>
+    internal const uint NotificationHiddenEvent = WM_USER + 3;
+
+    /// <summary>
+    /// The callback event of a notification that timed out or that the user closed with its X (<c>NIN_BALLOONTIMEOUT</c>);
+    /// only logged. A click on it can no longer come.
+    /// </summary>
+    internal const uint NotificationTimeoutEvent = WM_USER + 4;
+
     private const uint IconId = 1;
     private const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2, NIM_SETVERSION = 4;
     private const uint NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4, NIF_STATE = 0x8, NIF_INFO = 0x10, NIF_SHOWTIP = 0x80;
@@ -133,6 +151,12 @@ public sealed class TrayIcon : IDisposable
     /// (Windows 11 does not keep these in its notification center), so a stale tag does no harm.
     /// </remarks>
     private string? shownTag;
+
+    /// <summary>
+    /// Whether this icon asked Windows for a notification since it was added: its removal then takes the notification down
+    /// first (<see cref="ClearNotification"/>). Tray thread only.
+    /// </summary>
+    private bool notificationShown;
 
     /// <summary>
     /// A notification that came while the icon was not in the notification area, or hidden: shown the moment it is
@@ -352,6 +376,8 @@ public sealed class TrayIcon : IDisposable
 
             if (added)
             {
+                // This process is about to end: a notification of its own would be orphaned (see ClearNotification).
+                ClearNotification();
                 notify(NIM_DELETE, CreateData(0));
                 added = false;
             }
@@ -370,6 +396,8 @@ public sealed class TrayIcon : IDisposable
                 KillTimer(window.Handle, RetryAddTimerId);
                 if (added)
                 {
+                    // The notification first: the delete alone leaves it on screen, orphaned (see ClearNotification).
+                    ClearNotification();
                     notify(NIM_DELETE, CreateData(0));
                     added = false;
                 }
@@ -485,16 +513,41 @@ public sealed class TrayIcon : IDisposable
                 // One click, one answer: the tag is spent, so a second click event for the same toast does nothing.
                 var tag = shownTag;
                 shownTag = null;
+                AppLog.Info($"Tray: the notification was clicked ({DescribeTag(tag)}).");
                 if (tag is not null)
                 {
                     NotificationClicked?.Invoke(this, tag);
                 }
 
                 return 0;
+            case NotificationShownEvent:
+                // Logged so that a notification nobody could click shows in the log as shown late, or never shown at all.
+                AppLog.Info($"Tray: Windows shows the notification ({DescribeTag(shownTag)}).");
+                return 0;
+            case NotificationHiddenEvent:
+                AppLog.Info($"Tray: Windows took the notification off the screen ({DescribeTag(shownTag)}).");
+                return 0;
+            case NotificationTimeoutEvent:
+                AppLog.Info($"Tray: the notification timed out or was closed ({DescribeTag(shownTag)}).");
+                return 0;
         }
 
         return 0;
     }
+
+    /// <summary>
+    /// Whether icon data carries a notification's text: a <c>NIF_INFO</c> call with text shows a notification, one without
+    /// takes the icon's notification down (<see cref="ClearNotification"/>). The tests' stand-in for Explorer tells the two
+    /// apart with it (their project compiles no unsafe code).
+    /// </summary>
+    /// <param name="data">The data a <c>Shell_NotifyIcon</c> call carries (a copy: a fixed buffer is read in place only off a local).</param>
+    /// <returns><see langword="true"/> when the text's first character is not the terminator.</returns>
+    internal static unsafe bool HasInfoText(NOTIFYICONDATAW data) => data.szInfo[0] != '\0';
+
+    /// <summary>A notification's tag as the log names it: the tag is a fixed word of the app's, never the notification's text.</summary>
+    /// <param name="tag">The tag, or <see langword="null"/>.</param>
+    /// <returns>For example <c>tag error-report</c>, or <c>no tag</c>.</returns>
+    private static string DescribeTag(string? tag) => tag is null ? "no tag" : "tag " + tag;
 
     /// <summary>
     /// Updates <see cref="EndSession"/> for one end-session message (<see cref="EndSessionState.After"/>). Tray thread; the
@@ -549,7 +602,39 @@ public sealed class TrayIcon : IDisposable
 
         // Set before the call: Windows may report the click before Shell_NotifyIcon returns to this thread's next message.
         shownTag = tag;
-        notify(NIM_MODIFY, data);
+        notificationShown = true;
+        if (!notify(NIM_MODIFY, data))
+        {
+            // Nothing will show, and so nothing can be clicked: said in the log, since the caller cannot tell.
+            AppLog.Warn($"Tray: Windows refused the notification ({DescribeTag(tag)}; Shell_NotifyIcon NIM_MODIFY failed).");
+        }
+    }
+
+    /// <summary>
+    /// Takes the icon's notification off the screen, and out of Windows' queue when Windows still holds it back (tray
+    /// thread), before the icon goes: <c>NIM_MODIFY</c> with <c>NIF_INFO</c> and no text, the documented way. Nothing when
+    /// the icon showed none or is not in place.
+    /// </summary>
+    /// <remarks>
+    /// <b>Why:</b> deleting the icon alone does not do it on Windows 11. Its notification stays orphaned: it never times
+    /// out, a click on it reaches no one (it only goes away), and every newer notification waits behind it until then. The
+    /// review of 2026-12-21 clicked such orphans of copies that had exited and saw nothing happen; in a test desktop a
+    /// clean exit's delete left one, and this call cleared even one Windows had not shown yet (its notification log:
+    /// "Some toast notifications have been cleared"). A crash leaves no chance to call it (<see cref="RemoveLeftover"/>
+    /// tries afterwards).
+    /// </remarks>
+    private void ClearNotification()
+    {
+        if (!notificationShown || !added)
+        {
+            return;
+        }
+
+        notificationShown = false;
+        shownTag = null;
+
+        // CreateData leaves every text empty: with NIF_INFO, an empty text is the request to remove the notification.
+        notify(NIM_MODIFY, CreateData(NIF_INFO));
     }
 
     /// <summary>Shows the notification that waited for the icon, once the icon is in place and visible (tray thread).</summary>
@@ -620,9 +705,18 @@ public sealed class TrayIcon : IDisposable
     /// <param name="hostWindow">The crashed process's icon window as noted while it ran (<see cref="FindHostWindowOf"/>); the window itself is gone.</param>
     /// <returns><see langword="true"/> when Explorer removed an icon; <see langword="false"/> for 0, or when Explorer had none for that window.</returns>
     /// <remarks>
+    /// <para>
     /// Called right after the process ended. Explorer removes only the icon with this window and this id
     /// (<see cref="IconId"/>), and Windows hands a destroyed window's handle to a new window only after many others (each
     /// handle carries a reuse count), so the noted handle names no other program's icon by then.
+    /// </para>
+    /// <para>
+    /// The crashed copy's notification goes first, where Explorer still has the icon (see <see cref="ClearNotification"/>:
+    /// a deleted icon's notification stays orphaned, and the restarted copy's waits behind it). On the Windows 11 of the
+    /// test desktop (2026-12-21) Explorer had already dropped a killed copy's icon, refused both calls, and the orphan
+    /// stayed: a crash can still leave one, which the user's click takes away, and a launch by hand opens the reports
+    /// (CLAUDE.md §2.86).
+    /// </para>
     /// </remarks>
     internal static unsafe bool RemoveLeftover(nint hostWindow)
     {
@@ -638,6 +732,11 @@ public sealed class TrayIcon : IDisposable
             hWnd = hostWindow,
             uID = IconId,
         };
+
+        // NIF_INFO with every text empty: the notification's removal. Its answer does not matter (no icon, no notification).
+        var clear = data;
+        clear.uFlags = NIF_INFO;
+        Shell_NotifyIcon(NIM_MODIFY, clear);
         return Shell_NotifyIcon(NIM_DELETE, data);
     }
 

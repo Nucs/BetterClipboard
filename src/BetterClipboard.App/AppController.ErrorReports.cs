@@ -29,6 +29,18 @@ namespace BetterClipboard.App;
 /// half a minute after the start. A report that could not be sent stays for a later start, at most 30 days.
 /// </para>
 /// <para>
+/// <b>A launch by hand</b> (<see cref="ShowForLaunch"/>) opens the failure window instead of Settings while reports wait for
+/// the user's answer under "Ask each time" (<see cref="ErrorReportChoice.LaunchOpensReports"/>): the Microsoft Store
+/// edition's notification is a toast whose click Windows turns into a launch of the packaged app, which used to open
+/// Settings, so its report could not be reached (the review of 2026-12-21).
+/// </para>
+/// <para>
+/// <b>The user's note</b> ("What were you doing?", every window's first step): sent with the reports the window shows
+/// (<see cref="ErrorReport.Note"/>), kept with a report that could not be sent now, and, written over the question's example
+/// when no failure had happened yet, kept for the next report (<see cref="ErrorReportFolder.SaveNote"/>): that report's
+/// window opens with it, or "Automatically" sends it along. It goes with "Don't send" like everything else.
+/// </para>
+/// <para>
 /// <b>An isolated instance</b> (<c>BETTERCLIPBOARD_DATA_DIR</c>) keeps, asks and sends nothing unless a test gave it a
 /// stand-in Worker (<see cref="ErrorReportSender.OriginVariable"/>): end-to-end tests run isolated instances, and a question
 /// window in each would stop them; the installed app always sends to the real Worker.
@@ -213,13 +225,26 @@ public sealed partial class AppController
                     AppLog.Info($"Error reports: deleted {folder.DeleteAll()} kept report file(s), since they are not to be sent.");
                     break;
                 case ErrorReportConsent.Automatic:
-                    await SendErrorReportsAsync(kept, install!, ErrorReportSending.Automatic, ErrorReportSendDelay).ConfigureAwait(false);
+                    // A note written over the question's example, before any failure, goes with the first reports that go;
+                    // spent once one of them arrived, kept for a later start while none could be sent.
+                    string note = folder.ReadNote();
+                    var sending = note.Length > 0 ? WithNote(kept, note) : kept;
+                    var result = await SendErrorReportsAsync(sending, install!, ErrorReportSending.Automatic, ErrorReportSendDelay).ConfigureAwait(false);
+                    if (note.Length > 0 && result.Sent > 0 && folder.DeleteNote())
+                    {
+                        AppLog.Info("Error reports: the note written before the first failure went with the report(s).");
+                    }
+
                     break;
                 case ErrorReportConsent.Ask:
-                    // The ones the user pressed "Send" for, whose sending failed: they go without asking again.
+                    // The ones the user pressed "Send" for, whose sending failed: they go without asking again, each with the
+                    // note it was sent with (kept in its file).
                     var approved = kept.Where(report => report.Approved).ToList();
                     var fresh = kept.Where(report => !report.Approved && now - report.Report.Occurred <= ErrorReportNotifyWithin).ToList();
-                    if (fresh.Count > 0 && !options.IsSilentRestart)
+
+                    // Not for a start by hand: it opens the failure window itself, at its end (ShowForLaunch), and a
+                    // notification on top would only offer the same window again.
+                    if (fresh.Count > 0 && !options.IsSilentRestart && options.Background)
                     {
                         ui.TryEnqueueGuarded(() => NotifyErrorReports(fresh));
                     }
@@ -351,8 +376,9 @@ public sealed partial class AppController
     }
 
     /// <summary>
-    /// A failure's notification was clicked (UI thread): the window opens with the reports waiting, exactly as they would be
-    /// sent, and "Send" or "Don't send" (see <see cref="ErrorReportWindow"/>).
+    /// A failure's notification was clicked, or a launch by hand found reports waiting (UI thread): the window opens with the
+    /// reports waiting, exactly as they would be sent, its note box holding a note that waited for them, and "Send" or "Don't
+    /// send" (see <see cref="ErrorReportWindow"/>). With the window open already, it only comes to the front.
     /// </summary>
     /// <returns>A task that completes once the window closed and its answer was carried out; never throws.</returns>
     private async Task OfferKeptErrorReportsAsync()
@@ -370,20 +396,27 @@ public sealed partial class AppController
 
         try
         {
-            var waiting = (await Task.Run(folder.List)).Where(report => !report.Approved).ToList();
+            var (kept, pendingNote) = await Task.Run(() => (folder.List(), folder.ReadNote()));
+            var waiting = kept.Where(report => !report.Approved).ToList();
             if (waiting.Count == 0 || ClosingDown || errorReportWindow is not null)
             {
                 return;
             }
 
+            // The box opens with the note written before the first failure, else with one a report carries already (its
+            // approval failed halfway, ErrorReportFolder.Approve), so what the box shows is what goes.
+            string initialNote = pendingNote.Length > 0
+                ? pendingNote
+                : waiting.Select(report => report.Report.Note).FirstOrDefault(note => note.Length > 0) ?? string.Empty;
             string install = EnsureErrorReportInstallId();
             var window = new ErrorReportWindow(
                 this,
                 ErrorReportWindowMode.Failure,
-                ErrorReportsText(waiting, install, ErrorReportSending.Manual),
+                note => ErrorReportsText(WithNote(waiting, note), install, ErrorReportSending.Manual),
                 waiting.Count,
                 waiting.Count == 1 ? waiting[0].Report.Kind : null,
-                () => SendErrorReportsAsync(waiting, install, ErrorReportSending.Manual, TimeSpan.Zero));
+                initialNote,
+                note => SendErrorReportsAsync(WithNote(waiting, note), install, ErrorReportSending.Manual, TimeSpan.Zero));
             errorReportWindow = window;
             window.Present();
             var answer = await window.Answer;
@@ -396,9 +429,16 @@ public sealed partial class AppController
 
             if (window.ClosedFromOutside)
             {
-                // No answer: the reports wait, as a question closed from outside does (CLAUDE.md §2.82).
+                // No answer: the reports wait, as a question closed from outside does (CLAUDE.md §2.82), and so does the note.
                 TakeCloseRequest(window.ClosedByAnotherProgram ? "another program closed the error report window" : "the error report window", cameEarlier: false);
                 return;
+            }
+
+            // The note that waited was in the box: it went with these reports, or the user turned them down with it in view.
+            // Either way it was used, and the next report starts with an empty box.
+            if (pendingNote.Length > 0)
+            {
+                await Task.Run(folder.DeleteNote);
             }
 
             if (!answer.SendShown)
@@ -424,7 +464,8 @@ public sealed partial class AppController
     /// <summary>
     /// The question, at the end of a start that may show one (UI thread): the window with "Send reports" or "Don't send",
     /// then "Automatically" or "Ask each time", over a report kept since the last run or an example with this PC's values.
-    /// Saves the answer, sends what the user saw when they said yes, and deletes it when they said no.
+    /// Saves the answer, sends what the user saw (with their note) when they said yes, and deletes it when they said no. A
+    /// note written over the example waits for the next report (<see cref="ErrorReportFolder.SaveNote"/>).
     /// </summary>
     /// <returns>
     /// A task giving whether the start goes on: <see langword="false"/> when the window closed through an exit (Windows or
@@ -447,10 +488,18 @@ public sealed partial class AppController
             }
 
             string install = EnsureErrorReportInstallId();
-            string text = kept.Count > 0
-                ? ErrorReportsText(kept, install, ErrorReportSending.Manual)
-                : ExampleErrorReport().ToBodyText(install, ErrorReportSending.Manual);
-            var window = new ErrorReportWindow(this, ErrorReportWindowMode.Question, text, kept.Count, kept.Count == 1 ? kept[0].Report.Kind : null, send: null);
+            var example = ExampleErrorReport();
+            Func<string, string> render = kept.Count > 0
+                ? note => ErrorReportsText(WithNote(kept, note), install, ErrorReportSending.Manual)
+                : note => (example with { Note = ErrorReport.NoteAsSent(note) }).ToBodyText(install, ErrorReportSending.Manual);
+            var window = new ErrorReportWindow(
+                this,
+                ErrorReportWindowMode.Question,
+                render,
+                kept.Count,
+                kept.Count == 1 ? kept[0].Report.Kind : null,
+                initialNote: string.Empty,
+                send: null);
             errorReportWindow = window;
             window.Present();
             var answer = await window.Answer;
@@ -474,13 +523,25 @@ public sealed partial class AppController
             AppLog.Info($"Error reports: the question was answered: {DescribeErrorReportConsent(consent)}.");
             if (consent == ErrorReportConsent.Off)
             {
-                // ApplyErrorReportSetting deletes what was kept, as for a change in Settings.
+                // ApplyErrorReportSetting deletes what was kept, as for a change in Settings; the note was never kept.
                 return true;
             }
 
             if (answer.SendShown && kept.Count > 0)
             {
-                _ = SendErrorReportsAsync(kept, install, ErrorReportSending.Manual, TimeSpan.Zero);
+                _ = SendErrorReportsAsync(WithNote(kept, answer.Note), install, ErrorReportSending.Manual, TimeSpan.Zero);
+            }
+            else if (kept.Count == 0 && ErrorReport.NoteAsSent(answer.Note) is { Length: > 0 } note)
+            {
+                // Over the example nothing failed yet: the words wait for the next report, as the hint under the box said
+                // (the owner's choice), on the thread pool like every write of the folder.
+                _ = Task.Run(() =>
+                {
+                    bool saved = folder.SaveNote(note);
+                    AppLog.Info(saved
+                        ? $"Error reports: a note of {note.Length} characters waits for the next report."
+                        : "Error reports: the note written in the question could not be kept; the next report goes without it.");
+                });
             }
 
             return true;
@@ -495,9 +556,12 @@ public sealed partial class AppController
 
     /// <summary>
     /// The question's place in a start that asks no language (see <see cref="StartCore"/>): the question, then what the start
-    /// does next (the panel's warm-up, Settings for a start that opens it, the panel the crash watcher asked to restore).
+    /// does next (the panel's warm-up, what a launch by hand opens, the panel the crash watcher asked to restore).
     /// </summary>
-    /// <param name="showSettingsAfter">Whether this start opens Settings (a plain launch).</param>
+    /// <param name="showSettingsAfter">
+    /// Whether this start is a launch by hand (a plain launch), which ends with <see cref="ShowForLaunch"/>: Settings, or the
+    /// reports that wait for an answer.
+    /// </param>
     /// <param name="restorePanel">Whether the crash watcher asked for the panel (<see cref="CrashWatch.RestorePanelSwitch"/>).</param>
     /// <returns>A task completing once the start continued; never throws.</returns>
     private async Task AskAboutErrorReportsThenContinueAsync(bool showSettingsAfter, bool restorePanel)
@@ -511,13 +575,69 @@ public sealed partial class AppController
         _ = WarmUpFlyoutAsync();
         if (showSettingsAfter)
         {
-            ShowSettings();
+            ShowForLaunch();
         }
 
         if (restorePanel)
         {
             ui.TryEnqueueGuarded(RestorePanelAfterCrash);
         }
+    }
+
+    /// <summary>
+    /// What a launch by hand opens (UI thread): a second launch while BetterClipboard runs (the Start menu, a double click,
+    /// the Microsoft Store edition's failure notification, which Windows turns into a launch), and the end of a plain start.
+    /// The failure window while reports wait for the user's answer under "Ask each time", or the error-report window brought
+    /// back to the front while it shows; Settings otherwise (<see cref="ErrorReportChoice.LaunchOpensReports"/>).
+    /// </summary>
+    /// <remarks>
+    /// Looking costs one listing of the reports' folder on the thread pool, and only under "Ask each time": under every other
+    /// answer Settings opens at once, as before.
+    /// </remarks>
+    public void ShowForLaunch()
+    {
+        if (ClosingDown)
+        {
+            return;
+        }
+
+        _ = ShowForLaunchAsync();
+    }
+
+    /// <summary>The work of <see cref="ShowForLaunch"/>: counts the reports that wait, then opens what the rule says.</summary>
+    /// <returns>A task completing once the window opened (the failure window: once it closed again); never throws.</returns>
+    private async Task ShowForLaunchAsync()
+    {
+        var consent = ErrorReportConsentNow;
+        int waiting = 0;
+        if (errorReports is { } folder && consent == ErrorReportConsent.Ask && errorReportWindow is null)
+        {
+            try
+            {
+                waiting = await Task.Run(() => folder.List().Count(report => !report.Approved));
+            }
+            catch (Exception ex)
+            {
+                // A launch must always open something: Settings, as before reports existed.
+                AppLog.Warn($"Error reports: the reports waiting could not be counted ({ex.GetType().Name}: {ex.Message}); Settings opens.");
+            }
+        }
+
+        if (ClosingDown)
+        {
+            return;
+        }
+
+        if (ErrorReportChoice.LaunchOpensReports(consent, waiting, errorReportWindow is not null))
+        {
+            AppLog.Info(errorReportWindow is not null
+                ? "A launch brings the error report window to the front."
+                : $"A launch opens the {waiting} error report(s) waiting for an answer (Ask each time), instead of Settings.");
+            await OfferKeptErrorReportsAsync();
+            return;
+        }
+
+        ShowSettings();
     }
 
     /// <summary>
@@ -545,6 +665,19 @@ public sealed partial class AppController
     /// <returns>The text.</returns>
     private static string ErrorReportsText(IReadOnlyList<PendingErrorReport> reports, string install, ErrorReportSending sending) =>
         string.Join("\n\n", reports.Select(report => report.Report.ToBodyText(install, sending)));
+
+    /// <summary>
+    /// The reports carrying one note, the user's words for all of them (one box in the window); the files are untouched
+    /// until a report is approved (<see cref="ErrorReportFolder.Approve"/>) or sent.
+    /// </summary>
+    /// <param name="reports">The reports.</param>
+    /// <param name="note">The note as typed; empty for none (it then replaces any note they carried).</param>
+    /// <returns>New report objects, in the same order, under the same files.</returns>
+    private static List<PendingErrorReport> WithNote(IReadOnlyList<PendingErrorReport> reports, string note)
+    {
+        string sent = ErrorReport.NoteAsSent(note);
+        return [.. reports.Select(report => report with { Report = report.Report with { Note = sent } })];
+    }
 
     /// <summary>
     /// The example the question shows when no failure happened yet: this PC's real values (version, edition, Windows) and a

@@ -8,11 +8,15 @@ using BetterClipboard.Windows.Shell;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 using Windows.System;
 using WinRT.Interop;
+
+// WinUI's timer, not the system one of the same name that Windows.System (VirtualKey's namespace) brings in.
+using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 
 namespace BetterClipboard.App.Views;
 
@@ -38,7 +42,12 @@ public enum ErrorReportWindowMode
 /// For <see cref="ErrorReportWindowMode.Question"/>: whether the reports shown (a failure before the question) go now. For
 /// <see cref="ErrorReportWindowMode.Failure"/>: whether the user chose "Send" (the window sent them already).
 /// </param>
-public sealed record ErrorReportAnswer(ErrorReportConsent? Consent, bool SendShown);
+/// <param name="Note">
+/// What the user wrote in the first step's "What were you doing?" box, as typed (empty for nothing): the caller sends it with
+/// the reports shown, or, over the question's example, keeps it for the next report. A failure's window already sent it
+/// with its "Send". Meaningless with an answer that sends nothing.
+/// </param>
+public sealed record ErrorReportAnswer(ErrorReportConsent? Consent, bool SendShown, string Note);
 
 /// <summary>What a send from the window did (<see cref="ErrorReportWindow"/>'s send callback).</summary>
 /// <param name="Sent">How many reports the Worker took.</param>
@@ -63,6 +72,12 @@ public sealed record ErrorReportSendSummary(int Sent, int Kept);
 /// ending the app or the session, Task Manager's <em>End task</em>) is no answer at all: <see cref="ClosedFromOutside"/>
 /// says so and the caller saves nothing, as for the language picker (CLAUDE.md §2.82).
 /// </para>
+/// <para>
+/// <b>The user's words</b> (the owner's review of 2026-12-21): the first step, and only it, has a "What were you doing?"
+/// box between the buttons and the report. The report box takes the note up a moment after the typing pauses, rendered by
+/// the caller exactly as it would be sent (<see cref="ErrorReport.Note"/>), so what the user reads is still what goes; a
+/// "Send" renders it at once first, and the box is locked while the report goes.
+/// </para>
 /// </remarks>
 public sealed partial class ErrorReportWindow : Window
 {
@@ -72,8 +87,17 @@ public sealed partial class ErrorReportWindow : Window
     /// </summary>
     private const double WidthDip = 640;
 
-    /// <summary>The window's height in DIPs: the question and about twenty lines of the report.</summary>
-    private const double HeightDip = 680;
+    /// <summary>
+    /// The window's height in DIPs: the question, the note box and about twenty lines of the report (clamped to the work area
+    /// of a small screen; the second step gives the report the note box's room).
+    /// </summary>
+    private const double HeightDip = 800;
+
+    /// <summary>
+    /// How long the typing in the note box pauses before the report box takes the note up: a report can hold some 36 KB of
+    /// text, and laying all of it out again at every key would make the typing lag.
+    /// </summary>
+    private static readonly TimeSpan NoteRenderDelay = TimeSpan.FromMilliseconds(300);
 
     /// <summary>Completes once, with the answer; continuations run off the closing window's call stack.</summary>
     private readonly TaskCompletionSource<ErrorReportAnswer> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -81,8 +105,27 @@ public sealed partial class ErrorReportWindow : Window
     /// <summary>Why the window is open.</summary>
     private readonly ErrorReportWindowMode mode;
 
-    /// <summary>For a failure: sends the reports shown (the controller's), answering what became of them.</summary>
-    private readonly Func<Task<ErrorReportSendSummary>>? send;
+    /// <summary>
+    /// The caller's rendering of what the report box shows for a note: the reports with it, exactly as they would be sent, or
+    /// the question's example with it. Called on the UI thread at every pause in the typing; must not throw.
+    /// </summary>
+    private readonly Func<string, string> renderReports;
+
+    /// <summary>For a failure: sends the reports shown with the note (the controller's), answering what became of them.</summary>
+    private readonly Func<string, Task<ErrorReportSendSummary>>? send;
+
+    /// <summary>
+    /// Restarted at every change of the note box; when it fires, the report box takes the note up (<see cref="RenderNote"/>).
+    /// <see langword="null"/> once the window closed: its <c>Tick</c> is taken off then, since a timer is outside WinUI's
+    /// reference tracking and would keep the window alive (CLAUDE.md §2.45).
+    /// </summary>
+    private DispatcherQueueTimer? noteRender;
+
+    /// <summary>The note box's text as last typed: what an answer carries, also read while the window closes.</summary>
+    private string typedNote;
+
+    /// <summary>The note as the report box shows it now (<see cref="ErrorReport.NoteAsSent"/>), so a change that sends nothing new renders nothing.</summary>
+    private string renderedNote;
 
     /// <summary>How many reports the box shows (0 for the question's example): the caption counts them.</summary>
     private readonly int shownReports;
@@ -110,23 +153,45 @@ public sealed partial class ErrorReportWindow : Window
     /// </summary>
     /// <param name="controller">App controller (theme and icon).</param>
     /// <param name="mode">Why it opens.</param>
-    /// <param name="reportText">What is shown under the buttons: the reports exactly as they would be sent, or an example.</param>
-    /// <param name="reportCount">How many reports <paramref name="reportText"/> holds; 0 for an example.</param>
+    /// <param name="renderReports">
+    /// What is shown under the buttons for a note: the reports with it, exactly as they would be sent, or the question's
+    /// example with it. Called now with <paramref name="initialNote"/>, then on the UI thread whenever the typing pauses;
+    /// it must not throw.
+    /// </param>
+    /// <param name="reportCount">How many reports <paramref name="renderReports"/> shows; 0 for an example.</param>
     /// <param name="firstKind">For a single report, its kind (the heading of a failure says crash or freeze); <see langword="null"/> otherwise.</param>
-    /// <param name="send">For <see cref="ErrorReportWindowMode.Failure"/>: sends the reports shown. Ignored for a question.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="controller"/> or <paramref name="reportText"/> is <see langword="null"/>, or <paramref name="send"/> is for a failure.</exception>
-    public ErrorReportWindow(AppController controller, ErrorReportWindowMode mode, string reportText, int reportCount, ErrorReportKind? firstKind, Func<Task<ErrorReportSendSummary>>? send)
+    /// <param name="initialNote">
+    /// What the note box holds when the window opens: a note written over the question's example that waited for this report,
+    /// or empty.
+    /// </param>
+    /// <param name="send">For <see cref="ErrorReportWindowMode.Failure"/>: sends the reports shown with the note it is given. Ignored for a question.</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="controller"/>, <paramref name="renderReports"/> or <paramref name="initialNote"/> is <see langword="null"/>,
+    /// or <paramref name="send"/> is for a failure.
+    /// </exception>
+    public ErrorReportWindow(
+        AppController controller,
+        ErrorReportWindowMode mode,
+        Func<string, string> renderReports,
+        int reportCount,
+        ErrorReportKind? firstKind,
+        string initialNote,
+        Func<string, Task<ErrorReportSendSummary>>? send)
     {
         ArgumentNullException.ThrowIfNull(controller);
-        ArgumentNullException.ThrowIfNull(reportText);
+        ArgumentNullException.ThrowIfNull(renderReports);
+        ArgumentNullException.ThrowIfNull(initialNote);
         if (mode == ErrorReportWindowMode.Failure)
         {
             ArgumentNullException.ThrowIfNull(send);
         }
 
         this.mode = mode;
+        this.renderReports = renderReports;
         this.send = send;
         shownReports = reportCount;
+        typedNote = initialNote;
+        renderedNote = ErrorReport.NoteAsSent(initialNote);
         InitializeComponent();
         hwnd = WindowNative.GetWindowHandle(this);
 
@@ -163,7 +228,16 @@ public sealed partial class ErrorReportWindow : Window
             presenter.IsMinimizable = false;
         }
 
-        ReportBox.Text = reportText;
+        // The box's limit is the Worker's, from the one constant both use; its text before the handler's first look (the
+        // handler compares with what is rendered, so this first change renders nothing twice).
+        NoteBox.MaxLength = ErrorReport.MaxNote;
+        NoteBox.Text = initialNote;
+        noteRender = DispatcherQueue.CreateTimer();
+        noteRender.Interval = NoteRenderDelay;
+        noteRender.IsRepeating = false;
+        noteRender.Tick += NoteRender_Tick;
+
+        ReportBox.Text = renderReports(initialNote);
         Caption.Text = reportCount == 0
             ? UiText.Translate("What a report holds, with this PC's values and a made-up error:")
             : UiText.Plural(reportCount, $"{reportCount:N0} report, exactly as it would be sent:", $"{reportCount:N0} reports, exactly as they would be sent:");
@@ -202,11 +276,20 @@ public sealed partial class ErrorReportWindow : Window
         ForegroundHelper.Activate(hwnd);
     }
 
-    /// <summary>Words the first step.</summary>
+    /// <summary>Words the first step, its note box included.</summary>
     /// <param name="reportCount">How many reports are shown (0 for an example).</param>
     /// <param name="firstKind">The single report's kind, when there is one.</param>
     private void ShowFirstStep(int reportCount, ErrorReportKind? firstKind)
     {
+        // The same box in every first step (the owner: "every first step ... where we ask send report or dont send"); over the
+        // question's example the words wait for the next real report, and the hint says so.
+        NoteBox.Header = UiText.Translate("What were you doing? (optional)");
+        NoteHint.Text = reportCount == 0
+            ? UiText.Translate("It goes with the next report and becomes public with it, so leave out anything private.")
+            : UiText.Translate("It goes with what is shown below and becomes public with it, so leave out anything private.");
+        AutomationProperties.SetHelpText(NoteBox, NoteHint.Text);
+        NotePanel.Visibility = Visibility.Visible;
+
         if (mode == ErrorReportWindowMode.Question)
         {
             Heading.Text = UiText.Translate("Send error reports to BetterClipboard's developer?");
@@ -234,6 +317,11 @@ public sealed partial class ErrorReportWindow : Window
     {
         secondStep = true;
         Status.Visibility = Visibility.Collapsed;
+
+        // The note belongs to the first step only (the owner's words); the report box goes on showing it, as it went or goes,
+        // taken up now in case the typing had not paused yet.
+        RenderNote();
+        NotePanel.Visibility = Visibility.Collapsed;
         if (summary is null)
         {
             Heading.Text = UiText.Translate("Send them automatically, or ask each time?");
@@ -270,7 +358,7 @@ public sealed partial class ErrorReportWindow : Window
     {
         if (secondStep)
         {
-            Finish(new ErrorReportAnswer(ErrorReportConsent.Automatic, SendShown: mode == ErrorReportWindowMode.Question || sentShown));
+            Finish(new ErrorReportAnswer(ErrorReportConsent.Automatic, SendShown: mode == ErrorReportWindowMode.Question || sentShown, typedNote));
             return;
         }
 
@@ -284,9 +372,14 @@ public sealed partial class ErrorReportWindow : Window
         // XAML handler reaches Application.UnhandledException (CLAUDE.md §2.84); the callback reports its own failures.
         PrimaryButton.IsEnabled = false;
         SecondaryButton.IsEnabled = false;
+
+        // What goes is what the box shows: the note taken up now (the typing may not have paused), and kept as it is while
+        // the report goes.
+        NoteBox.IsReadOnly = true;
+        RenderNote();
         Status.Text = UiText.Translate("Sending…");
         Status.Visibility = Visibility.Visible;
-        var summary = await send!();
+        var summary = await send!(typedNote);
         sentShown = true;
         if (!answer.Task.IsCompleted)
         {
@@ -310,10 +403,10 @@ public sealed partial class ErrorReportWindow : Window
     /// <returns>The answer.</returns>
     private ErrorReportAnswer SafeAnswer() => (secondStep, mode) switch
     {
-        (false, ErrorReportWindowMode.Question) => new ErrorReportAnswer(ErrorReportConsent.Off, SendShown: false),
-        (false, _) => new ErrorReportAnswer(Consent: null, SendShown: false),
-        (true, ErrorReportWindowMode.Question) => new ErrorReportAnswer(ErrorReportConsent.Ask, SendShown: true),
-        (true, _) => new ErrorReportAnswer(Consent: null, SendShown: sentShown),
+        (false, ErrorReportWindowMode.Question) => new ErrorReportAnswer(ErrorReportConsent.Off, SendShown: false, typedNote),
+        (false, _) => new ErrorReportAnswer(Consent: null, SendShown: false, typedNote),
+        (true, ErrorReportWindowMode.Question) => new ErrorReportAnswer(ErrorReportConsent.Ask, SendShown: true, typedNote),
+        (true, _) => new ErrorReportAnswer(Consent: null, SendShown: sentShown, typedNote),
     };
 
     /// <summary>Completes the answer and closes the window (the user's answer: never read as a close from outside).</summary>
@@ -337,6 +430,15 @@ public sealed partial class ErrorReportWindow : Window
     {
         Closed -= OnClosed;
 
+        // The note's timer goes with its Tick: a DispatcherQueueTimer is a plain WinRT object that WinUI's reference tracking
+        // does not see through, so a handler left on it would keep this closed window and its tree alive (CLAUDE.md §2.45).
+        if (noteRender is { } timer)
+        {
+            timer.Stop();
+            timer.Tick -= NoteRender_Tick;
+            noteRender = null;
+        }
+
         // Read before the answer completes, inside the close message (the language picker's order: Windows' close first).
         bool byWindows = endSession?.IsEnding == true;
         ClosedByAnotherProgram = !closingItself && !byWindows && closeWatch?.Source == WindowCloseSource.OtherProgram;
@@ -344,7 +446,53 @@ public sealed partial class ErrorReportWindow : Window
         endSession?.Dispose();
         closeWatch?.Dispose();
         // The close button or Alt+F4: the step's safe answer; from outside, no answer. An answer given already stays.
-        answer.TrySetResult(ClosedFromOutside ? new ErrorReportAnswer(Consent: null, SendShown: false) : SafeAnswer());
+        answer.TrySetResult(ClosedFromOutside ? new ErrorReportAnswer(Consent: null, SendShown: false, typedNote) : SafeAnswer());
+    }
+
+    /// <summary>
+    /// The note box changed (typed, pasted, cut): kept as the answer's note at once, and taken up by the report box once the
+    /// typing pauses for <see cref="NoteRenderDelay"/> (see the class remarks).
+    /// </summary>
+    /// <param name="sender">The note box.</param>
+    /// <param name="e">Change data.</param>
+    private void NoteBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        typedNote = NoteBox.Text;
+        if (noteRender is not { } timer)
+        {
+            // The window closed while a change was queued: nothing to render into.
+            return;
+        }
+
+        // Restarted at each change, and not started at all for one that sends nothing new (blanks at the end, the window's
+        // own first fill): the report box is laid out again only when its text would change.
+        timer.Stop();
+        if (!string.Equals(ErrorReport.NoteAsSent(typedNote), renderedNote, StringComparison.Ordinal))
+        {
+            timer.Start();
+        }
+    }
+
+    /// <summary>The typing paused: the report box takes the note up.</summary>
+    /// <param name="sender">The timer.</param>
+    /// <param name="args">Nothing.</param>
+    private void NoteRender_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(RenderNote);
+
+    /// <summary>
+    /// Shows the reports with the note as typed now, unless the box shows them with it already (a pending pause is then
+    /// cancelled). UI thread.
+    /// </summary>
+    private void RenderNote()
+    {
+        noteRender?.Stop();
+        string note = ErrorReport.NoteAsSent(typedNote);
+        if (string.Equals(note, renderedNote, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        renderedNote = note;
+        ReportBox.Text = renderReports(typedNote);
     }
 
     /// <summary>Esc gives the step's safe answer, as the close button does; nothing while a report is being sent.</summary>

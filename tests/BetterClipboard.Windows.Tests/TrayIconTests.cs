@@ -111,6 +111,37 @@ public sealed class TrayIconTests
     }
 
     /// <summary>
+    /// Windows 11 keeps a notification on screen after its icon is deleted: orphaned, it never times out, a click on it
+    /// reaches no one, and newer notifications wait behind it (the review of 2026-12-21: "the click does nothing", after
+    /// copies that had shown one exited). So the icon's removal takes its notification down first, with <c>NIF_INFO</c>
+    /// and no text, the documented way (Windows logged it as "Some toast notifications have been cleared", also for one
+    /// it still held back); an icon that showed none goes as before, with the delete alone.
+    /// </summary>
+    [Fact]
+    public void Dispose_AfterANotification_TakesItDownFirst()
+    {
+        var shell = new FakeShell((_, _) => true);
+        var tray = new TrayIcon(NoIcon, "BC-TEST", startHidden: false, shell.Notify, retryAddInterval: TimeSpan.FromMilliseconds(30));
+        tray.ShowNotification("BC-TEST title", "BC-TEST text", "error-report");
+        Assert.True(shell.WaitFor(_ => shell.Notifications() == 1));
+
+        tray.Dispose();
+
+        // Added and set up, the notification shown, then taken down, then the icon deleted.
+        Assert.Equal([Add, SetVersion, Modify, Modify, Delete], shell.Calls());
+        Assert.Equal(1, shell.Clears());
+
+        var quiet = new FakeShell((_, _) => true);
+        var plain = new TrayIcon(NoIcon, "BC-TEST", startHidden: false, quiet.Notify, retryAddInterval: TimeSpan.FromMilliseconds(30));
+        Assert.True(quiet.WaitFor(calls => calls.Contains(SetVersion)));
+
+        plain.Dispose();
+
+        Assert.Equal([Add, SetVersion, Delete], quiet.Calls());
+        Assert.Equal(0, quiet.Clears());
+    }
+
+    /// <summary>
     /// A click on a notification shown with a tag raises that tag once (the budget warning opens Settings with it); a
     /// second click event for the same notification, and a click on one shown without a tag, raise nothing.
     /// </summary>
@@ -338,15 +369,16 @@ public sealed class TrayIconTests
     /// <param name="answer">The answer to a command, given the command and how many times it came so far (this one included).</param>
     private sealed class FakeShell(Func<uint, int, bool> answer)
     {
-        /// <summary><c>NIF_INFO</c>: the call shows a notification.</summary>
+        /// <summary><c>NIF_INFO</c>: the call shows a notification, or with no text takes it down.</summary>
         private const uint InfoFlag = 0x10;
 
         private readonly List<uint> calls = [];
         private int notifications;
+        private int clears;
 
         /// <summary>The <c>Shell_NotifyIcon</c> stand-in; runs on the tray thread.</summary>
         /// <param name="message">The <c>NIM_*</c> command.</param>
-        /// <param name="data">The icon data: only its flags are looked at (a notification's).</param>
+        /// <param name="data">The icon data: only its flags and whether it carries a notification's text are looked at.</param>
         /// <returns>The test's answer.</returns>
         public bool Notify(uint message, NOTIFYICONDATAW data)
         {
@@ -355,7 +387,15 @@ public sealed class TrayIconTests
                 calls.Add(message);
                 if (message == Modify && (data.uFlags & InfoFlag) != 0)
                 {
-                    notifications++;
+                    // With text it shows a notification; without, it takes the icon's notification down.
+                    if (TrayIcon.HasInfoText(data))
+                    {
+                        notifications++;
+                    }
+                    else
+                    {
+                        clears++;
+                    }
                 }
 
                 return answer(message, calls.Count(m => m == message));
@@ -369,6 +409,16 @@ public sealed class TrayIconTests
             lock (calls)
             {
                 return notifications;
+            }
+        }
+
+        /// <summary>How many times a notification was taken down (<c>NIF_INFO</c> with no text).</summary>
+        /// <returns>The count.</returns>
+        public int Clears()
+        {
+            lock (calls)
+            {
+                return clears;
             }
         }
 

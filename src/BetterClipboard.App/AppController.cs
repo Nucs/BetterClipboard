@@ -587,9 +587,11 @@ public sealed partial class AppController
         // app underneath: build and render it now, once the startup work has settled (ClipboardFlyout.WarmUp).
         _ = WarmUpFlyoutAsync();
 
+        // A start by hand opens Settings, or the error reports that wait for the user's answer (AppController.ErrorReports.cs,
+        // CLAUDE.md §2.86): such a start shows no failure notification of its own.
         if (!options.Background)
         {
-            ShowSettings();
+            ShowForLaunch();
         }
 
         // The crash watcher's start when the panel was on screen at the crash (AppController.CrashRecovery.cs, CLAUDE.md
@@ -632,10 +634,11 @@ public sealed partial class AppController
             return;
         }
 
+        // Settings, or the error reports that wait for an answer (ShowForLaunch), as at the end of any start by hand.
         _ = WarmUpFlyoutAsync();
         if (showSettingsAfter)
         {
-            ShowSettings();
+            ShowForLaunch();
         }
     }
 
