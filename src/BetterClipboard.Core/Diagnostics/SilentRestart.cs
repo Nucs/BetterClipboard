@@ -84,9 +84,9 @@ public enum SilentRestartDecision
 /// key is in the middle of something; the restart waits for the next short pause.
 /// </para>
 /// <para>
-/// <b>Never</b> while Settings, the language picker or the panel shows, while an update installs (its installer
-/// restarts the app itself), or while a command-line request is served. And never when the new process would ask for a
-/// language: that would open a window.
+/// <b>Never</b> while Settings, the language picker, the error-report window or the panel shows, while an update installs
+/// (its installer restarts the app itself), or while a command-line request is served. And never when the new process
+/// would ask for a language or about error reports: that would open a window.
 /// </para>
 /// </remarks>
 public static class SilentRestartRules
@@ -154,6 +154,10 @@ public static class SilentRestartRules
         return state.Exiting ? "the app is exiting"
             : state.SettingsOpen ? "Settings opened"
             : state.LanguagePickerOpen ? "the language picker opened"
+
+            // It opens by itself after a failure (CLAUDE.md §2.86): exiting under it would close it unanswered, and the new
+            // process of a silent restart never offers a kept report.
+            : state.ErrorReportWindowOpen ? "the error report window opened"
             : state.PanelOpen ? "the panel opened"
             : state.UpdateInProgress ? "an update began"
             : state.CommandLineRequests > 0 ? "a command-line request came in"

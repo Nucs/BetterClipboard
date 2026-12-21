@@ -57,6 +57,9 @@ same code as an MSIX package).
 - `%LOCALAPPDATA%\BetterClipboard\`: `stores\{id}\history.db` + `history.key`, `settings.json`, `logs\betterclipboard-*.log`
   (14 days), `installer.json`, `updates\`, `dev-builds\`, `error-reports\` (20 at most, 30 days). Every edition uses this
   folder; it stays after an uninstall.
+- The Store edition's update switch leaves `logs\betterclipboard-store-update.log` (its helper's, logged again and deleted by
+  the next start) and, when File Explorer started the new version, `store-update.start` (its arguments, taken once within
+  2 minutes) (§2.47).
 - `BETTERCLIPBOARD_DATA_DIR` moves the data and scopes the instance (own lock, events, pipe, no takeover hook next to the real app):
   use it for every experiment.
 - Overrides honored by every instance: `BETTERCLIPBOARD_SHAREX_DIR`, `_SCREENSHOTS_DIR`, `_RUNMRU_KEY`, `_PSREADLINE_DIR`,
@@ -74,7 +77,9 @@ same code as an MSIX package).
   `--exit` (drains queued captures).
 - Internal modes, recognized first in `Program.Main`: `--set-hotkeys [--validate]`, `--set-update-check on|off`,
   `--set-error-reports off|ask|automatic`, `--read-console-history <pid>`, `--apply-portable-update …`, `--restart-after
-  pid:ticks`, `--all-users-startup`, `--clipboard-sequence`, `--watch-crashes …` (the crash watcher, with `--reports DIR
+  pid:ticks`, `--all-users-startup`, `--clipboard-sequence`, `--store-update-from NAME --store-update-attempt N` (the Store
+  edition's start into a deferred update: a contract with every released Store version), `--watch-crashes …` (the crash
+  watcher, with `--reports DIR
   --edition E` while reports are kept), which restarts the app with `--crash-watch` [`--restore-panel`], and its helper
   `--read-frozen-stack pid:ticks FILE`.
 - `python tools/launch_dev.py` runs a copy of the build next to the installed app (own data folder, Alt+Win+V, the user's
@@ -309,6 +314,9 @@ same code as an MSIX package).
   moves another copy's history over and uninstalls it, checked first, all or nothing; shares the data folder; no network but the
   error reports the user allows; a startup task; bclip as its console alias; asks once for a rating after 100 pastes and 14
   days (§2.47, §2.75, §2.86).
+- Store updates on Windows 11 24H2 and later: the manifest's `uap17:UpdateWhileInUse` "defer" keeps Windows from closing a
+  running copy; the app asks Windows every 10 minutes whether an update waits and restarts into it through a helper outside
+  the package once nothing of it shows and keyboard and mouse rested a minute, backing off when a switch does not take (§2.47).
 - Chocolatey package `betterclipboard`: embeds the release's .7z per architecture, built and tested in CI, not yet published
   (§3.2).
 - Whatever closes BetterClipboard for an install or an update starts it again for every user it ran for, in their session (§2.83).
@@ -336,9 +344,6 @@ same code as an MSIX package).
 - The Store listing kit (`docs/store-listing.md`) is the source of every listing text and its headline-frame screenshots (§3.5).
 
 ## Decided, not built
-- "Defer + self-update": Store updates wait while the app runs, and the app restarts into the waiting one at a quiet moment
-  through a helper outside the package. Built and tested: the rules, the switch, its helper, `PackageRegistration`; next
-  `AppController.StoreUpdate.cs`, then `uap17:UpdateWhileInUse` "defer", then a Store QA (§2.47).
 - Import from Ditto, read-only, in Settings › Integrations (pins, groups, `ClipOrigin.Ditto` with the Windows import's rules)
   (§2.32, `docs/ditto.md`).
 - Rich previews for Word, Teams, LibreOffice and web copies in three steps; the owner picks (§2.33, `docs/rich-previews.md`).
@@ -352,8 +357,8 @@ same code as an MSIX package).
 - README lines for every feature built since the README was last synced: only on the owner's word (§4).
 
 ## Known gaps
-- A Store update reaching a copy that Modern Standby keeps suspended still ends it as hung ~30 s later, one hang in the Store's
-  report, before the new version starts; the deferred update above removes it (§2.82).
+- On Windows older than 11 24H2 (which ignores the defer), a Store update reaching a copy that Modern Standby keeps suspended
+  still ends it as hung ~30 s later, one hang in the Store's report, before the new version starts (§2.82).
 - Keys typed within ~15–30 ms of Win+V reach the app below (needs a key buffer in the hook) (§2.27).
 - Error reports under *Ask each time*: the notification is the tray balloon (Windows' 5 s, not in the notification center), a
   report over an hour old at a start gets none, and nothing else opens waiting reports, which go at 30 days (§2.86).

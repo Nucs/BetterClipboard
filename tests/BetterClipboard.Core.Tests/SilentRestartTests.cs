@@ -96,6 +96,10 @@ public sealed class SilentRestartTests
         Assert.Equal("the panel opened", SilentRestartRules.CallOffReason(Quiet with { PanelOpen = true }));
         Assert.Equal("Settings opened", SilentRestartRules.CallOffReason(Quiet with { SettingsOpen = true }));
         Assert.Equal("the language picker opened", SilentRestartRules.CallOffReason(Quiet with { LanguagePickerOpen = true }));
+
+        // The error-report window (CLAUDE.md §2.86) opens by itself after a failure: the old process exiting under it would
+        // close it with the report unanswered, and a silent restart's new process never offers it again.
+        Assert.Equal("the error report window opened", SilentRestartRules.CallOffReason(Quiet with { ErrorReportWindowOpen = true }));
         Assert.Equal("an update began", SilentRestartRules.CallOffReason(Quiet with { UpdateInProgress = true }));
         Assert.Equal("a command-line request came in", SilentRestartRules.CallOffReason(Quiet with { CommandLineRequests = 1 }));
         Assert.Equal("the app is exiting", SilentRestartRules.CallOffReason(Quiet with { Exiting = true }));

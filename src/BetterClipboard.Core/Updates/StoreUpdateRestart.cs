@@ -11,13 +11,12 @@ namespace BetterClipboard.Core.Updates;
 /// decision sees one moment.
 /// </summary>
 /// <remarks>
-/// Once the package asks Windows to defer updates while BetterClipboard runs (<c>uap17:UpdateWhileInUse</c> "defer",
-/// Windows 11 24H2 and later; the manifest declares it only after the app's side, <c>AppController.StoreUpdate.cs</c>, is
-/// built), a Store or winget update stages the new version and leaves the running copy alone, where today it closes it
-/// and, when it cannot answer (a copy Modern Standby keeps suspended), ends it as hung: the hangs the Store counts. Windows
-/// registers the new version at the package's next start, which for an app that runs all day may be days away; so the app
-/// is to watch for the pending registration and restart itself into it at a quiet moment. These are the facts that moment
-/// is judged by.
+/// The package asks Windows to defer updates while BetterClipboard runs (<c>uap17:UpdateWhileInUse</c> "defer", Windows 11
+/// 24H2 and later), so a Store or winget update stages the new version and leaves the running copy alone, where without it
+/// Windows closes the copy and, when it cannot answer (a copy Modern Standby keeps suspended), ends it as hung: the hangs
+/// the Store counted. Windows registers the new version at the package's next start, which for an app that runs all day may
+/// be days away; so the app watches for the pending registration and restarts itself into it at a quiet moment
+/// (<c>AppController.StoreUpdate.cs</c>). These are the facts that moment is judged by.
 /// </remarks>
 public sealed record StoreUpdateState
 {
@@ -34,6 +33,13 @@ public sealed record StoreUpdateState
     public bool LanguageWouldBeAsked { get; init; }
 
     /// <summary>
+    /// The new process would show the error-report question (CLAUDE.md §2.86: never answered yet), which a background start
+    /// shows as the language picker does: a window out of nowhere while the user is away, so the switch waits until the
+    /// question is answered.
+    /// </summary>
+    public bool ErrorReportQuestionWouldBeAsked { get; init; }
+
+    /// <summary>
     /// The new process would step aside at its start (another BetterClipboard is installed, or the welcome was never
     /// accepted: <c>Program.ContinueStoreEditionInBackground</c> ends such a start), so the switch would leave no
     /// BetterClipboard running at all.
@@ -48,6 +54,9 @@ public sealed record StoreUpdateState
 
     /// <summary>The first start's language picker is open.</summary>
     public bool LanguagePickerOpen { get; init; }
+
+    /// <summary>The error-report window is open (the question, or a report offered after a failure): the switch would close it.</summary>
+    public bool ErrorReportWindowOpen { get; init; }
 
     /// <summary>The clipboard panel is on screen (presented), with or without a popup of its own.</summary>
     public bool PanelOpen { get; init; }
@@ -100,9 +109,9 @@ public enum StoreUpdateDecision
 /// </para>
 /// <para>
 /// <b>Never</b> while a window of the app shows, while a command-line request is served, while the silent restart runs,
-/// while Windows reports the user busy (a full-screen game), and never when the new process would show a window or step
-/// aside: a switch that leaves no BetterClipboard running, or opens the language picker unasked, would be worse than the
-/// old version.
+/// while Windows reports the user busy (a full-screen game), and never when the new process would show a window (the
+/// language picker, the error-report question) or step aside: a switch that leaves no BetterClipboard running, or opens a
+/// window unasked, would be worse than the old version.
 /// </para>
 /// <para>
 /// <b>Windows 11 24H2 and later only</b> (<see cref="MinimumBuild"/>): older Windows ignores the manifest's request and
@@ -166,10 +175,12 @@ public static class StoreUpdateRules
 
         // Ordered from the most to the least lasting reason, so the log names what really holds the switch back.
         return state.LanguageWouldBeAsked ? "the new version would ask for a language"
+            : state.ErrorReportQuestionWouldBeAsked ? "the new version would ask about error reports"
             : state.WouldStepAside ? "the new version would step aside (another BetterClipboard is installed)"
             : state.SetupOpen ? "the setup window is open"
             : state.SettingsOpen ? "Settings is open"
             : state.LanguagePickerOpen ? "the language picker is open"
+            : state.ErrorReportWindowOpen ? "the error report window is open"
             : state.PanelOpen ? "the panel is open"
             : state.CommandLineRequests > 0 ? "a command-line request is being served"
             : state.SilentRestartUnderWay ? "the silent restart after Settings is under way"
@@ -194,10 +205,12 @@ public static class StoreUpdateRules
         return state.Exiting ? "the app is exiting"
             : !state.UpdatePending ? "no update waits any more"
             : state.LanguageWouldBeAsked ? "the new version would ask for a language"
+            : state.ErrorReportQuestionWouldBeAsked ? "the new version would ask about error reports"
             : state.WouldStepAside ? "the new version would step aside (another BetterClipboard is installed)"
             : state.SetupOpen ? "the setup window opened"
             : state.SettingsOpen ? "Settings opened"
             : state.LanguagePickerOpen ? "the language picker opened"
+            : state.ErrorReportWindowOpen ? "the error report window opened"
             : state.PanelOpen ? "the panel opened"
             : state.CommandLineRequests > 0 ? "a command-line request came in"
             : state.SilentRestartUnderWay ? "the silent restart after Settings began"
@@ -345,18 +358,51 @@ public enum StoreUpdateLogLevel
 public sealed record StoreUpdateLogLine(string? Stamp, StoreUpdateLogLevel Level, string Text);
 
 /// <summary>
+/// What the arguments of a start by the update switch say (<see cref="StoreUpdateRestart.ReadStart"/>): which version the
+/// switch came from, and which attempt it was. A start without them is any other start.
+/// </summary>
+/// <param name="FromFullName">The package full name of the version the switch started from (the old process's).</param>
+/// <param name="Attempt">Which attempt the switch was, 1 to <see cref="StoreUpdateRestart.MaxAttempt"/>.</param>
+public sealed record StoreUpdateStart(string FromFullName, int Attempt);
+
+/// <summary>
+/// What the process a switch started found about it (<see cref="StoreUpdateRestart.OutcomeOf"/>): whether the update took,
+/// and the back-off record to store (none when it took, which clears the record).
+/// </summary>
+/// <param name="Start">What the start's arguments said.</param>
+/// <param name="CurrentFullName">The package full name of the process that runs now.</param>
+/// <param name="BackOff">The record to store, or <see langword="null"/> to clear it (the update took).</param>
+public sealed record StoreUpdateOutcome(StoreUpdateStart Start, string CurrentFullName, StoreUpdateBackOff? BackOff)
+{
+    /// <summary>Whether the update took: the process runs another version than the one the switch started from.</summary>
+    public bool Took => BackOff is null;
+
+    /// <summary>The outcome in English for the log: content-free (versions, the attempt and a time only).</summary>
+    /// <returns>One line.</returns>
+    public string Describe()
+    {
+        string from = StoreUpdateRestart.VersionOf(Start.FromFullName);
+        string now = StoreUpdateRestart.VersionOf(CurrentFullName);
+        string attempt = Start.Attempt.ToString(CultureInfo.InvariantCulture);
+        return BackOff is { } record
+            ? $"Microsoft Store edition: the switch into the waiting Store update (attempt {attempt}) started version {now} again, so the update did not take; the next attempt waits until {record.UntilUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC."
+            : $"Microsoft Store edition: restarted into the waiting Store update, from {from} to {now} (attempt {attempt}).";
+    }
+}
+
+/// <summary>
 /// The contract between the Microsoft Store edition and the process its switch into a waiting Store update starts
 /// (CLAUDE.md §2.47): the command-line switches the new process gets, what a package full name looks like, and how the
 /// switch helper's log is read back.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>How the switch goes</b> (the design: the helper and its switch are built and tested, the app's side is not yet). The
-/// old process starts a helper outside the package (Windows PowerShell running a small C# class), waits until it is ready,
-/// tells it to go and exits the usual way. The helper waits until every process of
-/// the package has ended (only then does Windows register the waiting version) and activates the app through Windows'
-/// application activation manager with <see cref="ArgumentsFor"/>. Windows registers the new version and starts it with
-/// those arguments: <c>--background</c> (the tray, nothing on screen), the old version's full name (so the new process can
+/// <b>How the switch goes</b> (<c>AppController.StoreUpdate.cs</c> on the old process's side). The old process starts a
+/// helper outside the package (Windows PowerShell running a small C# class), waits until it is ready, tells it to go and
+/// exits the usual way. The helper waits until every process of the package has ended and Windows takes the package as
+/// unused (a moment later; an activation before that moment starts the old version again), then activates the app through
+/// Windows' application activation manager with <see cref="ArgumentsFor"/>, which registers the waiting version. Windows
+/// starts it with those arguments: <c>--background</c> (the tray, nothing on screen), the old version's full name (so the new process can
 /// tell whether the update took, <see cref="StoreUpdateBackOff"/>), the attempt, and the clipboard's sequence number (a
 /// copy made in the gap is read at once, as after the silent restart).
 /// </para>
@@ -408,6 +454,61 @@ public static partial class StoreUpdateRestart
         return string.Join(' ', SignInStartup.BackgroundSwitch, FromSwitch, fromFullName,
             AttemptSwitch, attempt.ToString(CultureInfo.InvariantCulture),
             ClipboardSequenceSwitch, clipboardSequence.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// Reads what a start by the switch says about it: <see cref="FromSwitch"/> with a package full name and
+    /// <see cref="AttemptSwitch"/> with an attempt number, both required, each switch name in any letter case (the app reads
+    /// all its switches so), the first valid value of each counting.
+    /// </summary>
+    /// <param name="args">The process's arguments.</param>
+    /// <returns>The switch's facts, or <see langword="null"/> for any other start (also one with a value that does not parse,
+    /// so a shortcut someone edited never records a switch that failed).</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="args"/> is <see langword="null"/>.</exception>
+    public static StoreUpdateStart? ReadStart(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        string? from = null;
+        int attempt = 0;
+        for (int i = 0; i + 1 < args.Count; i++)
+        {
+            if (from is null && string.Equals(args[i], FromSwitch, StringComparison.OrdinalIgnoreCase) && IsValidFullName(args[i + 1]))
+            {
+                from = args[i + 1];
+            }
+            else if (attempt == 0 && string.Equals(args[i], AttemptSwitch, StringComparison.OrdinalIgnoreCase))
+            {
+                // A value that does not parse leaves 0, which reads as no attempt: the start is then no switch's.
+                _ = TryParseAttempt(args[i + 1], out attempt);
+            }
+        }
+
+        return from is not null && attempt > 0 ? new StoreUpdateStart(from, attempt) : null;
+    }
+
+    /// <summary>
+    /// What a process the switch started finds about the switch, by its own version (see <see cref="StoreUpdateBackOff"/>):
+    /// another version than the one it was switched from means the update took, and the back-off record is cleared; the
+    /// same version means Windows started the old one again, and the next attempt waits.
+    /// </summary>
+    /// <param name="start">What the start's arguments said (<see cref="ReadStart"/>).</param>
+    /// <param name="currentFullName">The package full name of the process that runs now.</param>
+    /// <param name="nowUtc">The current time (UTC), from which a back-off counts.</param>
+    /// <returns>The outcome, with the record to store.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="start"/> or <paramref name="currentFullName"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="currentFullName"/> is not a package full name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="nowUtc"/> lies so close to the calendar's end that a back-off would pass it.</exception>
+    public static StoreUpdateOutcome OutcomeOf(StoreUpdateStart start, string currentFullName, DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(start);
+        ArgumentNullException.ThrowIfNull(currentFullName);
+        if (!IsValidFullName(currentFullName))
+        {
+            throw new ArgumentException("Not a package full name.", nameof(currentFullName));
+        }
+
+        bool took = !string.Equals(start.FromFullName, currentFullName, StringComparison.OrdinalIgnoreCase);
+        return new StoreUpdateOutcome(start, currentFullName, took ? null : StoreUpdateBackOff.After(start.Attempt, currentFullName, nowUtc));
     }
 
     /// <summary>

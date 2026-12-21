@@ -11,13 +11,14 @@ namespace BetterClipboard.Windows.Packaging;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Not in use yet.</b> BetterClipboard's manifest declares the defer only once the app restarts itself into a waiting
-/// update (<c>AppController.StoreUpdate.cs</c>, not built yet); until then only the tests call this class.
+/// <b>Who asks.</b> The app's side of the deferred update, <c>AppController.StoreUpdate.cs</c>, every ten minutes while no
+/// update waits (on the thread pool).
 /// </para>
 /// <para>
-/// <b>Why a fallback.</b> The App project is to ask through the Windows App SDK first (a WinRT class the program's own
-/// manifest registers). Should that class not activate in some build or on some PC, the switch into a waiting update would
-/// never happen, and the copy that runs would stay the old version until the next sign-in. This class asks
+/// <b>Why not through the Windows App SDK's class.</b> The app references the Windows App SDK's parts, not its deployment
+/// component, and that WinRT class would have to be activated as a registration-free class of the self-contained build;
+/// should it not activate in some build or on some PC, the switch into a waiting update would never happen, and the copy
+/// that runs would stay the old version until the next sign-in. This class asks
 /// <c>Microsoft.Internal.FrameworkUdk.dll</c>'s export <c>PackageManagement_IsPackageRegistrationPending</c> directly,
 /// which is what the Windows App SDK does underneath (<c>PackageDeploymentManager::IsPackageRegistrationPendingForUser</c>:
 /// <c>THROW_IF_FAILED(::PackageManagement_IsPackageRegistrationPending(userSid, packageFullName, &amp;isPending))</c>).

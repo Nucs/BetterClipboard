@@ -145,6 +145,19 @@ public static class Program
         // moment; neither needs COM nor XAML).
         var paths = ResolvePaths();
 
+        // The Microsoft Store edition's update switch starts the new version through File Explorer once every activation
+        // failed (CLAUDE.md §2.47), and such a start carries no arguments: the switch's helper left them in a marker file.
+        // Taken (read and deleted) only by a start without arguments of the regular Store edition, and used only when fresh
+        // and exactly the switch's own arguments (StoreUpdateMarker.TryRead): any other start, the user's own from the Start
+        // menu or the startup task's, goes on as it is.
+        if (args.Length == 0 && BetterClipboard.Windows.Packaging.PackageIdentity.IsPackaged && paths.InstanceScope is null
+            && BetterClipboard.Windows.Packaging.StoreUpdateFiles.TakeMarker(
+                Path.Combine(paths.DataDirectory, Core.Updates.StoreUpdateMarker.FileName), DateTime.UtcNow) is { } markerArguments)
+        {
+            args = [.. markerArguments];
+            options = StartupOptions.Parse(args);
+        }
+
         // A silent restart (CLAUDE.md §2.46) first takes the shortcuts and the tray icon over from the old process, so nothing
         // goes missing while the two change places, then waits for the old one to end.
         RestartBridge? bridge = null;

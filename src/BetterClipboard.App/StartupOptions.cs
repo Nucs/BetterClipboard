@@ -1,5 +1,6 @@
 using System.Globalization;
 using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Updates;
 using BetterClipboard.Windows.Shell;
 
 namespace BetterClipboard.App;
@@ -19,7 +20,8 @@ namespace BetterClipboard.App;
 /// </param>
 /// <param name="ClipboardSequence">
 /// The old process's last handled clipboard sequence number (<see cref="ClipboardSequenceSwitch"/>), passed by a silent
-/// restart so the new process reads a copy made while neither listened (CLAUDE.md §2.46).
+/// restart (CLAUDE.md §2.46) and by the Microsoft Store edition's update switch (§2.47) so the new process reads a copy
+/// made while neither listened. Counted only for those starts (<see cref="ReplacesRunningCopy"/>).
 /// </param>
 public sealed record StartupOptions(bool Background, InstanceCommand Command, bool FromAllUsersEntry = false, RestartTarget? RestartAfter = null, uint? ClipboardSequence = null)
 {
@@ -35,6 +37,28 @@ public sealed record StartupOptions(bool Background, InstanceCommand Command, bo
     /// opens Settings again.
     /// </summary>
     public bool IsSilentRestart => Background && RestartAfter is not null;
+
+    /// <summary>
+    /// What a start by the Microsoft Store edition's update switch says about the switch (CLAUDE.md §2.47): the version it
+    /// came from and which attempt it was (<see cref="StoreUpdateRestart.ReadStart"/>); <see langword="null"/> for any other
+    /// start. The new process compares the version with its own to tell whether the update took
+    /// (<c>AppController.StoreUpdate.cs</c>).
+    /// </summary>
+    public StoreUpdateStart? StoreUpdate { get; init; }
+
+    /// <summary>
+    /// Whether this start is the Store update switch's: a background start into the version Windows held, after the copy
+    /// that ran until a moment ago exited for it. Counted only with <see cref="Background"/>, as the switch always starts.
+    /// </summary>
+    public bool IsStoreUpdateStart => Background && StoreUpdate is not null;
+
+    /// <summary>
+    /// Whether this start replaces a copy that ran until a moment ago, unasked by the user: a silent restart or the Store
+    /// update switch. Such a start reads a clipboard change made in between (<see cref="ClipboardSequence"/>) and repeats
+    /// none of a start's catch-up work (the import of Windows' history, the cleaning of saved pictures), which the old copy
+    /// did already.
+    /// </summary>
+    public bool ReplacesRunningCopy => IsSilentRestart || IsStoreUpdateStart;
 
     /// <summary>
     /// The older copies this start replaced, for the log (e.g. <c>0.2.10 (process 4312)</c>), or <see langword="null"/>.
@@ -110,6 +134,9 @@ public sealed record StartupOptions(bool Background, InstanceCommand Command, bo
 
             // Only the watcher's start may show the panel by itself (see RestorePanel).
             RestorePanel = watchedBy is not null && Has(CrashWatch.RestorePanelSwitch),
+
+            // Both of the switch's own switches, or none: a value that does not parse makes this any other start.
+            StoreUpdate = StoreUpdateRestart.ReadStart(args),
         };
     }
 }

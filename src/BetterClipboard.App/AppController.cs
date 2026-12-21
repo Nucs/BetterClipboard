@@ -293,7 +293,10 @@ public sealed partial class AppController
     {
         paths.EnsureCreated();
         AppLog.Initialize(paths.LogDirectory);
-        string restarted = options.IsSilentRestart ? ", restarted silently after Settings" : options.RestartAfter is null ? string.Empty : ", restarted from Settings";
+        string restarted = options.IsSilentRestart ? ", restarted silently after Settings"
+            : options.IsStoreUpdateStart && options.StoreUpdate is { } switched
+                ? $", started by the Store update switch from {Core.Updates.StoreUpdateRestart.VersionOf(switched.FromFullName)} (attempt {switched.Attempt})"
+            : options.RestartAfter is null ? string.Empty : ", restarted from Settings";
         string edition = IsStoreEdition ? $", Microsoft Store edition {PackageIdentity.FullName}" : string.Empty;
 
         // Program.Main took the lock over from an older copy before the log existed (it writes to the same file): said here.
@@ -451,9 +454,10 @@ public sealed partial class AppController
         monitor = new ClipboardMonitor(CreateCaptureOptions, new SourceAppResolver());
         monitor.Captured += (_, capture) => history.TryEnqueueCapture(capture);
 
-        // A silent restart hands over the old process's last clipboard state: a copy made while neither listened is read
-        // now (CLAUDE.md §2.46). Any other start leaves what is on the clipboard alone, as always.
-        monitor.Start(options.IsSilentRestart ? options.ClipboardSequence : null);
+        // A silent restart and the Store update switch hand over the old process's last clipboard state: a copy made while
+        // neither listened is read now (CLAUDE.md §2.46, §2.47; the switch's gap lasts seconds). Any other start leaves what is
+        // on the clipboard alone, as always.
+        monitor.Start(options.ReplacesRunningCopy ? options.ClipboardSequence : null);
 
         // Located on a pool thread (registry + a few small files); the tab appears once it is found.
         shareX = new ShareXIntegration(history, () => Settings.Current.MaxItemSizeMB * 1024L * 1024L)
@@ -529,16 +533,18 @@ public sealed partial class AppController
             FollowSignInEntry();
         }
 
-        // Not after a silent restart: the old process was capturing until a moment ago, and the clipboard hand-over above
-        // reads a copy made in between; the import would only repeat the start's work, on CPU the user may notice.
-        if (settings.Current.ImportWindowsHistoryOnStartup && !options.IsSilentRestart)
+        // Not after a silent restart or the Store update switch: the old process was capturing until a moment ago, and the
+        // clipboard hand-over above reads a copy made in between; the import would only repeat the start's work, on CPU the
+        // user may notice.
+        if (settings.Current.ImportWindowsHistoryOnStartup && !options.ReplacesRunningCopy)
         {
             _ = ImportWindowsHistoryAsync();
         }
 
         // Pictures "Save to temp and" wrote that the setting no longer keeps (AppController.ImageFiles.cs). Not after a silent
-        // restart: that is no start the user made, and with the setting at 0 it would delete a file pasted a moment ago.
-        if (!options.IsSilentRestart)
+        // restart or the Store update switch: neither is a start the user made, and with the setting at 0 it would delete a
+        // file pasted a moment ago.
+        if (!options.ReplacesRunningCopy)
         {
             CleanTemporaryPictures();
         }
@@ -1424,6 +1430,11 @@ public sealed partial class AppController
         // Before anything that can stall or fail: this end is meant, so the crash watcher leaves and never starts the app
         // again, whatever the exit code turns out to be (AppController.CrashRecovery.cs).
         StopCrashRecovery();
+
+        // A Store update switch under way is called off unless it said go, so its helper never starts a BetterClipboard this
+        // exit did not hand over to it; one that said go is this exit's reason, and its helper waits for it to end
+        // (AppController.StoreUpdate.cs).
+        StopStoreUpdates();
 
         // Then the deadline (AppController.CloseRequest.cs): an exit that stalls from here on ends the process 15 s from now,
         // so that neither Windows (which would count a hang) nor a new start (which only signals this instance) waits on it.

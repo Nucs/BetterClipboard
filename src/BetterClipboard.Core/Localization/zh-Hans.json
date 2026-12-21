@@ -994,7 +994,7 @@
   "This account is not allowed to change what the uninstall has to change: {0}.": "此账户无权更改卸载需要更改的内容：{0}。",
   "This card changed outside the editor.": "此卡片已在编辑器外被更改。",
   "This card was deleted. Saving keeps your text as a new card.": "此卡片已被删除。保存会将你的文本保留为新卡片。",
-  "This copy comes from the Microsoft Store, which updates it by itself. BetterClipboard asks no server about updates, and Windows starts it again after an update.": "此副本来自 Microsoft Store，由 Microsoft Store 自动更新。BetterClipboard 不会向任何服务器查询更新，更新完成后 Windows 会重新启动它。",
+  "This copy comes from the Microsoft Store, which updates it by itself; BetterClipboard asks no server about updates. On Windows 11 24H2 and later, an update that arrives while BetterClipboard runs waits until keyboard and mouse have rested for a minute, then BetterClipboard restarts into it; older Windows restarts it right after the update.": "此副本来自 Microsoft Store，由 Microsoft Store 自动更新；BetterClipboard 不会向任何服务器查询更新。在 Windows 11 24H2 及更高版本上，BetterClipboard 运行期间到达的更新会等到键盘和鼠标闲置一分钟后，BetterClipboard 再重启到新版本；较早的 Windows 会在更新后立即重新启动它。",
   "This copy does not read a dev-builds folder, so the build cannot be installed from here. Nothing was installed.": "此副本不读取 dev-builds 文件夹，无法从这里安装该版本，未安装任何内容。",
   "This copy is in a folder only administrators may change: an administrator installs the update with the installer command, in PowerShell as administrator. The installed version is unchanged.": "此副本位于仅管理员可更改的文件夹中：需由管理员以管理员身份在 PowerShell 中用安装命令安装更新。已安装的版本未改变。",
   "This copy is installed for every user of this PC and an administrator updates it, so BetterClipboard does not check by itself. Check now still asks GitHub.": "此副本为所有用户安装，由管理员更新，因此不会自动检查；点击“立即检查”仍会查询 GitHub。",

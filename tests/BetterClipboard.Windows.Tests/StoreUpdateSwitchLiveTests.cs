@@ -201,9 +201,16 @@ public sealed class StoreUpdateSwitchLiveTests : IDisposable
 
     /// <summary>
     /// The whole dry run: the helper says ready, takes go (twice is still yes, and a call-off after go is refused), waits for
-    /// the app's exit and for the package's other processes, finds no other copy holding the lock, and stops where it would
-    /// activate, logging every step without a warning.
+    /// the app's exit and for the package's other processes, asks which version Windows registered (none of the made-up
+    /// family, so it lets no settle time pass), finds no other copy holding the lock, and stops where it would activate,
+    /// logging every step without a warning.
     /// </summary>
+    /// <remarks>
+    /// The registration step is the fix for the switch that started the old version again (2026-12-21, live): the helper
+    /// had activated the app before Windows took the package as unused. Its settle time cannot be shown here, since no
+    /// package of the made-up family exists; that the step runs, compiles under Windows PowerShell 5.1 and answers at once
+    /// for a family with nothing registered is.
+    /// </remarks>
     [Fact]
     public void DryRunActivate_GoesUpToTheActivation()
     {
@@ -230,6 +237,7 @@ public sealed class StoreUpdateSwitchLiveTests : IDisposable
             $"Go: waiting for BetterClipboard (process {standIn.Id}) to exit.",
             "BetterClipboard exited ",
             "No other process of the package runs (",
+            "No version of the package is registered for this user; nothing to wait for.",
             $"Dry run: would activate {StoreUpdateTestData.Family}!App with: {StoreUpdateTestData.Args}",
             "Done: dry run (activation) (exit code 9).");
         Assert.Contains("outside any package", log[0].Text, StringComparison.Ordinal);

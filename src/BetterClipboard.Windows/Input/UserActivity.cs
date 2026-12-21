@@ -48,8 +48,8 @@ public static class UserActivity
     /// Whether Windows reports the user busy with something a restart must not disturb (CLAUDE.md §2.47): an app or game
     /// in full screen, Direct3D owning the screen, Windows' presentation settings, an app in Windows' full-screen app mode.
     /// For the Microsoft Store edition's switch into a waiting update, which is to wait while it is: for a second or two the
-    /// tray icon is gone and Win+V falls back to Windows' own panel. Nothing calls it yet (the switch's app side,
-    /// <c>AppController.StoreUpdate.cs</c>, is not built).
+    /// tray icon is gone and Win+V falls back to Windows' own panel (<c>AppController.StoreUpdate.cs</c> asks it at every
+    /// look for a quiet moment).
     /// </summary>
     /// <returns>
     /// <see langword="true"/> in those states, and also when Windows cannot tell (the switch then waits, which costs only

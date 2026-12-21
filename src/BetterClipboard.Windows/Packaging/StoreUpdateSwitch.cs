@@ -436,9 +436,9 @@ public sealed record StoreUpdateSwitchSetup
 /// new version.
 /// </para>
 /// <para>
-/// <b>Not in use yet.</b> The manifest does not declare the defer, and nothing in the app starts a switch: the app's side
-/// (<c>AppController.StoreUpdate.cs</c>) comes first, since a defer without it would leave a running copy on its old version
-/// until the next sign-in. Until then only the tests start this class, always as a dry run.
+/// <b>Who starts it.</b> The app's side, <c>AppController.StoreUpdate.cs</c>, once Windows holds an update and the moment is
+/// quiet (<see cref="StoreUpdateRules"/>); the manifest declares the defer, so without that side a running copy would stay on
+/// its old version until the next sign-in. The tests start it only as a dry run.
 /// </para>
 /// <para>
 /// <b>The protocol</b>, through three manual-reset events with a random token in their names (<see cref="CrashWatch.NewToken"/>):
@@ -853,6 +853,18 @@ public sealed class StoreUpdateSwitch : IDisposable
         (int)StoreUpdateHelperExit.InvalidSetup => "invalid setup",
         _ => "unknown",
     };
+
+    /// <summary>
+    /// Whether a helper's exit code means every later attempt of the same process would end the same way, so the app stops
+    /// trying until its next start: a helper Windows PowerShell cannot compile (<see cref="StoreUpdateHelperExit.SetupFailed"/>,
+    /// as under PowerShell's constrained language mode, which a policy keeps on), one that runs inside the package
+    /// (<see cref="StoreUpdateHelperExit.InsidePackage"/>), and a setup the helper refuses
+    /// (<see cref="StoreUpdateHelperExit.InvalidSetup"/>). Every other answer is worth another try at a later quiet moment.
+    /// </summary>
+    /// <param name="code">The exit code (<see cref="HelperExitCode"/>).</param>
+    /// <returns><see langword="true"/> for the three lasting failures.</returns>
+    public static bool IsLasting(int code) =>
+        code is (int)StoreUpdateHelperExit.SetupFailed or (int)StoreUpdateHelperExit.InsidePackage or (int)StoreUpdateHelperExit.InvalidSetup;
 
     /// <summary>
     /// The helper's source as it travels: every line trimmed, lines that start with <c>//</c> (the documentation) and blank

@@ -61,10 +61,12 @@ public sealed class StoreUpdateRestartTests
     public static TheoryData<string, string> Blockers => new()
     {
         { "language", "the new version would ask for a language" },
+        { "error-report question", "the new version would ask about error reports" },
         { "step aside", "the new version would step aside (another BetterClipboard is installed)" },
         { "setup", "the setup window is open" },
         { "settings", "Settings is open" },
         { "picker", "the language picker is open" },
+        { "error-report window", "the error report window is open" },
         { "panel", "the panel is open" },
         { "bclip", "a command-line request is being served" },
         { "silent restart", "the silent restart after Settings is under way" },
@@ -105,10 +107,12 @@ public sealed class StoreUpdateRestartTests
         Assert.Equal("the app is exiting", StoreUpdateRules.CallOffReason(Quiet with { Exiting = true }));
         Assert.Equal("no update waits any more", StoreUpdateRules.CallOffReason(Quiet with { UpdatePending = false }));
         Assert.Equal("the new version would ask for a language", StoreUpdateRules.CallOffReason(Quiet with { LanguageWouldBeAsked = true }));
+        Assert.Equal("the new version would ask about error reports", StoreUpdateRules.CallOffReason(Quiet with { ErrorReportQuestionWouldBeAsked = true }));
         Assert.Equal("the new version would step aside (another BetterClipboard is installed)", StoreUpdateRules.CallOffReason(Quiet with { WouldStepAside = true }));
         Assert.Equal("the setup window opened", StoreUpdateRules.CallOffReason(Quiet with { SetupOpen = true }));
         Assert.Equal("Settings opened", StoreUpdateRules.CallOffReason(Quiet with { SettingsOpen = true }));
         Assert.Equal("the language picker opened", StoreUpdateRules.CallOffReason(Quiet with { LanguagePickerOpen = true }));
+        Assert.Equal("the error report window opened", StoreUpdateRules.CallOffReason(Quiet with { ErrorReportWindowOpen = true }));
         Assert.Equal("the panel opened", StoreUpdateRules.CallOffReason(Quiet with { PanelOpen = true }));
         Assert.Equal("a command-line request came in", StoreUpdateRules.CallOffReason(Quiet with { CommandLineRequests = 1 }));
         Assert.Equal("the silent restart after Settings began", StoreUpdateRules.CallOffReason(Quiet with { SilentRestartUnderWay = true }));
@@ -125,7 +129,7 @@ public sealed class StoreUpdateRestartTests
     public void Decision_AndCallOff_Agree()
     {
         var pauses = new[] { TimeSpan.Zero, StoreUpdateRules.QuietInput - TimeSpan.FromMilliseconds(1), StoreUpdateRules.QuietInput };
-        for (int bits = 0; bits < 1 << 11; bits++)
+        for (int bits = 0; bits < 1 << 13; bits++)
         {
             foreach (var pause in pauses)
             {
@@ -142,6 +146,8 @@ public sealed class StoreUpdateRestartTests
                     CommandLineRequests = (bits & 256) != 0 ? 1 : 0,
                     SilentRestartUnderWay = (bits & 512) != 0,
                     UserBusy = (bits & 1024) != 0,
+                    ErrorReportQuestionWouldBeAsked = (bits & 2048) != 0,
+                    ErrorReportWindowOpen = (bits & 4096) != 0,
                     SinceInput = pause,
                 };
                 foreach (bool held in new[] { false, true })
@@ -266,6 +272,53 @@ public sealed class StoreUpdateRestartTests
         Assert.Throws<ArgumentException>(() => StoreUpdateRestart.ArgumentsFor(null!, 1, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => StoreUpdateRestart.ArgumentsFor(Old, 0, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => StoreUpdateRestart.ArgumentsFor(Old, StoreUpdateRestart.MaxAttempt + 1, 0));
+    }
+
+    /// <summary>
+    /// A start by the switch is told by its two switches, read back from exactly the arguments the contract writes and in
+    /// any letter case (the app reads all its switches so). A start without both, or with a value that does not parse, is
+    /// no such start, so a shortcut someone edited never records a switch that failed.
+    /// </summary>
+    [Fact]
+    public void Start_ReadsTheSwitchsOwnArguments()
+    {
+        Assert.Equal(new StoreUpdateStart(Old, 3), StoreUpdateRestart.ReadStart(StoreUpdateRestart.ArgumentsFor(Old, 3, 412).Split(' ')));
+        Assert.Equal(new StoreUpdateStart(Old, 1), StoreUpdateRestart.ReadStart(["--STORE-UPDATE-FROM", Old, "--Store-Update-Attempt", "1"]));
+        Assert.Null(StoreUpdateRestart.ReadStart([]));
+        Assert.Null(StoreUpdateRestart.ReadStart(["--background"]));
+        Assert.Null(StoreUpdateRestart.ReadStart(["--store-update-from", Old]));
+        Assert.Null(StoreUpdateRestart.ReadStart(["--store-update-attempt", "1"]));
+        Assert.Null(StoreUpdateRestart.ReadStart(["--store-update-from", "not a name", "--store-update-attempt", "1"]));
+        Assert.Null(StoreUpdateRestart.ReadStart(["--store-update-from", Old, "--store-update-attempt", "0"]));
+        Assert.Null(StoreUpdateRestart.ReadStart(["--store-update-from", Old, "--store-update-attempt"]));
+        Assert.Null(StoreUpdateRestart.ReadStart(["--store-update-from", "--store-update-attempt", "1"]));
+        Assert.Throws<ArgumentNullException>(() => StoreUpdateRestart.ReadStart(null!));
+    }
+
+    /// <summary>
+    /// The process a switch started tells by its own version whether the update took: another version than the one it was
+    /// switched from means it did, and the back-off record is cleared; the same version (in any letter case) means Windows
+    /// started the old one again, and the next attempt waits six hours after the first failure and a day after later ones.
+    /// </summary>
+    [Fact]
+    public void Outcome_TookUnlessTheSameVersionCameBack()
+    {
+        var took = StoreUpdateRestart.OutcomeOf(new StoreUpdateStart(Old, 2), New, Now);
+        Assert.True(took.Took);
+        Assert.Null(took.BackOff);
+        Assert.Equal("Microsoft Store edition: restarted into the waiting Store update, from 1.2.16.0 to 1.2.17.0 (attempt 2).", took.Describe());
+
+        var failed = StoreUpdateRestart.OutcomeOf(new StoreUpdateStart(Old, 1), Old.ToUpperInvariant(), Now);
+        Assert.False(failed.Took);
+        Assert.Equal(StoreUpdateBackOff.After(1, Old.ToUpperInvariant(), Now), failed.BackOff);
+        Assert.Equal(
+            "Microsoft Store edition: the switch into the waiting Store update (attempt 1) started version 1.2.16.0 again, so the update did not take; the next attempt waits until 2026-12-13 18:00 UTC.",
+            failed.Describe());
+        Assert.Equal(Now.AddHours(24), StoreUpdateRestart.OutcomeOf(new StoreUpdateStart(Old, 2), Old, Now).BackOff!.UntilUtc);
+
+        Assert.Throws<ArgumentNullException>(() => StoreUpdateRestart.OutcomeOf(null!, Old, Now));
+        Assert.Throws<ArgumentNullException>(() => StoreUpdateRestart.OutcomeOf(new StoreUpdateStart(Old, 1), null!, Now));
+        Assert.Throws<ArgumentException>(() => StoreUpdateRestart.OutcomeOf(new StoreUpdateStart(Old, 1), "not a name", Now));
     }
 
     /// <summary>
@@ -520,6 +573,8 @@ public sealed class StoreUpdateRestartTests
     private static StoreUpdateState Apply(StoreUpdateState state, string change) => change switch
     {
         "language" => state with { LanguageWouldBeAsked = true },
+        "error-report question" => state with { ErrorReportQuestionWouldBeAsked = true },
+        "error-report window" => state with { ErrorReportWindowOpen = true },
         "step aside" => state with { WouldStepAside = true },
         "setup" => state with { SetupOpen = true },
         "settings" => state with { SettingsOpen = true },

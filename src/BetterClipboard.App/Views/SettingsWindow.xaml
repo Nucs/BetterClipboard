@@ -1698,7 +1698,7 @@
                 -->
                 <controls:SettingsCard
                     x:Name="StoreUpdatesCard"
-                    Description="{loc:Tr Text='This copy comes from the Microsoft Store, which updates it by itself. BetterClipboard asks no server about updates, and Windows starts it again after an update.'}"
+                    Description="{loc:Tr Text='This copy comes from the Microsoft Store, which updates it by itself; BetterClipboard asks no server about updates. On Windows 11 24H2 and later, an update that arrives while BetterClipboard runs waits until keyboard and mouse have rested for a minute, then BetterClipboard restarts into it; older Windows restarts it right after the update.'}"
                     Glyph="&#xE895;"
                     Header="{loc:Tr Text='Updates from the Microsoft Store'}"
                     Keywords="{loc:Tr Text='upgrade, new version, Microsoft Store, release notes'}">

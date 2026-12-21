@@ -20,8 +20,9 @@ namespace BetterClipboardStoreUpdate
 {
     /// <summary>
     /// Switches the Microsoft Store edition into a Store update that Windows deferred while it ran: waits for the app to
-    /// say go, waits until every process of the package has ended, and activates the app through Windows' application
-    /// activation manager, which registers the waiting version and starts it with the switch's arguments.
+    /// say go, waits until every process of the package has ended and Windows takes the package as unused, and activates
+    /// the app through Windows' application activation manager, which registers the waiting version and starts it with
+    /// the switch's arguments.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -33,13 +34,14 @@ namespace BetterClipboardStoreUpdate
     /// <para>
     /// <b>Its contract with the app</b> is the environment (the <c>BETTERCLIPBOARD_SU_</c> variables), the three events,
     /// the exit codes below, its log's line format (<c>StoreUpdateRestart.ParseLog</c> reads it back) and the marker
-    /// file's format (<c>StoreUpdateMarker</c>). The app of the same version is to start it (<c>StoreUpdateSwitch</c>) and
-    /// watch it until it says go, and the version it starts is to read its log; that side of the app is not built yet, so
-    /// only the tests start the helper now, always as a dry run.
+    /// file's format (<c>StoreUpdateMarker</c>). The app of the same version starts it (<c>StoreUpdateSwitch</c>, from
+    /// <c>AppController.StoreUpdate.cs</c>) and watches it until it says go, and the version it starts reads its log and the
+    /// marker (<c>StoreUpdateFiles</c>); the tests start it only as a dry run.
     /// </para>
     /// <para>
     /// <b>Never hangs the switch for good.</b> Every wait has an end: two minutes for the app's word, a minute for the
-    /// app's exit, a minute for the package's other processes, a minute for each start. A helper that gives up after the
+    /// app's exit, a minute for the package's other processes, two seconds for Windows to take the package as unused, a
+    /// minute for each start. A helper that gives up after the
     /// app exited leaves BetterClipboard closed until the next sign-in, when Windows' startup task starts it (and
     /// registers the waiting version then); the log names what it waited for.
     /// </para>
@@ -105,6 +107,25 @@ namespace BetterClipboardStoreUpdate
 
         /// <summary>How long the helper waits for the package's other processes (the crash watcher, a bclip) to end.</summary>
         private const int PackageWait = 60000;
+
+        /// <summary>
+        /// How long the helper lets pass, once the package's last process left the process list, before it activates the app
+        /// (see <see cref="WaitForRegistration"/>): Windows takes the package as unused 7 to 10 ms after that, and an
+        /// activation before that moment starts the old version. Two hundred times that, for a PC that is busy.
+        /// </summary>
+        private const int RegistrationWait = 2000;
+
+        /// <summary>The pause between two looks at the registered version (short: every look is cheap, and the switch's gap grows with it).</summary>
+        private const int RegistrationPoll = 50;
+
+        /// <summary>
+        /// The switch in the arguments that names the version the app ran (<c>StoreUpdateRestart.FromSwitch</c>): the helper
+        /// waits until Windows registered another one.
+        /// </summary>
+        private const string FromSwitch = "--store-update-from";
+
+        /// <summary><c>ERROR_INSUFFICIENT_BUFFER</c>: what Windows answers when asked for the sizes of a list first.</summary>
+        private const int InsufficientBuffer = 122;
 
         /// <summary>How long a started BetterClipboard gets to take its single-instance lock.</summary>
         private const int StartWait = 60000;
@@ -315,6 +336,11 @@ namespace BetterClipboardStoreUpdate
             else
             {
                 Log("INF", "No other process of the package runs (" + N(packageClock.ElapsedMilliseconds) + " ms).");
+
+                // Windows takes the package as unused a moment after its last process left the process list, and only an
+                // activation after that moment registers the waiting version; one before it starts the old version again (seen
+                // live: the update then keeps waiting). Pointless while processes still run, so only here.
+                WaitForRegistration(family, ArgumentAfter(arguments, FromSwitch));
             }
 
             if (LockStays(mutexName, LockGrace))
@@ -568,6 +594,143 @@ namespace BetterClipboardStoreUpdate
             }
 
             return count;
+        }
+
+        /// <summary>
+        /// Lets <see cref="RegistrationWait"/> pass before the activation, ending early should Windows register another
+        /// version of the package than the one the app ran by itself, and logs how it went. Never throws: whatever happens,
+        /// the activation follows.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why.</b> The activation registers a deferred version (the deployment log shows it asking for
+        /// <c>RegisterByPackageFamilyName</c> with immediate priority, then starting the new version), but only once
+        /// Windows takes the package as unused, which happens a moment after the last process left the process list the
+        /// helper reads (7 to 10 ms in a test desktop on 2026-12-21). The helper used to activate about 7 ms after the
+        /// app's exit, inside that moment: two switches of six then started the version still registered, the package was
+        /// in use again, and the update kept waiting.
+        /// </para>
+        /// <para>
+        /// <b>Ending early.</b> Windows did not register a deferred version by itself on build 26200 (nothing in 26 s);
+        /// should another build do so, the helper activates as soon as it sees it. A family with no registered package at
+        /// all (the tests' made-up one, or a package removed meanwhile) has nothing to wait for.
+        /// </para>
+        /// </remarks>
+        /// <param name="family">The package family name.</param>
+        /// <param name="fromFullName">The full name of the version the app ran, or <see langword="null"/> when the arguments did not name one.</param>
+        private static void WaitForRegistration(string family, string fromFullName)
+        {
+            if (fromFullName == null)
+            {
+                Log("WRN", "The arguments name no version the app ran; not waiting for Windows to register the new one.");
+                return;
+            }
+
+            Stopwatch clock = Stopwatch.StartNew();
+            while (true)
+            {
+                string[] registered = RegisteredFullNames(family);
+                if (registered == null)
+                {
+                    Log("WRN", "Windows could not say which version of the package is registered; activating now.");
+                    return;
+                }
+
+                if (registered.Length == 0)
+                {
+                    Log("INF", "No version of the package is registered for this user; nothing to wait for.");
+                    return;
+                }
+
+                bool oldStays = false;
+                foreach (string name in registered)
+                {
+                    if (string.Equals(name, fromFullName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        oldStays = true;
+                    }
+                }
+
+                if (!oldStays)
+                {
+                    Log("INF", "Windows registered " + string.Join(", ", registered) + " (" + N(clock.ElapsedMilliseconds)
+                        + " ms after the package's last process).");
+                    return;
+                }
+
+                if (clock.ElapsedMilliseconds >= RegistrationWait)
+                {
+                    Log("INF", "Waited " + N(RegistrationWait / 1000)
+                        + " s for Windows to take the package as unused; activating, which registers the waiting version.");
+                    return;
+                }
+
+                Thread.Sleep(RegistrationPoll);
+            }
+        }
+
+        /// <summary>The value after a switch in the arguments (tokens separated by single spaces, as the app writes them).</summary>
+        /// <param name="arguments">The arguments.</param>
+        /// <param name="name">The switch.</param>
+        /// <returns>The value, or <see langword="null"/> when the switch is missing or last.</returns>
+        private static string ArgumentAfter(string arguments, string name)
+        {
+            string[] tokens = arguments.Split(' ');
+            for (int i = 0; i + 1 < tokens.Length; i++)
+            {
+                if (tokens[i] == name)
+                {
+                    return tokens[i + 1];
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>The full names of the family's packages registered for the current user (the documented appmodel call).</summary>
+        /// <param name="family">The package family name.</param>
+        /// <returns>The names (empty when none is registered), or <see langword="null"/> when Windows could not answer.</returns>
+        private static string[] RegisteredFullNames(string family)
+        {
+            uint count = 0;
+            uint length = 0;
+            int result = GetPackagesByPackageFamily(family, ref count, null, ref length, null);
+            if (result == 0 && count == 0)
+            {
+                return new string[0];
+            }
+
+            if (result != InsufficientBuffer)
+            {
+                return null;
+            }
+
+            IntPtr[] names = new IntPtr[count];
+            char[] buffer = new char[length];
+
+            // Pinned across the call and the reads: Windows writes pointers into the buffer, which must not move before
+            // they are read.
+            GCHandle pinned = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+            try
+            {
+                result = GetPackagesByPackageFamily(family, ref count, names, ref length, buffer);
+                if (result != 0)
+                {
+                    return null;
+                }
+
+                string[] found = new string[count];
+                for (int i = 0; i < count; i++)
+                {
+                    found[i] = Marshal.PtrToStringUni(names[i]);
+                }
+
+                return found;
+            }
+            finally
+            {
+                pinned.Free();
+            }
         }
 
         /// <summary>A process's package family name.</summary>
@@ -985,6 +1148,16 @@ namespace BetterClipboardStoreUpdate
         /// <returns>0, 15700 for a process without a package, or another error.</returns>
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetPackageFamilyName(IntPtr process, ref int length, StringBuilder name);
+
+        /// <summary>The full names of a package family's packages registered for the current user.</summary>
+        /// <param name="family">The family name.</param>
+        /// <param name="count">In: the room in <paramref name="names"/>; out: how many packages there are.</param>
+        /// <param name="names">Receives a pointer into <paramref name="buffer"/> per package; null to ask for the sizes.</param>
+        /// <param name="length">In: the buffer's length in characters; out: the length needed.</param>
+        /// <param name="buffer">Receives the names, each ending in NUL; null to ask for the sizes.</param>
+        /// <returns>0, <see cref="InsufficientBuffer"/> when asked for the sizes, or another error.</returns>
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetPackagesByPackageFamily(string family, ref uint count, IntPtr[] names, ref uint length, char[] buffer);
 
         /// <summary>Whether a process is in a job.</summary>
         /// <param name="process">The process.</param>

@@ -636,6 +636,36 @@ public sealed class StoreUpdateSwitchTests
         Assert.Equal("BetterClipboard.exe", (string?)application.Attribute("Executable"));
     }
 
+    /// <summary>
+    /// The Store's hangs while a PC sleeps (CLAUDE.md §2.82): the package asks Windows to defer an update while
+    /// BetterClipboard runs (<c>uap17:UpdateWhileInUse</c> "defer" under <c>Properties</c>), with the <c>uap17</c> prefix
+    /// ignorable. Without it, a Store or winget update asks the running copy to close and ends it as hung about 30 s later
+    /// when it cannot answer, which a copy Modern Standby keeps suspended never can: the hang the Store's report counts.
+    /// Without the ignorable prefix, Windows older than 11 24H2 would refuse to install the package at all.
+    /// </summary>
+    /// <remarks>
+    /// The same rule as <c>tools/release/package-msix.ps1</c>'s <c>Get-ManifestStoreProblems</c>, which refuses a built
+    /// package; this test catches the template already, at every test run.
+    /// </remarks>
+    [Fact]
+    public void Manifest_DefersUpdatesWhileTheAppRuns()
+    {
+        string? manifest = StoreUpdateTestData.FindRepositoryFile(Path.Combine("packaging", "msix", "Package.appxmanifest"));
+        Assert.SkipWhen(manifest is null, "The tests do not run from a checkout of the repository, so there is no package manifest to read.");
+
+        XNamespace uap17 = "http://schemas.microsoft.com/appx/manifest/uap/windows10/17";
+        var root = XDocument.Load(manifest).Root!;
+        var properties = Assert.Single(root.Elements(), element => element.Name.LocalName == "Properties");
+        var defer = Assert.Single(properties.Elements(uap17 + "UpdateWhileInUse"));
+        Assert.Equal("defer", defer.Value.Trim());
+
+        // The prefix Windows reads is whatever the root binds to the namespace, so it is asked for, not assumed.
+        string? prefix = root.GetPrefixOfNamespace(uap17);
+        Assert.False(string.IsNullOrEmpty(prefix), "The uap17 namespace has no prefix on the manifest's root.");
+        string[] ignorable = ((string?)root.Attribute("IgnorableNamespaces") ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Contains(prefix, ignorable);
+    }
+
     /// <summary>Breaks one member of a valid setup.</summary>
     /// <param name="setup">The valid setup.</param>
     /// <param name="change">Which member, and how (the names <see cref="Malformed"/> uses).</param>
