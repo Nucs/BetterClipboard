@@ -3,18 +3,19 @@ using System.Text.RegularExpressions;
 namespace BetterClipboard.Core.Tests;
 
 /// <summary>
-/// Read from the App project's sources: the panel's hook owners are got only through their shared helpers, never made with
-/// <c>new</c> (CLAUDE.md, Conventions › Code: a hook's owner stays reachable while its hook is installed). Their constructors
-/// start a hook thread and wait for it on the UI thread, and a second summon or paste dispatched during that wait must end up
-/// with the same instance; the helpers make sure of it (<c>FocuslessPanelInput.Shared</c>, <c>PasteKeyGuard.TryGetShared</c>),
-/// and the Windows tests prove them. A field filled with <c>??= new …</c> is what crashed BetterClipboard on 2026-12-12, and
-/// most likely in the Microsoft Store's report for 1.2.15.0 of 2026-12-19.
+/// Read from the sources: the App gets every hook-thread owner it keeps in a field (a class of the Windows project whose
+/// constructor starts a <c>MessageWindowThread</c> and waits for its window) through a creation that a second call can never
+/// duplicate, never with <c>??=</c> (CLAUDE.md, Conventions › Code). On the UI thread that wait lets Windows dispatch work
+/// queued meanwhile, and a second summon, focus or paste dispatched during it finds the field still empty and makes an owner
+/// of its own, which the first one's assignment then replaces: the replaced owner keeps whatever it hooked. For the panel's
+/// input that was the crash of 2026-12-12 (and most likely the Microsoft Store's crash report for 1.2.15.0 of 2026-12-19);
+/// for Settings' shortcut recorder, a second recorder whose hook goes on taking shortcuts typed in Settings.
 /// </summary>
 public sealed class HookOwnerSourceTests
 {
     /// <summary>
     /// No App source makes a <c>FocuslessPanelInput</c> or a <c>PasteKeyGuard</c> with <c>new</c> (comments skipped), and the
-    /// App does get them through the helpers. 0.2.12 to 0.2.15 had <c>focuslessInput ??= new FocuslessPanelInput(…)</c> in
+    /// App does get them through their helpers. 0.2.12 to 0.2.15 had <c>focuslessInput ??= new FocuslessPanelInput(…)</c> in
     /// the panel, which this rejects.
     /// </summary>
     [Fact]
@@ -39,14 +40,88 @@ public sealed class HookOwnerSourceTests
         Assert.Contains(sources, source => source.Code.Contains("PasteKeyGuard.TryGetShared(", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// No App field that holds a hook-thread owner is filled with <c>??=</c>: such a field is filled through
+    /// <c>CreateOnce.Get</c> (or a helper built on it), which keeps the owner stored first and releases any other. The owner
+    /// types are found in the Windows project's sources (a class whose body makes a <c>MessageWindowThread</c>), so a new
+    /// one is covered without editing this test; the floor of eight only tells a search that no longer matches the sources.
+    /// </summary>
+    /// <remarks>
+    /// Found by this test (2026-12-21) after the panel's input was fixed: Settings started its shortcut recorder with
+    /// <c>recorder ??= CreateRecorder()</c>, from both the window's activation and the box's focus, which arrive together when
+    /// a click puts the box of an inactive Settings window in focus.
+    /// </remarks>
+    [Fact]
+    public void App_NeverFillsAHookThreadOwnersFieldWithNullCoalescingAssignment()
+    {
+        var owners = HookThreadOwnerTypes();
+        Assert.True(owners.Count >= 8, $"Only {owners.Count} hook-thread owner types were found: the search no longer matches the sources.");
+        Assert.Contains("FocuslessPanelInput", owners);
+        Assert.Contains("HotkeyRecorder", owners);
+
+        var lazy = new List<string>();
+        int fields = 0;
+        string typeAlternation = string.Join("|", owners.Select(Regex.Escape));
+        var declaration = new Regex(@"(?:private|internal|protected|public)\s+(?:readonly\s+)?(?:" + typeAlternation + @")\??\s+(?<name>\w+)\s*[;=]");
+        foreach (var (file, code) in AppSources())
+        {
+            foreach (Match field in declaration.Matches(code))
+            {
+                fields++;
+                string name = field.Groups["name"].Value;
+                foreach (Match fill in Regex.Matches(code, @"\b" + Regex.Escape(name) + @"\s*\?\?="))
+                {
+                    lazy.Add($"{Path.GetFileName(file)}:{LineOf(code, fill.Index)} ({name})");
+                }
+            }
+        }
+
+        Assert.True(fields >= 3, $"Only {fields} App fields of hook-thread owner types were found: the search no longer matches the sources.");
+        Assert.True(
+            lazy.Count == 0,
+            "A hook-thread owner's field filled with ??= (use CreateOnce.Get, FocuslessPanelInput.Shared or PasteKeyGuard.TryGetShared): "
+            + string.Join(", ", lazy));
+    }
+
+    /// <summary>
+    /// The Windows project's classes whose own body makes a <c>MessageWindowThread</c> (the class declared last before the
+    /// <c>new MessageWindowThread(</c>, so a file's helper types are not mistaken for it), MessageWindowThread itself excluded.
+    /// </summary>
+    /// <returns>Their simple names.</returns>
+    /// <exception cref="InvalidOperationException">The repository's root was not found (<see cref="RepoRoot"/>).</exception>
+    private static HashSet<string> HookThreadOwnerTypes()
+    {
+        var owners = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (_, code) in Sources("BetterClipboard.Windows"))
+        {
+            var classes = Regex.Matches(code, @"\bclass\s+(?<name>\w+)").Cast<Match>().ToList();
+            foreach (Match made in Regex.Matches(code, @"\bnew\s+MessageWindowThread\s*\("))
+            {
+                var owner = classes.LastOrDefault(c => c.Index < made.Index);
+                if (owner is not null && owner.Groups["name"].Value != "MessageWindowThread")
+                {
+                    owners.Add(owner.Groups["name"].Value);
+                }
+            }
+        }
+
+        return owners;
+    }
+
     /// <summary>The App project's C# sources with comments blanked out (build output skipped).</summary>
     /// <returns>Each file's path and code.</returns>
     /// <exception cref="InvalidOperationException">The repository's root was not found (<see cref="RepoRoot"/>).</exception>
-    private static IEnumerable<(string File, string Code)> AppSources()
+    private static IEnumerable<(string File, string Code)> AppSources() => Sources("BetterClipboard.App");
+
+    /// <summary>A project's C# sources under <c>src</c> with comments blanked out (build output skipped).</summary>
+    /// <param name="project">The project's folder name under <c>src</c>.</param>
+    /// <returns>Each file's path and code.</returns>
+    /// <exception cref="InvalidOperationException">The repository's root was not found (<see cref="RepoRoot"/>).</exception>
+    private static IEnumerable<(string File, string Code)> Sources(string project)
     {
-        string app = Path.Combine(RepoRoot(), "src", "BetterClipboard.App");
-        return Directory.EnumerateFiles(app, "*.cs", SearchOption.AllDirectories)
-            .Where(file => !Path.GetRelativePath(app, file).Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
+        string folder = Path.Combine(RepoRoot(), "src", project);
+        return Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories)
+            .Where(file => !Path.GetRelativePath(folder, file).Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
             .Select(file => (file, CSharpSourceScanner.StripComments(File.ReadAllText(file))));
     }
 

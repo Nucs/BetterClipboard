@@ -343,8 +343,14 @@ public sealed partial class SettingsWindow : Window
         wantListening = true;
         try
         {
-            recorder ??= CreateRecorder();
-            await recorder.StartAsync();
+            // Made once for the window, through CreateOnce: the recorder's constructor waits on this thread for its hook
+            // thread's window, and that wait lets the other of this method's two callers run inside it (a click into the box
+            // of an inactive window raises the activation and the focus together). With ??= that second call made a recorder
+            // of its own, which the first one's assignment then replaced: still hooked and listening, and stopped by nobody,
+            // it went on taking the Ctrl, Alt and Win shortcuts typed anywhere in Settings once the box lost focus, so they did
+            // nothing, until the process ended (HookOwnerSourceTests).
+            var active = BetterClipboard.Windows.Interop.CreateOnce.Get(ref recorder, CreateRecorder, extra => _ = Task.Run(extra.Dispose));
+            await active.StartAsync();
             if (wantListening)
             {
                 ViewModel.BeginHotkeyListening();
@@ -352,7 +358,7 @@ public sealed partial class SettingsWindow : Window
             else
             {
                 // Focus or activation went away while the hook was being installed: take it out again.
-                await recorder.StopAsync();
+                await active.StopAsync();
             }
         }
         catch (Exception ex)
