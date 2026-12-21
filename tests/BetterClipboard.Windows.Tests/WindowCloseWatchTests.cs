@@ -257,6 +257,116 @@ public sealed class WindowCloseWatchTests
         await thread.InvokeAsync(watch.Dispose);
     }
 
+    /// <summary>Who closes a window in <see cref="AWindowWithThePanelsRule_GoesForAnOutsideClose_StaysForTheUsers"/>.</summary>
+    public enum Closer
+    {
+        /// <summary>Task Manager's <em>End task</em>: <c>SC_CLOSE</c> sent from its own process.</summary>
+        TaskManager,
+
+        /// <summary><c>taskkill</c> without <c>/F</c>, a script's <c>CloseMainWindow</c>: a bare <c>WM_CLOSE</c> posted to the window.</summary>
+        PostedClose,
+
+        /// <summary>The user's Alt+F4 (or the system menu, or UI Automation's Close): <c>SC_CLOSE</c> of the window's own thread.</summary>
+        User,
+    }
+
+    /// <summary>The closers of <see cref="AWindowWithThePanelsRule_GoesForAnOutsideClose_StaysForTheUsers"/>, and whether the window must go.</summary>
+    public static TheoryData<Closer, bool> PanelClosers => new()
+    {
+        // The Microsoft Store's hang report for 1.2.15.0 of 2026-12-19, reproduced 2026-12-21: also with only the tray icon
+        // showing, Task Manager lists BetterClipboard under Apps (the cloaked panel is a visible window) and sends it this.
+        { Closer.TaskManager, true },
+        { Closer.PostedClose, true },
+
+        // The panel only goes away for its user: the window stays (WinUI's close is cancelled).
+        { Closer.User, false },
+    };
+
+    /// <summary>
+    /// A window that decides its closes the way the clipboard panel does (<see cref="WindowCloseWatch.Attribute"/>, then
+    /// <see cref="WindowCloseWatch.LetsGo"/>) is gone once it handled <em>End task</em>'s close or a posted <c>WM_CLOSE</c>,
+    /// and stays for the user's Alt+F4. The window's <c>WM_CLOSE</c> does what the panel's <c>OnClosing</c> does: a close let
+    /// go is not cancelled, so the window is destroyed right there (as WinUI's <c>AppWindow</c> does then); one refused is
+    /// cancelled, and the panel is only put away.
+    /// </summary>
+    /// <param name="closer">Who closes the window.</param>
+    /// <param name="goes">Whether the window must be gone (destroyed), rather than still there.</param>
+    /// <returns>A task.</returns>
+    /// <remarks>
+    /// <para>
+    /// <b>Why it matters.</b> Task Manager's <em>End task</em> sends the window <c>SC_CLOSE</c>, and for a window still there
+    /// about 0.75 s later it logs Application Hang 1002 before it ends the process (measured 2026-12-13 in a test desktop);
+    /// the Microsoft Store counts that report as a hang. Here the window decides inside the close itself, so "gone" or "still
+    /// there" is final once the close was handled, with no time to wait out.
+    /// </para>
+    /// <para>
+    /// <b>What failed before</b> (1.2.12.0 to 1.2.15.0): the panel cancelled every close but its own exit's, so its window
+    /// stayed for Task Manager too, and each <em>End task</em> on BetterClipboard became a hang in the Store's data (the report
+    /// of 2026-12-19, reproduced 2026-12-21). That rule, put back into <see cref="WindowCloseWatch.LetsGo"/>, fails the first
+    /// two rows here.
+    /// </para>
+    /// </remarks>
+    [Theory]
+    [MemberData(nameof(PanelClosers))]
+    public async Task AWindowWithThePanelsRule_GoesForAnOutsideClose_StaysForTheUsers(Closer closer, bool goes)
+    {
+        using var thread = new MessageWindowThread("BC-TEST end task", messageOnly: false);
+        nint window = thread.Handle;
+        var watch = await thread.InvokeAsync(() => new WindowCloseWatch(window, () => false));
+        var closeHandled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        thread.MessageHandler = (message, wParam, lParam) =>
+        {
+            if (message != WM_CLOSE)
+            {
+                return null;
+            }
+
+            // The panel's OnClosing: who closes (nothing heard of Windows ending the app here), then the panel's rule.
+            if (WindowCloseWatch.LetsGo(WindowCloseWatch.Attribute(watch.Source, default)))
+            {
+                DestroyWindow(window);
+            }
+
+            // Answered either way, never by DefWindowProc: a refused close leaves the window as it is.
+            closeHandled.TrySetResult();
+            return 0;
+        };
+
+        switch (closer)
+        {
+            case Closer.TaskManager:
+                // Sent from another thread, as Task Manager sends it from its process: the send returns once it was handled.
+                TrayIconTests.Send(window, WM_SYSCOMMAND, SC_CLOSE, 0);
+                break;
+            case Closer.PostedClose:
+                Assert.True(PostMessage(window, WM_CLOSE, 0, 0));
+                break;
+            default:
+                // Posted to the window, so its own thread handles the SC_CLOSE: the way Alt+F4 and the system menu close it.
+                Assert.True(PostMessage(window, WM_SYSCOMMAND, SC_CLOSE, 0));
+                break;
+        }
+
+        // The window was destroyed inside its WM_CLOSE, or kept there: either is final once the close was handled.
+        await closeHandled.Task.WaitAsync(Wait, TestContext.Current.CancellationToken);
+        bool gone = !IsWindow(window);
+        if (goes)
+        {
+            Assert.True(
+                gone,
+                $"The window stayed after {closer}'s close: Task Manager then logs Application Hang 1002 and ends the app, "
+                + "which the Microsoft Store counts as a hang (the 1.2.15.0 report of 2026-12-19).");
+
+            // The watch went with its window (WM_NCDESTROY), and so did the thread's message loop: nothing to hop to.
+            watch.Dispose();
+        }
+        else
+        {
+            Assert.False(gone, "The user's close destroyed the window: the panel only goes away for it.");
+            await thread.InvokeAsync(watch.Dispose);
+        }
+    }
+
     /// <summary>
     /// The user's way: a <c>SC_CLOSE</c> of the window's own thread (Alt+F4, the system menu and UI Automation's Close post
     /// it, or <c>DefWindowProc</c> sends it in the thread) reads as the user's, and so does the <c>WM_CLOSE</c> nested in it,

@@ -1041,7 +1041,7 @@ public sealed partial class ClipboardFlyout : Window
         var seen = closeWatch?.Source ?? WindowCloseSource.Unknown;
         var heard = (endSessionWatch?.State ?? default).Or(controller.WindowsEndSession);
         var source = WindowCloseWatch.Attribute(seen, heard);
-        if (source is WindowCloseSource.Windows or WindowCloseSource.OtherProgram)
+        if (WindowCloseWatch.LetsGo(source))
         {
             // Not cancelled: the window goes, which is all such a close waits for (Task Manager's End task logs a hang for a
             // window still there about 0.75 s later; Windows ends the process about 30 s after its question).

@@ -458,6 +458,93 @@ public sealed class FocuslessPanelInputTests
     }
 
     /// <summary>
+    /// The crash of 2026-12-12 as it happened, with the panel's own way of getting its input
+    /// (<see cref="FocuslessPanelInput.Shared(ref FocuslessPanelInput?, Action{PanelKey}, Action{FocuslessLeave, nint})"/>):
+    /// Win+V pressed again while the first summon is still creating the input. Both summons engage what they got, and
+    /// afterwards exactly one input is engaged, the one the panel's field holds; every other input made was never engaged.
+    /// The Microsoft Store's crash report for 1.2.15.0 of 2026-12-19 is most likely this crash (reproduced 2026-12-21 with
+    /// 0.2.13, 0.2.15 and the Store's own 1.2.15.0 package). Opt-in outside CI: it installs real low-level hooks.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Where the second summon runs.</b> In the app it is dispatched by the UI thread's wait inside the first input's
+    /// constructor, which waits for its hook thread's window: the crash's dump held two <c>FocuslessPanelInput</c> threads,
+    /// and a worker test desktop made it with two presses 3 to 15 ms apart on an idle PC and up to 300 ms apart on a busy one.
+    /// A unit test cannot make Windows slow enough for that wait to pump (measured: on an idle PC the hook thread's window
+    /// exists before the wait blocks, so nothing is dispatched), so the second summon starts at that same point, inside the
+    /// first creation, before it returns to the panel's helper.
+    /// </para>
+    /// <para>
+    /// <b>What failed before.</b> With the panel's <c>field ??= new FocuslessPanelInput(…)</c> (0.2.12 to 0.2.15) the first
+    /// summon stored its input over the one the second summon had engaged. That one stayed engaged with nothing referring to
+    /// it, and the next full collection (the panel's memory cleanup) and the next key or mouse move ended the process with
+    /// .NET's FailFast "a callback was made on a garbage collected delegate". The test holds every input it made until its
+    /// end, so that failure shows here as an assertion, never as a crash of the test run.
+    /// </para>
+    /// </remarks>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task ASecondSummonDuringTheInputsCreation_LeavesOneEngagedInput_TheOneThePanelHolds()
+    {
+        SkipUnlessHooksAllowed();
+        var made = new List<FocuslessPanelInput>();
+        FocuslessPanelInput? field = null;
+        bool secondPressed = false;
+        Task<bool>? secondSummon = null;
+
+        // What the panel's summon does with its input: get the panel's one input, then engage it over the app in front.
+        Task<bool> Summon() => FocuslessPanelInput.Shared(ref field, Create).EngageAsync(0, 0);
+
+        // The input's creation, as the panel's helper runs it; the first one lets the second Win+V's summon run inside it.
+        FocuslessPanelInput Create()
+        {
+            var input = new FocuslessPanelInput(_ => { }, (_, _) => { });
+            made.Add(input);
+            if (!secondPressed)
+            {
+                secondPressed = true;
+                secondSummon = Summon();
+            }
+
+            return input;
+        }
+
+        try
+        {
+            bool firstEngaged = await Summon();
+            Assert.NotNull(secondSummon);
+            bool secondEngaged = await secondSummon;
+            Assert.SkipUnless(firstEngaged && secondEngaged, "No low-level keyboard hook here (no interactive window station).");
+
+            // Nothing of the session's typing is taken while the test looks: the hooks stay in, the keys pass.
+            foreach (var input in made)
+            {
+                input.StopTaking();
+            }
+
+            // Two summons made two inputs: the second one really ran while the first one's input was being created.
+            Assert.Equal(2, made.Count);
+            Assert.NotNull(field);
+            Assert.Contains(field, made);
+            Assert.True(field.IsEngaged, "The input the panel holds is not engaged.");
+            var lost = made.Where(input => !ReferenceEquals(input, field) && input.IsEngaged).ToList();
+            Assert.True(
+                lost.Count == 0,
+                "An input the panel no longer holds is engaged: its hooks outlive every reference to it, and after the next full "
+                + "garbage collection the next key or click ends the app (the crash of 2026-12-12; the Store's 1.2.15.0 report).");
+        }
+        finally
+        {
+            // Every input made, engaged or not, goes with the test: no hook of it outlives the run. (The panel's helper also
+            // disposes the one it discarded, on the pool; a second disposal only logs, and the log is off in tests.)
+            foreach (var input in made)
+            {
+                input.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
     /// Lets the asynchronous steps that just ended unwind: their frames and queued continuations may refer to the input for a
     /// moment after an <c>await</c> returned (see the test's remarks).
     /// </summary>

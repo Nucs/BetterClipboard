@@ -192,6 +192,56 @@ public sealed class FocuslessPanelInput : IDisposable
     }
 
     /// <summary>
+    /// The panel's one input, kept in <paramref name="field"/>: made there on first use and returned from then on. The panel
+    /// gets its input only through this, never with <c>new</c>: a second summon that runs while the first one is still
+    /// creating the input must end up with the same instance, or the one it engaged is lost with its hooks still installed.
+    /// </summary>
+    /// <param name="field">The panel's field; empty until the first summon that leaves the keyboard with the app.</param>
+    /// <param name="onKey">The panel's handler of taken keys (<see cref="FocuslessPanelInput(Action{PanelKey}, Action{FocuslessLeave, nint})"/>).</param>
+    /// <param name="onLeave">The panel's handler of leaves (as for the constructor).</param>
+    /// <returns>The instance the field holds.</returns>
+    /// <exception cref="ArgumentNullException">A callback is <see langword="null"/>.</exception>
+    /// <exception cref="Win32Exception">The first creation's hook thread could not make its window; the field stays empty.</exception>
+    /// <remarks>
+    /// <para>
+    /// <b>The crash it prevents</b> (2026-12-12 on the owner's PC; reproduced 2026-12-21 with 0.2.13, 0.2.15 and the Store's
+    /// 1.2.15.0, the likely cause of the Store's crash report of 2026-12-19). The constructor waits on the UI thread for its
+    /// hook thread's window, and a wait there lets Windows dispatch a summon queued meanwhile (Win+V pressed again while the
+    /// first summon was slow: within 15 ms on an idle test PC, up to 300 ms on a busy one, 1.1 s on the owner's PC with the
+    /// panel's memory given back). A plain <c>field ??= new FocuslessPanelInput(…)</c> then stored the first summon's instance
+    /// over the one the second summon had engaged; that one's hooks outlived every reference to it, and after the next full
+    /// garbage collection (the panel's memory cleanup) the next key or mouse move ended the process with .NET's FailFast
+    /// "a callback was made on a garbage collected delegate".
+    /// </para>
+    /// <para>
+    /// <b>How.</b> <see cref="CreateOnce"/> stores the first instance made, whoever made it; an instance made meanwhile was
+    /// never engaged, and is disposed on the pool, because its disposal waits up to 2 s for its own thread, which the UI
+    /// thread must not. The instance's own handle (<see cref="keptWhileHooked"/>) is the second layer, for any owner that still
+    /// loses one.
+    /// </para>
+    /// </remarks>
+    public static FocuslessPanelInput Shared(ref FocuslessPanelInput? field, Action<PanelKey> onKey, Action<FocuslessLeave, nint> onLeave)
+    {
+        ArgumentNullException.ThrowIfNull(onKey);
+        ArgumentNullException.ThrowIfNull(onLeave);
+        return Shared(ref field, () => new FocuslessPanelInput(onKey, onLeave));
+    }
+
+    /// <summary>
+    /// <see cref="Shared(ref FocuslessPanelInput?, Action{PanelKey}, Action{FocuslessLeave, nint})"/> with the creation
+    /// handed in: the tests make their inputs through it, to see each one made and to run a second summon at the moment the
+    /// first one is being created, as the panel's did.
+    /// </summary>
+    /// <param name="field">The field that holds the one input.</param>
+    /// <param name="create">Makes an input (on the calling thread; it may call this again before it returns).</param>
+    /// <returns>The instance the field holds.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="create"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="create"/> returned <see langword="null"/>.</exception>
+    /// <exception cref="Win32Exception">The creation failed (its hook thread could not make its window); the field stays as it was.</exception>
+    internal static FocuslessPanelInput Shared(ref FocuslessPanelInput? field, Func<FocuslessPanelInput> create) =>
+        CreateOnce.Get(ref field, create, extra => _ = Task.Run(extra.Dispose));
+
+    /// <summary>
     /// Whether a key is down on the keyboard now (<c>GetAsyncKeyState</c>), whichever thread asks: what a panel without the
     /// keyboard reads for the modifiers of a click (its own thread's key state never sees the keys, which go to the app).
     /// </summary>

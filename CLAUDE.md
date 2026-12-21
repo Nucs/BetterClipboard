@@ -391,13 +391,14 @@ same code as an MSIX package).
   through `QuietProcess.StartThroughShell[Async]`; background starts use `QuietProcess` (no busy pointer, no inherited handles).
 - Every exit goes through `ExitAsync` (it stops the crash watcher first); the app's own exit codes stay below 0x80000000; nothing
   may hold the UI thread for a minute; work that would begin during an exit checks `ClosingDown`.
-- A window never refuses a close from Windows or another program (`WindowCloseWatch`, `EndSessionWatch`); test a new window with
-  Task Manager's *End task*: both processes end, no Application Hang event.
+- A window never refuses a close from Windows or another program (`WindowCloseWatch`, `EndSessionWatch`; the panel's rule is
+  `WindowCloseWatch.LetsGo`); test a new window with Task Manager's *End task*: both processes end, no Application Hang event.
 - A background start (`--background`, the silent restart) never shows anything; a question goes into `SilentRestartRules`.
 - `Packaging/StoreUpdateHelper.cs` is never compiled into the app: embedded C# 5 for Windows PowerShell 5.1's `Add-Type`
   (mscorlib and System.dll only, comments on lines of their own, no multi-line string); `StoreUpdateSwitchTests` check both sides.
 - A hook's owner stays reachable while its hook is installed (its thread's `MessageHandler`, a static, or a `GCHandle` while
-  hooked); what starts a `MessageWindowThread` from the UI thread is made through `CreateOnce` (its wait lets a summon re-enter).
+  hooked); what starts a `MessageWindowThread` from the UI thread is made through `CreateOnce` (its wait lets a summon re-enter);
+  the App gets them only through `FocuslessPanelInput.Shared` and `PasteKeyGuard.TryGetShared` (`HookOwnerSourceTests`).
 - Never add a member to an enum `settings.json` stores by name: an older version would set the whole file aside; add a refining
   member or a leniently read name. Settings members are additive; an older version drops unknown ones when it saves.
 - Store schema changes stay additive (`CREATE … IF NOT EXISTS`, columns after a check); the forget fingerprint, the prompt keys

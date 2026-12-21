@@ -259,6 +259,37 @@ public sealed partial class WindowCloseWatch : IDisposable
     public static WindowCloseSource Attribute(WindowCloseSource seen, EndSessionState heard) =>
         heard.Ending ? WindowCloseSource.Windows : seen;
 
+    /// <summary>
+    /// Whether a window that only goes away for its user (the clipboard panel) lets a close go, by who closes it
+    /// (<see cref="Attribute"/>'s answer): Windows' and another program's close always go through; the user's, and one that
+    /// cannot be placed, may be refused.
+    /// </summary>
+    /// <param name="closer">Who closes the window, as <see cref="Attribute"/> weighed it.</param>
+    /// <returns>
+    /// <see langword="true"/> for <see cref="WindowCloseSource.Windows"/> and <see cref="WindowCloseSource.OtherProgram"/>: the
+    /// close is not cancelled and the window is destroyed; <see langword="false"/> for <see cref="WindowCloseSource.User"/>
+    /// and <see cref="WindowCloseSource.Unknown"/>, which the window may turn into its own way of going away.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// <b>Why it may never refuse another program.</b> Task Manager's <em>End task</em> sends the window <c>SC_CLOSE</c> and
+    /// logs Application Hang 1002 for a window still there about 0.75 s later, before it ends the process; the Microsoft Store
+    /// counts that report as a hang of the app. Version 1.2.15.0 put its panel away for every close but its own exit's, so
+    /// each <em>End task</em>, also with only the tray icon showing, became a hang in the Store's data (reproduced
+    /// 2026-12-21 for the report of 2026-12-19). A window that stays for Windows' own close is ended about 30 s later as hung,
+    /// which the Store counts the same way.
+    /// </para>
+    /// <para>
+    /// <b>Unknown counts as the user's</b>, as every close did before 2026-12-13: a way to close not met so far is logged
+    /// by the window rather than ending the app by surprise.
+    /// </para>
+    /// <para>
+    /// One rule for the panel and for the tests that hold windows to it (<c>WindowCloseWatchTests</c>): a change here changes
+    /// what both do.
+    /// </para>
+    /// </remarks>
+    public static bool LetsGo(WindowCloseSource closer) => closer is WindowCloseSource.Windows or WindowCloseSource.OtherProgram;
+
     /// <summary>Removes the subclass (idempotent); the window keeps working with its own procedure.</summary>
     public void Dispose() => Remove();
 
