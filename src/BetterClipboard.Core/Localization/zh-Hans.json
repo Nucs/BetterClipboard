@@ -128,7 +128,7 @@
   "BetterClipboard is not running: it crashed or stopped responding 5 times within 10 minutes. Click to start it.": "BetterClipboard 未在运行：它在 10 分钟内崩溃或停止响应了 5 次。点击即可启动。",
   "BetterClipboard is up to date": "BetterClipboard 已是最新版本",
   "BetterClipboard keeps crashing": "BetterClipboard 反复崩溃",
-  "BetterClipboard keeps what you copy (text, pictures, files) encrypted on this PC until you delete it. Nothing is sent anywhere. Copies that password managers mark as private are never kept.": "BetterClipboard 会把你复制的内容（文本、图片、文件）加密保存在这台电脑上，直到你将其删除。不会向任何地方发送任何内容。密码管理器标记为私密的复制内容绝不会保留。",
+  "BetterClipboard keeps what you copy (text, pictures, files) encrypted on this PC until you delete it. Nothing leaves this PC without your OK. Copies that password managers mark as private are never kept.": "BetterClipboard 会把你复制的内容（文本、图片、文件）加密保存在这台电脑上，直到你将其删除。未经你的同意，任何内容都不会离开这台电脑。密码管理器标记为私密的复制内容绝不会保留。",
   "BetterClipboard stopped responding": "BetterClipboard 停止了响应",
   "BetterClipboard was updated to {0}": "BetterClipboard 已更新至 {0}",
   "BetterClipboard {0} cannot update a copy in a folder only administrators may change. Install it with the installer command, in PowerShell as administrator. The installed version is unchanged.": "BetterClipboard {0} 无法更新位于仅管理员可更改的文件夹中的副本。请以管理员身份在 PowerShell 中用安装命令安装它。已安装的版本未改变。",

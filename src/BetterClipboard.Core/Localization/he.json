@@ -144,7 +144,7 @@
   "BetterClipboard is not running: it crashed or stopped responding 5 times within 10 minutes. Click to start it.": "BetterClipboard לא פועל: הוא קרס או הפסיק להגיב 5 פעמים בתוך 10 דקות. לחצו כדי להפעיל אותו.",
   "BetterClipboard is up to date": "BetterClipboard מעודכן",
   "BetterClipboard keeps crashing": "BetterClipboard קורס שוב ושוב",
-  "BetterClipboard keeps what you copy (text, pictures, files) encrypted on this PC until you delete it. Nothing is sent anywhere. Copies that password managers mark as private are never kept.": "BetterClipboard שומר את מה שמעתיקים (טקסט, תמונות, קבצים) מוצפן במחשב הזה עד שמוחקים אותו. שום דבר לא נשלח לשום מקום. העתקות שמנהלי סיסמאות מסמנים כפרטיות לעולם לא נשמרות.",
+  "BetterClipboard keeps what you copy (text, pictures, files) encrypted on this PC until you delete it. Nothing leaves this PC without your OK. Copies that password managers mark as private are never kept.": "BetterClipboard שומר את מה שמעתיקים (טקסט, תמונות, קבצים) מוצפן במחשב הזה עד שמוחקים אותו. שום דבר לא יוצא מהמחשב הזה בלי הסכמתכם. העתקות שמנהלי סיסמאות מסמנים כפרטיות לעולם לא נשמרות.",
   "BetterClipboard stopped responding": "BetterClipboard הפסיק להגיב",
   "BetterClipboard was updated to {0}": "BetterClipboard עודכן ל-{0}",
   "BetterClipboard {0} cannot update a copy in a folder only administrators may change. Install it with the installer command, in PowerShell as administrator. The installed version is unchanged.": "BetterClipboard {0} לא יכול לעדכן עותק בתיקייה שרק מנהלי מערכת יכולים לשנות. יש להתקין אותו בפקודת ההתקנה, ב-PowerShell כמנהל מערכת. הגרסה המותקנת לא השתנתה.",

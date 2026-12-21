@@ -59,7 +59,9 @@ public sealed partial class StoreSetupView : UserControl
         WinVTitle.Text = UiText.Translate("Open with Win+V");
         WinVDescription.Text = UiText.Translate("BetterClipboard answers Win+V instead of Windows' own clipboard panel while it runs. Quit BetterClipboard and Win+V is Windows' again. Off: the panel opens with Alt+Win+V, and you can pick any shortcut in Settings.");
         StartupTitle.Text = UiText.Translate("Start with Windows");
-        KeptNote.Text = UiText.Translate("BetterClipboard keeps what you copy (text, pictures, files) encrypted on this PC until you delete it. Nothing is sent anywhere. Copies that password managers mark as private are never kept.");
+        // What the user agrees to with Start, so every statement must hold: since error reports (CLAUDE.md §2.86) the Store
+        // edition can send something, but only after a question of its own, so "nothing leaves without your OK" is the claim.
+        KeptNote.Text = UiText.Translate("BetterClipboard keeps what you copy (text, pictures, files) encrypted on this PC until you delete it. Nothing leaves this PC without your OK. Copies that password managers mark as private are never kept.");
         PrivacyLink.Content = UiText.Translate("Privacy");
 
         // The switches carry no visible label of their own: a screen reader reads their line's title.
