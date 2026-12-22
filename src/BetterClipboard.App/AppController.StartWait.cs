@@ -547,7 +547,6 @@ public sealed partial class AppController
         }
     });
 
-
     /// <summary>
     /// The capture rules of a settings snapshot. While the user's own settings could not be read, the defaults come without
     /// their limits: those would delete what the user's keep.

@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using System.Text;
 using BetterClipboard.Core.Content;
+using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Integrations;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Prompts;
@@ -312,6 +313,12 @@ public sealed partial class ClipStore
     public bool IsEncrypted => passphrase is not null;
 
     /// <summary>
+    /// For tests, which stand in for a full drive with it (<c>PRAGMA max_page_count</c> lasts as long as a connection): called
+    /// for every connection before its first use. <see langword="null"/> in the app.
+    /// </summary>
+    internal Action<SqliteConnection>? ConnectionOpened { get; init; }
+
+    /// <summary>
     /// Whether the last <see cref="Initialize"/> found a plaintext database from before encryption and
     /// encrypted it in place (for the log and the settings page).
     /// </summary>
@@ -333,7 +340,9 @@ public sealed partial class ClipStore
     /// file, an encrypted file opened without a key) or is not a SQLite database at all.
     /// </exception>
     /// <exception cref="InvalidOperationException">The database was written by a newer BetterClipboard (downgrade refused to avoid corrupting it).</exception>
-    /// <exception cref="SqliteException">The file is locked by another process beyond the timeout, or the disk is full.</exception>
+    /// <exception cref="SqliteException">
+    /// The file is locked by another process beyond the timeout or damaged, or the disk is too full for a new history's tables.
+    /// </exception>
     /// <exception cref="IOException">
     /// The data directory could not be created, the file header could not be read, or a plaintext database
     /// that needs encrypting is still open elsewhere.
@@ -342,6 +351,7 @@ public sealed partial class ClipStore
     {
         Directory.CreateDirectory(Path.GetDirectoryName(DatabasePath)!);
         MigratedFromPlaintext = false;
+        RebuiltPreviews = 0;
         if (passphrase is not null && HasPlaintextHeader(DatabasePath))
         {
             EncryptPlaintextDatabase();
@@ -431,11 +441,15 @@ public sealed partial class ClipStore
                header.SequenceEqual(PlaintextHeader);
     }
 
-    /// <summary>Creates or upgrades the schema inside one transaction (see <see cref="Initialize"/>).</summary>
+    /// <summary>
+    /// Creates or upgrades the schema inside one transaction (see <see cref="Initialize"/>), then adds and corrects what the
+    /// history can also do without.
+    /// </summary>
     /// <remarks>
     /// Every additive object (groups, the forget list, path counts, run times, the prompt archive, source titles and edit
     /// times, tracked documents, a picture's source file) is ensured at every start, so an older store gains them and a newer
-    /// build's file still opens.
+    /// build's file still opens. What follows the transaction is left to a later start when the drive is full
+    /// (<see cref="WhenThereIsRoom"/>).
     /// </remarks>
     /// <exception cref="InvalidOperationException">The database's schema version is newer than this build supports.</exception>
     /// <exception cref="SqliteException">The schema could not be read or changed; the migration transaction rolls back.</exception>
@@ -479,11 +493,37 @@ public sealed partial class ClipStore
         EnsureTrackedDocumentsSchema(connection);
         EnsureSourceFileColumns(connection);
         EnsureTitleColumns(connection);
-        EnsureCountIndexes(connection);
         transaction.Commit();
-        ApplyDataFixups(connection);
-        BackfillPathCounts(connection);
-        RebuiltPreviews = RebuildShortPreviews(connection);
+
+        // In this order: the paths are found through one of the indexes.
+        WhenThereIsRoom("the indexes behind the counts", () => EnsureCountIndexes(connection));
+        WhenThereIsRoom("corrections of older entries", () => ApplyDataFixups(connection));
+        WhenThereIsRoom("the paths in older entries", () => BackfillPathCounts(connection));
+        WhenThereIsRoom("longer previews of older entries", () => RebuiltPreviews = RebuildShortPreviews(connection));
+    }
+
+    /// <summary>
+    /// Runs something a start adds or corrects, and leaves it to a later start when the drive is full. The history opens, shows
+    /// and is counted right without it, only slower or as it was; a start that failed here would wait for room instead and
+    /// show nothing at all (CLAUDE.md §2.88).
+    /// </summary>
+    /// <remarks>
+    /// Only for steps that either happen or do not, one statement or one transaction at a time, and that the next start finds
+    /// undone.
+    /// </remarks>
+    /// <param name="what">The step, for the log.</param>
+    /// <param name="step">The step.</param>
+    /// <exception cref="SqliteException">It failed for another reason, such as a damaged page or a lock, which the start handles.</exception>
+    private static void WhenThereIsRoom(string what, Action step)
+    {
+        try
+        {
+            step();
+        }
+        catch (SqliteException ex) when (HistoryFailure.KindOf(ex) == HistoryFailureKind.DriveFull)
+        {
+            AppLog.Warn($"The drive has no room for {what}; a later start makes up for it.");
+        }
     }
 
     /// <summary>
@@ -499,12 +539,16 @@ public sealed partial class ClipStore
     /// last time for each (about 0.1 s for 5,000 longer texts, which is what every single copy cost until then).
     /// </para>
     /// <para>
+    /// The smaller one first, each a statement of its own: where only that one finds room, it stays. No query names them, so
+    /// a history without them is counted right, the slow way.
+    /// </para>
+    /// <para>
     /// Footgun: a tab whose condition looks at another column needs that column in <c>ix_clips_tabs</c> (under a new name:
     /// <c>IF NOT EXISTS</c> goes by the name alone), or hiding that tab brings the pass over every text back.
     /// </para>
     /// </remarks>
-    /// <param name="connection">Open connection inside the migration transaction.</param>
-    /// <exception cref="SqliteException">An index could not be created (lock timeout, disk full); the migration transaction rolls back.</exception>
+    /// <param name="connection">Open connection (outside any transaction).</param>
+    /// <exception cref="SqliteException">An index could not be created (lock timeout, disk full, a damaged page); it is not there then.</exception>
     private static void EnsureCountIndexes(SqliteConnection connection)
     {
         Execute(connection, "CREATE INDEX IF NOT EXISTS ix_clips_size ON clips (is_pinned, size_bytes);");
@@ -2685,6 +2729,7 @@ public sealed partial class ClipStore
             // was written back. Costs about 2.5 ms a write on a solid-state drive, on the history's own thread.
             // temp_store=MEMORY keeps sorter/temp-index spill files (which the cipher does not cover) off disk.
             Execute(connection, "PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL; PRAGMA temp_store = MEMORY;");
+            ConnectionOpened?.Invoke(connection);
             return connection;
         }
         catch
