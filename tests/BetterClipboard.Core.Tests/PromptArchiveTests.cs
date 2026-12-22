@@ -699,6 +699,21 @@ public sealed class PromptStoreTests : IDisposable
         Assert.Throws<SearchPatternException>(() => Query(new PromptQuery { SearchText = "(", SearchOptions = SearchOptions.Regex }));
     }
 
+    /// <summary>One and two letters are found in either case in every script in the prompt tabs too, like in the history.</summary>
+    [Fact]
+    public void Query_ShortTerms_IgnoreCaseInEveryScript()
+    {
+        Ingest(
+            Claude("BC-TEST ЯК 7", TestData.Now.AddMinutes(-3), key: "a"),
+            Claude("BC-TEST Öl", TestData.Now.AddMinutes(-2), key: "b"),
+            Claude("BC-TEST ab של", TestData.Now.AddMinutes(-1), key: "c"));
+        Assert.Equal(["BC-TEST ЯК 7"], Query(new PromptQuery { SearchText = "як" }).Select(r => r.Preview));
+        Assert.Equal(["BC-TEST Öl"], Query(new PromptQuery { SearchText = "test ö" }).Select(r => r.Preview));
+        Assert.Equal(["BC-TEST ab של"], Query(new PromptQuery { SearchText = "AB של" }).Select(r => r.Preview));
+        Assert.Empty(Query(new PromptQuery { SearchText = "ян" }));
+        Assert.Empty(Query(new PromptQuery { SearchText = "як", SearchOptions = SearchOptions.MatchCase }));
+    }
+
     /// <summary>A checkpoint (with a Codex thread) is stored with its prompts and read back as stored.</summary>
     [Fact]
     public void Checkpoints_RoundTripWithTheirThread()

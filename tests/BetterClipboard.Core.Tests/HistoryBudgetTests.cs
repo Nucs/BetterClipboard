@@ -3,6 +3,7 @@ using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.Services;
 using BetterClipboard.Core.Storage;
+using Microsoft.Data.Sqlite;
 
 namespace BetterClipboard.Core.Tests;
 
@@ -18,6 +19,94 @@ public sealed class HistoryBudgetTests : IDisposable
 
     /// <summary>Deletes the temp store.</summary>
     public void Dispose() => temp.Dispose();
+
+    /// <summary>
+    /// Every copy adds up what the size budget counts. The sum comes from an index that holds nothing but the sizes; without
+    /// it SQLite read past every stored text to reach them, over 100 ms per copy with 5,000 longer texts.
+    /// </summary>
+    [Fact]
+    public void CountedBytes_ComeFromAnIndex_NotFromTheTexts()
+    {
+        var store = new ClipStore(temp.DatabasePath);
+        store.Initialize();
+        using var connection = new SqliteConnection($"Data Source={temp.DatabasePath}");
+        connection.Open();
+        using var plan = connection.CreateCommand();
+        plan.CommandText = "EXPLAIN QUERY PLAN " + ClipStore.CountedBytesSql;
+        var steps = new List<string>();
+        using (var reader = plan.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                steps.Add(reader.GetString(3));
+            }
+        }
+
+        Assert.Contains(steps, step => step.Contains("clips USING COVERING INDEX", StringComparison.Ordinal));
+        Assert.DoesNotContain(steps, step => step.StartsWith("SCAN clips", StringComparison.Ordinal) && !step.Contains("INDEX", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The sum stays right whatever happens to the entries: copies, pins, groups, edits that change a size, deletes, a prune,
+    /// and a history written by an older version that has no such index. Compared after every step with the count Settings
+    /// shows, which reads the entries themselves.
+    /// </summary>
+    [Fact]
+    public void CountedBytes_FollowEveryChange()
+    {
+        var store = new ClipStore(temp.DatabasePath);
+        store.Initialize();
+        var group = store.CreateGroup("BC-TEST", GroupIconCatalog.Default.Glyph, TestData.Now);
+        var ids = Enumerable.Range(0, 12).Select(i => Add(store, TestData.Text(new string('x', 100 * (i + 1)) + i, TestData.Now.AddMinutes(i))).Id).ToList();
+        AssertSum();
+
+        store.SetPinned(ids[0], true, TestData.Now);
+        store.SetPinned(ids[1], true, TestData.Now);
+        store.SetPinned(ids[1], false, TestData.Now);
+        AssertSum();
+        store.AddToGroup(ids[2], group.Id, TestData.Now);
+        AssertSum();
+        store.RemoveFromGroup(ids[2], group.Id, TestData.Now);
+        store.AddToGroup(ids[3], group.Id, TestData.Now);
+        AssertSum();
+
+        // The same text with a format more: the row's size changes in place.
+        var rich = TestData.Rich(new string('x', 500) + 4, "<b>BC-TEST</b>");
+        store.Upsert(rich, ContentClassifier.Classify(rich)!, null, bumpIfExists: true);
+        AssertSum();
+        store.Delete(ids[5], TestData.Now);
+        store.DeleteMany([ids[6], ids[7]], TestData.Now);
+        AssertSum();
+        Assert.True(store.PruneAndMeasure(new RetentionPolicy(0, null, 3_000), TestData.Now).RemovedForSize > 0);
+        AssertSum();
+
+        // An older version knows nothing of the index and goes on writing; SQLite keeps it. One that never had it gets it here.
+        using (var connection = new SqliteConnection($"Data Source={temp.DatabasePath}"))
+        {
+            connection.Open();
+            using var older = connection.CreateCommand();
+            older.CommandText = "UPDATE clips SET size_bytes = size_bytes + 7; DROP INDEX IF EXISTS ix_clips_size; UPDATE clips SET size_bytes = size_bytes + 5;";
+            older.ExecuteNonQuery();
+        }
+
+        AssertSum();
+        store.Initialize();
+        AssertSum();
+
+        void AssertSum()
+        {
+            long counted = store.PruneAndMeasure(new RetentionPolicy(0, null, long.MaxValue), TestData.Now).CountedBytes!.Value;
+            Assert.Equal(store.GetRetentionStats().CountedBytes, counted);
+
+            // A new connection every time: SQLite's check of the search index gives a false alarm on one that knew it before
+            // another connection wrote (ClipStore.QuickCheck).
+            using var connection = new SqliteConnection($"Data Source={temp.DatabasePath};Pooling=False");
+            connection.Open();
+            using var check = connection.CreateCommand();
+            check.CommandText = "PRAGMA integrity_check;";
+            Assert.Equal("ok", check.ExecuteScalar());
+        }
+    }
 
     /// <summary>The levels: 90 to 98 in steps of 2 (rounded down), full from 99.5 % or after a removal for the budget.</summary>
     /// <param name="percent">How full the budget is.</param>

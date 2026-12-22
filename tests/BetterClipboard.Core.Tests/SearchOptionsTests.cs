@@ -173,10 +173,13 @@ public sealed class SearchMatcherTests
     /// <param name="fts">Expected FTS expression.</param>
     /// <param name="likes">Expected LIKE patterns, in order.</param>
     /// <param name="actual">The builder's result.</param>
-    private static void AssertPrefilter(string? fts, string[] likes, (string? Fts, IReadOnlyList<string> Likes) actual)
+    private static void AssertPrefilter(string? fts, string[] likes, (string? Fts, IReadOnlyList<string> Likes, IReadOnlyList<string> Folded) actual)
     {
         Assert.Equal(fts, actual.Fts);
         Assert.Equal(likes, actual.Likes);
+
+        // The matcher tests every word itself: a second .NET test of the same text would only cost time.
+        Assert.Empty(actual.Folded);
     }
 }
 

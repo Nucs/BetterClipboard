@@ -197,8 +197,9 @@ same code as an MSIX package).
 ### Search
 - The list follows the search 0.4 s after the last key; Enter cuts the wait short and pastes the best match; arrow keys pressed
   meanwhile are replayed on the results; Esc and × clear at once (§2.76).
-- Classic search: words ANDed over the indexed text (32 K characters); toggles inside the box: Aa (match case), W (VS Code's
-  whole-word rule), .* (.NET regex, non-backtracking first, 250 ms limit, the error outlined red) (§2.6.2).
+- Classic search: words ANDed over the indexed text (32 K characters), whatever their case in every script; toggles inside the box:
+  Aa (match case), W (VS Code's whole-word rule), .* (.NET regex, non-backtracking first, 250 ms limit, the error outlined red)
+  (§2.6.2).
 - FUZZ (Alt+F, a three-state toggle): accents, look-alike punctuation, typos, separators, camel humps, letters in order, English
   sounds-alike and the wrong keyboard layout; best matches first, or FUZZ ↑ weighing match and recency as one score (§2.78).
 - Titles first: when the search matches some card's title, only titled matches show until no title matches (§2.73).
@@ -465,6 +466,9 @@ same code as an MSIX package).
   from before an await.
 - Never add a member to an enum `settings.json` stores by name: an older version would set the whole file aside; add a refining
   member or a leniently read name. Settings members are additive; an older version drops unknown ones when it saves.
+- SQLite's own checks (`quick_check`, `integrity_check`) run on a connection of their own (`Open(pooled: false)`): on one that
+  searched before another connection wrote, FTS5 reports damage that is not there. What runs per copy must not read past the
+  texts (an index covers it).
 - Store schema changes stay additive (`CREATE … IF NOT EXISTS`, columns after a check); the forget fingerprint, the prompt keys
   and the key derivation are frozen; bump `PathDetector.RulesVersion` with any rule change that turns a verdict.
 - A new table or column of the store joins the repair (`ClipStore.Salvage`: `Run`'s list, the columns come by themselves); never

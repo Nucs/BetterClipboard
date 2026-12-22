@@ -179,6 +179,73 @@ public sealed class ClipStoreTests : IDisposable
         Assert.Equal(2, store.Query(new ClipQuery { SearchText = "50" }).Count);
     }
 
+    /// <summary>What was copied, what is typed, and whether it is found, for <see cref="Query_ShortTerms_IgnoreCaseInEveryScript"/>.</summary>
+    public static TheoryData<string, string, bool> ShortTerms => new()
+    {
+        { "BC-TEST ЯК 7", "як", true },
+        { "BC-TEST як 7", "ЯК", true },
+        { "BC-TEST Як 7", "яК", true },
+        { "BC-TEST Öl", "ö", true },
+        { "BC-TEST öl", "ÖL", true },
+        { "BC-TEST CAFÉ", "é", true },
+        { "BC-TEST café", "FÉ", true },
+        { "BC-TEST ΣΑΣ", "σ", true },
+        { "BC-TEST Ñu", "ñu 5", false },
+        { "BC-TEST Ñu 5", "ñu 5", true },
+        { "BC-TEST ЯК 7", "ян", false },
+        { "BC-TEST Яблоко", "test як", false },
+        { "BC-TEST Яблоко як", "test ЯК", true },
+        { "BC-TEST 100% Ö_l", "% ö_", true },
+        { "BC-TEST 100% Öxl", "ö_", false },
+
+        // What worked before: ASCII in either case, scripts without case, a single emoji, and no accent folded away.
+        { "BC-TEST AB", "ab", true },
+        { "BC-TEST של", "של", true },
+        { "BC-TEST 中文", "中文", true },
+        { "BC-TEST 😀", "😀", true },
+        { "BC-TEST cafe", "é", false },
+    };
+
+    /// <summary>
+    /// One and two letters are found in either case in every script, as three and more are: SQLite's LIKE, which finds the
+    /// short ones, knows the case of ASCII letters only, so "як" did not find "ЯК" nor "ö" an "Öl".
+    /// </summary>
+    /// <param name="stored">What was copied.</param>
+    /// <param name="search">What is typed.</param>
+    /// <param name="found">Whether it is found.</param>
+    [Theory]
+    [MemberData(nameof(ShortTerms))]
+    public void Query_ShortTerms_IgnoreCaseInEveryScript(string stored, string search, bool found)
+    {
+        Add(TestData.Text("BC-TEST something else", TestData.Now.AddMinutes(-1)));
+        Add(TestData.Text(stored));
+
+        Assert.Equal(found ? [stored] : [], store.Query(new ClipQuery { SearchText = search }).Select(e => e.Preview));
+
+        // Match case still tells the two apart.
+        Assert.Equal(found && stored.Split(' ').Length > 1 && search.Split(' ').All(word => stored.Contains(word, StringComparison.Ordinal)),
+            store.Query(new ClipQuery { SearchText = search, SearchOptions = SearchOptions.MatchCase }).Count > 0);
+    }
+
+    /// <summary>A short word in another script keeps the list's order, pages and filters, and finds titled cards by their title.</summary>
+    [Fact]
+    public void Query_ShortTermsInOtherScripts_KeepOrderPagesAndTitles()
+    {
+        for (int i = 0; i < 5; i++)
+        {
+            Add(TestData.Text($"BC-TEST {(i % 2 == 0 ? "ЯК" : "як")} {i}", TestData.Now.AddMinutes(i)));
+        }
+
+        Add(TestData.Files(@"C:\BC-TEST\ЯК.txt"));
+        var page = store.Query(new ClipQuery { SearchText = "яК", Filter = ClipFilter.Text, Offset = 1, Limit = 3 });
+        Assert.Equal(["BC-TEST як 3", "BC-TEST ЯК 2", "BC-TEST як 1"], page.Select(e => e.Preview));
+
+        long titled = Add(TestData.Text("BC-TEST nothing of it here", TestData.Now.AddHours(1)))!.Entry.Id;
+        store.SetTitle(titled, new CardTitle("Мой ЯК", TitlePlace.Start, HidesSource: false));
+        Assert.Equal([titled], store.Query(new ClipQuery { SearchText = "як", TitleMatchesOnly = true }).Select(e => e.Id));
+        Assert.Equal(7, store.Query(new ClipQuery { SearchText = "як" }).Count);
+    }
+
     /// <summary>FTS operators typed by the user are literal text, never syntax errors.</summary>
     [Fact]
     public void Query_FtsOperatorsAreLiteral()

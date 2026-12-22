@@ -158,6 +158,46 @@ public sealed class ForgetStoreTests : IDisposable
         Assert.Single(store.GetForgotten());
     }
 
+    /// <summary>
+    /// The search for look-alikes starts with the text's first 64 characters. A character of two halves (an emoji, a rare CJK
+    /// sign) across that edge used to be cut in two, which matches nothing: "Forget forever" then left every look-alike in
+    /// the history. Wherever such a character stands, they all go, and only they.
+    /// </summary>
+    /// <param name="before">How many characters stand before the emoji: 63 puts its halves on both sides of the edge.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(61)]
+    [InlineData(62)]
+    [InlineData(63)]
+    [InlineData(64)]
+    [InlineData(200)]
+    public void Forget_RemovesLookAlikes_WhereverAnEmojiStands(int before)
+    {
+        string text = new string('b', before) + "😀 BC-TEST token";
+        var entry = Add(TestData.Text(text, TestData.Now.AddMinutes(-5)));
+        var crlf = Add(TestData.Text(text + "\r\n", TestData.Now.AddMinutes(-4)));
+        var spaced = Add(TestData.Text("  " + text, TestData.Now.AddMinutes(-3)));
+        var other = Add(TestData.Text(new string('b', before) + "😁 BC-TEST token", TestData.Now.AddMinutes(-2)));
+
+        Assert.Equal([entry.Id, crlf.Id, spaced.Id], store.Forget(entry.Id, TestData.Now)!.RemovedIds.Order());
+        Assert.Equal([other.Id], store.Query(new ClipQuery()).Select(e => e.Id));
+    }
+
+    /// <summary>The same at the edges of a first line: nothing but emoji, one that ends the line, and a line of 64 exactly.</summary>
+    /// <param name="line">The first line.</param>
+    [Theory]
+    [InlineData("😀")]
+    [InlineData("😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀")]
+    [InlineData("a😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀")]
+    [InlineData("0123456789012345678901234567890123456789012345678901234567890123")]
+    public void Forget_RemovesLookAlikes_AcrossLines(string line)
+    {
+        var entry = Add(TestData.Text(line + "\nBC-TEST second line", TestData.Now.AddMinutes(-5)));
+        var crlf = Add(TestData.Text(line + "\r\nBC-TEST second line\r\n", TestData.Now.AddMinutes(-4)));
+
+        Assert.Equal([entry.Id, crlf.Id], store.Forget(entry.Id, TestData.Now)!.RemovedIds.Order());
+    }
+
     /// <summary>Pins and groups protect from retention, not from an explicit "forget"; memberships cascade.</summary>
     [Fact]
     public void Forget_IgnoresPinsAndGroups()

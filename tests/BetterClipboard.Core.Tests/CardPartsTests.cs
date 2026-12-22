@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Everything;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Model;
@@ -208,7 +209,28 @@ public sealed class CardPartsTests : IDisposable
             (CardPart.Details, "Snipping Tool · 5 min ago"));
         Check(CaptionPieces.ForEntry(Entry(ClipKind.Files, "a.txt\nb.txt", "Explorer"), null, now), "Explorer · 5 min ago · 2 files",
             (CardPart.Details, "Explorer · 5 min ago"));
-        Check(CaptionPieces.ForEntry(Entry(ClipKind.Files, "a\nb\n+3 more", "Explorer"), null, now), "Explorer · 5 min ago · many files",
+        // Only the line that says the list was cut counts, not a name with the word in it.
+        foreach (var (preview, words) in new (string, string)[]
+        {
+            ("BC-TEST one more.txt", "1 file"),
+            ("one more\nb", "2 files"),
+            ("a\nno more", "2 files"),
+            ("a\n+3 more.txt", "2 files"),
+            ("a\n+x more", "2 files"),
+            ("+3 more", "1 file"),
+            ("a\n+3 more\nb", "3 files"),
+            ("a\nb\n+3 more", "3 files"),
+            ("a\nb\nc\nd\ne\nno more", "6 files"),
+            ("a\nb\nc\nd\ne\n+1 more", "many files"),
+            ("one more\nb\nc\nd\ne\n+12 more", "many files"),
+            (ContentClassifier.DescribeFiles([.. Enumerable.Range(1, 40).Select(i => $"{i} more")]), "40 files"),
+            (ContentClassifier.DescribeFiles([.. Enumerable.Range(1, 41).Select(i => $"{i} more")]), "many files"),
+        })
+        {
+            Assert.Equal(words, CaptionPieces.ForEntry(Entry(ClipKind.Files, preview, "Explorer"), null, now)[^1].Text);
+        }
+
+        Check(CaptionPieces.ForEntry(Entry(ClipKind.Files, "a\nb\nc\nd\ne\n+3 more", "Explorer"), null, now), "Explorer · 5 min ago · many files",
             (CardPart.Details, "Explorer · 5 min ago"));
         Check(CaptionPieces.ForEntry(Entry(ClipKind.Text, "C:\\a", "Explorer", paths: 1), null, now), "Explorer · 5 min ago · path",
             (CardPart.Details, "Explorer · 5 min ago"));

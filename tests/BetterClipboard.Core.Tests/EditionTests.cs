@@ -483,6 +483,40 @@ public class EditionTests
     }
 
     /// <summary>
+    /// SQLite's check answers "corruption found" for a sound full-text index on a connection that searched before another one
+    /// wrote. The store's check must not: its false alarm would refuse a good copy of the user's history.
+    /// </summary>
+    [Fact]
+    public void QuickCheck_IsNotFooledByAnOlderSearch()
+    {
+        using var temp = new TempDirectory();
+        var store = new ClipStore(temp.DatabasePath);
+        store.Initialize();
+        for (int i = 0; i < 12; i++)
+        {
+            Add(store, TestData.Text($"BC-TEST {new string('x', 50)} {i}", TestData.Now.AddMinutes(i)));
+        }
+
+        // The store's idle connection has searched; everything after that is written through another one, outside its pool.
+        Assert.Equal(12, store.Query(new ClipQuery { SearchText = "xxx" }).Count);
+        using (var other = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={temp.DatabasePath};Pooling=False"))
+        {
+            other.Open();
+            using var insert = other.CreateCommand();
+            insert.CommandText = "INSERT INTO clips (kind, preview, search_text, content_hash, created_utc, last_used_utc) VALUES (0, $text, $text, $text, 1, 1);";
+            var text = insert.Parameters.Add("$text", Microsoft.Data.Sqlite.SqliteType.Text);
+            for (int i = 12; i < 40; i++)
+            {
+                text.Value = $"BC-TEST {new string('x', 50)} {i}";
+                insert.ExecuteNonQuery();
+            }
+        }
+
+        Assert.Equal("ok", store.QuickCheck());
+        Assert.Equal(40, store.Query(new ClipQuery { SearchText = "xxx", Limit = 100 }).Count);
+    }
+
+    /// <summary>
     /// The welcome's consent is off until given, survives a save, and a settings file from another edition (which
     /// never had the member) reads as "not given": moving a history over never counts as pressing Start.
     /// </summary>

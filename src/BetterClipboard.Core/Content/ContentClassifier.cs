@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using BetterClipboard.Core.Model;
 
@@ -346,6 +347,37 @@ public static class ContentClassifier
     }
 
     /// <summary>
+    /// How many files of a list its stored preview leaves out: the number in the "+N more" line <see cref="DescribeFiles"/>
+    /// ends a cut one with. The one rule for it, for everything that must tell that line from a file's name.
+    /// </summary>
+    /// <remarks>
+    /// The line is the app's own only after a full list of names: <see cref="PreviewMaxFiles"/>, or
+    /// <see cref="LegacyPreviewFiles"/> in an entry stored before 2026-11-20. "one more.txt", or a second file called
+    /// "+3 more", is a name.
+    /// </remarks>
+    /// <param name="preview">The stored preview of a file list, in English.</param>
+    /// <returns>The number; 0 when the preview names every file.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="preview"/> is <see langword="null"/>.</exception>
+    public static long FilesLeftOut(string preview)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+
+        // A cheap test first, since most lists are short.
+        int names = preview.AsSpan().Count('\n');
+        if (names is not (PreviewMaxFiles or LegacyPreviewFiles))
+        {
+            return 0;
+        }
+
+        var last = preview.AsSpan(preview.LastIndexOf('\n') + 1);
+        const string Tail = " more";
+        return last.StartsWith("+", StringComparison.Ordinal) && last.EndsWith(Tail, StringComparison.Ordinal)
+            && long.TryParse(last[1..^Tail.Length], NumberStyles.None, CultureInfo.InvariantCulture, out long left)
+            ? left
+            : 0;
+    }
+
+    /// <summary>
     /// Whether a stored preview is only the start of its content: a file list's preview that ends with its "+N more" line,
     /// or a text preview cut with "…" (<see cref="BuildTextPreview"/>), now or by an earlier version at
     /// <see cref="ShortPreviewChars"/>. A card whose preview is cut always gets the eye and the dotted line, also when its
@@ -364,7 +396,7 @@ public static class ContentClassifier
     {
         ArgumentNullException.ThrowIfNull(preview);
         return kind == ClipKind.Files
-            ? preview.Contains("\n+", StringComparison.Ordinal) && preview.EndsWith(" more", StringComparison.Ordinal)
+            ? FilesLeftOut(preview) > 0
             : preview.Length >= ShortPreviewChars - 1 && preview.EndsWith('…');
     }
 

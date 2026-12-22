@@ -221,6 +221,12 @@ public sealed partial class ClipStore
         "is_pinned = 0 AND NOT EXISTS (SELECT 1 FROM clip_groups cg WHERE cg.clip_id = clips.id)";
 
     /// <summary>
+    /// The payload the size budget counts: every entry that is not protected. Runs for every copy, so it must never read the
+    /// entries themselves, only <c>ix_clips_size</c> (<see cref="EnsureSizeIndex"/>), which holds all it needs.
+    /// </summary>
+    internal const string CountedBytesSql = $"SELECT coalesce(sum(size_bytes), 0) FROM clips WHERE {Unprotected};";
+
+    /// <summary>
     /// SQL expression over the bare <c>clips</c> table that retention ages and ranks by: the last use, or the
     /// moment the entry left its last group when that is later (the "reset" retention clock).
     /// </summary>
@@ -231,6 +237,12 @@ public sealed partial class ClipStore
     /// (see <see cref="Query(ClipQuery, CancellationToken)"/>). Prefixed so it can never shadow a SQLite built-in.
     /// </summary>
     private const string SearchMatchFunction = "bc_search_match";
+
+    /// <summary>
+    /// Name of the per-query SQL function that finds a word in a text whatever its case, in every script
+    /// (<see cref="AddFoldedTerms"/>).
+    /// </summary>
+    private const string FoldedContainsFunction = "bc_contains_folded";
 
     /// <summary>
     /// How every pooled connection is opened. It never creates the file (<see cref="InitializeSchema"/> does): a history that
@@ -467,11 +479,26 @@ public sealed partial class ClipStore
         EnsureTrackedDocumentsSchema(connection);
         EnsureSourceFileColumns(connection);
         EnsureTitleColumns(connection);
+        EnsureSizeIndex(connection);
         transaction.Commit();
         ApplyDataFixups(connection);
         BackfillPathCounts(connection);
         RebuiltPreviews = RebuildShortPreviews(connection);
     }
+
+    /// <summary>
+    /// Adds the index <see cref="CountedBytesSql"/> is answered from when it is missing: only the two numbers the sum needs, in
+    /// about 10 bytes per entry.
+    /// </summary>
+    /// <remarks>
+    /// Additive and unversioned like the columns above: SQLite itself keeps an index current, also when an older version
+    /// writes. A history from before the index pays for it once, at this start: SQLite reads past every stored text one last
+    /// time (about 0.1 s for 5,000 longer texts, which is what every single copy cost until then).
+    /// </remarks>
+    /// <param name="connection">Open connection inside the migration transaction.</param>
+    /// <exception cref="SqliteException">The index could not be created (lock timeout, disk full); the migration transaction rolls back.</exception>
+    private static void EnsureSizeIndex(SqliteConnection connection) =>
+        Execute(connection, "CREATE INDEX IF NOT EXISTS ix_clips_size ON clips (is_pinned, size_bytes);");
 
     /// <summary>
     /// Adds the nullable <c>clips.path_count</c> column when missing (additive and unversioned like the groups,
@@ -1169,7 +1196,7 @@ public sealed partial class ClipStore
         else
         {
             // The index answers the classic search on its own; with toggles it only narrows what the matcher must test.
-            var (fts, likes) = matcher is null
+            var (fts, likes, folded) = matcher is null
                 ? SearchQueryBuilder.Build(query.SearchText)
                 : SearchQueryBuilder.BuildPrefilter(query.SearchText, query.SearchOptions);
             if (fts is not null)
@@ -1190,6 +1217,7 @@ public sealed partial class ClipStore
                 command.Parameters.AddWithValue($"$like{i}", likes[i]);
             }
 
+            AddFoldedTerms(command, "c.search_text", folded, textChecks);
             AddSliceConditions(command, query, predicates);
 
             // Last, so every cheaper predicate above has narrowed the rows before a text is tested.
@@ -2149,6 +2177,37 @@ public sealed partial class ClipStore
     }
 
     /// <summary>
+    /// Adds the checks for short search words with letters of other scripts than ASCII's
+    /// (<see cref="SearchQueryBuilder.Build"/>): SQLite's own <c>LIKE</c> does not know that "як" and "ЯК" are one word, so
+    /// .NET compares, as it does for every search with toggles.
+    /// </summary>
+    /// <remarks>
+    /// The function belongs to this connection until it goes back to the pool. It reads the text of every row the cheaper
+    /// conditions leave, as <c>LIKE</c> does.
+    /// </remarks>
+    /// <param name="command">The query being built; receives the words as parameters.</param>
+    /// <param name="column">The column to look in (a constant).</param>
+    /// <param name="terms">The words, all of which must be found.</param>
+    /// <param name="checks">Receives one condition per word.</param>
+    private static void AddFoldedTerms(SqliteCommand command, string column, IReadOnlyList<string> terms, List<string> checks)
+    {
+        if (terms.Count == 0)
+        {
+            return;
+        }
+
+        command.Connection!.CreateFunction<string?, string, bool>(
+            FoldedContainsFunction,
+            (text, term) => text is not null && text.Contains(term, StringComparison.OrdinalIgnoreCase),
+            isDeterministic: true);
+        for (int i = 0; i < terms.Count; i++)
+        {
+            checks.Add($"{FoldedContainsFunction}({column}, $fold{i})");
+            command.Parameters.AddWithValue($"$fold{i}", terms[i]);
+        }
+    }
+
+    /// <summary>
     /// Finds stored entries whose text has the same fingerprint as <paramref name="text"/> (other line endings
     /// or surrounding whitespace), excluding <paramref name="excludeId"/>.
     /// </summary>
@@ -2176,7 +2235,14 @@ public sealed partial class ClipStore
         // Normalized text starts with non-whitespace, so its first line is never empty; 64 characters are
         // plenty for instr to rule out almost every row cheaply.
         int newline = normalized.IndexOf('\n');
-        var head = normalized[..Math.Min(newline < 0 ? normalized.Length : newline, 64)];
+        int headLength = Math.Min(newline < 0 ? normalized.Length : newline, 64);
+        if (headLength < normalized.Length && char.IsSurrogatePair(normalized[headLength - 1], normalized[headLength]))
+        {
+            // Half an emoji becomes U+FFFD on its way to SQLite, which no stored text holds there: nothing would be found.
+            headLength--;
+        }
+
+        var head = normalized[..headLength];
 
         var candidates = new List<long>();
         using (var find = Command(connection,
@@ -2557,14 +2623,18 @@ public sealed partial class ClipStore
         return "state." + name;
     }
 
-    /// <summary>Opens a pooled connection with per-connection pragmas applied.</summary>
+    /// <summary>Opens a connection with per-connection pragmas applied, from the pool unless told otherwise.</summary>
+    /// <param name="pooled">
+    /// <see langword="false"/> for a connection of its own, which knows nothing from an earlier use and closes the file when
+    /// it is disposed; it goes through the key's derivation every time.
+    /// </param>
     /// <returns>An open connection the caller must dispose.</returns>
     /// <exception cref="SqliteException">The database could not be opened or read.</exception>
     /// <exception cref="IOException">A repaired database could not take its place yet, because another program holds a file (<see cref="Repair"/>).</exception>
     /// <exception cref="UnauthorizedAccessException">As above, when the file may not be renamed.</exception>
-    private SqliteConnection Open()
+    private SqliteConnection Open(bool pooled = true)
     {
-        var connection = new SqliteConnection(connectionString);
+        var connection = new SqliteConnection(pooled ? connectionString : new SqliteConnectionStringBuilder(connectionString) { Pooling = false }.ToString());
         try
         {
             // A repaired database takes the damaged one's place either before the file is opened or not until it is closed: an
@@ -2854,7 +2924,7 @@ public sealed partial class ClipStore
     /// <returns>Rows deleted.</returns>
     private static int PruneBySize(SqliteConnection connection, long maxBytes, out long remaining)
     {
-        long total = Convert.ToInt64(Scalar(connection, $"SELECT coalesce(sum(size_bytes), 0) FROM clips WHERE {Unprotected};"));
+        long total = Convert.ToInt64(Scalar(connection, CountedBytesSql));
         remaining = total;
         if (total <= maxBytes)
         {

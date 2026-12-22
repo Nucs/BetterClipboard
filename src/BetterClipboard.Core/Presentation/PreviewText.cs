@@ -111,22 +111,14 @@ public static partial class PreviewText
     /// </returns>
     private static string FilesText(string preview)
     {
-        // Only the line after a full list of names can be the app's: a cheap test first, since most lists are short.
-        int lastBreak = preview.LastIndexOf('\n');
-        int breaks = preview.AsSpan().Count('\n');
-        if (lastBreak < 0 || (breaks != ContentClassifier.PreviewMaxFiles && breaks != ContentClassifier.LegacyPreviewFiles))
-        {
-            return preview;
-        }
-
-        var match = MoreFilesPattern().Match(preview[(lastBreak + 1)..]);
-        if (!match.Success || !long.TryParse(match.Groups["count"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out long more))
+        long more = ContentClassifier.FilesLeftOut(preview);
+        if (more == 0)
         {
             return preview;
         }
 
         // The Delete stored dialog says the same after its examples: one catalog entry for both.
-        return string.Concat(preview.AsSpan(0, lastBreak + 1), UiText.Format($"+{more:N0} more"));
+        return string.Concat(preview.AsSpan(0, preview.LastIndexOf('\n') + 1), UiText.Format($"+{more:N0} more"));
     }
 
     /// <summary>A white-space-only text's placeholder in the interface language, counted with the language's plural forms.</summary>
@@ -157,10 +149,6 @@ public static partial class PreviewText
     [GeneratedRegex(@"^Image · (?<width>[0-9]+) × (?<height>[0-9]+)$", RegexOptions.CultureInvariant)]
     private static partial Regex ImageSizePattern();
 
-    /// <summary>The "+N more" line of a file list's preview, as <see cref="ContentClassifier.DescribeFiles(IReadOnlyList{string})"/> words it.</summary>
-    /// <returns>The compiled pattern, with the named group <c>count</c>.</returns>
-    [GeneratedRegex(@"^\+(?<count>[0-9]+) more$", RegexOptions.CultureInvariant)]
-    private static partial Regex MoreFilesPattern();
 
     /// <summary>
     /// The placeholder <see cref="ContentClassifier.BuildTextPreview(string)"/> gives a text of nothing but white space:

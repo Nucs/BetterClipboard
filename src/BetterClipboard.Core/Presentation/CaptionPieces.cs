@@ -1,3 +1,4 @@
+using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Everything;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Model;
@@ -166,9 +167,10 @@ public static class CaptionPieces
 
         if (entry.Kind == ClipKind.Files)
         {
-            // The stored preview, which stays English whatever the interface language: its "+3 more" line says it was cut.
+            // The stored preview, which stays English whatever the interface language: its "+3 more" line says it was cut,
+            // and only that line, not a file called "one more.txt".
             int count = entry.Preview.Split('\n').Length;
-            return entry.Preview.Contains(" more", StringComparison.Ordinal)
+            return ContentClassifier.FilesLeftOut(entry.Preview) > 0
                 ? UiText.Translate("many files")
                 : UiText.Plural(count, $"{count:N0} file", $"{count:N0} files");
         }
