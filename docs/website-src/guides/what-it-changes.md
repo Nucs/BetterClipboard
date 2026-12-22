@@ -26,7 +26,7 @@ says which.
 
 | Where | What |
 |---|---|
-| `%LOCALAPPDATA%\Programs\BetterClipboard\` | The program. |
+| `%LOCALAPPDATA%\Programs\BetterClipboard\` | The program. `BetterClipboard.files.txt` in it lists its files, so an update or the uninstall removes nothing else. |
 | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\BetterClipboard.lnk` | The Start menu shortcut. |
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `BetterClipboard` | "Start with Windows": `"<folder>\BetterClipboard.exe" --background`. |
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\BetterClipboard` | The *Installed apps* entry and its Uninstall command. |

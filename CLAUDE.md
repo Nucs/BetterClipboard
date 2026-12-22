@@ -84,8 +84,9 @@ same code as an MSIX package).
   `--read-frozen-stack pid:ticks FILE`.
 - `python tools/launch_dev.py` runs a copy of the build next to the installed app (own data folder, Alt+Win+V, the user's
   environment); `--exit`, `--exit --clean`.
-- Release checks: `release_notes.py check`, `test-release-notes.py`, `test-update.ps1`, `test-iex.ps1`, `test-all-users.ps1`
-  (CI or a disposable VM only), `test-submit-store.ps1`, `test-store-listing.py`, `docs/website-src/build.ps1 -Strict`.
+- Release checks: `release_notes.py check`, `test-release-notes.py`, `test-update.ps1`, `test-install-folder.ps1` (both
+  PowerShells), `test-iex.ps1`, `test-all-users.ps1` (CI or a disposable VM only), `test-submit-store.ps1`,
+  `test-store-listing.py`, `docs/website-src/build.ps1 -Strict`.
 - Dev builds for this PC: `tools/release/publish-dev.ps1` (skill `local-dev`); the installed app's update button offers them.
 
 ## Features
@@ -309,6 +310,9 @@ same code as an MSIX package).
 ### Install and editions
 - `install.ps1` (the README's `irm | iex` or a script block): verified download for the OS architecture, a folder swap, Start
   menu shortcut, Run entry, Installed-apps entry, Win+V taken over; a re-run keeps what Settings changed (§3.1, §2.25).
+- The installer deletes only BetterClipboard's own files, by the list it leaves in the folder (`BetterClipboard.files.txt`) or, for
+  copies up to 0.2.15, by the package, the copy's `*.deps.json` and known names; other files go along through updates and stay at
+  an uninstall. A folder that holds other files, or a whole drive, is refused before the download (§3.1).
 - Installer options: `-Version`, `-Hotkey`, `-NoTakeOverWinV`, `-NoStartup`, `-NoShortcut`, `-NoLaunch`, `-AddToPath`,
   `-NoUpdateCheck`, `-NoErrorReports`, `-Package`, `-InstallDir`, `-AllUsers`, `-UIAccess`/`-NoUIAccess`, `-Uninstall
   [-RemoveData]`, `-KeepWinVReleased`.
@@ -494,6 +498,8 @@ same code as an MSIX package).
 - No validation attributes in `install.ps1`'s param block (`irm | iex` breaks); every parameter of a mode belongs to its
   parameter set.
 - Never `New-Item -Force` on a registry key that may exist (it wipes the key); HKLM writes through the 64-bit view.
+- The installer deletes a program folder only through `Remove-ProgramFolder`; `test-install-folder.ps1` takes the functions out of
+  the script by name, so a renamed one fails there.
 - A Windows PowerShell started from PowerShell 7 or bash gets no `PSModulePath`; workflow scripts end every path with `exit`;
   `gh release` gets `--repo`; never pipe a script into `Select-Object -First`; `Start-Process -Wait` waits for the whole tree.
 - A process counts as running only while it has a thread; a script counting copies leaves the crash watcher (`--watch-crashes`)

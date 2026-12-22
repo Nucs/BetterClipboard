@@ -34,7 +34,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -AddToPath
    computed when the file was uploaded. A mismatch stops the installer before anything on your PC changes.
 3. **Replaces the program, safely:** a running BetterClipboard is asked to exit (it saves the copies it has queued
    first), and the new files are put in place through a staging folder. If the swap fails, the previous version stays
-   where it was.
+   where it was. It only ever deletes BetterClipboard's own files, which it lists in `BetterClipboard.files.txt` in that
+   folder: a file you put there stays, through updates and an uninstall.
 4. **Registers it:** a Start menu shortcut, "Start with Windows" (the same entry the app's own switch writes) and an
    entry in *Settings › Apps › Installed apps*, whose Uninstall button runs this script with `-Uninstall`.
 5. **Takes over Win+V:** Explorer is told to stop registering Win+V and restarts once (the taskbar blinks, and open
@@ -54,7 +55,7 @@ clipboard is sent.
 | Option | What it does |
 |---|---|
 | `-Version 0.2.11` | Install that release instead of the latest (`v0.2.11` works too). |
-| `-InstallDir <path>` | Install into another folder. Default: the folder of the copy you installed before; else `%LOCALAPPDATA%\Programs\BetterClipboard`, or `%ProgramFiles%\BetterClipboard` with `-AllUsers` or `-UIAccess`. A relative path is relative to the folder you run the installer from. Your copy installed into another folder than before moves there: the old folder is removed (the history is elsewhere and stays). |
+| `-InstallDir <path>` | Install into another folder. Default: the folder of the copy you installed before; else `%LOCALAPPDATA%\Programs\BetterClipboard`, or `%ProgramFiles%\BetterClipboard` with `-AllUsers` or `-UIAccess`. A relative path is relative to the folder you run the installer from. Name a folder for BetterClipboard alone: one that holds other files is refused. Your copy installed into another folder than before moves there: the old folder is removed (the history is elsewhere and stays). |
 | `-UIAccess` | Open the panel above Start and Search, as Windows' own clipboard history does, in PowerShell as administrator (see [Above Start and Search](#above-start-and-search)). Needs 0.2.12 or newer. |
 | `-NoUIAccess` | Take that away again: the panel opens beside Start and Search, and the installer's certificate leaves the PC's trusted ones. |
 | `-NoTakeOverWinV` | Leave Win+V to Windows' own clipboard panel. BetterClipboard then opens with the `-Hotkey` shortcuts, or with Win+Alt+V. If Win+V was released before, Explorer gets it back (one restart). Needs 0.2.6 or newer. |
@@ -129,6 +130,8 @@ On-Screen Keyboard do. With `-UIAccess`, in PowerShell as administrator, the ins
   does not stop it. The `-File` form needs `-ExecutionPolicy Bypass`, as shown above. Where a Group Policy forbids
   scripts altogether, the app's own update button cannot update (it runs the installer from a file): run the install
   command again instead.
+- **"… holds other files, and BetterClipboard needs a folder of its own":** `-InstallDir` named a folder that is used for
+  something else already. Name the subfolder the message suggests. Nothing was downloaded or changed.
 - **A program holds the install folder** (a terminal whose current folder is inside it, say): the installer retries
   for a few seconds. If the folder stays in use, the previous version is left in place and started again, also for the
   other users whose copy it closed, and the installer says what to close.

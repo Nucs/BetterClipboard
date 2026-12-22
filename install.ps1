@@ -70,6 +70,9 @@
     path is relative to the folder you run the installer from. Installing your copy into another folder moves it: the
     folder of the copy it replaces is removed (your history and settings are elsewhere and stay).
 
+    Name a folder for BetterClipboard alone: one that holds other files is refused. Files you put into BetterClipboard's
+    folder later are yours: updates and the uninstall leave them alone.
+
 .PARAMETER AllUsers
     Install (or with -Uninstall, remove) the copy for every user of this PC instead of one for you. Needs PowerShell as
     administrator. Picked by itself when the installer runs as SYSTEM or with an administrator's credentials on another
@@ -366,6 +369,15 @@ $UiAccessMinimumVersion = [version] '0.2.12'
 # The subject of the certificates this installer makes to sign BetterClipboard for UI access (New-UiAccessCertificate). Only
 # this installer gives a certificate this subject, so it finds and removes its own by it and never touches another one.
 $UiAccessCertificateSubject = 'CN=BetterClipboard UI access (this PC)'
+# The list of BetterClipboard's own files, which the installer writes into the install folder (Write-FileList): updates and
+# the uninstall remove these files and leave every other one alone. First written by the installer of 0.2.16.
+$FileListName = 'BetterClipboard.files.txt'
+# The files of an older copy that neither its own *.deps.json files nor the package being installed may name (Get-OwnFiles):
+# the program's own, the Windows App SDK's, and the texts and pictures beside them. As relative paths, for -match, which
+# ignores case. LICENSE is left out: a file of that name is anybody's.
+$OwnFilePattern = '^(?:(?:BetterClipboard|bclip)\.[\w.]+|Microsoft\.[\w.]+\.(?:dll|pri|winmd)|(?:CoreMessagingXP|DWriteCore|DwmSceneI|MRM|WinUIEdit|dcompi|dwmcorei|marshal|wuceffectsi|PushNotificationsLongRunningTask\.ProxyStub)\.dll|RestartAgent\.exe|THIRD-PARTY-NOTICES\.md|install\.ps1|Assets\\(?:AppIcon\d*\.png|BetterClipboard\.ico)|Microsoft\.UI\.Xaml\\Assets\\[^\\]+|[a-z]{2,3}(?:-[a-z0-9]+)*\\Microsoft\.ui\.xaml[\w.]*\.mui)$'
+# The folders an older copy keeps such files in: pictures, and one per language.
+$OwnFolderPattern = '^(?:Assets|Microsoft\.UI\.Xaml(?:\\Assets)?|[a-z]{2,3}(?:-[a-z0-9]+)*)$'
 # What -ResultPath reports: the version this run installs (known once the release or package is identified), and
 # whether the outcome was written already - it must be on disk before BetterClipboard is started again.
 $script:ResultVersion = ''
@@ -542,6 +554,25 @@ function Get-PackageInfo([string] $Path) {
     }
 
     return $null
+}
+
+function Get-ZipFiles([string] $Path) {
+    <#
+    .SYNOPSIS
+        The relative paths of the files in a zip, as they will be once it is extracted. Reads its directory only.
+    .PARAMETER Path
+        The zip.
+    .OUTPUTS
+        System.String[].
+    #>
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        return @($archive.Entries | Where-Object { $_.Name } | ForEach-Object { $_.FullName.Replace('/', '\') })
+    }
+    finally {
+        $archive.Dispose()
+    }
 }
 
 function Write-InstallResult([bool] $Ok, [string] $Message) {
@@ -751,12 +782,336 @@ function Rename-WithRetry([string] $Path, [string] $NewName) {
     }
 }
 
+function Get-OwnFiles([string] $Folder, [string[]] $PackageFiles = @()) {
+    <#
+    .SYNOPSIS
+        Which files in a BetterClipboard folder are BetterClipboard's own; everything else in it is somebody else's.
+    .DESCRIPTION
+        Until 0.2.15 the installer took the whole folder for its own: installing into a folder that held other files
+        renamed it to "<install>.old" and deleted it with everything in it, and so did every later update and the
+        uninstall with files added since (found and reproduced on 2026-12-22: two files of somebody else's gone). Now
+        only what this returns is ever deleted.
+
+        The list the installer wrote into the folder ($FileListName) decides when there is one. A copy from before that
+        list is told by three things together, which name every file of every release since 0.2.6: the files of the package
+        being installed, what the copy's own *.deps.json files list, and the few kinds of files neither names
+        ($OwnFilePattern).
+    .PARAMETER Folder
+        The folder; it exists.
+    .PARAMETER PackageFiles
+        The relative paths of the files of the package being installed; empty when there is none (an uninstall).
+    .OUTPUTS
+        Hashtable with two hashtables of relative paths, compared without regard to case: Files, the own files there are,
+        and Folders, every folder that holds one.
+    #>
+    $names = @{}
+    $list = Join-Path $Folder $FileListName
+    $listed = Test-Path -LiteralPath $list -PathType Leaf
+    if ($listed) {
+        $names[$FileListName] = $true
+        foreach ($line in @(Get-Content -LiteralPath $list -Encoding UTF8)) {
+            if ($line -and -not $line.StartsWith('#')) { $names[$line.Trim()] = $true }
+        }
+    }
+    else {
+        foreach ($file in $PackageFiles) { $names[$file] = $true }
+        foreach ($dependencies in @(Get-ChildItem -LiteralPath $Folder -Filter '*.deps.json' -File -Force -ErrorAction SilentlyContinue)) {
+            if ($dependencies.Name -notmatch $OwnFilePattern) { continue }
+            # Only next to a program of ours: a file of this name alone says nothing.
+            $names['LICENSE'] = $true
+            try {
+                $targets = (Get-Content -LiteralPath $dependencies.FullName -Raw -Encoding UTF8 | ConvertFrom-Json).targets
+                foreach ($library in @($targets.PSObject.Properties | ForEach-Object { $_.Value.PSObject.Properties } | ForEach-Object { $_.Value })) {
+                    foreach ($kind in 'runtime', 'native', 'resources') {
+                        if (-not $library.PSObject.Properties[$kind]) { continue }
+                        foreach ($asset in $library.$kind.PSObject.Properties) {
+                            # "lib/net10.0/Some.dll" is published as Some.dll, a language's resources as de\Some.dll.
+                            $name = $asset.Name.Substring($asset.Name.LastIndexOf('/') + 1)
+                            if ($kind -eq 'resources') { $name = "$($asset.Value.locale)\$name" }
+                            $names[$name] = $true
+                        }
+                    }
+                }
+            }
+            catch {
+                # A damaged list names nothing: what only it knew stays in the folder, which costs room and nothing else.
+                Write-Note "$($dependencies.Name) could not be read; files only it lists are left alone."
+            }
+        }
+    }
+
+    # The folders worth a look: the ones these files are in. Another one may hold a whole drive's worth of somebody's files.
+    $folders = @{}
+    foreach ($name in @($names.Keys)) {
+        for ($parent = Split-Path -Parent $name; $parent; $parent = Split-Path -Parent $parent) { $folders[$parent] = $true }
+    }
+
+    $own = @{ Files = @{}; Folders = @{} }
+    $prefix = $Folder.TrimEnd('\').Length + 1
+    # Links are not followed: what is behind one is never BetterClipboard's.
+    $pending = New-Object System.Collections.Queue
+    $pending.Enqueue($Folder)
+    while ($pending.Count -gt 0) {
+        foreach ($item in @(Get-ChildItem -LiteralPath $pending.Dequeue() -Force -ErrorAction SilentlyContinue)) {
+            $relative = $item.FullName.Substring($prefix)
+            if ($item.PSIsContainer) {
+                $isLink = [bool] ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+                if (-not $isLink -and ($folders.ContainsKey($relative) -or (-not $listed -and $relative -match $OwnFolderPattern))) { $pending.Enqueue($item.FullName) }
+            }
+            elseif ($names.ContainsKey($relative) -or (-not $listed -and $relative -match $OwnFilePattern)) {
+                $own.Files[$relative] = $true
+                for ($parent = Split-Path -Parent $relative; $parent; $parent = Split-Path -Parent $parent) { $own.Folders[$parent] = $true }
+            }
+        }
+    }
+
+    return $own
+}
+
+function Get-OtherItems([string] $Folder, [hashtable] $Own, [string] $Below = '') {
+    <#
+    .SYNOPSIS
+        What a BetterClipboard folder holds besides BetterClipboard: files, and folders with nothing of its in them as a
+        whole.
+    .PARAMETER Folder
+        The folder.
+    .PARAMETER Own
+        Get-OwnFiles' answer for it.
+    .PARAMETER Below
+        The relative path of the subfolder to look into; for the function itself.
+    .OUTPUTS
+        System.String: relative paths. Wrap the call in @(): one or none is not an array.
+    #>
+    $here = if ($Below) { Join-Path $Folder $Below } else { $Folder }
+    foreach ($item in @(Get-ChildItem -LiteralPath $here -Force)) {
+        $relative = if ($Below) { "$Below\$($item.Name)" } else { $item.Name }
+        if ($item.PSIsContainer -and $Own.Folders.ContainsKey($relative)) {
+            Get-OtherItems -Folder $Folder -Own $Own -Below $relative
+        }
+        elseif ($item.PSIsContainer -or -not $Own.Files.ContainsKey($relative)) {
+            $relative
+        }
+    }
+}
+
+function Move-OtherItems([string] $From, [string] $To, [string[]] $Items) {
+    <#
+    .SYNOPSIS
+        Moves somebody else's files and folders into the new version's folder, to the same places, and returns the ones
+        that could not be moved. Never overwrites and never deletes.
+    .PARAMETER From
+        The previous version's folder ("<install>.old").
+    .PARAMETER To
+        The new version's folder.
+    .PARAMETER Items
+        Relative paths (Get-OtherItems).
+    .OUTPUTS
+        System.String: the relative paths that are still in From. Wrap the call in @().
+    #>
+    foreach ($relative in $Items) {
+        $source = Join-Path $From $relative
+        $target = Join-Path $To $relative
+        try {
+            # .NET's own moves: Move-Item copies and deletes a folder in some cases, and follows a link inside it.
+            [void] [IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+            if (Test-Path -LiteralPath $target) {
+                # The new version ships a file of this name for the first time.
+                $target = "$target.kept-$((Get-Date).ToString('yyyyMMddHHmmss'))"
+                Write-Note "$relative was yours and is BetterClipboard's from this version on; yours is now $(Split-Path -Leaf $target)."
+            }
+
+            if (Test-Path -LiteralPath $source -PathType Container) { [IO.Directory]::Move($source, $target) } else { [IO.File]::Move($source, $target) }
+        }
+        catch {
+            Write-Note "$relative could not be moved ($($_.Exception.Message))."
+            $relative
+        }
+    }
+}
+
+function Remove-ProgramFolder([string] $Path, [string[]] $PackageFiles = @()) {
+    <#
+    .SYNOPSIS
+        Deletes BetterClipboard from a folder: the whole folder when there is nothing else in it, else its own files alone.
+        Every deletion of a program folder goes through here.
+    .PARAMETER Path
+        The folder.
+    .PARAMETER PackageFiles
+        See Get-OwnFiles.
+    .OUTPUTS
+        System.String: relative paths of what is somebody else's and stays. Wrap the call in @().
+    .NOTES
+        Throws at the first file that cannot be deleted, as Remove-Item does; the callers know what that means for them.
+    #>
+    $own = Get-OwnFiles -Folder $Path -PackageFiles $PackageFiles
+    $others = @(Get-OtherItems -Folder $Path -Own $own)
+    if ($others.Count -eq 0) {
+        Remove-Item -LiteralPath $Path -Recurse -Force
+        return
+    }
+
+    foreach ($file in @($own.Files.Keys)) { Remove-Item -LiteralPath (Join-Path $Path $file) -Force }
+    # The deepest first, and only when nothing is left in it.
+    foreach ($folder in @($own.Folders.Keys | Sort-Object -Property Length -Descending)) {
+        $full = Join-Path $Path $folder
+        if (@(Get-ChildItem -LiteralPath $full -Force).Count -eq 0) { Remove-Item -LiteralPath $full -Force }
+    }
+
+    return $others
+}
+
+function Test-ProgramFolder([string] $Path, [string[]] $PackageFiles = @()) {
+    <#
+    .SYNOPSIS
+        Whether a folder may become (or is) BetterClipboard's: it does not exist, is empty, holds a BetterClipboard, or
+        holds nothing but files of one (what an uninstall could not delete because a program had it open).
+    .DESCRIPTION
+        The folders the installer picks by itself count as BetterClipboard's whatever is in them: nobody else has a reason
+        to use them, and refusing them would leave a user with a broken copy without a way to install again. What is
+        somebody else's there is still kept.
+    .PARAMETER Path
+        The folder.
+    .PARAMETER PackageFiles
+        See Get-OwnFiles.
+    .OUTPUTS
+        System.Boolean.
+    #>
+    if (-not (Test-Path -LiteralPath $Path)) { return $true }
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return $false }
+    foreach ($sign in $ExeName, $FileListName) {
+        if (Test-Path -LiteralPath (Join-Path $Path $sign) -PathType Leaf) { return $true }
+    }
+
+    foreach ($default in (Join-Path $env:LOCALAPPDATA 'Programs\BetterClipboard'), (Join-Path (Get-ProgramFilesFolder) $AppName)) {
+        if (Test-SamePath $Path $default) { return $true }
+    }
+
+    # Explorer's own two hidden files say nothing about whose folder it is.
+    $others = @(Get-OtherItems -Folder $Path -Own (Get-OwnFiles -Folder $Path -PackageFiles $PackageFiles) | Where-Object { $_ -notin 'desktop.ini', 'Thumbs.db' })
+    return $others.Count -eq 0
+}
+
+function Confirm-InstallFolder([string] $Path) {
+    <#
+    .SYNOPSIS
+        Refuses an install folder that holds somebody else's files, or that is a whole drive, before anything is downloaded
+        or closed.
+    .DESCRIPTION
+        BetterClipboard is about 480 files: in a folder of tools they would bury what is there, and an uninstall would have
+        to pick them out again. Until 0.2.15 it was worse: the folder's other files were deleted (Get-OwnFiles says how).
+    .PARAMETER Path
+        The install folder.
+    .NOTES
+        Throws, naming a folder that works.
+    #>
+    $full = [IO.Path]::GetFullPath($Path)
+    if ($full -eq [IO.Path]::GetPathRoot($full)) {
+        # Not directly below the drive: Windows PowerShell 5.1 cannot install there (New-Item fails on a drive's root).
+        throw "$Path is a whole drive, and BetterClipboard needs a folder of its own: use -InstallDir `"$(Join-Path $full "Apps\$AppName")`" instead. Nothing was changed."
+    }
+
+    if (-not (Test-ProgramFolder $Path)) {
+        throw "$Path holds other files, and BetterClipboard needs a folder of its own: use -InstallDir `"$(Join-Path $Path $AppName)`" instead. Nothing was changed."
+    }
+}
+
+function Clear-SwapNames([string] $Staging, [string] $Previous, [string[]] $PackageFiles) {
+    <#
+    .SYNOPSIS
+        Makes the two names of a swap free, "<install>.new" and "<install>.old", without losing a file of anybody's.
+    .DESCRIPTION
+        They are left by a run that was cut short. One that stopped between the swap's two renames has the only copy of the
+        folder under "<install>.old": it gets its name back first. One that stopped right after the swap may still hold the
+        files that are not BetterClipboard's, which had not been moved over yet: they go where they were meant to.
+    .PARAMETER Staging
+        "<install>.new".
+    .PARAMETER Previous
+        "<install>.old".
+    .PARAMETER PackageFiles
+        The files of the package being installed.
+    .NOTES
+        Throws when a folder of that name is not an earlier install's: it is not this installer's to delete.
+    #>
+    foreach ($leftover in $Staging, $Previous) {
+        if (-not (Test-ProgramFolder $leftover -PackageFiles $PackageFiles)) {
+            throw "$leftover is in the way: it is not from an earlier install. Move or rename it, then run the installer again. Nothing was changed."
+        }
+    }
+
+    if ((Test-Path -LiteralPath $Previous) -and -not (Test-Path -LiteralPath $InstallDir)) {
+        Rename-WithRetry -Path $Previous -NewName (Split-Path $InstallDir -Leaf)
+    }
+
+    if (Test-Path -LiteralPath $Previous) {
+        $others = @(Get-OtherItems -Folder $Previous -Own (Get-OwnFiles -Folder $Previous -PackageFiles $PackageFiles))
+        Restore-OtherItems -Previous $Previous -Items $others -PackageFiles $PackageFiles
+    }
+
+    foreach ($leftover in $Staging, $Previous) { Remove-Leftover $leftover }
+}
+
+function Restore-OtherItems([string] $Previous, [string[]] $Items, [string[]] $PackageFiles) {
+    <#
+    .SYNOPSIS
+        Brings what is not BetterClipboard's from the previous version's folder into the new one. What cannot go there is
+        kept in a folder of its own next to it, "<install>.kept-<time>", which no later run touches.
+    .DESCRIPTION
+        A folder only administrators may change (a copy for every user, one with UI access) takes nothing over: a file from
+        a folder that ordinary users could write to before may be a program library planted there, which BetterClipboard
+        would then load for every user or with UI access.
+    .PARAMETER Previous
+        "<install>.old".
+    .PARAMETER Items
+        What is not BetterClipboard's in it (Get-OtherItems).
+    .PARAMETER PackageFiles
+        See Get-OwnFiles.
+    #>
+    if ($Items.Count -eq 0) { return }
+    $protected = $script:ForAllUsers -or (Test-UiAccessFolder $InstallDir)
+    $left = @(if ($protected) { $Items } else { Move-OtherItems -From $Previous -To $InstallDir -Items $Items })
+    if ($left.Count -eq 0) {
+        Write-Note "Kept $($Items.Count) file(s) and folder(s) in $InstallDir that are not BetterClipboard's."
+        return
+    }
+
+    $keptName = "$(Split-Path $InstallDir -Leaf).kept-$((Get-Date).ToString('yyyyMMddHHmmss'))"
+    try {
+        $null = @(Remove-ProgramFolder -Path $Previous -PackageFiles $PackageFiles)
+    }
+    catch {
+        # An old file still in use: it stays beside the others, in a folder that is no longer the installer's.
+        Write-Note "Some files of the previous version are still in use and stay there too ($($_.Exception.Message))."
+    }
+
+    Rename-WithRetry -Path $Previous -NewName $keptName
+    Write-Warning "$($left.Count) file(s) and folder(s) in $InstallDir are not BetterClipboard's and could not stay there; they are kept in $(Join-Path (Split-Path -Parent $InstallDir) $keptName)."
+}
+
+function Write-FileList([string] $Folder) {
+    <#
+    .SYNOPSIS
+        Writes the list of BetterClipboard's own files into its folder ($FileListName), which later updates and the uninstall
+        go by (Get-OwnFiles).
+    .PARAMETER Folder
+        The folder with nothing but the extracted package in it ("<install>.new").
+    .OUTPUTS
+        System.String[]: the relative paths of the package's files.
+    #>
+    $prefix = $Folder.TrimEnd('\').Length + 1
+    $files = @(Get-ChildItem -LiteralPath $Folder -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($prefix) } | Sort-Object)
+    $lines = @('# The files BetterClipboard''s installer put into this folder. Updates and the uninstall remove these and leave every other file alone.') + $files
+    [IO.File]::WriteAllLines((Join-Path $Folder $FileListName), [string[]] $lines)
+    return $files
+}
+
 function Remove-Leftover([string] $Path, [switch] $BestEffort) {
     <#
     .SYNOPSIS
         Removes a folder an earlier install left next to the install folder ("<install>.new" or "<install>.old"); one
         that cannot be removed is renamed aside, so its name is free for this install.
     .DESCRIPTION
+        Only for a folder that holds nothing but BetterClipboard's files: Clear-SwapNames and Restore-OtherItems see to that.
+
         A file of the previous version can stay in use long after that version closed. Found 2026-11-08 on the owner's
         PC: ShareX had loaded DWriteCore.dll from the install folder (Settings > Add bclip to PATH puts that folder on the
         user PATH, and Windows' DLL search falls back to the PATH), held it for days, and the update to 0.2.9 could not
@@ -799,7 +1154,8 @@ function Remove-StaleLeftovers {
     $leaf = Split-Path -Leaf $InstallDir
     if (-not $parent -or -not (Test-Path -LiteralPath $parent -PathType Container)) { return }
     foreach ($stale in @(Get-ChildItem -LiteralPath $parent -Directory -Filter "$leaf.*-stale-*" -ErrorAction SilentlyContinue)) {
-        Remove-Item -LiteralPath $stale.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        # An installer up to 0.2.15 set the whole old folder aside, with whatever else was in it: that stays.
+        try { $null = @(Remove-ProgramFolder -Path $stale.FullName) } catch { continue }
     }
 }
 
@@ -3013,6 +3369,9 @@ function Install-BetterClipboard {
         }
     }
 
+    # Before anything is looked up, downloaded or closed (an update replaces a copy that is there, checked above).
+    if (-not $Update) { Confirm-InstallFolder $InstallDir }
+
     $arch = Get-OsArchitecture
     if ($Package) {
         # A release zip on disk: nothing is looked up or downloaded.
@@ -3137,9 +3496,7 @@ function Install-BetterClipboard {
         # What earlier runs could not remove: gone now if nothing holds it any more. Then this run's two names must be
         # free; a leftover still in use is set aside instead of stopping the install (Remove-Leftover says why).
         Remove-StaleLeftovers
-        foreach ($leftover in @($staging, $previous)) {
-            Remove-Leftover $leftover
-        }
+        Clear-SwapNames -Staging $staging -Previous $previous -PackageFiles (Get-ZipFiles $zip)
 
         if ($script:ForAllUsers) {
             # The rights first, so every extracted file inherits them: no ordinary user may replace what every user runs.
@@ -3153,6 +3510,9 @@ function Install-BetterClipboard {
         if (-not (Test-Path (Join-Path $staging $ExeName))) {
             throw "The archive does not contain $ExeName at its root."
         }
+
+        # While the folder holds nothing but the package: from now on it says which files are BetterClipboard's.
+        $packageFiles = @(Write-FileList $staging)
 
         if ($null -ne $requested) {
             # Checked by the new version's own parser before the running app is closed: a typo fails with nothing changed.
@@ -3198,6 +3558,8 @@ function Install-BetterClipboard {
         # Swap via renames: if the new files cannot be moved in, the previous version is put back - and started again
         # when it ran before (Undo-FailedSwap). Each rename retries while another process briefly holds the folder.
         New-Item -ItemType Directory -Path (Split-Path $InstallDir -Parent) -Force | Out-Null
+        # What somebody else put into the folder, by the list of the version that is there now: it goes along (below).
+        $others = @(if (Test-Path -LiteralPath $InstallDir) { Get-OtherItems -Folder $InstallDir -Own (Get-OwnFiles -Folder $InstallDir -PackageFiles $packageFiles) })
         try {
             if (Test-Path $InstallDir) { Rename-WithRetry -Path $InstallDir -NewName (Split-Path $previous -Leaf) }
             Rename-WithRetry -Path $staging -NewName (Split-Path $InstallDir -Leaf)
@@ -3206,8 +3568,10 @@ function Install-BetterClipboard {
             Undo-FailedSwap -Staging $staging -Previous $previous -WasRunning $wasRunning -Exe $exe -Reason $_.Exception.Message
         }
 
-        # The new version is in place: a file of the old one that another program still holds only sets the old folder
-        # aside under a name of its own, so the next install or update does not trip over it (Remove-Leftover).
+        # The new version is in place. What is not BetterClipboard's comes over first; then a file of the old version that
+        # another program still holds only sets the old folder aside under a name of its own, so the next install or update
+        # does not trip over it (Remove-Leftover).
+        Restore-OtherItems -Previous $previous -Items $others -PackageFiles $packageFiles
         Remove-Leftover $previous -BestEffort
     }
     finally {
@@ -3418,7 +3782,8 @@ function Install-BetterClipboard {
         Write-Step "Removing the copy this one replaces ($movedFrom)"
         $movedSigner = Get-UiAccessSigner (Join-Path $movedFrom $ExeName)
         try {
-            Remove-Item -LiteralPath $movedFrom -Recurse -Force
+            $stays = @(Remove-ProgramFolder -Path $movedFrom -PackageFiles $packageFiles)
+            if ($stays.Count -gt 0) { Write-Note "$($stays.Count) file(s) and folder(s) there are not BetterClipboard's and stay." }
         }
         catch {
             Write-Warning "Could not delete $movedFrom ($($_.Exception.Message)). Close any window or console open in that folder and delete it manually."
@@ -3696,7 +4061,8 @@ function Uninstall-BetterClipboard {
     Remove-Item -Path $StatePath -Force -ErrorAction SilentlyContinue
     if (Test-Path $InstallDir) {
         try {
-            Remove-Item -Path $InstallDir -Recurse -Force
+            $stays = @(Remove-ProgramFolder -Path $InstallDir)
+            if ($stays.Count -gt 0) { Write-Note "$($stays.Count) file(s) and folder(s) there are not BetterClipboard's and stay." }
         }
         catch {
             # Everything else is already undone; only the files remain. Say so plainly instead of failing
@@ -3719,7 +4085,9 @@ function Uninstall-BetterClipboard {
     # What updates left next to it: an interrupted swap's folders, and old versions set aside while another program held
     # a file of theirs (Remove-Leftover). Best effort: one still in use stays, as the install folder itself would.
     foreach ($leftover in @("$InstallDir.new", "$InstallDir.old")) {
-        Remove-Item -LiteralPath $leftover -Recurse -Force -ErrorAction SilentlyContinue
+        # Somebody else's folder of that name is left alone, and so is what an interrupted update had not moved back.
+        if (-not (Test-Path -LiteralPath $leftover) -or -not (Test-ProgramFolder $leftover)) { continue }
+        try { $null = @(Remove-ProgramFolder -Path $leftover) } catch { continue }
     }
 
     Remove-StaleLeftovers
@@ -3876,7 +4244,8 @@ function Uninstall-BetterClipboardForAllUsers {
 
     if (Test-Path $InstallDir) {
         try {
-            Remove-Item -Path $InstallDir -Recurse -Force
+            $stays = @(Remove-ProgramFolder -Path $InstallDir)
+            if ($stays.Count -gt 0) { Write-Note "$($stays.Count) file(s) and folder(s) there are not BetterClipboard's and stay." }
         }
         catch {
             Write-Warning "Could not delete $InstallDir ($($_.Exception.Message)). Close any window or console open in that folder and delete it manually."
