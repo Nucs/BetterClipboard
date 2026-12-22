@@ -69,7 +69,7 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     private readonly Lock gate = new();
     private readonly SemaphoreSlim serial = new(1, 1);
     private readonly CancellationTokenSource shutdown = new();
-    private readonly List<FileSystemWatcher> watchers = [];
+    private readonly List<FolderWatch> watchers = [];
     private readonly Dictionary<string, TabInfo> tabs = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (DateTimeOffset First, DateTimeOffset Last)> pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> watchedBackupFolders = new(StringComparer.OrdinalIgnoreCase);
@@ -147,9 +147,9 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         lock (gate)
         {
-            foreach (var folder in dataFolders.Where(Directory.Exists))
+            foreach (var folder in dataFolders)
             {
-                watchers.Add(Watch(folder, "session.xml"));
+                AddWatch(folder, "session.xml");
             }
         }
 
@@ -157,6 +157,28 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
         await ReloadSessionAsync().ConfigureAwait(false);
         await ReadAllAsync(isImport).ConfigureAwait(false);
         timer = time.CreateTimer(_ => _ = ProcessDueAsync(), null, Tick, Tick);
+    }
+
+    /// <summary>
+    /// Looks whether the watched folders are still the ones their paths lead to (<see cref="FolderWatch.Check"/>), and reads
+    /// everything again when one is not. Called with every new session, and to be called every few minutes; a folder that comes
+    /// or goes in view is followed at once.
+    /// </summary>
+    public void CheckFolders()
+    {
+        bool changed = false;
+        lock (gate)
+        {
+            foreach (var watcher in watchers)
+            {
+                changed |= watcher.Check();
+            }
+        }
+
+        if (changed)
+        {
+            MarkEverything();
+        }
     }
 
     /// <summary>Reads the marked tabs that are due (rested, or waited too long); also called by the timer.</summary>
@@ -313,6 +335,9 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     /// <returns>A task completing once the target heard about renames and closed tabs.</returns>
     private async Task ReloadSessionCoreAsync()
     {
+        // The backup folder lies in the settings folder: made anew together, only the outer one is noticed at once (the inner
+        // one's watch had nothing left to wait at), and its session file is what brought us here.
+        CheckFolders();
         var found = new Dictionary<string, TabInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in dataFolders)
         {
@@ -385,9 +410,9 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
 
             foreach (var folder in found.Keys.Select(Path.GetDirectoryName).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                if (watchedBackupFolders.Add(folder) && Directory.Exists(folder) && !disposed)
+                if (watchedBackupFolders.Add(folder) && !disposed)
                 {
-                    watchers.Add(Watch(folder, "*"));
+                    AddWatch(folder, "*");
                 }
             }
         }
@@ -446,31 +471,36 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
         }
     }
 
-    /// <summary>Creates one folder watcher (pool-thread events).</summary>
+    /// <summary>
+    /// Watches one more folder by its path, whether or not it is there (pool-thread events). The caller holds
+    /// <see cref="gate"/>.
+    /// </summary>
     /// <param name="folder">The folder.</param>
     /// <param name="filter">"session.xml" for a settings folder, "*" for a backup folder.</param>
-    /// <returns>The running watcher.</returns>
-    private FileSystemWatcher Watch(string folder, string filter)
+    private void AddWatch(string folder, string filter)
     {
-        var watcher = new FileSystemWatcher(folder, filter)
+        var watcher = new FolderWatch(folder, new FolderWatchOptions("A folder of Notepad++") { Filter = filter, Deletions = true }, OnFile, MarkEverything);
+        watchers.Add(watcher);
+        watcher.Start();
+    }
+
+    /// <summary>A file changed or was renamed (a folder watch's thread).</summary>
+    /// <param name="e">The event.</param>
+    private void OnFile(FileSystemEventArgs e)
+    {
+        if (e is RenamedEventArgs renamed)
         {
-            IncludeSubdirectories = false,
-            InternalBufferSize = 64 * 1024,
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-        };
-        watcher.Changed += OnChanged;
-        watcher.Created += OnChanged;
-        watcher.Deleted += OnChanged;
-        watcher.Renamed += OnRenamed;
-        watcher.Error += (_, _) => MarkEverything();
-        watcher.EnableRaisingEvents = true;
-        return watcher;
+            OnRenamed(renamed);
+        }
+        else
+        {
+            OnChanged(e);
+        }
     }
 
     /// <summary>A file changed: the session is read again, or the tab whose backup it is gets a mark.</summary>
-    /// <param name="sender">The watcher.</param>
     /// <param name="e">The event.</param>
-    private void OnChanged(object sender, FileSystemEventArgs e)
+    private void OnChanged(FileSystemEventArgs e)
     {
         if (string.Equals(e.Name, "session.xml", StringComparison.OrdinalIgnoreCase))
         {
@@ -507,14 +537,13 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     }
 
     /// <summary>A backup was renamed with its tab: the tab moves to its new key and name at once.</summary>
-    /// <param name="sender">The watcher.</param>
     /// <param name="e">The event.</param>
-    private void OnRenamed(object sender, RenamedEventArgs e)
+    private void OnRenamed(RenamedEventArgs e)
     {
         if (e.Name is null || !NotepadPlusPlusBackup.TryParseName(e.Name, out var newName, out _))
         {
             // Renamed onto the backup from the temporary file (Notepad++'s swap) or into something else: a change of the target.
-            OnChanged(sender, new FileSystemEventArgs(WatcherChangeTypes.Changed, Path.GetDirectoryName(e.FullPath) ?? string.Empty, e.Name));
+            OnChanged(new FileSystemEventArgs(WatcherChangeTypes.Changed, Path.GetDirectoryName(e.FullPath) ?? string.Empty, e.Name));
             return;
         }
 
@@ -577,7 +606,10 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
         }
     }
 
-    /// <summary>Change notifications were lost (buffer overflow): every tab is read again once it rests, and the session too.</summary>
+    /// <summary>
+    /// Change notifications may be missing (buffer overflow, a folder that came, went or was replaced): every tab is read
+    /// again once it rests, and the session too.
+    /// </summary>
     private void MarkEverything()
     {
         List<string> keys;

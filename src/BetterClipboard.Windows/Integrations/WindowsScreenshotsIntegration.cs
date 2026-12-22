@@ -283,7 +283,13 @@ public sealed class WindowsScreenshotsIntegration : IAsyncDisposable
     {
         var created = new WindowsScreenshotWatcher(current, DeliverAsync, maxItemBytes, time);
         created.Handled += OnHandled;
-        created.EventsLost += (_, _) => StartCatchUp(created, MarkerOrNow());
+        created.EventsLost += (_, _) =>
+        {
+            StartCatchUp(created, MarkerOrNow());
+
+            // The folder may have come or gone, which Settings shows.
+            RaiseStatusChanged();
+        };
         created.Start();
         Volatile.Write(ref watcher, created);
         if (created.WatchedFolder is not null)

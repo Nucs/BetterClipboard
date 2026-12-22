@@ -79,7 +79,7 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
     /// </summary>
     private readonly SemaphoreSlim toggling = new(1, 1);
 
-    private readonly List<FileSystemWatcher> watchers = [];
+    private readonly List<FolderWatch> watchers = [];
     private bool reconcileRequested;
     private bool hotRequested;
     private long requestedPass;
@@ -711,8 +711,8 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
     }
 
     /// <summary>
-    /// Watches every watched folder that exists and is not watched yet. A folder created later (Codex's archive folder) is
-    /// picked up by the next reconcile pass.
+    /// Watches every folder of the agent, also one that is not there yet (Codex's archive folder), and has the watches that
+    /// run look whether their paths still lead to the folders they watch (<see cref="FolderWatch.Check"/>).
     /// </summary>
     private void EnsureWatchers()
     {
@@ -723,53 +723,44 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
                 return;
             }
 
+            // The files are looked at right after this (every caller is a pass, or requests one).
+            foreach (var running in watchers)
+            {
+                running.Check();
+            }
+
             foreach (var watch in source.Watches)
             {
-                if (!Directory.Exists(watch.Folder)
-                    || watchers.Any(w => string.Equals(w.Path, watch.Folder, StringComparison.OrdinalIgnoreCase) && w.IncludeSubdirectories == watch.Recursive))
+                if (watchers.Any(w => string.Equals(w.Folder, watch.Folder, StringComparison.OrdinalIgnoreCase) && w.Recursive == watch.Recursive))
                 {
                     continue;
                 }
 
                 try
                 {
-                    var watcher = new FileSystemWatcher(watch.Folder, watch.Filter)
-                    {
-                        IncludeSubdirectories = watch.Recursive,
-                        NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.CreationTime,
-
-                        // A burst of new session files and their writes fits; an overflow is answered with a reconcile.
-                        InternalBufferSize = 64 * 1024,
-                    };
-                    watcher.Changed += OnFileEvent;
-                    watcher.Created += OnFileEvent;
-                    watcher.Renamed += OnRenamed;
-                    watcher.Error += (_, e) =>
-                    {
-                        AppLog.Warn($"{PromptAgents.NameOf(Agent)} prompts: a folder watcher lost events ({e.GetException().GetType().Name}); checking every file.");
-                        RequestReconcile();
-                    };
-                    watcher.EnableRaisingEvents = true;
+                    // A file created, changed or renamed (moved into an archive folder, compressed, renamed over): its name now
+                    // is queued for the next pass. Lost events are answered with a look at every file.
+                    var watcher = new FolderWatch(
+                        watch.Folder,
+                        new FolderWatchOptions($"A folder of {PromptAgents.NameOf(Agent)}'s prompts")
+                        {
+                            Filter = watch.Filter,
+                            Recursive = watch.Recursive,
+                            Notify = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.CreationTime,
+                        },
+                        e => QueuePath(e.FullPath),
+                        RequestReconcile);
                     watchers.Add(watcher);
+                    watcher.Start();
                 }
-                catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException)
                 {
-                    // The folder vanished between the check and the watch, or cannot be watched: the polls still cover it.
+                    // A path nobody can watch: the polls still cover it.
                     AppLog.Warn($"{PromptAgents.NameOf(Agent)} prompts: watching a folder failed ({ex.GetType().Name}).");
                 }
             }
         }
     }
-
-    /// <summary>A file was created or changed (watcher thread): queue it for the next pass.</summary>
-    /// <param name="sender">The watcher.</param>
-    /// <param name="e">The event.</param>
-    private void OnFileEvent(object sender, FileSystemEventArgs e) => QueuePath(e.FullPath);
-
-    /// <summary>A file was renamed (moved into an archive folder, compressed, renamed over): queue its new name.</summary>
-    /// <param name="sender">The watcher.</param>
-    /// <param name="e">The event.</param>
-    private void OnRenamed(object sender, RenamedEventArgs e) => QueuePath(e.FullPath);
 
     /// <summary>Queues a path for the next pass and wakes the worker.</summary>
     /// <param name="path">The path.</param>

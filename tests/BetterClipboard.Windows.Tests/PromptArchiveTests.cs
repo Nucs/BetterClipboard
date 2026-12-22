@@ -91,6 +91,32 @@ public sealed class PromptArchiveTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Codex's sessions folder is deleted and made again (a reset, a restored backup): the prompt of the next session, which
+    /// is a new file, is stored within seconds. It used to wait for the look at every file, up to five minutes later: the
+    /// poll in between only knows files that were there before.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Codex_SessionsFolderMadeAnew_IsFollowed()
+    {
+        var sessions = Path.Combine(CodexRoot, "sessions");
+        var day = Path.Combine(sessions, "2026", "09", "30");
+        Directory.CreateDirectory(day);
+        var at = new DateTimeOffset(2026, 9, 30, 7, 0, 0, TimeSpan.Zero);
+        const string first = "01a0f082-0630-7d50-a1b2-c3d4e5f6a7b8", second = "01a0f082-0630-7d50-a1b2-c3d4e5f6a7b9";
+        AppendLines(Path.Combine(day, RolloutName(first)), Meta(first, "\"vscode\"", "user", at), UserMessage("item-1", "BC-TEST before", at.AddSeconds(5)));
+        await using var reader = new AgentPromptsIntegration(history, new CodexPromptSource(CodexRoot));
+        await reader.SetEnabledAsync(true);
+        await WaitFor(() => store.GetPromptStats(PromptAgent.Codex).Sends == 1);
+
+        ShareXScreenshotWatcherTests.DeleteFolder(sessions);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Directory.CreateDirectory(day);
+        AppendLines(Path.Combine(day, RolloutName(second)), Meta(second, "\"vscode\"", "user", at), UserMessage("item-2", "BC-TEST after", at.AddSeconds(9)));
+        await WaitFor(() => store.GetPromptStats(PromptAgent.Codex).Sends == 2);
+    }
+
+    /// <summary>
     /// Claude Code's retention prune writes a shorter history aside and renames it over the old one: nothing is stored twice,
     /// and prompts appended after the prune are stored.
     /// </summary>

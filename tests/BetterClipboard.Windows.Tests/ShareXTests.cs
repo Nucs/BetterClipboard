@@ -561,12 +561,95 @@ public sealed class ShareXScreenshotWatcherTests : IDisposable
         Assert.Equal([root], watcher.WatchedFolders);
         Assert.False(watcher.Update(withLater));
 
+        // By itself, as soon as it is there (its parent folder is watched for it), or at the latest with the next Update.
         Directory.CreateDirectory(later);
-        Assert.True(watcher.Update(withLater));
+        watcher.Update(withLater);
         Assert.Equal([root, later], watcher.WatchedFolders);
+        Assert.False(watcher.Update(withLater));
 
         await File.WriteAllBytesAsync(Path.Combine(later, "direct.png"), await PngAsync(8, 8, 6), TestContext.Current.CancellationToken);
         await WaitUntilAsync(() => delivered.Count == 1);
+    }
+
+    /// <summary>
+    /// ShareX's folder is deleted, renamed away or replaced while it is watched (see the Screenshots folder's test of the same
+    /// name): the new one is watched by itself, and a second folder of ShareX's never stops being watched.
+    /// </summary>
+    /// <param name="how">What happens to the folder.</param>
+    /// <returns>A task.</returns>
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("renamed away")]
+    [InlineData("replaced")]
+    public async Task Watch_FollowsThePath_WhateverHappensToTheFolder(string how)
+    {
+        var personal = Path.GetDirectoryName(root)!;
+        var other = Directory.CreateDirectory(Path.Combine(personal, "Other")).FullName;
+        var outside = Directory.CreateDirectory(Path.Combine(personal, "Elsewhere")).FullName;
+        int lost = 0;
+        using var watcher = CreateWatcher(installation with { Folders = [.. installation.Folders, new ShareXFolderRule(other, "")] });
+        watcher.EventsLost += (_, _) => Interlocked.Increment(ref lost);
+        watcher.Start();
+        Assert.Equal([root, other], watcher.WatchedFolders);
+
+        await ChangeFolderAsync(root, outside, how);
+        await WaitUntilAsync(() => Volatile.Read(ref lost) > 0 && watcher.WatchedFolders.Count == 2);
+        Directory.CreateDirectory(month);
+        await File.WriteAllBytesAsync(Path.Combine(month, "one.png"), await PngAsync(12, 12, 1), TestContext.Current.CancellationToken);
+        await WaitUntilAsync(() => delivered.Count == 1);
+        await File.WriteAllBytesAsync(Path.Combine(other, "two.png"), await PngAsync(12, 12, 2), TestContext.Current.CancellationToken);
+        await WaitUntilAsync(() => delivered.Count == 2);
+    }
+
+    /// <summary>
+    /// Changes a watched folder under its watcher, and leaves an empty folder of its name there. Retried while Windows still
+    /// lets go of the old one.
+    /// </summary>
+    /// <param name="folder">The folder.</param>
+    /// <param name="outside">Another folder, for the old one to go to (as "Old").</param>
+    /// <param name="how">"deleted", "renamed away", or "replaced" (by a folder that was made elsewhere).</param>
+    /// <returns>A task.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="how"/> is none of the three.</exception>
+    internal static async Task ChangeFolderAsync(string folder, string outside, string how)
+    {
+        switch (how)
+        {
+            case "deleted":
+                DeleteFolder(folder);
+                await Task.Delay(100, TestContext.Current.CancellationToken);
+                Directory.CreateDirectory(folder);
+                break;
+            case "renamed away":
+                Directory.Move(folder, Path.Combine(outside, "Old"));
+                await Task.Delay(100, TestContext.Current.CancellationToken);
+                Directory.CreateDirectory(folder);
+                break;
+            case "replaced":
+                var made = Directory.CreateDirectory(Path.Combine(outside, "New")).FullName;
+                Directory.Move(folder, Path.Combine(outside, "Old"));
+                Directory.Move(made, folder);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(how), how, "Unknown change.");
+        }
+    }
+
+    /// <summary>Deletes a folder with everything in it, trying again while another handle still has something of it.</summary>
+    /// <param name="folder">The folder; nothing happens when it is gone already.</param>
+    /// <exception cref="IOException">It could not be deleted for two seconds.</exception>
+    internal static void DeleteFolder(string folder)
+    {
+        for (int attempt = 0; Directory.Exists(folder); attempt++)
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 100)
+            {
+                Thread.Sleep(20);
+            }
+        }
     }
 
     /// <summary>Creates a watcher that records deliveries and handled times.</summary>

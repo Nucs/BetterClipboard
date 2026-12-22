@@ -57,7 +57,7 @@ public sealed class ShareXIntegration : IAsyncDisposable
     private readonly CancellationTokenSource shutdown = new();
     private volatile ShareXInstallation installation = ShareXInstallation.NotFound;
     private ShareXScreenshotWatcher? watcher;
-    private FileSystemWatcher? configWatcher;
+    private FolderWatch? configWatch;
     private Timer? configDebounce;
     private Timer? periodicRefresh;
     private bool enabled;
@@ -220,8 +220,8 @@ public sealed class ShareXIntegration : IAsyncDisposable
             }
 
             configDebounce?.Dispose();
-            configWatcher?.Dispose();
-            configWatcher = null;
+            configWatch?.Dispose();
+            configWatch = null;
             StopWatching();
         }
         finally
@@ -298,7 +298,13 @@ public sealed class ShareXIntegration : IAsyncDisposable
     {
         var created = new ShareXScreenshotWatcher(current, DeliverAsync, maxItemBytes);
         created.Handled += OnHandled;
-        created.EventsLost += (_, _) => StartCatchUp(created, MarkerOrNow());
+        created.EventsLost += (_, _) =>
+        {
+            StartCatchUp(created, MarkerOrNow());
+
+            // A folder may have come or gone, which Settings shows.
+            RaiseStatusChanged();
+        };
         created.Start();
         Volatile.Write(ref watcher, created);
         AppLog.Info($"Watching {created.WatchedFolders.Count} ShareX screenshot folder(s) for new screenshots.");
@@ -559,15 +565,17 @@ public sealed class ShareXIntegration : IAsyncDisposable
     /// <param name="current">Location facts.</param>
     private void WatchConfiguration(ShareXInstallation current)
     {
-        string? folder = current.IsInstalled && Directory.Exists(current.PersonalFolder) ? current.PersonalFolder : null;
-        if (string.Equals(configWatcher?.Path, folder, StringComparison.OrdinalIgnoreCase))
+        string? folder = current.IsInstalled ? current.PersonalFolder : null;
+        if (string.Equals(configWatch?.Folder, folder, StringComparison.OrdinalIgnoreCase))
         {
+            // The same path, but maybe another folder by now; whatever is in it was read a moment ago.
+            configWatch?.Check();
             return;
         }
 
-        configWatcher?.Dispose();
-        configWatcher = null;
-        if (folder is null)
+        configWatch?.Dispose();
+        configWatch = null;
+        if (string.IsNullOrWhiteSpace(folder))
         {
             return;
         }
@@ -575,19 +583,10 @@ public sealed class ShareXIntegration : IAsyncDisposable
         try
         {
             configDebounce ??= new Timer(_ => _ = RefreshAsync(), null, Timeout.Infinite, Timeout.Infinite);
-            var created = new FileSystemWatcher(folder, "*.json")
-            {
-                IncludeSubdirectories = false,
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-            };
-            FileSystemEventHandler settle = (_, _) => DebounceRefresh();
-            created.Changed += settle;
-            created.Created += settle;
-            created.Renamed += (_, _) => DebounceRefresh();
-            created.EnableRaisingEvents = true;
-            configWatcher = created;
+            configWatch = new FolderWatch(folder, new FolderWatchOptions("ShareX's settings folder") { Filter = "*.json" }, _ => DebounceRefresh(), DebounceRefresh);
+            configWatch.Start();
         }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
         {
             AppLog.Warn($"Cannot watch ShareX's settings folder ({ex.Message}); changes are picked up every {RefreshInterval.TotalMinutes:0} minutes.");
         }

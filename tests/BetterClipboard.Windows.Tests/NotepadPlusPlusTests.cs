@@ -126,6 +126,51 @@ public sealed class NotepadPlusPlusTabWatcherTests : IDisposable
     }
 
     /// <summary>
+    /// Notepad++'s settings folder is deleted and made again (Notepad++ installed anew), or was not there when the watch
+    /// began: the new session's tabs are read all the same. They used to be missed until BetterClipboard's next start.
+    /// </summary>
+    /// <param name="missingAtFirst">Whether the folder is missing when the watch begins.</param>
+    /// <returns>A task.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SettingsFolder_MadeAnew_IsFollowed(bool missingAtFirst)
+    {
+        WriteSession(("new 1", WriteBackup("new 1", "BC-TEST before")));
+        if (missingAtFirst)
+        {
+            ShareXScreenshotWatcherTests.DeleteFolder(data);
+        }
+
+        using var watcher = CreateWatcher();
+        await watcher.StartAsync(isImport: false);
+        target.Recorded.Clear();
+        ShareXScreenshotWatcherTests.DeleteFolder(data);
+        Directory.CreateDirectory(backup);
+        WriteSession(("new 1", WriteBackup("new 1", "BC-TEST after")));
+        await UntilRecordedAsync("BC-TEST after");
+
+        // The new backup folder is watched too: a tab made there after that is read as well, and so is its next change.
+        var later = WriteBackup("new 2", "BC-TEST later");
+        WriteSession(("new 2", later));
+        await UntilRecordedAsync("BC-TEST later");
+        File.WriteAllText(later, "BC-TEST later, changed");
+        await UntilRecordedAsync("BC-TEST later, changed");
+
+        async Task UntilRecordedAsync(string text)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!target.Recorded.Any(r => r.Version.Text == text))
+            {
+                Assert.True(DateTime.UtcNow < deadline, $"Not read in time: {text}");
+                clock.Advance(watcher.QuietTime);
+                await watcher.ProcessDueAsync();
+                await Task.Delay(25, TestContext.Current.CancellationToken);
+            }
+        }
+    }
+
+    /// <summary>
     /// A session rewritten without a tab (closed, or saved as a file) forgets it; a tab new in the session is read once it
     /// rests.
     /// </summary>

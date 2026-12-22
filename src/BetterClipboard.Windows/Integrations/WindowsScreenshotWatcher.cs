@@ -15,9 +15,10 @@ namespace BetterClipboard.Windows.Integrations;
 /// <para>
 /// <b>Pipeline per file:</b>
 /// <list type="bullet">
-/// <item>one folder, not recursive: both tools save straight into it, and subfolders are the user's own sorting;</item>
-/// <item>image files only (<see cref="WindowsScreenshots.IsImageFile"/>); events for one path are debounced by
-/// <see cref="SettleDelay"/>;</item>
+/// <item>one folder, not recursive: both tools save straight into it, and subfolders are the user's own sorting; watched by
+/// its path, also when it is deleted, made again or replaced (<see cref="FolderWatch"/>);</item>
+/// <item>image files only (<see cref="WindowsScreenshots.IsImageFile"/>); events for one path are waited out for
+/// <see cref="SettleDelay"/> (<see cref="SettledPaths"/>);</item>
 /// <item>cloud placeholders (OneDrive "online-only") are never opened: reading one downloads it;</item>
 /// <item>the file is read with every sharing mode granted and is complete when its bytes say so
 /// (<see cref="WindowsScreenshots.LooksComplete"/>), or — for formats without an end marker — when its size and write
@@ -51,13 +52,19 @@ public sealed class WindowsScreenshotWatcher : IDisposable
     private readonly Func<ClipCapture, Task<bool>> deliver;
     private readonly Func<long> maxBytes;
     private readonly TimeProvider time;
+
+    /// <summary>Held while the watch is started, changed or stopped, which may wait for a slow drive; never by a mere look at it.</summary>
     private readonly Lock watcherGate = new();
-    private readonly ConcurrentDictionary<string, CancellationTokenSource> pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> handled = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim serial = new(1, 1);
     private readonly CancellationTokenSource shutdown = new();
     private volatile WindowsScreenshotsLocation location;
-    private FileSystemWatcher? watcher;
+
+    /// <summary>The folder's watch, from <see cref="Start"/> on, whether or not the folder exists.</summary>
+    private volatile FolderWatch? watch;
+
+    /// <summary>Waits until a file's events stop; made by the first <see cref="Start"/>, once <see cref="SettleDelay"/> is known.</summary>
+    private SettledPaths? settled;
     private volatile bool disposed;
 
     /// <summary>Creates a watcher (nothing is watched until <see cref="Start"/>).</summary>
@@ -85,8 +92,9 @@ public sealed class WindowsScreenshotWatcher : IDisposable
     public event EventHandler<DateTimeOffset>? Handled;
 
     /// <summary>
-    /// Raised when Windows dropped change events (buffer overflow). The caller should run <see cref="CatchUpAsync"/> from
-    /// its last marker — events are gone, the files are not.
+    /// Raised when change events may be missing: Windows dropped some (buffer overflow), or the folder appeared, went or was
+    /// replaced (<see cref="WatchedFolder"/> then says whether there is one). The caller should run
+    /// <see cref="CatchUpAsync"/> from its last marker — events are gone, the files are not. Pool thread.
     /// </summary>
     public event EventHandler? EventsLost;
 
@@ -102,21 +110,12 @@ public sealed class WindowsScreenshotWatcher : IDisposable
     /// <summary>The location currently used.</summary>
     public WindowsScreenshotsLocation Location => location;
 
-    /// <summary>The folder being watched, or <see langword="null"/> when none (it does not exist yet, or the watch failed).</summary>
-    public string? WatchedFolder
-    {
-        get
-        {
-            lock (watcherGate)
-            {
-                return watcher?.Path;
-            }
-        }
-    }
+    /// <summary>The folder being watched, or <see langword="null"/> while there is none (it does not exist, or cannot be watched). Never waits.</summary>
+    public string? WatchedFolder => watch is { IsWatching: true } running ? running.Folder : null;
 
     /// <summary>
-    /// Starts watching <see cref="Location"/>'s folder. A folder that does not exist yet is skipped; <see cref="Update"/>
-    /// picks it up once it does.
+    /// Starts watching <see cref="Location"/>'s folder; one that does not exist is waited for (<see cref="EventsLost"/> tells
+    /// when it is there).
     /// </summary>
     /// <exception cref="ObjectDisposedException">The watcher was disposed.</exception>
     public void Start()
@@ -124,48 +123,35 @@ public sealed class WindowsScreenshotWatcher : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         lock (watcherGate)
         {
-            if (watcher is not null || location.Folder is not { } folder)
+            settled ??= new SettledPaths(SettleDelay, path => ProcessAsync(path, live: true));
+            if (watch is not null || location.Folder is not { } folder)
             {
                 return;
             }
 
-            if (!Directory.Exists(folder))
-            {
-                AppLog.Info("The Screenshots folder does not exist yet (Windows creates it with the first screenshot); not watching it.");
-                return;
-            }
-
+            FolderWatch created;
             try
             {
-                var created = new FileSystemWatcher(folder)
-                {
-                    IncludeSubdirectories = false,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-
-                    // 64 KB, the documented maximum: a burst of snips must not overflow the default 8 KB.
-                    InternalBufferSize = 64 * 1024,
-                };
-                created.Created += (_, e) => Schedule(e.FullPath);
-                created.Changed += (_, e) => Schedule(e.FullPath);
-                created.Renamed += (_, e) => Schedule(e.FullPath);
-                created.Error += (_, e) =>
-                {
-                    AppLog.Warn($"The Screenshots folder watch reported an error ({e.GetException().GetType().Name}); catching up.");
-                    EventsLost?.Invoke(this, EventArgs.Empty);
-                };
-                created.EnableRaisingEvents = true;
-                watcher = created;
+                created = new FolderWatch(folder, new FolderWatchOptions("The Screenshots folder"), e => Schedule(e.FullPath), () => EventsLost?.Invoke(this, EventArgs.Empty));
             }
-            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
             {
                 AppLog.Warn($"Cannot watch the Screenshots folder: {ex.Message}");
+                return;
+            }
+
+            watch = created;
+            created.Start();
+            if (!created.IsWatching)
+            {
+                AppLog.Info("The Screenshots folder does not exist yet (Windows creates it with the first screenshot); waiting for it.");
             }
         }
     }
 
     /// <summary>
-    /// Switches to a new snapshot of the facts (the folder moved or appeared, Snipping Tool was installed). The folder watch
-    /// is re-created only when the folder to watch changed, or when it now exists and was not watched.
+    /// Switches to a new snapshot of the facts (the folder moved, Snipping Tool was installed), and has the watch look
+    /// whether the path still leads to the folder it watches (<see cref="FolderWatch.Check"/>). Call it every few minutes.
     /// </summary>
     /// <param name="updated">The new facts.</param>
     /// <returns>Whether the watched folder changed (the caller then catches up from its marker).</returns>
@@ -177,16 +163,22 @@ public sealed class WindowsScreenshotWatcher : IDisposable
         // Swap first: a file processed from now on is attributed with the new Snipping Tool path.
         var previous = location;
         location = updated;
-        var watched = WatchedFolder;
-        bool wantWatch = updated.Folder is { } folder && Directory.Exists(folder);
-        bool changed = !updated.WatchesSameAs(previous) || (watched is null && wantWatch) || (watched is not null && !wantWatch);
-        if (changed && !disposed)
+        if (disposed)
         {
-            StopWatching();
-            Start();
+            return false;
         }
 
-        return changed;
+        lock (watcherGate)
+        {
+            if (updated.WatchesSameAs(previous) && watch is { } running)
+            {
+                return running.Check();
+            }
+
+            StopWatching();
+            Start();
+            return !updated.WatchesSameAs(previous) || WatchedFolder is not null;
+        }
     }
 
     /// <summary>
@@ -244,42 +236,17 @@ public sealed class WindowsScreenshotWatcher : IDisposable
         disposed = true;
         shutdown.Cancel();
         StopWatching();
-        foreach (var cts in pending.Values)
-        {
-            cts.Cancel();
-        }
+        settled?.Dispose();
     }
 
-    /// <summary>Debounces events for one path, then processes it as a live event.</summary>
+    /// <summary>Has an image file processed once its events stop.</summary>
     /// <param name="path">Changed file.</param>
     private void Schedule(string path)
     {
-        if (disposed || !WindowsScreenshots.IsImageFile(path))
+        if (!disposed && WindowsScreenshots.IsImageFile(path))
         {
-            return;
+            settled!.Touch(path);
         }
-
-        var mine = new CancellationTokenSource();
-        pending.AddOrUpdate(path, mine, (_, previous) =>
-        {
-            previous.Cancel();
-            return mine;
-        });
-
-        _ = Task.Delay(SettleDelay, mine.Token).ContinueWith(
-            async delay =>
-            {
-                // Remove only our own entry: a newer event may already have replaced it.
-                pending.TryRemove(new KeyValuePair<string, CancellationTokenSource>(path, mine));
-                mine.Dispose();
-                if (!delay.IsCanceled && !disposed)
-                {
-                    await ProcessAsync(path, live: true).ConfigureAwait(false);
-                }
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.None,
-            TaskScheduler.Default).Unwrap();
     }
 
     /// <summary>Reads, checks, converts and delivers one file (serialized), then reports it as handled.</summary>
@@ -490,20 +457,11 @@ public sealed class WindowsScreenshotWatcher : IDisposable
     /// <returns>The key.</returns>
     private static string Key(long length, DateTime writtenUtc) => $"{length}|{writtenUtc.Ticks}";
 
-    /// <summary>Disposes the folder watcher.</summary>
+    /// <summary>Ends the folder's watch. Without the gate, which a slow drive may hold for a while: the exit must not wait for it.</summary>
     private void StopWatching()
     {
-        lock (watcherGate)
-        {
-            if (watcher is null)
-            {
-                return;
-            }
-
-            watcher.EnableRaisingEvents = false;
-            watcher.Dispose();
-            watcher = null;
-        }
+        watch?.Dispose();
+        watch = null;
     }
 
     /// <summary>How reading a file ended.</summary>

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Integrations;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Windows.Imaging;
 
@@ -18,8 +19,9 @@ namespace BetterClipboard.Windows.Integrations;
 /// <b>Pipeline per file:</b>
 /// <list type="bullet">
 /// <item>only paths that <see cref="ShareXInstallation.IsScreenshotFile"/> accepts (image extension, not a
-/// thumbnail, in a folder ShareX's patterns produce);</item>
-/// <item>events for one path are debounced by <see cref="SettleDelay"/>;</item>
+/// thumbnail, in a folder ShareX's patterns produce); the folders are watched by their paths, also when one is deleted, made
+/// again or replaced (<see cref="FolderWatch"/>);</item>
+/// <item>events for one path are waited out for <see cref="SettleDelay"/> (<see cref="SettledPaths"/>);</item>
 /// <item>the file is opened read-only with <see cref="FileShare.Read"/>, which fails while ShareX still
 /// holds a write handle, so partial files are never read;</item>
 /// <item>it is decoded (retried until <see cref="ReadTimeout"/>, in case the write is still settling);</item>
@@ -41,13 +43,19 @@ public sealed class ShareXScreenshotWatcher : IDisposable
 
     private readonly Func<ClipCapture, Task<bool>> deliver;
     private readonly Func<long> maxBytes;
-    private readonly List<FileSystemWatcher> watchers = [];
+
+    /// <summary>One watch per folder of <see cref="ShareXInstallation.WatchFolders"/>, whether or not it exists; replaced as a whole.</summary>
+    private volatile FolderWatch[] watches = [];
+
+    /// <summary>Held while watches are started, changed or stopped, which may wait for a slow drive; never by a mere look at them.</summary>
     private readonly Lock watchersGate = new();
-    private readonly ConcurrentDictionary<string, CancellationTokenSource> pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> handled = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim serial = new(1, 1);
     private readonly CancellationTokenSource shutdown = new();
     private volatile ShareXInstallation installation;
+
+    /// <summary>Waits until a file's events stop; made by the first <see cref="Start"/>, once <see cref="SettleDelay"/> is known.</summary>
+    private SettledPaths? settled;
     private volatile bool disposed;
 
     /// <summary>
@@ -75,8 +83,9 @@ public sealed class ShareXScreenshotWatcher : IDisposable
     public event EventHandler<DateTimeOffset>? Handled;
 
     /// <summary>
-    /// Raised when Windows dropped change events (buffer overflow, network folder hiccup). The caller should
-    /// run <see cref="CatchUpAsync"/> from its last marker — events are gone, the files are not.
+    /// Raised when change events may be missing: Windows dropped some (buffer overflow, network folder hiccup), or a folder
+    /// appeared, went or was replaced (<see cref="WatchedFolders"/> then has the ones there are). The caller should
+    /// run <see cref="CatchUpAsync"/> from its last marker — events are gone, the files are not. Pool thread.
     /// </summary>
     public event EventHandler? EventsLost;
 
@@ -89,21 +98,12 @@ public sealed class ShareXScreenshotWatcher : IDisposable
     /// <summary>The installation currently watched.</summary>
     public ShareXInstallation Installation => installation;
 
-    /// <summary>Folders actually being watched (existing ones among <see cref="ShareXInstallation.WatchFolders"/>).</summary>
-    public IReadOnlyList<string> WatchedFolders
-    {
-        get
-        {
-            lock (watchersGate)
-            {
-                return watchers.Select(w => w.Path).ToArray();
-            }
-        }
-    }
+    /// <summary>Folders actually being watched (existing ones among <see cref="ShareXInstallation.WatchFolders"/>). Never waits.</summary>
+    public IReadOnlyList<string> WatchedFolders => [.. watches.Where(w => w.IsWatching).Select(w => w.Folder)];
 
     /// <summary>
-    /// Starts watching every existing folder of <see cref="Installation"/> (recursively). Folders that do
-    /// not exist yet are skipped; <see cref="Update"/> picks them up once they do.
+    /// Starts watching every folder of <see cref="Installation"/> (recursively); one that does not exist is waited for
+    /// (<see cref="EventsLost"/> tells when it is there). Nothing while folders are watched already.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The watcher was disposed.</exception>
     public void Start()
@@ -111,49 +111,48 @@ public sealed class ShareXScreenshotWatcher : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         lock (watchersGate)
         {
+            settled ??= new SettledPaths(SettleDelay, ProcessAsync);
+            if (watches.Length > 0)
+            {
+                return;
+            }
+
+            var created = new List<FolderWatch>();
             foreach (var folder in installation.WatchFolders)
             {
-                if (!Directory.Exists(folder))
-                {
-                    AppLog.Info("A ShareX screenshots folder does not exist yet; not watching it.");
-                    continue;
-                }
-
                 try
                 {
-                    var watcher = new FileSystemWatcher(folder)
-                    {
-                        IncludeSubdirectories = true,
-                        NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-
-                        // 64 KB, the documented maximum: a burst of captures must not overflow the default 8 KB.
-                        InternalBufferSize = 64 * 1024,
-                    };
-                    watcher.Created += (_, e) => Schedule(e.FullPath);
-                    watcher.Changed += (_, e) => Schedule(e.FullPath);
-                    watcher.Renamed += (_, e) => Schedule(e.FullPath);
-                    watcher.Error += (_, e) =>
-                    {
-                        AppLog.Warn($"The ShareX folder watch reported an error ({e.GetException().GetType().Name}); catching up.");
-                        EventsLost?.Invoke(this, EventArgs.Empty);
-                    };
-                    watcher.EnableRaisingEvents = true;
-                    watchers.Add(watcher);
+                    created.Add(new FolderWatch(
+                        folder,
+                        new FolderWatchOptions("A ShareX screenshots folder") { Recursive = true },
+                        e => Schedule(e.FullPath),
+                        () => EventsLost?.Invoke(this, EventArgs.Empty)));
                 }
-                catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
                 {
                     AppLog.Warn($"Cannot watch a ShareX screenshots folder: {ex.Message}");
+                }
+            }
+
+            watches = [.. created];
+            foreach (var watch in created)
+            {
+                watch.Start();
+                if (!watch.IsWatching)
+                {
+                    AppLog.Info("A ShareX screenshots folder does not exist yet; waiting for it.");
                 }
             }
         }
     }
 
     /// <summary>
-    /// Switches to a re-located installation (ShareX's settings changed, a folder appeared). The folder
-    /// watches are re-created only when the set of existing folders to watch differs.
+    /// Switches to a re-located installation (ShareX's settings changed), and has every watch look whether its path still
+    /// leads to the folder it watches (<see cref="FolderWatch.Check"/>). The watches are re-created only when ShareX's
+    /// folders are other ones now. Call it every few minutes.
     /// </summary>
     /// <param name="updated">The new location facts.</param>
-    /// <returns>Whether the watched folders changed.</returns>
+    /// <returns>Whether the watched folders changed (the caller then catches up from its marker).</returns>
     /// <exception cref="ArgumentNullException"><paramref name="updated"/> is <see langword="null"/>.</exception>
     public bool Update(ShareXInstallation updated)
     {
@@ -161,15 +160,23 @@ public sealed class ShareXScreenshotWatcher : IDisposable
 
         // Swap first: matching (IsScreenshotFile) uses the new rules even when the roots stay the same.
         installation = updated;
-        var wanted = updated.WatchFolders.Where(Directory.Exists).ToArray();
-        bool changed = !WatchedFolders.SequenceEqual(wanted, StringComparer.OrdinalIgnoreCase);
-        if (changed && !disposed)
+        if (disposed)
         {
-            StopWatching();
-            Start();
+            return false;
         }
 
-        return changed;
+        lock (watchersGate)
+        {
+            if (watches.Select(w => w.Folder).SequenceEqual(updated.WatchFolders, StringComparer.OrdinalIgnoreCase))
+            {
+                // Every one of them, not only up to the first that changed.
+                return watches.Count(w => w.Check()) > 0;
+            }
+
+            StopWatching();
+            Start();
+            return true;
+        }
     }
 
     /// <summary>
@@ -224,42 +231,17 @@ public sealed class ShareXScreenshotWatcher : IDisposable
         disposed = true;
         shutdown.Cancel();
         StopWatching();
-        foreach (var cts in pending.Values)
-        {
-            cts.Cancel();
-        }
+        settled?.Dispose();
     }
 
-    /// <summary>Debounces events for one path, then processes it.</summary>
+    /// <summary>Has a screenshot file processed once its events stop.</summary>
     /// <param name="path">Changed file.</param>
     private void Schedule(string path)
     {
-        if (disposed || !installation.IsScreenshotFile(path))
+        if (!disposed && installation.IsScreenshotFile(path))
         {
-            return;
+            settled!.Touch(path);
         }
-
-        var mine = new CancellationTokenSource();
-        pending.AddOrUpdate(path, mine, (_, previous) =>
-        {
-            previous.Cancel();
-            return mine;
-        });
-
-        _ = Task.Delay(SettleDelay, mine.Token).ContinueWith(
-            async delay =>
-            {
-                // Remove only our own entry: a newer event may already have replaced it.
-                pending.TryRemove(new KeyValuePair<string, CancellationTokenSource>(path, mine));
-                mine.Dispose();
-                if (!delay.IsCanceled && !disposed)
-                {
-                    await ProcessAsync(path).ConfigureAwait(false);
-                }
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.None,
-            TaskScheduler.Default).Unwrap();
     }
 
     /// <summary>Reads, checks, converts and delivers one file (serialized), then reports it as handled.</summary>
@@ -423,19 +405,15 @@ public sealed class ShareXScreenshotWatcher : IDisposable
     /// <returns>The key.</returns>
     private static string DedupeKey(string path, long length, DateTimeOffset writtenUtc) => $"{path}|{length}|{writtenUtc.UtcTicks}";
 
-    /// <summary>Disposes all folder watchers.</summary>
+    /// <summary>Ends every folder's watch. Without the gate, which a slow drive may hold for a while: the exit must not wait for it.</summary>
     private void StopWatching()
     {
-        lock (watchersGate)
+        foreach (var watch in watches)
         {
-            foreach (var watcher in watchers)
-            {
-                watcher.EnableRaisingEvents = false;
-                watcher.Dispose();
-            }
-
-            watchers.Clear();
+            watch.Dispose();
         }
+
+        watches = [];
     }
 
     /// <summary>A screenshot ready to store.</summary>

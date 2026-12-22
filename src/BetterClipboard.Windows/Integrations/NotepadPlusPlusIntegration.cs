@@ -288,6 +288,10 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
                 await StartTabsAsync(current).ConfigureAwait(false);
                 changed = true;
             }
+            else
+            {
+                tabWatcher.CheckFolders();
+            }
         }
         else
         {

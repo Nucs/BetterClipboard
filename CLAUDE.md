@@ -274,6 +274,8 @@ same code as an MSIX package).
   (§2.44).
 - Delete in a live tab hides the item until it comes again; every list of the user's own choices is unlimited unless a limit is
   set in its card (0 = unlimited) (§2.62).
+- The folders of all of them are watched by path (`FolderWatch`): one that is deleted, renamed away, replaced or missing at first
+  is followed as soon as the path has a folder again, and what was saved meanwhile is fetched (§2.10, §2.22, §2.41, §2.21).
 - Every integration has a Settings card with a status line and *Delete stored…* (parts, counts, examples; source apps' files
   never touched) (§2.43).
 
@@ -477,6 +479,8 @@ same code as an MSIX package).
 - Whoever acts because "nothing was chosen yet", or on a setting in a way nobody can take back (deletes, imports, asks the
   network), asks `SettingsStore.HasUnreadFile` first; a new integration starts in `AppController.StartIntegrations`; small files
   that must survive go through `AtomicFile`; a limit that deletes joins `PendingLimits`.
+- Folders are watched with `FolderWatch`, never a bare `FileSystemWatcher`: Windows ends a watch without a word when its folder
+  goes. Its owner calls `Check` every few minutes. An exception that leaves a watch's or timer's callback ends the process.
 - Clipboard writes go through `ClipboardMonitor.WriteAsync`; nothing goes between a paste's Enter and its Ctrl+V, or between the
   shortcut and the panel (later work queues after them).
 - A modifier BetterClipboard injects stays down until the window took the key, with the user's keys held back meanwhile; never

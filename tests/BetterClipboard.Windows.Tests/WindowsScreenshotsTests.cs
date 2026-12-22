@@ -251,6 +251,155 @@ public sealed class WindowsScreenshotWatcherTests : IDisposable
         await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 1);
     }
 
+    /// <summary>
+    /// The finding: the folder is deleted, renamed away, or replaced by another one of its name while it is watched. Windows
+    /// keeps the watch on the folder that is gone (or ends it), and nobody noticed: no screenshot reached the history until
+    /// the next start. The new folder is watched by itself now, and the integration is told to look for what was saved there
+    /// before.
+    /// </summary>
+    /// <param name="how">What happens to the folder.</param>
+    /// <returns>A task.</returns>
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("renamed away")]
+    [InlineData("replaced")]
+    public async Task Watch_FollowsThePath_WhateverHappensToTheFolder(string how)
+    {
+        int lost = 0;
+        using var watcher = CreateWatcher();
+        watcher.EventsLost += (_, _) => Interlocked.Increment(ref lost);
+        watcher.Start();
+        await SaveAsync(folder, 1);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 1);
+
+        await ShareXScreenshotWatcherTests.ChangeFolderAsync(folder, outside, how);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => Volatile.Read(ref lost) > 0 && watcher.WatchedFolder == folder);
+        await SaveAsync(folder, 2);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 2);
+
+        // What happens to the old folder is nobody's business any more.
+        if (how != "deleted")
+        {
+            await SaveAsync(Path.Combine(outside, "Old"), 3);
+            await Task.Delay(600, TestContext.Current.CancellationToken);
+            Assert.Equal(2, delivered.Count);
+        }
+    }
+
+    /// <summary>
+    /// While the folder is gone nothing is watched, and the watcher says so; once it is there again it is watched, without
+    /// anyone asking. A folder that never existed is picked up the same way.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Watch_WaitsForAMissingFolder()
+    {
+        using var watcher = CreateWatcher();
+        watcher.Start();
+        Directory.Delete(folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => watcher.WatchedFolder is null);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.Null(watcher.WatchedFolder);
+        Directory.CreateDirectory(folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => watcher.WatchedFolder == folder);
+        await SaveAsync(folder, 1);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 1);
+
+        var first = Path.Combine(root, "First");
+        using var waiting = CreateWatcher(location with { Folder = first });
+        waiting.Start();
+        Assert.Null(waiting.WatchedFolder);
+        Directory.CreateDirectory(first);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => waiting.WatchedFolder == first);
+        await SaveAsync(first, 2);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 2);
+    }
+
+    /// <summary>
+    /// A redirected Pictures folder (a junction) is pointed at another drive or folder: nothing tells the watch, so the
+    /// regular look (<see cref="WindowsScreenshotWatcher.Update"/>, every five minutes) has to see that the path leads to
+    /// another folder. Windows itself refuses to rename or delete a folder above a watched one.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Update_SeesAnotherFolderUnderTheSamePath()
+    {
+        var pictures = Path.Combine(root, "Pictures");
+        var before = Directory.CreateDirectory(Path.Combine(root, "Before", "Screenshots")).FullName;
+        var after = Directory.CreateDirectory(Path.Combine(root, "After", "Screenshots")).FullName;
+        MakeJunction(pictures, Path.GetDirectoryName(before)!);
+        var there = location with { Folder = Path.Combine(pictures, "Screenshots") };
+        using var watcher = CreateWatcher(there);
+        watcher.Start();
+        Assert.False(watcher.Update(there));
+
+        Directory.Delete(pictures);
+        MakeJunction(pictures, Path.GetDirectoryName(after)!);
+        Assert.True(watcher.Update(there));
+        Assert.Equal(there.Folder, watcher.WatchedFolder);
+        Assert.False(watcher.Update(there));
+        await SaveAsync(after, 1);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 1);
+
+        // The redirection is gone: there is no folder, and then one again.
+        Directory.Delete(pictures);
+        Assert.True(watcher.Update(there));
+        Assert.Null(watcher.WatchedFolder);
+        Assert.False(watcher.Update(there));
+        MakeJunction(pictures, Path.GetDirectoryName(before)!);
+        Assert.True(watcher.Update(there) || watcher.WatchedFolder is not null);
+        Assert.Equal(there.Folder, watcher.WatchedFolder);
+        Directory.Delete(pictures);
+    }
+
+    /// <summary>Makes a junction, which needs no rights (a symbolic link does).</summary>
+    /// <param name="link">Its path.</param>
+    /// <param name="target">The folder it leads to.</param>
+    private static void MakeJunction(string link, string target)
+    {
+        using var made = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+        made.WaitForExit();
+        Assert.True(Directory.Exists(link));
+    }
+
+    /// <summary>
+    /// The folder comes and goes while the watcher is stopped or stops: no exception on any thread, and nothing is watched
+    /// afterwards.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Stop_WhileTheFolderComesAndGoes_IsFinal()
+    {
+        for (int i = 0; i < 20; i++)
+        {
+            var watcher = CreateWatcher();
+            watcher.Start();
+            var churn = Task.Run(() =>
+            {
+                for (int n = 0; n < 5; n++)
+                {
+                    ShareXScreenshotWatcherTests.DeleteFolder(folder);
+                    Directory.CreateDirectory(folder);
+                }
+            }, TestContext.Current.CancellationToken);
+            Thread.SpinWait(i * 100_000);
+            watcher.Dispose();
+            await churn;
+            Assert.Null(watcher.WatchedFolder);
+        }
+
+        await SaveAsync(folder, 1);
+        await Task.Delay(400, TestContext.Current.CancellationToken);
+        Assert.Empty(delivered);
+    }
+
+    /// <summary>Saves a small screenshot of its own picture.</summary>
+    /// <param name="target">The folder.</param>
+    /// <param name="seed">Varies the picture and the name.</param>
+    /// <returns>A task.</returns>
+    private static async Task SaveAsync(string target, byte seed) =>
+        await File.WriteAllBytesAsync(Path.Combine(target, $"BC-TEST Screenshot ({100 + seed}).png"), await ShareXScreenshotWatcherTests.PngAsync(12, 12, (byte)(100 + seed)), TestContext.Current.CancellationToken);
+
     /// <summary>Creates a watcher that records deliveries and handled times.</summary>
     /// <param name="target">Location (default: the test folder).</param>
     /// <param name="accept">What the fake history answers.</param>
@@ -430,6 +579,31 @@ public sealed class WindowsScreenshotsIntegrationTests : IAsyncLifetime
         Assert.True(integration.IsWatching);
         await Task.Delay(500, TestContext.Current.CancellationToken);
         Assert.Empty(await SnippingItemsAsync());
+    }
+
+    /// <summary>
+    /// The Screenshots folder is deleted and made again with a screenshot in it already: that one is imported by the
+    /// catch-up, the next one live, and Settings hears that the folder went and came back.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task FolderMadeAnew_NothingIsMissed()
+    {
+        await using var integration = new WindowsScreenshotsIntegration(history, () => long.MaxValue, () => location);
+        await integration.StartAsync(enable: true);
+        Assert.True(integration.IsWatching);
+        int told = 0;
+        integration.StatusChanged += (_, _) => Interlocked.Increment(ref told);
+
+        var made = Directory.CreateDirectory(Path.Combine(temp, "Made elsewhere")).FullName;
+        await File.WriteAllBytesAsync(Path.Combine(made, "BC-TEST Screenshot (1).png"), await ShareXScreenshotWatcherTests.PngAsync(16, 16, 61), TestContext.Current.CancellationToken);
+        ShareXScreenshotWatcherTests.DeleteFolder(folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => !integration.IsWatching && Volatile.Read(ref told) > 0);
+        Directory.Move(made, folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => integration.IsWatching && integration.ImportedThisSession == 1);
+
+        await File.WriteAllBytesAsync(Path.Combine(folder, "BC-TEST Screenshot (2).png"), await ShareXScreenshotWatcherTests.PngAsync(16, 16, 62), TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => integration.ImportedThisSession == 2);
     }
 
     /// <summary>
