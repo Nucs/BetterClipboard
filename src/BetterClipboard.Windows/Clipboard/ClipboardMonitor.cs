@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using BetterClipboard.Core.Cli;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Model;
+using BetterClipboard.Windows.Imaging;
 using BetterClipboard.Windows.Interop;
 using static BetterClipboard.Windows.Interop.NativeMethods;
 
@@ -263,7 +264,8 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
     /// </summary>
     /// <remarks>
     /// Runs on the monitor thread and may block it for up to ~0.3 s while another app holds the clipboard.
-    /// Formats are placed in list order (consumers treat earlier formats as more descriptive).
+    /// Formats are placed in list order (consumers treat earlier formats as more descriptive). A picture that was kept as its
+    /// PNG alone gets its bitmap back first (<see cref="ImageCodec.WithBitmapAsync"/>), off this thread.
     /// </remarks>
     /// <param name="formats">Formats to place; privacy markers and GDI handle formats are skipped.</param>
     /// <returns>A task completing once the clipboard is closed again.</returns>
@@ -271,11 +273,12 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
     /// <exception cref="IOException">The clipboard stayed locked by another application.</exception>
     /// <exception cref="Win32Exception">Emptying the clipboard failed.</exception>
     /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
-    public Task WriteAsync(IReadOnlyList<ClipFormatData> formats)
+    public async Task WriteAsync(IReadOnlyList<ClipFormatData> formats)
     {
         ArgumentNullException.ThrowIfNull(formats);
         var host = window ?? throw new InvalidOperationException("The clipboard monitor is not running.");
-        return host.InvokeAsync(() => WriteCore(host.Handle, formats));
+        var complete = await ImageCodec.WithBitmapAsync(formats).ConfigureAwait(false);
+        await host.InvokeAsync(() => WriteCore(host.Handle, complete)).ConfigureAwait(false);
     }
 
     /// <summary>Unsubscribes and destroys the listener window.</summary>

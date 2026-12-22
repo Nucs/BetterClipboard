@@ -837,6 +837,14 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
             return null;
         }
 
+        // A picture file comes as its PNG and as the same picture uncompressed: 66 MB for two 4K screens side by side, whose
+        // PNG has a few. Counted together they would keep such a screenshot out of the history.
+        if (capture.TotalBytes > rules.MaxItemBytes && capture.WithoutBitmapTwin() is { } smaller && smaller.TotalBytes <= rules.MaxItemBytes)
+        {
+            AppLog.Info($"Kept a {capture.TotalBytes:N0}-byte picture without its uncompressed bitmap ({smaller.TotalBytes:N0} bytes; limit {rules.MaxItemBytes:N0}).");
+            capture = smaller;
+        }
+
         if (capture.TotalBytes > rules.MaxItemBytes)
         {
             AppLog.Info($"Skipped a {capture.TotalBytes:N0}-byte copy (limit {rules.MaxItemBytes:N0}).");

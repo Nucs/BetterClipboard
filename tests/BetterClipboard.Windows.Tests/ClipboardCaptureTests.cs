@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Windows.Clipboard;
+using BetterClipboard.Windows.Imaging;
 using BetterClipboard.Windows.Interop;
 
 namespace BetterClipboard.Windows.Tests;
@@ -144,6 +145,39 @@ public sealed class ClipboardCaptureTests : IDisposable
         await WaitUntil(monitor, () => captured.Count == 1);
 
         Assert.Equal(["copied by another app"], captured.ToArray());
+    }
+
+    /// <summary>
+    /// A picture kept as its PNG alone (its bitmap was too large) goes onto the clipboard with the bitmap made again, so
+    /// programs that know no PNG paste it too, and it is still our own write. A copy that has a text is left as it was: its
+    /// picture is an extra of the program it came from.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task OwnWrite_OfAPngAlone_CarriesItsBitmap()
+    {
+        using var monitor = StartMonitor();
+
+        // "Another application": a second listener of its own, which reads what the first one wrote.
+        var seen = new ConcurrentQueue<ClipCapture>();
+        using var reader = new ClipboardMonitor(() => new CaptureOptions(), new SourceAppResolver()) { IsolatedDesktop = isolation.Desktop };
+        reader.Captured += (_, capture) => seen.Enqueue(capture);
+        reader.Start();
+        var dib = DibImage.CreateDibV5([.. Enumerable.Range(0, 30 * 20 * 4).Select(i => i % 4 == 3 ? (byte)255 : (byte)i)], 30, 20);
+        var png = await ImageCodec.ToPngAsync(DibImage.ToBmpFile(dib), TestContext.Current.CancellationToken);
+
+        await monitor.WriteAsync([new ClipFormatData(ClipFormatNames.Png, png)]);
+        await WaitUntil(monitor, () => monitor.Statistics.SelfWrites == 1 && seen.Count == 1);
+        Assert.True(seen.TryDequeue(out var picture));
+        Assert.Equal([ClipFormatNames.Png, ClipFormatNames.DibV5], picture.Formats.Select(f => f.Name));
+        Assert.Equal(png, picture.Formats[0].Data.Take(png.Length));
+        Assert.Equal(dib, picture.Formats[1].Data.Take(dib.Length));
+
+        await monitor.WriteAsync([new ClipFormatData(ClipFormatNames.UnicodeText, UnicodeTextCodec.Encode("BC-TEST")), new ClipFormatData(ClipFormatNames.Png, png)]);
+        await WaitUntil(monitor, () => monitor.Statistics.SelfWrites == 2 && seen.Count == 1);
+        Assert.True(seen.TryDequeue(out var mixed));
+        Assert.Equal([ClipFormatNames.UnicodeText, ClipFormatNames.Png], mixed.Formats.Select(f => f.Name));
+        Assert.Empty(captured);
     }
 
     /// <summary>

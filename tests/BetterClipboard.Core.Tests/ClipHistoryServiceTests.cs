@@ -143,6 +143,79 @@ public sealed class ClipHistoryServiceTests : IAsyncLifetime
         Assert.Null(await service.AddAsync(TestData.Text("this is more than ten bytes")));
     }
 
+    /// <summary>
+    /// The finding: a picture is offered as its PNG and as the same picture uncompressed, and both together were held against
+    /// the largest item allowed. A screenshot of two 4K screens (66 MB uncompressed) was dropped although its file has a few
+    /// megabytes. The uncompressed twin goes first now, also beside a text; what is too large without it is still skipped,
+    /// and a picture that has no PNG keeps its bitmap or is skipped as a whole.
+    /// </summary>
+    /// <param name="limit">The largest item in bytes.</param>
+    /// <param name="formats">The formats offered, each with its size: "PNG:10 CF_DIBV5:90".</param>
+    /// <param name="kept">The names of the formats stored; empty when the copy is skipped.</param>
+    [Theory]
+    [InlineData(100, "PNG:10 CF_DIBV5:90", "PNG CF_DIBV5")]
+    [InlineData(99, "PNG:10 CF_DIBV5:90", "PNG")]
+    [InlineData(10, "PNG:10 CF_DIBV5:90", "PNG")]
+    [InlineData(9, "PNG:10 CF_DIBV5:90", "")]
+    [InlineData(50, "image/png:10 CF_DIB:90", "image/png")]
+    [InlineData(50, "CF_DIB:45 CF_DIBV5:45 PNG:10", "PNG")]
+    [InlineData(50, "CF_DIBV5:90", "")]
+    [InlineData(50, "CF_DIBV5:40", "CF_DIBV5")]
+    [InlineData(40, "CF_UNICODETEXT:20 PNG:10 CF_DIBV5:90", "CF_UNICODETEXT PNG")]
+    [InlineData(20, "CF_UNICODETEXT:20 PNG:10 CF_DIBV5:90", "")]
+    public async Task SizeLimit_DropsAPicturesBitmapFirst(long limit, string formats, string kept)
+    {
+        rules = rules with { MaxItemBytes = limit };
+        var entry = await service.AddAsync(new ClipCapture
+        {
+            Formats = [.. formats.Split(' ').Select(f => f.Split(':')).Select(f => new ClipFormatData(f[0], f[0] == ClipFormatNames.UnicodeText
+                ? UnicodeTextCodec.Encode(new string('x', (int.Parse(f[1], System.Globalization.CultureInfo.InvariantCulture) / 2) - 1))
+                : [.. Enumerable.Range(0, int.Parse(f[1], System.Globalization.CultureInfo.InvariantCulture)).Select(i => (byte)(i + 1))]))],
+            CapturedAtUtc = TestData.Now,
+            Origin = ClipOrigin.ShareX,
+            Source = TestData.ShareX,
+        });
+
+        Assert.Equal(kept, entry is null ? string.Empty : string.Join(' ', (await service.GetFormatsAsync(entry.Id)).Select(f => f.Name)));
+        if (entry is not null)
+        {
+            Assert.Equal((await service.GetFormatsAsync(entry.Id)).Sum(f => f.Data.LongLength), entry.SizeBytes);
+            Assert.True(entry.SizeBytes <= limit);
+        }
+    }
+
+    /// <summary>
+    /// The capture without its bitmap is the same capture otherwise: every member it has, now or one day, is carried over (a
+    /// forgotten one would cost a large screenshot its file, or a Windows pin its pin). Without a PNG or without a bitmap
+    /// there is no such capture.
+    /// </summary>
+    [Fact]
+    public void WithoutBitmapTwin_KeepsEverythingElse()
+    {
+        var capture = new ClipCapture
+        {
+            Formats = [new ClipFormatData(ClipFormatNames.DibV5, [1]), new ClipFormatData(ClipFormatNames.Png, [2]), new ClipFormatData("BC-TEST", [3])],
+            CapturedAtUtc = TestData.Now,
+            Source = TestData.ShareX,
+            Origin = ClipOrigin.ShareX,
+            SourceTitle = "BC-TEST title",
+            File = new SourceFile(@"C:\BC-TEST\a.png", 5, TestData.Now, TestData.Now, "PNG"),
+            Pin = true,
+        };
+        var smaller = capture.WithoutBitmapTwin()!;
+        Assert.Equal([ClipFormatNames.Png, "BC-TEST"], smaller.Formats.Select(f => f.Name));
+        var fresh = new ClipCapture { Formats = [] };
+        foreach (var member in typeof(ClipCapture).GetProperties().Where(p => p.CanWrite && p.Name != nameof(ClipCapture.Formats)))
+        {
+            Assert.True(!Equals(member.GetValue(capture), member.GetValue(fresh)), $"Give {member.Name} a value of its own above, so that a lost one shows.");
+            Assert.Equal(member.GetValue(capture), member.GetValue(smaller));
+        }
+
+        Assert.Null(smaller.WithoutBitmapTwin());
+        Assert.Null(new ClipCapture { Formats = [capture.Formats[0]] }.WithoutBitmapTwin());
+        Assert.Null(new ClipCapture { Formats = [] }.WithoutBitmapTwin());
+    }
+
     /// <summary>Image and file capture can be switched off independently.</summary>
     [Fact]
     public async Task KindSwitches_AreHonored()

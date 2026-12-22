@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using BetterClipboard.Core.Content;
+using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Model;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -134,6 +135,59 @@ public static class ImageCodec
         var png = isPng ? encoded : await EncodePngAsync(bgra, width, height, BitmapAlphaMode.Straight, cancellationToken).ConfigureAwait(false);
         var dib = DibImage.CreateDibV5(bgra, (int)width, (int)height);
         return [new ClipFormatData(ClipFormatNames.Png, png), new ClipFormatData(ClipFormatNames.DibV5, dib)];
+    }
+
+    /// <summary>
+    /// The largest bitmap <see cref="WithBitmapAsync"/> makes, in bytes: 64 million pixels, more than seven 4K screens. Past
+    /// it the paste would wait for the better part of a second, for a bitmap hardly any program takes.
+    /// </summary>
+    internal const long MaxBitmapMade = 256L * 1024 * 1024;
+
+    /// <summary>
+    /// Completes a picture that is only a PNG with its uncompressed bitmap (<c>CF_DIBV5</c>), on its way to the clipboard:
+    /// Windows makes none of a PNG, so a program that knows no PNG (many classic ones) would have nothing to paste. Such
+    /// pictures are kept without their bitmap when that is too large (<see cref="ClipCapture.WithoutBitmapTwin"/>).
+    /// </summary>
+    /// <remarks>
+    /// Takes as long as decoding the picture (some 150 ms for two 4K screens), about what reading its bitmap from the
+    /// history would. Never throws for a picture it cannot decode: the PNG goes alone then.
+    /// </remarks>
+    /// <param name="formats">The formats to place.</param>
+    /// <returns>
+    /// The same list when there is nothing to add: a bitmap is there, there is no PNG, or the copy is more than a picture (a
+    /// text with one; adding a format could change what a program picks). Otherwise the list with the bitmap after the PNG.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="formats"/> is <see langword="null"/>.</exception>
+    public static async Task<IReadOnlyList<ClipFormatData>> WithBitmapAsync(IReadOnlyList<ClipFormatData> formats)
+    {
+        ArgumentNullException.ThrowIfNull(formats);
+        var png = formats.FirstOrDefault(f => f.Name is ClipFormatNames.Png or ClipFormatNames.PngMime);
+        if (png is null || formats.Any(f => f.Name is ClipFormatNames.Dib or ClipFormatNames.DibV5 or ClipFormatNames.UnicodeText or ClipFormatNames.Html or ClipFormatNames.Rtf or ClipFormatNames.HDrop))
+        {
+            return formats;
+        }
+
+        try
+        {
+            using var input = await ToStreamAsync(png.Data).ConfigureAwait(false);
+            var decoder = await BitmapDecoder.CreateAsync(input).AsTask().ConfigureAwait(false);
+            if ((long)decoder.PixelWidth * decoder.PixelHeight * 4 > MaxBitmapMade)
+            {
+                return formats;
+            }
+
+            var pixels = await decoder.GetPixelDataAsync(
+                    BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, new BitmapTransform(),
+                    ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.ColorManageToSRgb)
+                .AsTask().ConfigureAwait(false);
+            var bitmap = new ClipFormatData(ClipFormatNames.DibV5, DibImage.CreateDibV5(pixels.DetachPixelData(), (int)decoder.PixelWidth, (int)decoder.PixelHeight));
+            return [.. formats.TakeWhile(f => f != png), png, bitmap, .. formats.SkipWhile(f => f != png).Skip(1)];
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"A picture goes onto the clipboard as a PNG alone: its bitmap could not be made ({ex.GetType().Name}).");
+            return formats;
+        }
     }
 
     /// <summary>

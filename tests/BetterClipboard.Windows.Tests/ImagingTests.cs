@@ -102,6 +102,46 @@ public sealed class ImagingTests
         Assert.Equal(fromDib.PixelHash, fromPng.PixelHash);
     }
 
+    /// <summary>
+    /// A picture kept as its PNG alone gets the very bitmap back that a file of it would have been stored with, right after
+    /// the PNG. Everything else goes as it is: a picture that has its bitmap, a copy with a text, one without a picture, a
+    /// PNG nobody can read, and one whose bitmap would be enormous.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task WithBitmap_CompletesAPngAlone_AndNothingElse()
+    {
+        var stored = await ImageCodec.ToClipboardFormatsAsync(DibImage.ToBmpFile(DibImage.CreateDibV5(Gradient(40, 30), 40, 30)), TestContext.Current.CancellationToken);
+        var (png, dib) = (stored[0], stored[1]);
+        var link = new ClipFormatData("BC-TEST private", [1, 2, 3]);
+        var made = await ImageCodec.WithBitmapAsync([png, link]);
+        Assert.Equal([ClipFormatNames.Png, ClipFormatNames.DibV5, "BC-TEST private"], made.Select(f => f.Name));
+        Assert.Equal(dib.Data, made[1].Data);
+        var mime = await ImageCodec.WithBitmapAsync([new ClipFormatData(ClipFormatNames.PngMime, png.Data)]);
+        Assert.Equal([ClipFormatNames.PngMime, ClipFormatNames.DibV5], mime.Select(f => f.Name));
+
+        // An image header of 40,000 × 40,000 pixels: 6 GB uncompressed.
+        byte[] huge = [.. png.Data];
+        BinaryPrimitives.WriteInt32BigEndian(huge.AsSpan(16), 40_000);
+        BinaryPrimitives.WriteInt32BigEndian(huge.AsSpan(20), 40_000);
+        var text = new ClipFormatData(ClipFormatNames.UnicodeText, [66, 0, 0, 0]);
+        foreach (ClipFormatData[] formats in (ClipFormatData[][])
+        [
+            [png, dib],
+            [new ClipFormatData(ClipFormatNames.Dib, dib.Data), png],
+            [text, png],
+            [new ClipFormatData(ClipFormatNames.Html, [60]), png],
+            [text],
+            [],
+            [new ClipFormatData(ClipFormatNames.Png, [1, 2, 3])],
+            [new ClipFormatData(ClipFormatNames.Png, png.Data[..60])],
+            [new ClipFormatData(ClipFormatNames.Png, huge)],
+        ])
+        {
+            Assert.Same(formats, await ImageCodec.WithBitmapAsync(formats));
+        }
+    }
+
     /// <summary>The analyzer picks PNG over DIB and never throws on garbage (returns null instead).</summary>
     /// <returns>A task.</returns>
     [Fact]

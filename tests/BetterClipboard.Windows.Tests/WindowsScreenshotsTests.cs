@@ -582,6 +582,41 @@ public sealed class WindowsScreenshotsIntegrationTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// A screenshot of two 4K screens side by side: 7,680 × 2,160 pixels are 66 MB uncompressed, which leaves no room for
+    /// its own PNG under the default limit of 64 MB. It is kept as the file's PNG, byte for byte, with its size and its
+    /// thumbnail; a screenshot of one screen keeps both forms as ever.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ScreenshotOfTwo4KScreens_IsKept()
+    {
+        await using var integration = new WindowsScreenshotsIntegration(history, () => long.MaxValue, () => location);
+        await integration.StartAsync(enable: true);
+
+        // A part of it is noise, as a photo or a wallpaper is to a PNG: the file has some megabytes, like a real one.
+        var pixels = OpaquePixels(7680, 2160);
+        new Random(1).NextBytes(pixels.AsSpan(0, 4_000_000));
+        for (int alpha = 3; alpha < 4_000_000; alpha += 4)
+        {
+            pixels[alpha] = 255;
+        }
+
+        var wide = await ImageCodec.ToPngAsync(DibImage.ToBmpFile(DibImage.CreateDibV5(pixels, 7680, 2160)), TestContext.Current.CancellationToken);
+        Assert.InRange(wide.Length, 2_000_000, 20_000_000);
+        await File.WriteAllBytesAsync(Path.Combine(folder, "BC-TEST Screenshot (1).png"), wide, TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => integration.ImportedThisSession == 1);
+        var entry = Assert.Single(await SnippingItemsAsync());
+        Assert.Equal((7680, 2160, true), (entry.ImageWidth, entry.ImageHeight, entry.HasThumbnail));
+        Assert.Equal(wide, Assert.Single(await history.GetFormatsAsync(entry.Id)).Data);
+
+        var single = await ImageCodec.ToPngAsync(DibImage.ToBmpFile(DibImage.CreateDibV5(OpaquePixels(3840, 2160), 3840, 2160)), TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(folder, "BC-TEST Screenshot (2).png"), single, TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => integration.ImportedThisSession == 2);
+        var second = (await SnippingItemsAsync()).Single(e => e.ImageWidth == 3840);
+        Assert.Equal([ClipFormatNames.Png, ClipFormatNames.DibV5], (await history.GetFormatsAsync(second.Id)).Select(f => f.Name));
+    }
+
+    /// <summary>
     /// The Screenshots folder is deleted and made again with a screenshot in it already: that one is imported by the
     /// catch-up, the next one live, and Settings hears that the folder went and came back.
     /// </summary>

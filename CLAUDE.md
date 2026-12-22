@@ -102,6 +102,8 @@ same code as an MSIX package).
   Ignore`, `CanIncludeInClipboardHistory = 0` (an unreadable value excludes) (§2.3).
 - Kept formats: text, file lists with their drop effect, HTML, RTF, URL, PNG and the original DIB; app-private formats only with
   *Preserve app-specific formats*; a byte budget is checked before copying; GDI handles and synthesized twins are never kept (§2.3).
+- A picture too large with its uncompressed bitmap is kept as its PNG alone (a screenshot of two 4K screens), and gets the bitmap
+  back on its way to the clipboard (§2.6, §2.53).
 - The same content is one entry: a re-copy moves it to the top with the newest formats; pictures dedupe by decoded pixels, so
   a DIB and a PNG of one picture merge (§2.3, §2.6).
 - Whitespace-only text without a picture is never recorded, from any channel; it stays on the clipboard (§2.3).
