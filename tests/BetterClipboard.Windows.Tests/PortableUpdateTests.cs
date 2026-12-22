@@ -420,20 +420,30 @@ public sealed class PortableUpdateTests : IDisposable
     /// new files and knows nothing of the report.
     /// </summary>
     /// <param name="fails">Whether the update fails.</param>
+    /// <param name="program">
+    /// Where its program is, from the portable folder on: still in its place, or renamed with the other old files.
+    /// </param>
+    /// <param name="version">
+    /// What its program says it is. Not to be trusted: the old program loads the new libraries that are there already, and
+    /// its crash watcher, a second process, may have been started from the new program (seen live, 2026-12-22).
+    /// </param>
     /// <exception cref="IOException">Never out of the test: the failure the helper meets.</exception>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Run_ACopyStartedMeanwhile_ExitsBeforeTheStart(bool fails)
+    [InlineData(false, "BetterClipboard.exe", "0.2.11")]
+    [InlineData(true, "BetterClipboard.exe", "0.2.11")]
+    [InlineData(false, "BetterClipboard.exe", "0.2.12")]
+    [InlineData(false, @".betterclipboard-update-backup-1\BetterClipboard.exe", null)]
+    public void Run_ACopyStartedMeanwhile_ExitsBeforeTheStart(bool fails, string program, string? version)
     {
         MakeFolders();
         var events = new List<string>();
         int asked = 0;
+        SemanticVersion? parsed = SemanticVersion.TryParse(version, out var known) ? known : null;
         var helper = new PortableUpdateHelper
         {
             SourceDirectory = Source,
             Version = "0.2.12",
-            ListRunning = () => [new RunningCopy(4242, Path.Combine(Target, "BetterClipboard.exe"), new SemanticVersion(0, 2, 11), Packaged: false)],
+            ListRunning = () => [new RunningCopy(4242, Path.Combine(Target.ToUpperInvariant(), program), parsed, Packaged: false)],
             RequestExit = () =>
             {
                 // It listens for a while after it was asked: it saves its queued copies first.
@@ -463,16 +473,22 @@ public sealed class PortableUpdateTests : IDisposable
         Assert.Contains("was started while its files were replaced", File.ReadAllText(LogPath), StringComparison.Ordinal);
     }
 
-    /// <summary>What must not be closed: a copy that is not older than the new version, one of the Microsoft Store, and nobody.</summary>
+    /// <summary>
+    /// What must not be closed: a copy from another folder that is not older than the new version, one of the Microsoft
+    /// Store, and nobody.
+    /// </summary>
     /// <param name="version">The running copy's version; <see langword="null"/> when none runs.</param>
     /// <param name="packaged">Whether it is the Store edition.</param>
+    /// <param name="folder">Its folder; one whose name begins like the portable folder's is another one.</param>
     [Theory]
-    [InlineData(null, false)]
-    [InlineData("0.2.12", false)]
-    [InlineData("0.3.0", false)]
-    [InlineData("0.2.11", true)]
-    public void Run_AnotherCopy_IsLeftAlone(string? version, bool packaged)
+    [InlineData(null, false, @"C:\BC-TEST")]
+    [InlineData("0.2.12", false, @"C:\BC-TEST")]
+    [InlineData("0.2.12", false, "next to it")]
+    [InlineData("0.3.0", false, @"C:\BC-TEST")]
+    [InlineData("0.2.11", true, @"C:\BC-TEST")]
+    public void Run_AnotherCopy_IsLeftAlone(string? version, bool packaged, string folder)
     {
+        string program = Path.Combine(folder == "next to it" ? Target + " 2" : folder, "BetterClipboard.exe");
         MakeFolders();
         int asked = 0;
         bool started = false;
@@ -480,7 +496,7 @@ public sealed class PortableUpdateTests : IDisposable
         {
             SourceDirectory = Source,
             Version = "0.2.12",
-            ListRunning = () => SemanticVersion.TryParse(version, out var parsed) ? [new RunningCopy(4242, @"C:\BC-TEST\BetterClipboard.exe", parsed, packaged)] : [],
+            ListRunning = () => SemanticVersion.TryParse(version, out var parsed) ? [new RunningCopy(4242, program, parsed, packaged)] : [],
             RequestExit = () => ++asked > 0,
             StartApp = _ => started = true,
         };

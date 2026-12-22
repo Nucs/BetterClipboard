@@ -386,7 +386,7 @@ public sealed class PortableUpdateHelper
             // success, the previous one after a rollback. Its start reads the result file and says what happened.
             if (closed)
             {
-                CloseCopyStartedMeanwhile(log);
+                CloseCopyStartedMeanwhile(target, log);
             }
 
             // Let go right before the start, whose first work is to remove this folder (some 190 MB).
@@ -427,20 +427,27 @@ public sealed class PortableUpdateHelper
     }
 
     /// <summary>
-    /// Asks a BetterClipboard that was started while its files were replaced to exit, and waits for it. It is the old
-    /// version, perhaps with new libraries, and holds the place of the one that is started next, which would end at once.
+    /// Asks a BetterClipboard that was started while its files were replaced to exit, and waits for it. It holds the place of
+    /// the one that is started next, which would end at once, and it is neither version: the old program with whichever
+    /// libraries were there at that moment.
     /// </summary>
     /// <remarks>
-    /// By the rule of a newer copy started by hand (<see cref="InstanceTakeover"/>): only when every other copy of the
-    /// session is older than this version and none is the Microsoft Store's. Never throws: without it, the copy that runs
-    /// goes on, and what the folder holds starts the next time.
+    /// Which copy that is, its folder tells, not its version: a program that was running when it was renamed says one thing
+    /// and the libraries it loaded another. A copy from elsewhere is asked by the rule of a newer copy started by hand
+    /// (<see cref="InstanceTakeover"/>), so one that is not older, or the Microsoft Store's, is left alone. Never throws:
+    /// without this, the copy that runs goes on, and what the folder holds starts the next time.
     /// </remarks>
+    /// <param name="target">The portable folder.</param>
     /// <param name="log">The helper's log.</param>
-    private void CloseCopyStartedMeanwhile(HelperLog log)
+    private void CloseCopyStartedMeanwhile(string target, HelperLog log)
     {
         try
         {
-            if (!SemanticVersion.TryParse(Version, out var own) || !InstanceTakeover.ShouldTakeOver(own, Path.Combine(SourceDirectory, ProgramName), ListRunning()))
+            // Also in its subfolders: the program that ran when it was replaced lies in one of them now.
+            var others = ListRunning();
+            string inside = Path.TrimEndingDirectorySeparator(target) + Path.DirectorySeparatorChar;
+            if (!others.Any(copy => copy.ExecutablePath?.StartsWith(inside, StringComparison.OrdinalIgnoreCase) == true)
+                && !(SemanticVersion.TryParse(Version, out var own) && InstanceTakeover.ShouldTakeOver(own, Path.Combine(SourceDirectory, ProgramName), others)))
             {
                 return;
             }
