@@ -138,7 +138,7 @@ public sealed partial class ClipItemViewModel : ObservableObject
     public Visibility PinVisibility => IsPinned ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>
-    /// The icons of the groups the entry is in, as symbol-font text (thin-space separated), shown in the
+    /// The icons of the groups the entry is in, as symbol-font text (separated by spaces), shown in the
     /// card header so a drop onto a group icon is visibly confirmed; empty when in none.
     /// </summary>
     [ObservableProperty]
@@ -302,7 +302,10 @@ public sealed partial class ClipItemViewModel : ObservableObject
 
         // Group names are the user's own; only the words around them and the list separator follow the interface language.
         var names = string.Join(UiText.Translate(", "), groups.Select(g => g.Name));
-        return (string.Join("\u2009", groups.Select(g => g.Glyph)), UiText.Format($"In {names}"));
+
+        // An ordinary space: the icon fonts (Segoe Fluent Icons, Segoe MDL2 Assets) have no other. The thin space used until
+        // 2026-12-22 drew their box for a missing character between the icons of a card in several groups.
+        return (string.Join(' ', groups.Select(g => g.Glyph)), UiText.Format($"In {names}"));
     }
 
     /// <summary>
