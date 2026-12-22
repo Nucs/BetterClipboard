@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.16) / **简体中文**
 
-<!-- source sha256:dca3622dd542bcb3e795872397de55d250387f76c80e5dd59ea552128ef86737 -->
+<!-- source sha256:86035fb3841bcd0d5d675ef4e8d562a0b431533ff3b6977091e3cd027e855223 -->
 
 BetterClipboard 0.2.16
 
@@ -25,7 +25,7 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 - 在 Pwsh、Cmd 和 Everything 标签页中连续删除多条命令或多个文件时，其中一些会重新出现。现在不会了。
 - “永久忘记”可能会留下含有表情符号的文本的其他副本；搜索一两个字母时，英语以外的字母会区分大小写：*ö* 找不到 *Öl*。现在这些都已修复。
 - 历史中的长文本越多，每次复制耗时越长。现在不会了。
-- 直接安装到驱动器根目录下的文件夹（例如 `D:\BetterClipboard`）会失败，并让 BetterClipboard 保持关闭。现在可以安装，更新失败后 BetterClipboard 会重新启动，只有 PowerShell 7 的电脑也可以更新。
+- 直接安装到驱动器根目录下的文件夹（例如 `D:\BetterClipboard`）会失败；文件夹名称使用的文字与 Windows 的语言不同时（例如英文 Windows 上的希伯来文用户名）也会失败。现在两者都可以安装，更新失败后 BetterClipboard 会重新启动，只有 PowerShell 7 的电脑也可以更新。
 - 便携版更新失败后，文件夹中可能混有两个版本的文件，旧文件却已不在。现在旧文件会放回原处，放不回的也会保留。
 - 电脑睡眠时到达的 Microsoft Store 更新，可能会把 BetterClipboard 当作停止响应而结束。现在，在 Windows 11 24H2 及更高版本上，更新会在 BetterClipboard 运行期间等待，待键盘和鼠标闲置一分钟后，BetterClipboard 会重启到新版本。
 - 你从 Notepad++ 标签页复制的文本，可能会在该标签页再次改动时从历史记录中消失，一个标签页的卡片也可能显示另一个标签页的文本。现在你的副本会保持原样，标签页的改动会成为一张新卡片。

@@ -375,6 +375,8 @@ $UiAccessMinimumVersion = [version] '0.2.12'
 # The subject of the certificates this installer makes to sign BetterClipboard for UI access (New-UiAccessCertificate). Only
 # this installer gives a certificate this subject, so it finds and removes its own by it and never touches another one.
 $UiAccessCertificateSubject = 'CN=BetterClipboard UI access (this PC)'
+# What the Start menu shortcut's tooltip says.
+$ShortcutDescription = 'Persistent, searchable clipboard history (Win+V)'
 # The list of BetterClipboard's own files, which the installer writes into the install folder (Write-FileList): updates and
 # the uninstall remove these files and leave every other one alone. First written by the installer of 0.2.16.
 $FileListName = 'BetterClipboard.files.txt'
@@ -1630,7 +1632,8 @@ function Read-InstallerState {
     }
 
     try {
-        return Get-Content $StatePath -Raw | ConvertFrom-Json
+        # Named, since only Windows PowerShell's own files begin with a mark: PowerShell 7 writes it without one.
+        return Get-Content -LiteralPath $StatePath -Raw -Encoding UTF8 | ConvertFrom-Json
     }
     catch {
         Write-Note 'Ignoring an unreadable installer.json from a previous install.'
@@ -2120,6 +2123,142 @@ function Resolve-InstallScope {
     }
 }
 
+function Initialize-ShortcutFile {
+    <#
+    .SYNOPSIS
+        Loads the code that writes and reads shortcuts (.lnk) through Windows' own Unicode interface (IShellLinkW), once per
+        run.
+    .DESCRIPTION
+        Windows' scripting object for shortcuts (WScript.Shell) knows only the letters of one language. A folder with others in
+        its name - every folder of a user called David in Hebrew letters - it refuses, and one it can come close to becomes
+        another folder: Lukasz for a name that begins with the Polish L with a stroke. Found 2026-12-22: such an install ended
+        at the Start menu shortcut, and an update with administrator rights left BetterClipboard closed.
+
+        The program is named by its place in the shell's own terms (an item list), not by its path: a path with the name of a
+        variable between two percent signs would be read as that variable's value.
+    #>
+    if ('BetterClipboardInstaller.ShortcutFile' -as [type]) {
+        return
+    }
+
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+
+namespace BetterClipboardInstaller
+{
+    /// <summary>Writes and reads shortcut files, whatever the letters in their names and targets.</summary>
+    public static class ShortcutFile
+    {
+        // The order of the methods is the interface's own; the ones not used here keep the others in their places.
+        [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellLink
+        {
+            void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int length, IntPtr findData, uint flags);
+            void GetIDList(out IntPtr items);
+            void SetIDList(IntPtr items);
+            void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int length);
+            void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+            void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder folder, int length);
+            void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string folder);
+            void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder arguments, int length);
+            void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string arguments);
+            void GetHotkey(out short key);
+            void SetHotkey(short key);
+            void GetShowCmd(out int command);
+            void SetShowCmd(int command);
+            void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int length, out int index);
+            void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string file, int index);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+        private static extern void SHParseDisplayName(string name, IntPtr context, out IntPtr items, uint asked, IntPtr answered);
+
+        private static IShellLink New()
+        {
+            return (IShellLink)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
+        }
+
+        /// <summary>Writes a shortcut in place of one that is there. The program must exist. Throws when it cannot be written.</summary>
+        public static void Save(string path, string program, string arguments, string folder, string icon, string description)
+        {
+            IShellLink link = New();
+            if (System.IO.File.Exists(path))
+            {
+                // What a user set on the one that is there (a key, the window's size) stays, as with the scripting object.
+                try { ((IPersistFile)link).Load(path, 2); } catch (Exception) { link = New(); }
+            }
+
+            IntPtr items;
+            SHParseDisplayName(program, IntPtr.Zero, out items, 0, IntPtr.Zero);
+            try
+            {
+                link.SetIDList(items);
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(items);
+            }
+
+            link.SetArguments(arguments);
+            link.SetDescription(description);
+            link.SetWorkingDirectory(folder);
+            link.SetIconLocation(icon, 0);
+            ((IPersistFile)link).Save(path, true);
+        }
+
+        /// <summary>The program a shortcut opens, or an empty text when it opens something else. Throws when it cannot be read.</summary>
+        public static string GetTarget(string path)
+        {
+            IShellLink link = New();
+            ((IPersistFile)link).Load(path, 0);
+            StringBuilder target = new StringBuilder(32768);
+            link.GetPath(target, target.Capacity, IntPtr.Zero, 0);
+            return target.ToString();
+        }
+    }
+}
+'@
+}
+
+function Save-Shortcut([string] $Path, [string] $Target, [string] $Arguments = '', [string] $Description = '') {
+    <#
+    .SYNOPSIS
+        Writes a shortcut (.lnk) to a program, in place of one that is there, whatever the folders of both are called
+        (Initialize-ShortcutFile says why that needs a word).
+    .PARAMETER Path
+        The shortcut file.
+    .PARAMETER Target
+        The program, which exists; its folder is the shortcut's working folder, its icon the shortcut's.
+    .PARAMETER Arguments
+        The program's arguments.
+    .PARAMETER Description
+        The text of the shortcut's tooltip.
+    .NOTES
+        Throws when the file cannot be written.
+    #>
+    $folder = Split-Path -Parent $Target
+    # Plain English letters, digits and signs without a percent sign, as in most folders: the scripting object, which needs no
+    # code of the installer's own and is there also where a policy forbids that.
+    if ("$Path|$Target" -match '^[\x20-\x24\x26-\x7e]+$') {
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+        $link.TargetPath = $Target
+        $link.Arguments = $Arguments
+        $link.WorkingDirectory = $folder
+        $link.IconLocation = "$Target,0"
+        $link.Description = $Description
+        $link.Save()
+        return
+    }
+
+    Initialize-ShortcutFile
+    # Windows would put a variable's value into these two; without them the program starts in its own folder, with its own icon.
+    $plain = $Target -notlike '*%*'
+    [BetterClipboardInstaller.ShortcutFile]::Save($Path, $Target, $Arguments, $(if ($plain) { $folder } else { '' }), $(if ($plain) { $Target } else { '' }), $Description)
+}
+
 function Get-ShortcutTarget([string] $Path) {
     <#
     .SYNOPSIS
@@ -2135,10 +2274,12 @@ function Get-ShortcutTarget([string] $Path) {
     # Test-Path refuses an empty path outright (an account without a Start menu folder has no shortcut path).
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return '' }
     try {
-        return [string] (New-Object -ComObject WScript.Shell).CreateShortcut($Path).TargetPath
+        Initialize-ShortcutFile
+        return [BetterClipboardInstaller.ShortcutFile]::GetTarget($Path)
     }
     catch {
-        return ''
+        # Where a policy keeps the installer's own code from loading, Windows' scripting object still reads most names.
+        try { return [string] (New-Object -ComObject WScript.Shell).CreateShortcut($Path).TargetPath } catch { return '' }
     }
 }
 
@@ -3161,12 +3302,7 @@ function Start-AppThroughExplorer([string] $Exe, [string] $Arguments) {
     #>
     $link = Join-Path ([IO.Path]::GetTempPath()) "BetterClipboard-start-$([Guid]::NewGuid().ToString('N')).lnk"
     $before = @(Get-Process -Name $AppName -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-    $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut($link)
-    $shortcut.TargetPath = $Exe
-    $shortcut.Arguments = $Arguments
-    $shortcut.WorkingDirectory = Split-Path -Parent $Exe
-    $shortcut.Save()
+    Save-Shortcut -Path $link -Target $Exe -Arguments $Arguments
     try {
         Start-Process -FilePath explorer.exe -ArgumentList "`"$link`""
         $deadline = (Get-Date).AddSeconds(20)
@@ -3227,11 +3363,7 @@ function Start-AppAsUser([string] $Exe, [string] $Sid) {
             }
 
             $link = Join-Path $folder "$AppName.lnk"
-            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-            $shortcut.TargetPath = $Exe
-            $shortcut.Arguments = '--background'
-            $shortcut.WorkingDirectory = Split-Path -Parent $Exe
-            $shortcut.Save()
+            Save-Shortcut -Path $link -Target $Exe -Arguments '--background'
 
             $action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'explorer.exe') -Argument "`"$link`""
             # Interactive: the user's own token in their session, which needs no password and runs only while they are
@@ -3390,7 +3522,9 @@ function Complete-Update([string] $Exe, [string] $Semver, [bool] $WasRunning) {
     $script:ToRestart = $null
     if ($WasRunning -and -not $NoLaunch) {
         Write-Step 'Starting BetterClipboard'
-        Start-AppAfterUpdate $Exe
+        # The update is done and reported: a start that fails must not make a failed one of it.
+        try { Start-AppAfterUpdate $Exe }
+        catch { Write-Warning "BetterClipboard was updated and could not be started again ($($_.Exception.Message)). Start it from the Start menu." }
     }
 
     # A copy of this folder that runs under another account in this session (an administrator's own update of a copy a
@@ -3806,13 +3940,8 @@ function Install-BetterClipboard {
         }
         else {
             Write-Step 'Adding the Start menu shortcut for every user'
-            $shell = New-Object -ComObject WScript.Shell
-            $link = $shell.CreateShortcut($AllUsersShortcutPath)
-            $link.TargetPath = $exe
-            $link.WorkingDirectory = $InstallDir
-            $link.IconLocation = "$exe,0"
-            $link.Description = 'Persistent, searchable clipboard history (Win+V)'
-            $link.Save()
+            try { Save-Shortcut -Path $AllUsersShortcutPath -Target $exe -Description $ShortcutDescription }
+            catch { Write-Warning "The Start menu shortcut could not be added ($($_.Exception.Message)). BetterClipboard is in $InstallDir." }
         }
     }
     elseif (-not $NoShortcut -and -not $ShortcutPath) {
@@ -3820,13 +3949,9 @@ function Install-BetterClipboard {
     }
     elseif (-not $NoShortcut) {
         Write-Step 'Adding the Start menu shortcut'
-        $shell = New-Object -ComObject WScript.Shell
-        $link = $shell.CreateShortcut($ShortcutPath)
-        $link.TargetPath = $exe
-        $link.WorkingDirectory = $InstallDir
-        $link.IconLocation = "$exe,0"
-        $link.Description = 'Persistent, searchable clipboard history (Win+V)'
-        $link.Save()
+        # No reason to end here: what follows makes it start with Windows and lets it be uninstalled.
+        try { Save-Shortcut -Path $ShortcutPath -Target $exe -Description $ShortcutDescription }
+        catch { Write-Warning "The Start menu shortcut could not be added ($($_.Exception.Message)). BetterClipboard is in $InstallDir." }
     }
 
     # A re-run over this very copy is an update: it keeps what was chosen in Settings since the earlier install (Start with

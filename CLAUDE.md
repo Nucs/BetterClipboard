@@ -557,6 +557,9 @@ same code as an MSIX package).
   the script by name, so a renamed one fails there.
 - What `install.ps1` does between closing BetterClipboard and the new folder being in place belongs into `Switch-ToNewVersion`'s try
   block. Folders are made with `[IO.Directory]::CreateDirectory`: Windows PowerShell 5.1's `New-Item` refuses a drive's root.
+- The installer writes shortcuts with `Save-Shortcut` and reads them with `Get-ShortcutTarget`, never with `WScript.Shell`: that one
+  refuses names in another alphabet and turns Łukasz into Lukasz. Files that hold paths are read with `-Encoding UTF8`: PowerShell 7
+  writes them without a mark. A shortcut or a start that fails warns and never ends an install or update that worked.
 - A Windows PowerShell started from PowerShell 7 or bash gets no `PSModulePath`; workflow scripts end every path with `exit`;
   `gh release` gets `--repo`; never pipe a script into `Select-Object -First`; `Start-Process -Wait` waits for the whole tree.
 - A process counts as running only while it has a thread; a script counting copies leaves the crash watcher (`--watch-crashes`)

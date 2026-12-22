@@ -9,9 +9,9 @@
     and deleted it with everything in it, and so did every later update and the uninstall with files added since (found and
     reproduced on 2026-12-22).
 
-    This script takes the functions that decide about files out of install.ps1 (with the constants they use) and runs them on
-    folders it makes under the temp folder. Nothing is installed, no registry value and no other folder is touched, so it is
-    safe on any PC. CI runs it in Windows PowerShell 5.1 and in PowerShell 7: the installer must work in both.
+    This script takes the functions that decide about files out of install.ps1 (with the constants they use), and those that
+    make its shortcuts, and runs them on folders it makes under the temp folder. Nothing is installed, no registry value and no
+    other folder is touched, so it is safe on any PC. CI runs it in Windows PowerShell 5.1 and in PowerShell 7: the installer must work in both.
     tools/release/test-update.ps1 covers the same in a whole update.
 
 .EXAMPLE
@@ -113,7 +113,8 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $
 if ($parseErrors.Count -gt 0) { throw "install.ps1 does not parse: $($parseErrors[0].Message)" }
 $wanted = 'Write-Step', 'Write-Note', 'Test-SamePath', 'Get-ProgramFilesFolder', 'Test-UiAccessFolder', 'Rename-WithRetry', 'Get-ZipFiles', 'Get-OwnFiles', 'Get-OtherItems',
     'Move-OtherItems', 'Remove-ProgramFolder', 'Test-ProgramFolder', 'Confirm-InstallFolder', 'Clear-SwapNames', 'Restore-OtherItems', 'Write-FileList', 'Remove-Leftover', 'Remove-StaleLeftovers',
-    'Write-InstallResult', 'Switch-ToNewVersion', 'Undo-FailedSwap', 'Restart-AfterFailure', 'Get-ProgramToRestart', 'Get-UninstallShell'
+    'Write-InstallResult', 'Switch-ToNewVersion', 'Undo-FailedSwap', 'Restart-AfterFailure', 'Get-ProgramToRestart', 'Get-UninstallShell',
+    'Initialize-ShortcutFile', 'Save-Shortcut', 'Get-ShortcutTarget', 'Read-InstallerState', 'Test-Reinstall'
 $constants = 'AppName', 'ExeName', 'FileListName', 'OwnFilePattern', 'OwnFolderPattern'
 $parts = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $wanted }, $false) | ForEach-Object { $_.Extent.Text })
 if ($parts.Count -ne $wanted.Count) { throw "Found $($parts.Count) of the $($wanted.Count) functions to test in install.ps1." }
@@ -435,7 +436,9 @@ try {
     $script:NewVersionInPlace = $false
     $script:Started = @()
     $script:ToRestart = [pscustomobject]@{ WasRunning = $true; Exe = $exe }
-    $warnings = & $failing 3>&1 6> $null | Out-String
+    # The warnings themselves, not how a console prints them: Windows PowerShell breaks a line at the window's width, which is
+    # the middle of a path when the temp folder's own is as long as on GitHub's runners.
+    $warnings = @(& $failing 3>&1 6> $null | Where-Object { $_ -is [System.Management.Automation.WarningRecord] } | ForEach-Object { $_.Message }) -join ' '
     Confirm-That 'files that cannot be brought over do not end the install, and are named' ($warnings -like "*still in $InstallDir.old*") $warnings
     Confirm-That 'the new version is in place, and the files wait in the old folder' ((Get-Listing $InstallDir) -eq $installed -and (Get-Listing "$InstallDir.old") -like '*notes.txt*') (Get-Listing $InstallDir)
     Confirm-That 'it is the new version that is started after a later failure' ((Restart-AfterFailure) -eq ' BetterClipboard was started again.' -and ($script:Started -join ', ') -eq "plain: $exe") ($script:Started -join ', ')
@@ -462,6 +465,60 @@ try {
     $shell = & { Set-Item function:local:Test-Path { $false }; Get-UninstallShell }
     $expected = if ($PSVersionTable.PSEdition -eq 'Core') { "`"$((Get-Process -Id $PID).Path)`"" } else { 'pwsh.exe' }
     Confirm-That 'else PowerShell 7, by the full path of the one that runs' ($shell -eq $expected) $shell
+
+    Write-Host '==> 11. Shortcuts, whatever the folders are called'
+    # A user's folder is in their own language, and Windows' setting for old programs may be another one. Read by Explorer's own
+    # object, which knows every name.
+    $explorer = New-Object -ComObject Shell.Application
+    foreach ($case in @(
+            @('a plain name', 'Better Clip'),
+            @('an accent', "Andr$([char] 0xE9)"),
+            @('Hebrew', (-join [char[]] (0x5D3, 0x5D5, 0x5D3))),
+            @('Cyrillic', (-join [char[]] (0x418, 0x432, 0x430, 0x43D))),
+            @('Chinese', (-join [char[]] (0x5F20, 0x4F1F))),
+            @('Polish', "$([char] 0x141)ukasz"),
+            @('an emoji', [char]::ConvertFromUtf32(0x1F600)),
+            @('a variable''s name', 'Better %TEMP%'))) {
+        $place = Join-Path $scratch $case[1]
+        New-Files $place @($ExeName)
+        $target = Join-Path $place $ExeName
+        $link = Join-Path $place 'BetterClipboard.lnk'
+        $problem = Get-Refusal { Save-Shortcut -Path $link -Target $target -Arguments '--background' -Description 'BC-TEST' }
+        $read = if (Test-Path -LiteralPath $link) { $explorer.NameSpace([string] $place).ParseName('BetterClipboard.lnk').GetLink } else { $null }
+        Confirm-That "in and to a folder with $($case[0])" (-not $problem -and $read -and $read.Path -eq $target -and $read.Arguments -eq '--background' -and $read.Description -eq 'BC-TEST') "$problem$(if ($read) { "it opens $($read.Path)" })"
+        Confirm-That '  and the installer reads it back' ((Get-ShortcutTarget $link) -eq $target) (Get-ShortcutTarget $link)
+    }
+
+    Save-Shortcut -Path $link -Target (Join-Path $scratch "Better Clip\$ExeName")
+    Confirm-That 'one that is there is replaced as a whole' ((Get-ShortcutTarget $link) -eq (Join-Path $scratch "Better Clip\$ExeName") -and $explorer.NameSpace([string] $place).ParseName('BetterClipboard.lnk').GetLink.Arguments -eq '') (Get-ShortcutTarget $link)
+    Confirm-That 'none is no error' ((Get-ShortcutTarget (Join-Path $scratch 'none.lnk')) -eq '' -and (Get-ShortcutTarget '') -eq '')
+    # A re-run writes the shortcut again; the key and the window's size a user gave it are theirs.
+    foreach ($folder in 'Better Clip', (-join [char[]] (0x5D3, 0x5D5, 0x5D3))) {
+        $place = Join-Path $scratch $folder
+        $link = Join-Path $place 'BetterClipboard.lnk'
+        $own = $explorer.NameSpace([string] $place).ParseName('BetterClipboard.lnk').GetLink
+        $own.Hotkey = 0x0642
+        $own.ShowCommand = 3
+        $own.Save()
+        Save-Shortcut -Path $link -Target (Join-Path $place $ExeName) -Description 'BC-TEST'
+        $read = $explorer.NameSpace([string] $place).ParseName('BetterClipboard.lnk').GetLink
+        Confirm-That "a user's key and window size stay ($(if ($folder -match '^[\x20-\x7e]+$') { 'a plain name' } else { 'another alphabet' }))" ($read.Hotkey -eq 0x0642 -and $read.ShowCommand -eq 3 -and $read.Path -eq (Join-Path $place $ExeName)) "key $($read.Hotkey), size $($read.ShowCommand)"
+    }
+
+    Write-Host '==> 12. The record of an earlier install, whichever PowerShell wrote it'
+    # PowerShell 7 writes UTF-8 without a mark at its start, which Windows PowerShell (the update button's) takes for old text.
+    $StatePath = Join-Path $scratch 'installer.json'
+    $folder = Join-Path $scratch "$(-join [char[]] (0x5D3, 0x5D5, 0x5D3))\BetterClipboard"
+    foreach ($mark in $false, $true) {
+        [IO.File]::WriteAllText($StatePath, (@{ version = '1.0.0'; installDir = $folder } | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $mark))
+        $state = Read-InstallerState
+        Confirm-That "a re-run knows its own copy again ($(if ($mark) { 'Windows PowerShell' } else { 'PowerShell 7' }))" (Test-Reinstall $state $folder) $state.installDir
+    }
+
+    [IO.File]::WriteAllText($StatePath, 'not a record')
+    Confirm-That 'a damaged record is none' ($null -eq (Read-InstallerState))
+    [IO.File]::Delete($StatePath)
+    Confirm-That 'and so is a missing one' ($null -eq (Read-InstallerState))
 }
 finally {
     # The link first, on its own: older versions of Remove-Item delete what is behind one.
