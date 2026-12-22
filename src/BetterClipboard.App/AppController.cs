@@ -1001,9 +1001,7 @@ public sealed partial class AppController
     {
         try
         {
-            var hidden = EverythingTab.ParseHidden(await History.GetStateValueAsync(EverythingTab.HiddenStateName));
-            var next = EverythingTab.Hide(hidden, pick, DateTimeOffset.UtcNow, Settings.Current.MaxHiddenEverythingPicks);
-            await History.SetStateValueAsync(EverythingTab.HiddenStateName, EverythingTab.FormatHidden(next));
+            await History.HidePickAsync(pick, Settings.Current.MaxHiddenEverythingPicks);
         }
         catch (Exception ex)
         {

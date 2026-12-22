@@ -474,6 +474,8 @@ same code as an MSIX package).
 - SQLite's own checks (`quick_check`, `integrity_check`) run on a connection of their own (`Open(pooled: false)`): on one that
   searched before another connection wrote, FTS5 reports damage that is not there. What runs per copy must not read past the
   texts (an index covers it).
+- A list kept in the store's state changes in one step (`ClipHistoryService.UpdateStateValueAsync`), never read, changed and
+  written back later: quick Deletes overlap, and the last one would undo the others (§2.62).
 - Store schema changes stay additive (`CREATE … IF NOT EXISTS`, columns after a check); the forget fingerprint, the prompt keys
   and the key derivation are frozen; bump `PathDetector.RulesVersion` with any rule change that turns a verdict.
 - A new table or column of the store joins the repair (`ClipStore.Salvage`: `Run`'s list, the columns come by themselves); never

@@ -86,15 +86,11 @@ public sealed partial class AppController
     {
         try
         {
-            var name = ShellTab.HiddenStateName(shell);
-            var hidden = ShellTab.ParseHidden(await History.GetStateValueAsync(name));
-            var kept = ShellTab.Trim(hidden, limit);
-            if (kept.Count < hidden.Count)
+            var (shown, hidden) = await History.TrimHiddenCommandsAsync(shell, limit);
+            if (shown > 0)
             {
-                await History.SetStateValueAsync(name, ShellTab.FormatHidden(kept));
-
                 // Counts only: the hides are hashes, never a command.
-                AppLog.Info($"The {shell} tab's hidden commands follow their new limit: {hidden.Count - kept.Count} shown again, {kept.Count} still hidden.");
+                AppLog.Info($"The {shell} tab's hidden commands follow their new limit: {shown} shown again, {hidden} still hidden.");
                 ShellHistoryStatusChanged?.Invoke(this, EventArgs.Empty);
             }
         }
@@ -114,14 +110,11 @@ public sealed partial class AppController
     {
         try
         {
-            var hidden = EverythingTab.ParseHidden(await History.GetStateValueAsync(EverythingTab.HiddenStateName));
-            var kept = EverythingTab.Trim(hidden, limit);
-            if (kept.Count < hidden.Count)
+            var (shown, hidden) = await History.TrimHiddenPicksAsync(limit);
+            if (shown > 0)
             {
-                await History.SetStateValueAsync(EverythingTab.HiddenStateName, EverythingTab.FormatHidden(kept));
-
                 // Counts only: never a path.
-                AppLog.Info($"The Everything tab's hidden files follow their new limit: {hidden.Count - kept.Count} shown again, {kept.Count} still hidden.");
+                AppLog.Info($"The Everything tab's hidden files follow their new limit: {shown} shown again, {hidden} still hidden.");
                 EverythingStatusChanged?.Invoke(this, EventArgs.Empty);
             }
         }

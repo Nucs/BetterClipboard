@@ -131,9 +131,7 @@ public sealed partial class AppController
     {
         try
         {
-            var name = ShellTab.HiddenStateName(shell);
-            var hidden = ShellTab.ParseHidden(await History.GetStateValueAsync(name));
-            await History.SetStateValueAsync(name, ShellTab.FormatHidden(ShellTab.Hide(hidden, contentHash, count, HiddenCommandsLimit(shell))));
+            await History.HideCommandAsync(shell, contentHash, count, HiddenCommandsLimit(shell));
         }
         catch (Exception ex)
         {
