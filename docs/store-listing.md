@@ -171,9 +171,11 @@ Uninstall: Windows removes the package and its folders. The history folder stays
 
 - **How they were made** (repeat it when the panel, Settings or the welcome change visibly; the plain screenshots
   were retaken on 0.2.11 on 2026-11-13, the frames' captures on 0.2.13 on 2026-12-02 and on 0.2.14 on 2026-12-07,
-  all but the image viewer's, which had not changed): the released Store package,
-  test-signed with a certificate made for the Store's own publisher (so it installs with the Store's identity), in a
-  claude-desktops Windows desktop at 3840 × 2160, dark theme, never the owner's screen; at 200 % for the panel,
+  all but the image viewer's, which had not changed; 09-settings and 10-welcome again on 0.2.16 on 2026-12-22, from
+  the release branch's package, for Settings' *Error reports* card and the welcome's "without your OK"): the
+  released Store package, test-signed with a certificate made for the Store's own publisher (so it installs with the
+  Store's identity), in a claude-desktops Windows desktop at 3840 × 2160, dark theme, never the owner's screen; at
+  200 % for the panel,
   Settings and the welcome, which then enter their frames at about their own size, and at 300 % for the two viewers,
   which fill most of the screen and would otherwise be drawn too small. What they show is the demo data in
   [`tools/readme/demo-data.zip`](../tools/readme/demo-data.zip) (the owner's own history, screened by hand, and
