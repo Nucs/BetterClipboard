@@ -58,7 +58,18 @@ after: command-line-for-scripts-and-ai-agents
   name is a UUIDv5 computed from the same binding. Result: the history opens only for BetterClipboard, on
   this Windows installation, signed in as you. It protects the data at rest — stolen disks, backups,
   other accounts — but, like every DPAPI-based app, not against malware already running as you.
-  A history that can no longer be decrypted (e.g. after reinstalling Windows) is set aside, never deleted.
+  A history that can no longer be decrypted (e.g. after reinstalling Windows) is set aside, never deleted. The key file is
+  kept twice, both sealed alike, so a damaged one does not take the history with it.
+- **A damaged history.** Every page of the database carries a checksum, so a page that a power cut or a failing drive
+  ruined is noticed. BetterClipboard then copies everything that can still be read into a new database, checks it, and puts
+  it in the damaged one's place in one step, at the start or while it runs; copies made meanwhile wait and are stored
+  after it. One bad page usually costs nothing, because texts and file lists are stored twice in the file. A notification
+  says what was saved, and the damaged file stays beside the new one (`history.db.damaged-<time>`). The database's first
+  page, without which nothing else can be decrypted, is kept a second time in `history.db.first-page`.
+- **Files another program holds.** A backup or a virus scanner can keep `settings.json` or the history from being opened for
+  a moment. A start waits for them, and says so on its tray icon: as long as it takes for the history, up to 5 minutes for
+  the settings. After that it records by the default settings, but deletes and imports nothing, reads no other app and
+  leaves your file untouched; your settings apply as soon as the file can be read, with whatever you changed meanwhile.
 - **Updates.** The check reads GitHub's release list and keeps a copy with its entity tag, so an unchanged list
   costs one "not modified" answer a day. A failed check is tried again after 1, 2, 4 … hours, and never before a
   rate limit ends. An approved update is downloaded only from this repository's release downloads, and its

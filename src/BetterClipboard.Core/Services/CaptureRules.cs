@@ -33,9 +33,14 @@ public sealed record CaptureRules
     /// Builds rules from user settings.
     /// </summary>
     /// <param name="settings">The current settings snapshot.</param>
+    /// <param name="withLimits">
+    /// <see langword="false"/> for the defaults that stand in for settings nobody could read yet
+    /// (<see cref="SettingsStore.HasUnreadFile"/>): a limit deletes, and the user's own may allow far more than the default
+    /// budget. Nothing is deleted then until their settings are known.
+    /// </param>
     /// <returns>The equivalent rules.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="settings"/> is <see langword="null"/>.</exception>
-    public static CaptureRules FromSettings(AppSettings settings)
+    public static CaptureRules FromSettings(AppSettings settings, bool withLimits = true)
     {
         ArgumentNullException.ThrowIfNull(settings);
         return new CaptureRules
@@ -47,10 +52,12 @@ public sealed record CaptureRules
             IgnoredProcessNames = new HashSet<string>(
                 settings.IgnoredApps.Select(NormalizeProcessName).Where(n => n.Length > 0),
                 StringComparer.OrdinalIgnoreCase),
-            Retention = new RetentionPolicy(
-                settings.MaxItems,
-                settings.RetentionDays > 0 ? TimeSpan.FromDays(settings.RetentionDays) : null,
-                settings.MaxTotalSizeMB * 1024L * 1024L),
+            Retention = withLimits
+                ? new RetentionPolicy(
+                    settings.MaxItems,
+                    settings.RetentionDays > 0 ? TimeSpan.FromDays(settings.RetentionDays) : null,
+                    settings.MaxTotalSizeMB * 1024L * 1024L)
+                : RetentionPolicy.Unlimited,
         };
     }
 

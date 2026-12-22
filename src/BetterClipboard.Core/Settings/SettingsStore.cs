@@ -1,5 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using System.Text.Json;
 using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Startup;
+using BetterClipboard.Core.Storage;
 
 namespace BetterClipboard.Core.Settings;
 
@@ -8,12 +12,22 @@ namespace BetterClipboard.Core.Settings;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Loading is forgiving: a missing file yields defaults; an unreadable/corrupt file is renamed to
+/// Loading is forgiving: a missing file yields defaults; a corrupt file is renamed to
 /// <c>settings.json.corrupt-&lt;timestamp&gt;</c> (so the user can recover it) and defaults are used —
 /// the app must always start.
 /// </para>
 /// <para>
-/// Saving is atomic (write a temp file, then replace) so a crash mid-write never leaves a truncated file.
+/// <b>A file that cannot be read is not a corrupt one</b> (CLAUDE.md §2.88). Another program holds it for a moment, or
+/// this user may not read it: the user's settings are all in there. <see cref="TryLoad()"/> says so and changes nothing, and
+/// the app waits (<see cref="HeldFile.StartWait"/>). When the wait is over, <see cref="Load"/> runs on the defaults and
+/// remembers that the file was never read (<see cref="HasUnreadFile"/>): nothing is written over it, and the settings in it
+/// come back as soon as it can be read, with whatever was changed meanwhile on top (<see cref="TryAdoptUnreadFile"/>).
+/// Whoever acts on a setting in a way that cannot be taken back (a limit that deletes, an import) must look at
+/// <see cref="HasUnreadFile"/> first and wait for the user's own choice.
+/// </para>
+/// <para>
+/// Saving is atomic and flushed to the drive (<see cref="AtomicFile"/>), so neither a crash nor a power cut leaves a
+/// truncated file or one full of zeros.
 /// <see cref="Current"/> is swapped with a reference assignment and is therefore safe to read from any thread.
 /// </para>
 /// </remarks>
@@ -31,6 +45,13 @@ public sealed class SettingsStore
     private AppSettings current = new();
 
     /// <summary>
+    /// The defaults this store runs on because the user's file could not be read; <see langword="null"/> once the file was
+    /// read (or does not exist). While it is set, nothing may be written over the file, and it is what tells the changes
+    /// made since then from the defaults (<see cref="SettingsMerge"/>). Written under <see cref="gate"/>.
+    /// </summary>
+    private AppSettings? unreadDefaults;
+
+    /// <summary>
     /// Creates a store for the settings file at <paramref name="path"/>. Call <see cref="Load"/> to read it.
     /// </summary>
     /// <param name="path">Full path of <c>settings.json</c>.</param>
@@ -41,7 +62,10 @@ public sealed class SettingsStore
         FilePath = path;
     }
 
-    /// <summary>Raised after settings changed through <see cref="Update"/>, on the calling thread, with the new snapshot.</summary>
+    /// <summary>
+    /// Raised after settings changed through <see cref="Update"/>, or came back from a file that could not be read before
+    /// (<see cref="TryAdoptUnreadFile"/>), on the calling thread, with the new snapshot.
+    /// </summary>
     public event EventHandler<AppSettings>? Changed;
 
     /// <summary>Path of the settings file.</summary>
@@ -51,34 +75,117 @@ public sealed class SettingsStore
     public AppSettings Current => Volatile.Read(ref current);
 
     /// <summary>
-    /// Reads the settings file (see class remarks for failure behavior).
+    /// Whether the user's file exists but could not be read, so the defaults apply for now: the user's own choices are not
+    /// known. Whoever asks a question "because nothing was chosen yet" must look here first, or it asks a user who answered
+    /// long ago.
+    /// </summary>
+    public bool HasUnreadFile => Volatile.Read(ref unreadDefaults) is not null;
+
+    /// <summary>
+    /// Whether something was changed while the user's file could not be read, and is not saved yet (<see cref="Update"/>). It
+    /// is lost when the app ends before <see cref="TryAdoptUnreadFile"/> worked.
+    /// </summary>
+    public bool HasUnsavedChanges => Volatile.Read(ref unreadDefaults) is { } defaults && !ReferenceEquals(Current, defaults);
+
+    /// <summary>
+    /// Reads the settings file (see class remarks for failure behavior), and runs on the defaults when it cannot be read.
+    /// Where there is time, wait for the file first (<see cref="TryLoad()"/>).
     /// </summary>
     /// <returns>The loaded, normalized settings (also available as <see cref="Current"/>).</returns>
     public AppSettings Load()
     {
-        AppSettings loaded;
+        if (!TryLoad())
+        {
+            lock (gate)
+            {
+                var defaults = new AppSettings().Normalize();
+                Volatile.Write(ref current, defaults);
+                Volatile.Write(ref unreadDefaults, defaults);
+            }
+
+            AppLog.Warn("The settings file cannot be read now; running on the defaults until it can. The file is left as it is.");
+        }
+
+        return Current;
+    }
+
+    /// <summary>
+    /// Reads the settings file unless something keeps it from being read; then nothing changes, and the caller decides
+    /// whether to try again or to go on without it (<see cref="Load"/>).
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when <see cref="Current"/> is what the file says (the defaults for a missing or a corrupt one);
+    /// <see langword="false"/> when the file is there and could not be read (<see cref="HeldFile"/>).
+    /// </returns>
+    public bool TryLoad()
+    {
+        lock (gate)
+        {
+            if (!TryRead(out var loaded, out _))
+            {
+                return false;
+            }
+
+            Volatile.Write(ref current, loaded.Normalize());
+            Volatile.Write(ref unreadDefaults, null);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// <see cref="TryLoad()"/>, trying again for up to <paramref name="timeout"/> while the file is held. Blocks: for the
+    /// installer's commands, which are processes of their own, never for the app's window thread.
+    /// </summary>
+    /// <param name="timeout">How long to wait at most, e.g. <see cref="HeldFile.CommandWait"/>.</param>
+    /// <returns>Whether the settings were read (see <see cref="TryLoad()"/>).</returns>
+    public bool TryLoad(TimeSpan timeout) =>
+        // The read itself is tried again, not only a check before it: the file may be taken between the two.
+        HeldFile.Wait(() => !TryLoad(), timeout);
+
+    /// <summary>
+    /// Whether <see cref="TryLoad()"/> would fail now: another program holds the file, or has it open and is not done writing
+    /// it. Changes nothing, not even for a corrupt file.
+    /// </summary>
+    /// <param name="path">Settings file path.</param>
+    /// <returns><see langword="true"/> when the settings in the file cannot be had now but may be in a moment.</returns>
+    /// <exception cref="ArgumentException"><paramref name="path"/> is null or blank.</exception>
+    public static bool IsHeld(string path) => new SettingsStore(path).Read(out _, out _) == FileState.Held;
+
+    /// <summary>
+    /// After a start on the defaults (<see cref="HasUnreadFile"/>): takes the user's own settings over once their file can be
+    /// read, puts what was changed meanwhile on top, saves that, and raises <see cref="Changed"/>. Call it from time to time
+    /// while <see cref="HasUnreadFile"/> is <see langword="true"/>.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when the user's settings apply again; <see langword="false"/> when there was nothing to take
+    /// over or the file is still held.
+    /// </returns>
+    /// <exception cref="IOException">The settings with the changes could not be written; they apply in memory, and <see cref="Changed"/> was raised.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file or the folder is not writable; as above.</exception>
+    public bool TryAdoptUnreadFile()
+    {
+        bool adopted = false;
         try
         {
-            loaded = File.Exists(FilePath)
-                ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions) ?? new AppSettings()
-                : new AppSettings();
+            lock (gate)
+            {
+                adopted = AdoptUnreadFile(out bool changed);
+                if (changed)
+                {
+                    Save(Current);
+                }
+            }
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        finally
         {
-            AppLog.Warn($"Settings file unreadable ({ex.Message}); using defaults.");
-            TryQuarantineCorruptFile();
-            loaded = new AppSettings();
+            // Also when the save failed: everyone who follows the settings must hear that they are the user's again.
+            if (adopted)
+            {
+                Changed?.Invoke(this, Current);
+            }
         }
 
-        // A file of an older format is migrated in memory (AppSettings.Normalize); say so once per start, content-free, so a
-        // changed limit can be traced to the update that changed it.
-        if (AppSettings.DescribeMigration(loaded) is { } migration)
-        {
-            AppLog.Info(migration);
-        }
-
-        Volatile.Write(ref current, loaded.Normalize());
-        return Current;
+        return adopted;
     }
 
     /// <summary>
@@ -115,6 +222,12 @@ public sealed class SettingsStore
     /// <summary>
     /// Applies a change, persists it and raises <see cref="Changed"/>.
     /// </summary>
+    /// <remarks>
+    /// While the user's file was never read (<see cref="HasUnreadFile"/>), the file is tried first, so the change goes onto
+    /// the user's own settings as soon as they can be had. While it is still held, the change applies like any other but is
+    /// not written, because that would replace settings nobody has seen: it is saved with them later
+    /// (<see cref="HasUnsavedChanges"/>).
+    /// </remarks>
     /// <param name="mutate">Returns the new settings from the old ones, typically <c>s =&gt; s with { ... }</c>.</param>
     /// <returns>The new normalized snapshot.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="mutate"/> is <see langword="null"/>.</exception>
@@ -126,6 +239,8 @@ public sealed class SettingsStore
         AppSettings next;
         lock (gate)
         {
+            // No event of its own for the user's settings coming back here: the one below carries them with the change.
+            AdoptUnreadFile(out _);
             next = mutate(Current).Normalize();
             Volatile.Write(ref current, next);
             Save(next);
@@ -135,14 +250,182 @@ public sealed class SettingsStore
         return next;
     }
 
-    /// <summary>Atomically writes <paramref name="settings"/> to <see cref="FilePath"/>.</summary>
+    /// <summary>
+    /// The part of <see cref="TryAdoptUnreadFile"/> under <see cref="gate"/>, which the caller holds: reads and merges, and
+    /// neither saves nor raises anything.
+    /// </summary>
+    /// <param name="changed">Whether changes made on the defaults were put onto the user's settings, which must then be saved.</param>
+    /// <returns>Whether <see cref="Current"/> became the user's; <see langword="false"/> also when it was already.</returns>
+    private bool AdoptUnreadFile(out bool changed)
+    {
+        changed = false;
+        if (unreadDefaults is not { } defaults || !TryRead(out var loaded, out _))
+        {
+            return false;
+        }
+
+        // Every change makes a new snapshot, so the very object of the defaults means that nothing was changed.
+        var own = loaded.Normalize();
+        changed = HasUnsavedChanges;
+        Volatile.Write(ref current, changed ? SettingsMerge.Apply(defaults, Current, own).Normalize() : own);
+        Volatile.Write(ref unreadDefaults, null);
+        AppLog.Info($"The settings file could be read again; the user's own settings apply{(changed ? ", with the changes made meanwhile" : string.Empty)}.");
+        return true;
+    }
+
+    /// <summary>
+    /// Reads the file: the defaults for a missing one, and for a corrupt one, which is set aside first.
+    /// </summary>
+    /// <param name="loaded">The settings as the file has them, not normalized; <see langword="null"/> when it could not be read.</param>
+    /// <param name="failure">Why it could not be read; <see langword="null"/> when it was.</param>
+    /// <returns><see langword="false"/> when the file is there but cannot be read now; nothing was touched then.</returns>
+    private bool TryRead([NotNullWhen(true)] out AppSettings? loaded, [NotNullWhen(false)] out Exception? failure)
+    {
+        var state = Read(out loaded, out var problem);
+        if (state == FileState.Held)
+        {
+            failure = problem!;
+            return false;
+        }
+
+        if (state == FileState.Corrupt)
+        {
+            AppLog.Warn($"Settings file unreadable ({problem!.Message}); using defaults.");
+            TryQuarantineCorruptFile();
+        }
+
+        // A file of an older format is migrated in memory (AppSettings.Normalize); say so once per start, content-free, so a
+        // changed limit can be traced to the update that changed it.
+        loaded ??= new AppSettings();
+        if (AppSettings.DescribeMigration(loaded) is { } migration)
+        {
+            AppLog.Info(migration);
+        }
+
+        failure = null;
+        return true;
+    }
+
+    /// <summary>What a look at the settings file found.</summary>
+    private enum FileState
+    {
+        /// <summary>The settings were read.</summary>
+        Read,
+
+        /// <summary>There is no file.</summary>
+        Missing,
+
+        /// <summary>The file is not settings, and nobody is writing it.</summary>
+        Corrupt,
+
+        /// <summary>The file cannot be read now, or is not finished.</summary>
+        Held,
+    }
+
+    /// <summary>Reads the file and touches nothing.</summary>
+    /// <param name="loaded">The settings as the file has them, not normalized; <see langword="null"/> unless they were read.</param>
+    /// <param name="failure">Why they were not, for a corrupt and a held file.</param>
+    /// <returns>What was found.</returns>
+    private FileState Read(out AppSettings? loaded, out Exception? failure)
+    {
+        loaded = null;
+        failure = null;
+        bool openForWriting = false;
+        try
+        {
+            string text;
+            try
+            {
+                text = ReadText(FileShare.Read);
+            }
+            catch (IOException ex) when (HeldFile.IsSharingError(ex))
+            {
+                // Someone has the file open for writing. Many programs keep such a handle without writing, so what is there
+                // may well be whole: read it beside them, and let its content decide (below).
+                openForWriting = true;
+                text = ReadText(FileShare.ReadWrite | FileShare.Delete);
+            }
+
+            loaded = JsonSerializer.Deserialize<AppSettings>(text, JsonOptions) ?? new AppSettings();
+            return FileState.Read;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return FileState.Missing;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            // Half a file while its writer is at work is not corrupt, only not finished.
+            failure = ex;
+            return openForWriting ? FileState.Held : FileState.Corrupt;
+        }
+        catch (Exception ex) when (HeldFile.IsHeldError(ex))
+        {
+            failure = ex;
+            return FileState.Held;
+        }
+    }
+
+    /// <summary>Reads the whole file as text: UTF-8, unless a byte order mark says otherwise.</summary>
+    /// <param name="share">What other programs may have the file open for meanwhile.</param>
+    /// <returns>The text.</returns>
+    /// <exception cref="IOException">The file does not exist, is held, or cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">This user may not read it.</exception>
+    private string ReadText(FileShare share)
+    {
+        using var stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, share);
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>
+    /// Atomically writes <paramref name="settings"/> to <see cref="FilePath"/>, never over a file that was not read: then
+    /// nothing is written, and they are saved with the user's own ones later. The caller holds <see cref="gate"/>.
+    /// </summary>
     /// <param name="settings">The snapshot to persist.</param>
+    /// <exception cref="IOException">The file could not be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file or the folder is not writable.</exception>
     private void Save(AppSettings settings)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        var temp = FilePath + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(settings, JsonOptions));
-        File.Move(temp, FilePath, overwrite: true);
+        if (unreadDefaults is not null && !TrySetUnreadFileAside())
+        {
+            AppLog.Info("A changed setting applies now and is saved once the settings file can be read.");
+            return;
+        }
+
+        AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(settings, JsonOptions));
+    }
+
+    /// <summary>
+    /// Makes room for a save while the user's file was never read. A file another program holds is left alone: its settings
+    /// come back when that program lets go. One that this user may not read, or that the drive cannot, is renamed to
+    /// <c>settings.json.unread-&lt;timestamp&gt;</c>, or no change would ever be saved again.
+    /// </summary>
+    /// <returns><see langword="true"/> when the file is out of the way; <see langword="false"/> when the save has to wait.</returns>
+    private bool TrySetUnreadFileAside()
+    {
+        // A file that opens now, a moment after it did not, is the user's settings, and the next look takes them over with
+        // this change on top (AdoptUnreadFile): saving here would replace them.
+        if (TryRead(out _, out var failure) || failure is JsonException || HeldFile.IsSharingError(failure))
+        {
+            return false;
+        }
+
+        string aside = $"{FilePath}.unread-{DateTime.UtcNow:yyyyMMddHHmmss}";
+        try
+        {
+            File.Move(FilePath, aside, overwrite: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn($"The settings file can neither be read ({failure.GetType().Name}) nor be set aside ({ex.GetType().Name}).");
+            return false;
+        }
+
+        Volatile.Write(ref unreadDefaults, null);
+        AppLog.Warn($"The settings file cannot be read ({failure.GetType().Name}); it was set aside as '{Path.GetFileName(aside)}', so that changes can be saved.");
+        return true;
     }
 
     /// <summary>Renames a corrupt settings file aside so defaults can be written without losing it.</summary>

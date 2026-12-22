@@ -42,7 +42,7 @@ public sealed partial class ClipHistoryService
     /// </summary>
     /// <returns>The numbers.</returns>
     /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The read failed.</exception>
-    public Task<RetentionStats> GetRetentionStatsAsync() => Task.Run(store.GetRetentionStats);
+    public Task<RetentionStats> GetRetentionStatsAsync() => ReadAsync(store.GetRetentionStats);
 
     /// <summary>
     /// Deletes several entries through the worker, in one transaction (<see cref="ClipStore.DeleteMany"/>): each is
@@ -146,6 +146,7 @@ public sealed partial class ClipHistoryService
         {
             // Nothing here may fail the copy whose prune measured: the warning is a courtesy, the copy is stored already.
             AppLog.Warn($"Checking the history size budget failed: {ex.Message}");
+            NoteFailure(ex);
         }
     }
 

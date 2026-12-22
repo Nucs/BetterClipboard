@@ -310,6 +310,20 @@ public static class Program
             BetterClipboard.Windows.Packaging.PackageIdentity.FamilyName,
             BetterClipboard.Windows.Packaging.StoreDataFolderSetup.Current?.Directory);
 
+    /// <summary>
+    /// Whether this process waited its full time for a settings file another program holds before it took the lock
+    /// (<see cref="WaitForSettings"/>): the start then goes on without it at once, instead of waiting as long again.
+    /// </summary>
+    internal static bool WaitedForSettings { get; private set; }
+
+    /// <summary>
+    /// Waits for a settings file another program holds (CLAUDE.md §2.88), for the checks before the single-instance lock.
+    /// Blocks: nothing of the app exists yet.
+    /// </summary>
+    /// <param name="paths">This process's data locations.</param>
+    private static void WaitForSettings(Core.AppPaths paths) =>
+        WaitedForSettings = !Core.Startup.HeldFile.Wait(() => Core.Settings.SettingsStore.IsHeld(paths.SettingsPath), Core.Startup.HeldFile.StartWait);
+
     /// <summary>How long a newer copy waits for the older one it asked to exit (which saves its queued copies first).</summary>
     private static readonly TimeSpan TakeOverWait = TimeSpan.FromMinutes(2);
 
@@ -534,7 +548,9 @@ public static class Program
     /// </para>
     /// <para>
     /// It fails open: when the facts cannot be read, the process starts, as the entry asks. One BetterClipboard too many
-    /// costs a moment; none at all would cost the user's copies until they notice.
+    /// costs a moment; none at all would cost the user's copies until they notice. A settings file another program holds is
+    /// waited for first (CLAUDE.md §2.88), or a user who turned the start off would get it whenever a backup reads the file
+    /// at sign-in.
     /// </para>
     /// </remarks>
     private static bool ContinueFromAllUsersEntry()
@@ -542,6 +558,7 @@ public static class Program
         try
         {
             var paths = ResolvePaths();
+            WaitForSettings(paths);
             var settings = Core.Settings.SettingsStore.TryReadSnapshot(paths.SettingsPath);
             bool skip = settings?.SkipAllUsersStartup ?? false;
             if (Core.Startup.SignInStartup.ShouldContinueFromAllUsersEntry(BetterClipboard.Windows.Shell.StartupRegistration.ReadEntries(), skip))
@@ -582,7 +599,9 @@ public static class Program
     /// <para>
     /// Runs before the single-instance lock, before COM and before any XAML: a settings snapshot (read without the
     /// store, never setting an unreadable file aside) and a few registry reads. Settings that cannot be read count as
-    /// "no welcome yet": consent that cannot be shown is asked for again, when the user opens BetterClipboard by hand.
+    /// "no welcome yet": consent that cannot be shown is asked for again, when the user opens BetterClipboard by hand. A
+    /// file another program holds is waited for first (CLAUDE.md §2.88): held for a moment at sign-in, it used to leave the
+    /// user without BetterClipboard for the day.
     /// </para>
     /// <para>
     /// The decision is logged, content-free, so "it did not start at sign-in" can be explained afterwards. The other
@@ -592,6 +611,7 @@ public static class Program
     /// </remarks>
     private static bool ContinueStoreEditionInBackground(Core.AppPaths paths)
     {
+        WaitForSettings(paths);
         bool welcomed = Core.Settings.SettingsStore.TryReadSnapshot(paths.SettingsPath)?.StoreWelcomeAccepted == true;
         var installed = BetterClipboard.Windows.Store.OtherEditionLocator.Find(
             Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), regularInstanceHeldByAnother: false);

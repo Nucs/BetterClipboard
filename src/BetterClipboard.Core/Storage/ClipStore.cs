@@ -232,6 +232,10 @@ public sealed partial class ClipStore
     /// </summary>
     private const string SearchMatchFunction = "bc_search_match";
 
+    /// <summary>
+    /// How every pooled connection is opened. It never creates the file (<see cref="InitializeSchema"/> does): a history that
+    /// is out of its place for a moment must not be answered with an empty one.
+    /// </summary>
     private readonly string connectionString;
 
     /// <summary>
@@ -279,7 +283,7 @@ public sealed partial class ClipStore
         connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = DatabasePath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
+            Mode = SqliteOpenMode.ReadWrite,
             Cache = SqliteCacheMode.Private,
             Pooling = true,
             // Seconds SQLite keeps retrying on SQLITE_BUSY before throwing; generous because a write can
@@ -336,17 +340,20 @@ public sealed partial class ClipStore
         {
             InitializeSchema();
         }
-        catch (SqliteException ex) when (ex.SqliteErrorCode == SqliteNotADatabase)
+        catch (SqliteException ex) when (ex.SqliteErrorCode != SqliteNotADatabase)
+        {
+            // Damaged or held: the caller repairs the file or tries again. Either way no connection of the failed attempt may
+            // stay in the pool, where it would keep the file open and might have been opened for reading only.
+            CloseIdleConnections();
+            throw;
+        }
+        catch (SqliteException ex)
         {
             // With a cipher engine a wrong key and garbage look identical (page 1 fails authentication), so
             // both are reported as one "unreadable" condition the caller can quarantine. The failed
             // connection went back to the pool still holding the file open, which would make that
             // quarantine (a folder rename) fail with a sharing violation — so the pool is emptied first.
-            using (var pooled = new SqliteConnection(connectionString))
-            {
-                SqliteConnection.ClearPool(pooled);
-            }
-
+            CloseIdleConnections();
             throw new HistoryUnreadableException(
                 IsEncrypted
                     ? $"The history database '{DatabasePath}' cannot be decrypted with this machine's key (or is not a database)."
@@ -420,8 +427,16 @@ public sealed partial class ClipStore
     /// </remarks>
     /// <exception cref="InvalidOperationException">The database's schema version is newer than this build supports.</exception>
     /// <exception cref="SqliteException">The schema could not be read or changed; the migration transaction rolls back.</exception>
+    /// <exception cref="IOException">A new database file could not be created.</exception>
+    /// <exception cref="UnauthorizedAccessException">The folder is not writable.</exception>
     private void InitializeSchema()
     {
+        // An empty file is a new database to SQLite. This is the only place where one comes into being.
+        if (!File.Exists(DatabasePath))
+        {
+            new FileStream(DatabasePath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete).Dispose();
+        }
+
         using var connection = Open();
 
         // auto_vacuum only takes effect on an empty database (before the first table), and journal_mode
@@ -2544,17 +2559,32 @@ public sealed partial class ClipStore
 
     /// <summary>Opens a pooled connection with per-connection pragmas applied.</summary>
     /// <returns>An open connection the caller must dispose.</returns>
+    /// <exception cref="SqliteException">The database could not be opened or read.</exception>
+    /// <exception cref="IOException">A repaired database could not take its place yet, because another program holds a file (<see cref="Repair"/>).</exception>
+    /// <exception cref="UnauthorizedAccessException">As above, when the file may not be renamed.</exception>
     private SqliteConnection Open()
     {
         var connection = new SqliteConnection(connectionString);
         try
         {
-            connection.Open();
+            // A repaired database takes the damaged one's place either before the file is opened or not until it is closed: an
+            // open file cannot be renamed.
+            lock (opening)
+            {
+                if (exchangeUnfinished)
+                {
+                    FinishExchange();
+                }
+
+                connection.Open();
+            }
+
             // foreign_keys is per-connection and OFF by default — without it clip_formats would not cascade.
-            // synchronous=NORMAL is durable enough under WAL (only the last transaction can be lost on power
-            // failure, never corruption) and much faster than FULL for frequent small captures.
+            // synchronous=FULL flushes the log at every commit, so what was stored survives a power cut. With NORMAL the
+            // last minutes of copies could go with the power (never the file itself): the log reached the drive only when it
+            // was written back. Costs about 2.5 ms a write on a solid-state drive, on the history's own thread.
             // temp_store=MEMORY keeps sorter/temp-index spill files (which the cipher does not cover) off disk.
-            Execute(connection, "PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
+            Execute(connection, "PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL; PRAGMA temp_store = MEMORY;");
             return connection;
         }
         catch

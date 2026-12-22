@@ -30,7 +30,7 @@ public sealed partial class ClipHistoryService
     /// <returns>The preview.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     /// <exception cref="Microsoft.Data.Sqlite.SqliteException">A read failed.</exception>
-    public Task<StoredPreview> PreviewStoredAsync(StoredSource source, CancellationToken cancellationToken = default) => Task.Run(() =>
+    public Task<StoredPreview> PreviewStoredAsync(StoredSource source, CancellationToken cancellationToken = default) => ReadAsync(() =>
     {
         var parts = StoredData.PartsOf(source);
         var entryParts = parts.Where(p => p.Kind == StoredPartKind.Entries).ToList();
@@ -62,7 +62,7 @@ public sealed partial class ClipHistoryService
     /// </summary>
     /// <returns>Every source with its count (0 for nothing).</returns>
     /// <exception cref="Microsoft.Data.Sqlite.SqliteException">A read failed.</exception>
-    public Task<IReadOnlyDictionary<StoredSource, long>> CountStoredAsync() => Task.Run<IReadOnlyDictionary<StoredSource, long>>(() =>
+    public Task<IReadOnlyDictionary<StoredSource, long>> CountStoredAsync() => ReadAsync<IReadOnlyDictionary<StoredSource, long>>(() =>
     {
         var unions = new List<IReadOnlyList<StoredSelection>>();
         var owners = new List<StoredSource>();

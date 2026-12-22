@@ -112,6 +112,16 @@ public sealed partial class AppController
         silentRestartTimer.Start();
     }
 
+    /// <summary>
+    /// Wants the same unseen restart without Settings having been open: for a history that only a new start can set aside
+    /// (<see cref="OnHistoryTrouble"/>). It happens at the next quiet moment, by the same rules.
+    /// </summary>
+    private void RestartWhenQuiet()
+    {
+        settingsUsedSinceStart = true;
+        ScheduleSilentRestart();
+    }
+
     /// <summary>One check: restart now, keep waiting, or stop asking.</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Nothing.</param>
@@ -150,6 +160,8 @@ public sealed partial class AppController
             LanguagePickerOpen = languageWindow is not null,
             PanelOpen = flyout?.IsOpen == true,
             UpdateInProgress = UpdateStatus?.IsInstalling == true,
+            HistoryBusy = history?.IsBusy == true,
+            DataFileHeld = Core.Settings.SettingsStore.IsHeld(paths.SettingsPath),
             CommandLineRequests = commandLine?.ActiveConnections ?? 0,
             SinceSettingsClosed = settingsClosedAt is { } closed ? TimeSpan.FromMilliseconds(Environment.TickCount64 - closed) : TimeSpan.Zero,
             SinceInput = UserActivity.SinceLastInput(),

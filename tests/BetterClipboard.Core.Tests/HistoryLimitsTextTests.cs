@@ -193,7 +193,7 @@ public sealed class HistoryLimitsTextTests
     /// <param name="text">The text (direction marks and other format characters take no room).</param>
     /// <param name="width">The line's width in narrow characters.</param>
     /// <returns>The number of lines.</returns>
-    private static int ToastLines(string text, int width)
+    internal static int ToastLines(string text, int width)
     {
         static int Width(char c) => char.GetUnicodeCategory(c) == UnicodeCategory.Format ? 0
             : c is (>= '\u1100' and <= '\u115F') or (>= '\u2E80' and <= '\uA4CF') or (>= '\uAC00' and <= '\uD7A3')

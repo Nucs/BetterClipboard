@@ -7,6 +7,7 @@ using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.Reports;
 using BetterClipboard.Core.Settings;
 using BetterClipboard.Core.Startup;
+using BetterClipboard.Core.Storage;
 using BetterClipboard.Windows.Clipboard;
 using BetterClipboard.Windows.Input;
 using BetterClipboard.Windows.Integrations;
@@ -164,8 +165,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     public Uri NoticesLink => ThirdPartyCatalog.NoticesLink;
 
     /// <summary>
-    /// One-paragraph description of how the history is protected on disk (cipher, key sealing, store id,
-    /// and a warning when an unreadable store was set aside at startup).
+    /// One-paragraph description of how the history is protected on disk (cipher, key sealing, store id), and of what lies
+    /// beside it since an earlier trouble: an unreadable store that was set aside, the damaged file of a repair. Looked up
+    /// anew by every Settings window, so it says so for as long as they are there, not only in the run that made them.
     /// </summary>
     public string EncryptionStatus
     {
@@ -179,9 +181,18 @@ public sealed partial class SettingsViewModel : ObservableObject
 
             var text = UiText.Translate("On — every item, the search index and thumbnails are encrypted (ChaCha20-Poly1305). ") +
                        UiText.Format($"The key is sealed to this PC and your Windows account. Store {info.StoreId}.");
-            return info.QuarantinedDirectory is null
-                ? text
-                : text + UiText.Format($" A previous history that could not be decrypted here was set aside in '{Path.GetFileName(info.QuarantinedDirectory)}'.");
+            var left = MachineBoundHistory.FindLeftovers(info.StoreDirectory);
+            if (left.UnreadableFolder is { } folder)
+            {
+                text += UiText.Format($" A previous history that could not be opened here was set aside in '{folder}'.");
+            }
+
+            if (left.DamagedFile is { } file)
+            {
+                text += UiText.Format($" A repair kept the damaged file as '{file}' ({ByteSizeText.Format(left.DamagedBytes)}).");
+            }
+
+            return text;
         }
     }
 

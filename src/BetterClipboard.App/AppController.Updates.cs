@@ -144,7 +144,10 @@ public sealed partial class AppController
                     InstallDirectory = appDirectory,
                     WorkDirectory = paths.UpdatesDirectory,
                     InstallerLogPath = UpdateLogPath,
-                    Settings = () => Settings.Current,
+
+                    // While the user's settings could not be read (CLAUDE.md §2.88), nobody knows whether they want the app to
+                    // ask GitHub by itself: it does not, and the check follows their switch once the file is back.
+                    Settings = () => Settings.HasUnreadFile ? Settings.Current with { CheckForUpdates = false } : Settings.Current,
 
                     // Chocolatey updates its own copy, and an administrator the copy installed for every user (whose users
                     // may not be able to install anything). An isolated instance stays silent unless a test gave it a feed.

@@ -336,7 +336,7 @@ public sealed partial class AppController
             var window = setupWindow;
             setupWindow = null;
             window?.CloseWhenDone();
-            StartCore(historyExisted || dataBroughtOver, preopenedStore);
+            OpenHistoryThenStart(historyExisted || dataBroughtOver, preopenedStore);
         }
         catch (Exception ex)
         {

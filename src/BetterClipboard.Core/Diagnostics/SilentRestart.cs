@@ -44,6 +44,19 @@ public sealed record SilentRestartState
     /// <summary>An approved update downloads, is verified or installed: its installer owns the next restart.</summary>
     public bool UpdateInProgress { get; init; }
 
+    /// <summary>
+    /// The history still has work queued or under way. Limits changed in Settings are applied right after it closes, and
+    /// deleting thousands of items takes seconds: an exit in the middle would only make the next start begin them again
+    /// (CLAUDE.md §2.60).
+    /// </summary>
+    public bool HistoryBusy { get; init; }
+
+    /// <summary>
+    /// Another program keeps <c>settings.json</c> from being read right now: the new process would have to wait for it, for
+    /// minutes and without the panel (CLAUDE.md §2.88).
+    /// </summary>
+    public bool DataFileHeld { get; init; }
+
     /// <summary>Command-line requests being served (a <c>bclip wait</c> would lose its answer).</summary>
     public int CommandLineRequests { get; init; }
 
@@ -85,8 +98,9 @@ public enum SilentRestartDecision
 /// </para>
 /// <para>
 /// <b>Never</b> while Settings, the language picker, the error-report window or the panel shows, while an update installs
-/// (its installer restarts the app itself), or while a command-line request is served. And never when the new process
-/// would ask for a language or about error reports: that would open a window.
+/// (its installer restarts the app itself), while the history still works off what Settings changed, or while a command-line
+/// request is served. And never when the new process would ask for a language or about error reports: that would open a
+/// window; nor while another program holds the settings file, which the new process would have to wait for.
 /// </para>
 /// </remarks>
 public static class SilentRestartRules
@@ -133,6 +147,8 @@ public static class SilentRestartRules
             : state.ErrorReportWindowOpen ? "the error report window is open"
             : state.PanelOpen ? "the panel is open"
             : state.UpdateInProgress ? "an update is being installed"
+            : state.DataFileHeld ? "another program holds settings.json"
+            : state.HistoryBusy ? "the history is still being written"
             : state.CommandLineRequests > 0 ? "a command-line request is being served"
             : state.SinceSettingsClosed < AfterSettingsClosed ? "Settings closed only a moment ago"
             : state.KeysOrButtonsHeld ? "a key or mouse button is held down"
@@ -160,6 +176,7 @@ public static class SilentRestartRules
             : state.ErrorReportWindowOpen ? "the error report window opened"
             : state.PanelOpen ? "the panel opened"
             : state.UpdateInProgress ? "an update began"
+            : state.DataFileHeld ? "another program took settings.json"
             : state.CommandLineRequests > 0 ? "a command-line request came in"
             : null;
     }

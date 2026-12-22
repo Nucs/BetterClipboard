@@ -209,7 +209,10 @@ public sealed class EncryptedStoreTests : IDisposable
         Assert.Equal(0, reopened.Store.GetStats().Count);
     }
 
-    /// <summary>An encrypted database whose key file vanished is quarantined instead of being overwritten.</summary>
+    /// <summary>
+    /// An encrypted database whose key file vanished together with its copy is quarantined instead of being overwritten. (The
+    /// key file alone comes back from the copy: <c>HistoryRepairTests</c>.)
+    /// </summary>
     [Fact]
     public void MachineBound_QuarantinesWhenKeyFileIsMissing()
     {
@@ -218,7 +221,7 @@ public sealed class EncryptedStoreTests : IDisposable
         var first = MachineBoundHistory.Open(paths, new FakeKeyProtector(), binding, TestData.Now);
         Add(first.Store, TestData.Text(Marker));
         SqliteConnection.ClearAllPools();
-        File.Delete(Path.Combine(first.StoreDirectory, MachineBoundHistory.KeyFileName));
+        DeleteKey(first.StoreDirectory);
 
         var second = MachineBoundHistory.Open(paths, new FakeKeyProtector(), binding, TestData.Now);
         Assert.NotNull(second.QuarantinedDirectory);
@@ -226,11 +229,17 @@ public sealed class EncryptedStoreTests : IDisposable
 
         // A second quarantine in the same second gets a distinct folder name.
         SqliteConnection.ClearAllPools();
-        File.Delete(Path.Combine(second.StoreDirectory, MachineBoundHistory.KeyFileName));
+        DeleteKey(second.StoreDirectory);
         var third = MachineBoundHistory.Open(paths, new FakeKeyProtector(), binding, TestData.Now);
         Assert.NotEqual(second.QuarantinedDirectory, third.QuarantinedDirectory);
         Assert.True(Directory.Exists(second.QuarantinedDirectory));
         Assert.True(Directory.Exists(third.QuarantinedDirectory));
+
+        static void DeleteKey(string storeDirectory)
+        {
+            File.Delete(Path.Combine(storeDirectory, MachineBoundHistory.KeyFileName));
+            File.Delete(Path.Combine(storeDirectory, MachineBoundHistory.KeyFileName + ".copy"));
+        }
     }
 
     /// <summary>Two machines (or users) sharing a data folder get separate, mutually unreadable stores.</summary>

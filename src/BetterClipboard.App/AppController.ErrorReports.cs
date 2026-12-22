@@ -96,7 +96,7 @@ public sealed partial class AppController
     /// Whether a new start would show the question (never answered, and this copy reports): the silent restart then does not
     /// happen at all (<see cref="SilentRestartState.ErrorReportQuestionWouldBeAsked"/>), as for the language picker.
     /// </summary>
-    private bool ErrorReportQuestionWouldBeAsked => errorReports is not null && ErrorReportConsentNow == ErrorReportConsent.NotAsked;
+    private bool ErrorReportQuestionWouldBeAsked => errorReports is not null && ErrorReportConsentNow == ErrorReportConsent.NotAsked && settings?.HasUnreadFile != true;
 
     /// <summary>Whether this start shows the question at its end: it would be asked, and this is no silent restart (which shows nothing).</summary>
     private bool ErrorReportQuestionDue => ErrorReportQuestionWouldBeAsked && !options.IsSilentRestart;
@@ -642,6 +642,13 @@ public sealed partial class AppController
     {
         if (ClosingDown)
         {
+            return;
+        }
+
+        // The start waits for a file or repairs the history (AppController.StartWait.cs): it opens a window once it is done.
+        if (startWait is not null)
+        {
+            TellStartWait();
             return;
         }
 

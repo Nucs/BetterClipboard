@@ -265,6 +265,26 @@ public sealed class HotkeyTakeoverTests : IDisposable
         Assert.False(HotkeySetupCommand.IsValidateOnly(["--validate"]));
     }
 
+    /// <summary>
+    /// A settings file another program holds (CLAUDE.md §2.88) is never written over with the defaults and the new shortcuts,
+    /// not even when that program would let it be replaced: the command says so and ends like a save that failed.
+    /// </summary>
+    [Fact]
+    public void SetHotkeys_SettingsHeld_LeavesThemAndSaysSo()
+    {
+        const string Own = """{ "SchemaVersion": 2, "Theme": "Dark", "OpenHotkey": "Win+V" }""";
+        Directory.CreateDirectory(dataDirectory);
+        File.WriteAllText(SettingsPath, Own);
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.Delete))
+        {
+            using var output = new StringWriter();
+            Assert.Equal(HotkeySetupCommand.ExitSaveFailed, HotkeySetupCommand.Run(["--set-hotkeys", "Alt+Win+V"], output, SettingsPath, () => false, TimeSpan.Zero));
+            Assert.StartsWith("error: ", output.ToString(), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(Own, File.ReadAllText(SettingsPath));
+    }
+
     /// <summary>The settings file in this test's data folder.</summary>
     private string SettingsPath => Path.Combine(dataDirectory, "settings.json");
 

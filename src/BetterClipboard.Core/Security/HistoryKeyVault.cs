@@ -1,6 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Storage;
 
 namespace BetterClipboard.Core.Security;
 
@@ -32,8 +35,16 @@ public sealed class HistoryKeyUnavailableException : Exception
 /// (not derived) so it can be re-sealed later (e.g. an export password) without re-encrypting the database.
 /// </para>
 /// <para>
-/// The key file is written atomically (temp + move). Losing it loses the history — it is the one file that
-/// must travel with <c>history.db</c> in any backup, and it only unseals on the originating machine/user.
+/// Losing the key loses the history: it is the one file that must travel with <c>history.db</c> in any backup, and it
+/// only unseals on the originating machine/user. So it is written in one step and flushed to the drive
+/// (<see cref="AtomicFile"/>), and a second, equally sealed copy lies beside it (<see cref="CopyFilePath"/>,
+/// CLAUDE.md §2.6.1): a key file that vanished, or whose few hundred bytes were damaged, comes back from there instead
+/// of taking the whole history with it. The copy gives nobody more than the file itself does.
+/// </para>
+/// <para>
+/// <b>A key file that cannot be opened is not a lost one</b> (CLAUDE.md §2.88): another program holds it, and the
+/// history behind it is fine. That failure passes through as it is, so that the caller waits instead of setting the
+/// history aside.
 /// </para>
 /// </remarks>
 public sealed class HistoryKeyVault
@@ -64,17 +75,28 @@ public sealed class HistoryKeyVault
     /// <summary>Path of the sealed key file.</summary>
     public string KeyFilePath { get; }
 
-    /// <summary>Whether a sealed key already exists.</summary>
-    public bool Exists => File.Exists(KeyFilePath);
+    /// <summary>Path of the second copy of the sealed key file (see the class remarks).</summary>
+    public string CopyFilePath => KeyFilePath + ".copy";
+
+    /// <summary>Whether a sealed key already exists, as the key file or as its copy.</summary>
+    public bool Exists => File.Exists(KeyFilePath) || File.Exists(CopyFilePath);
+
+    /// <summary>
+    /// Whether the last <see cref="GetOrCreateKey"/> had to take the key from its copy, because the key file was missing or
+    /// damaged; the key file was written again then. For the log.
+    /// </summary>
+    public bool RestoredFromCopy { get; private set; }
 
     /// <summary>
     /// Returns the database key, creating and sealing a new random one on first use.
     /// </summary>
     /// <returns>The 32-byte key (keep in memory only).</returns>
-    /// <exception cref="HistoryKeyUnavailableException">A key file exists but cannot be read or unsealed.</exception>
-    /// <exception cref="IOException">A new key file could not be written.</exception>
+    /// <exception cref="HistoryKeyUnavailableException">A key exists, but neither the key file nor its copy can be unsealed.</exception>
+    /// <exception cref="IOException">The key file is held by another program, or a new one could not be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">This user may not read the key file, or not write a new one.</exception>
     public byte[] GetOrCreateKey()
     {
+        RestoredFromCopy = false;
         if (Exists)
         {
             return LoadKey();
@@ -83,23 +105,133 @@ public sealed class HistoryKeyVault
         var key = RandomNumberGenerator.GetBytes(KeyLength);
         var file = new KeyFile(1, protector.Scheme, "sqlite3mc-chacha20", DateTimeOffset.UtcNow, Convert.ToBase64String(protector.Protect(key, binding)));
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(KeyFilePath))!);
-        var temp = KeyFilePath + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(file, JsonOptions));
-        File.Move(temp, KeyFilePath, overwrite: false);
+        string text = JsonSerializer.Serialize(file, JsonOptions);
+        AtomicFile.WriteAllText(KeyFilePath, text, overwrite: false);
+        KeepCopy(text);
         return key;
     }
 
-    /// <summary>Reads and unseals the existing key file.</summary>
+    /// <summary>
+    /// Reads and unseals the existing key: the key file, and its copy when the key file is missing or damaged. Whichever of
+    /// the two was missing or different is written again.
+    /// </summary>
     /// <returns>The key.</returns>
-    /// <exception cref="HistoryKeyUnavailableException">Unreadable, unknown scheme, wrong length or unsealing failed.</exception>
+    /// <exception cref="HistoryKeyUnavailableException">Neither file holds a key this machine and user can unseal.</exception>
+    /// <exception cref="IOException">The key file is held by another program.</exception>
+    /// <exception cref="UnauthorizedAccessException">This user may not read the key file.</exception>
     private byte[] LoadKey()
+    {
+        HistoryKeyUnavailableException failure;
+        try
+        {
+            if (File.Exists(KeyFilePath))
+            {
+                // A file that is held passes through here as an I/O failure, and the copy is not asked then: it could be
+                // older than a key file the user just put back from a backup, and would then fail to open the history.
+                string text = File.ReadAllText(KeyFilePath);
+                byte[] key = Unseal(text);
+                KeepCopy(text);
+                return key;
+            }
+
+            failure = new HistoryKeyUnavailableException($"The history key file '{KeyFilePath}' is missing.");
+        }
+        catch (HistoryKeyUnavailableException ex)
+        {
+            failure = ex;
+        }
+
+        if (!TryLoadCopy(out byte[]? copied, out string? copiedText))
+        {
+            throw failure;
+        }
+
+        RestoreKeyFile(copiedText);
+        RestoredFromCopy = true;
+        return copied;
+    }
+
+    /// <summary>Reads and unseals the copy; a copy that cannot be read or unsealed counts as none.</summary>
+    /// <param name="key">The key, or <see langword="null"/>.</param>
+    /// <param name="text">The copy's content, or <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> when the copy holds the key.</returns>
+    private bool TryLoadCopy([NotNullWhen(true)] out byte[]? key, [NotNullWhen(true)] out string? text)
+    {
+        key = null;
+        text = null;
+        try
+        {
+            if (!File.Exists(CopyFilePath))
+            {
+                return false;
+            }
+
+            string content = File.ReadAllText(CopyFilePath);
+            key = Unseal(content);
+            text = content;
+            return true;
+        }
+        catch (Exception ex) when (ex is HistoryKeyUnavailableException or IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn($"The copy of the history key cannot be used either ({ex.GetType().Name}).");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Writes the key file again from its copy, keeping a damaged one beside it (<c>history.key.damaged-&lt;time&gt;</c>).
+    /// A failure is logged and nothing more: the key is known, and the next start tries again.
+    /// </summary>
+    /// <param name="text">The copy's content.</param>
+    private void RestoreKeyFile(string text)
+    {
+        try
+        {
+            if (File.Exists(KeyFilePath))
+            {
+                File.Move(KeyFilePath, $"{KeyFilePath}.damaged-{DateTime.UtcNow:yyyyMMddHHmmss}", overwrite: true);
+            }
+
+            AtomicFile.WriteAllText(KeyFilePath, text, overwrite: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn($"The history key file could not be written again from its copy ({ex.GetType().Name}); the copy stays, and the next start tries again.");
+        }
+    }
+
+    /// <summary>
+    /// Makes the copy equal to the key file that was just written or unsealed. Never fails: without a copy the history opens
+    /// all the same.
+    /// </summary>
+    /// <param name="text">The key file's content.</param>
+    private void KeepCopy(string text)
+    {
+        try
+        {
+            if (!File.Exists(CopyFilePath) || File.ReadAllText(CopyFilePath) != text)
+            {
+                AtomicFile.WriteAllText(CopyFilePath, text);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn($"The copy of the history key could not be written ({ex.GetType().Name}); the next start tries again.");
+        }
+    }
+
+    /// <summary>Takes the key out of a key file's content.</summary>
+    /// <param name="text">The content of the key file or of its copy.</param>
+    /// <returns>The key.</returns>
+    /// <exception cref="HistoryKeyUnavailableException">Not a key file, unknown scheme, wrong length or unsealing failed.</exception>
+    private byte[] Unseal(string text)
     {
         KeyFile? file;
         try
         {
-            file = JsonSerializer.Deserialize<KeyFile>(File.ReadAllText(KeyFilePath));
+            file = JsonSerializer.Deserialize<KeyFile>(text);
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        catch (JsonException ex)
         {
             throw new HistoryKeyUnavailableException($"The history key file '{KeyFilePath}' is unreadable.", ex);
         }

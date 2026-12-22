@@ -11,7 +11,9 @@ all of it except your history (and the temporary pictures), unless you ask for t
 | Where | What |
 |---|---|
 | `%LOCALAPPDATA%\BetterClipboard\stores\<id>\history.db` | The encrypted history (every copy, pins, groups, the prompt archive). |
-| `%LOCALAPPDATA%\BetterClipboard\stores\<id>\history.key` | Its key, sealed with Windows DPAPI for your account on this PC. |
+| `%LOCALAPPDATA%\BetterClipboard\stores\<id>\history.key` | Its key, sealed with Windows DPAPI for your account on this PC. `history.key.copy` is the same file a second time. |
+| `%LOCALAPPDATA%\BetterClipboard\stores\<id>\history.db.first-page` | A second copy of the database's first page (4 KB, encrypted like the rest), for repairing a damaged one. |
+| `%LOCALAPPDATA%\BetterClipboard\stores\<id>\history.db.damaged-<time>` | Only after a repair: the damaged database as it was. *Settings › Privacy* names it with its size; delete it when you miss nothing. |
 | `%LOCALAPPDATA%\BetterClipboard\settings.json` | Your settings. |
 | `%LOCALAPPDATA%\BetterClipboard\logs\` | What happened (counts, versions, errors; never what you copied), kept for 14 days. |
 | `%LOCALAPPDATA%\BetterClipboard\updates\` | The update check's cached release list and, during an update, its download. |

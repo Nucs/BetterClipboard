@@ -105,7 +105,10 @@ public sealed class SecurityTests : IDisposable
         Assert.Throws<HistoryKeyUnavailableException>(() => elsewhere.GetOrCreateKey());
     }
 
-    /// <summary>Corrupted files, foreign schemes and OS failures all surface as "key unavailable".</summary>
+    /// <summary>
+    /// Corrupted files, foreign schemes and OS failures all surface as "key unavailable" once the copy of the key is gone too
+    /// (with it, a corrupted file comes back: <c>HistoryRepairTests</c>).
+    /// </summary>
     [Fact]
     public void KeyVault_BadFiles_AreUnavailable()
     {
@@ -116,6 +119,7 @@ public sealed class SecurityTests : IDisposable
         Assert.Throws<HistoryKeyUnavailableException>(() => new HistoryKeyVault(path, new FakeKeyProtector { Scheme = "other" }, binding).GetOrCreateKey());
         Assert.Throws<HistoryKeyUnavailableException>(() => new HistoryKeyVault(path, new FakeKeyProtector { FailUnprotect = true }, binding).GetOrCreateKey());
 
+        File.Delete(new HistoryKeyVault(path, new FakeKeyProtector(), binding).CopyFilePath);
         File.WriteAllText(path, "{ not json");
         Assert.Throws<HistoryKeyUnavailableException>(() => new HistoryKeyVault(path, new FakeKeyProtector(), binding).GetOrCreateKey());
 

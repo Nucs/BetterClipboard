@@ -1,5 +1,7 @@
 using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Presentation;
 using BetterClipboard.Windows.Input;
+using BetterClipboard.Windows.Shell;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -78,6 +80,9 @@ public partial class App : Application
 
             // A silent restart hands the commands sent from then on to the next process (CLAUDE.md §2.46).
             StopListeningForCommands = instance.StopListening,
+
+            // A start that waited for its files (CLAUDE.md §2.88) fails long after Start returned.
+            StartFailed = FailStart,
         };
         try
         {
@@ -85,15 +90,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            // Without storage or the clipboard listener the app is useless; log and quit cleanly
-            // rather than lingering as a tray icon that silently records nothing.
-            AppLog.Error("Startup failed.", ex);
-            AppLog.Shutdown();
-
-            // A silent restart's bridge would hold the shortcuts until its timer let go: give them back now.
-            bridge?.Dispose();
-            StartupFailed = true;
-            Exit();
+            FailStart(ex);
             return;
         }
 
@@ -107,6 +104,30 @@ public partial class App : Application
         {
             controller.BecamePrimary += (_, _) => Listen(dispatcher);
         }
+    }
+
+    /// <summary>
+    /// Ends the app after a start that failed for good. Without storage or the clipboard listener the app is useless: it logs
+    /// the reason and quits cleanly rather than lingering as a tray icon that silently records nothing. A start by hand also
+    /// says it in a message box, because its user is looking at the screen and would otherwise see nothing at all.
+    /// </summary>
+    /// <param name="ex">Why the start failed.</param>
+    private void FailStart(Exception ex)
+    {
+        AppLog.Error("Startup failed.", ex);
+
+        // A silent restart's bridge would hold the shortcuts until its timer let go: give them back now.
+        bridge?.Dispose();
+        StartupFailed = true;
+        if (!options.Background)
+        {
+            // The innermost reason: what wraps it says only that the start failed, which the title says already.
+            var (title, text) = HistorySafetyText.StartFailed(ex.GetBaseException().Message, controller?.Paths.LogDirectory ?? string.Empty);
+            NativeMessageBox.ShowError(title, text);
+        }
+
+        AppLog.Shutdown();
+        Exit();
     }
 
     /// <summary>

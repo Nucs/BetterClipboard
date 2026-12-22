@@ -351,7 +351,7 @@ public static class EditionDataMigrator
 
             return new EditionDataCheck(true, null, opened.Store.GetStats(), opened);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or CryptographicException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or CryptographicException or Microsoft.Data.Sqlite.SqliteException or HistoryDamagedException)
         {
             return new EditionDataCheck(false, $"The copied history could not be opened: {ex.Message}", null, null);
         }

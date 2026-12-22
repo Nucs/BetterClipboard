@@ -114,7 +114,7 @@ public sealed partial class ClipHistoryService
     /// <summary>Reads a scope's document mappings on the thread pool (see <see cref="ClipStore.GetDocuments"/>).</summary>
     /// <param name="scope">The integration's scope.</param>
     /// <returns>The mappings.</returns>
-    public Task<IReadOnlyList<TrackedDocumentMapping>> GetDocumentsAsync(string scope) => Task.Run(() => store.GetDocuments(scope));
+    public Task<IReadOnlyList<TrackedDocumentMapping>> GetDocumentsAsync(string scope) => ReadAsync(() => store.GetDocuments(scope));
 
     /// <summary>Forgets documents' mappings through the worker; their entries stay (see <see cref="ClipStore.RemoveDocuments"/>).</summary>
     /// <param name="scope">The integration's scope.</param>

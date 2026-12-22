@@ -11,7 +11,7 @@ same code as an MSIX package).
 - Current state only: what exists and what is decided, as dash lines of one to three lines, in the present tense. No dates,
   versions, measurements, QA records or history: those belong in commit messages (extensive, per the global rules).
 - A feature line ends with its tag (§N.N); code comments cite it as `CLAUDE.md §N.N`. A new feature takes the next free number
-  (§2.88 on). A changed feature edits its line; a removed one deletes it.
+  (§2.90 on). A changed feature edits its line; a removed one deletes it.
 - The design notes, verified facts and history behind every tag, up to this rewrite: `git show a8393fb:CLAUDE.md`.
 - Longer write-ups live in `docs/`: `ditto.md`, `rich-previews.md`, `app-formats.md`, `microsoft-store.md`, `store-listing.md`
   (the Store listing kit), `chocolatey.md`, `code-signing.md`, `localization.md`, `release-notes-languages.md`,
@@ -113,10 +113,20 @@ same code as an MSIX package).
 
 ### Storage, encryption, privacy
 - SQLite3 Multiple Ciphers (ChaCha20-Poly1305) under Microsoft.Data.Sqlite; FTS5 trigram index for substring search in every
-  script; WAL; schema changes are additive so older builds still open the file; a newer schema is refused (§2.6).
+  script; WAL, flushed at every commit; schema changes are additive so older builds still open the file; a newer schema is
+  refused (§2.6).
 - The key: a random 32-byte DEK sealed with DPAPI (CurrentUser) and an HKDF binding of MachineGuid + the user's SID, which also
-  names the store folder. A store that cannot be opened is renamed `*.unreadable-<time>` and a new one starts: never deleted
-  (§2.6.1).
+  names the store folder; its file is kept twice (`history.key.copy`), and a missing or damaged one comes back from the copy. A
+  store that cannot be opened is renamed `*.unreadable-<time>` and a new one starts: never deleted (§2.6.1).
+- Settings › Privacy › Encrypted history names a store or a damaged file that lies aside, for as long as it is there (§2.6.1,
+  §2.89).
+- A damaged database (SQLite's errors 11 and 26, or a drive that keeps failing) is repaired, at the start or on the history's
+  worker: every readable entry goes into a new, checked database that takes its place in one step, a lost row or payload is made
+  again from its twin when the content hash proves it, the damaged file stays as `history.db.damaged-<time>`, and a notification
+  says what was saved; nothing altered or deleted ever comes back (§2.89).
+- `history.db.first-page` is a second copy of the page nothing decrypts without, renewed at the start, half-hourly and at the end
+  (§2.89).
+- A copy that meets a held file is tried again for ~5 s; one that cannot be kept is told, once per half hour (§2.89).
 - Retention: no item limit and a 16 GB size budget by default, items up to 64 MB, age limit off; pinned and grouped items are
   never pruned; unpinning or leaving the last group restarts an item's retention clock without moving it (§2.60, §2.11).
 - Budget warnings: a tray notification at 90, 92, 94, 96, 98 % and full, each once (click → Settings at the budget); Settings ›
@@ -338,7 +348,13 @@ same code as an MSIX package).
 - Crash recovery: a watcher process restarts the app after a crash or a one-minute freeze (with the panel if it was on screen,
   once per ten minutes), giving up at the fifth within ten minutes with an icon that starts it (§2.85); while error reports are
   kept it reads a frozen UI thread's stack first (a helper through the runtime's own DAC) and keeps a report of each (§2.86).
-- The silent restart after Settings keeps the shortcuts, the tray icon and every copy through the switch (§2.46).
+- A start waits for files another program holds: `settings.json` for 300 s, then it runs on the defaults, never writes over the
+  unread file and takes the user's settings over once it can read them; the history for as long as it takes. After 3 s the tray
+  icon says what it waits for; a start by hand that fails for good says why in a message box (§2.88).
+- On those defaults no limit deletes, no other app is read, nothing is imported and GitHub is not asked; a change applies at once
+  and is saved with the user's settings later, and their language comes with a silent restart (§2.88).
+- The silent restart after Settings keeps the shortcuts, the tray icon and every copy through the switch, and waits until the
+  history has worked off what Settings changed (§2.46).
 - Memory is given back after each use (compacting collections; working-set trim per *Keep the panel in memory*) (§2.45, §2.69).
 - Speed: ReadyToRun releases, tab lookups after the summon, slow summons and pastes log their stages (§2.53, §2.52).
 - The tray icon re-adds itself after Explorer restarts or adds it late; tray menu: Open clipboard, Pause/Resume capturing,
@@ -380,7 +396,8 @@ same code as an MSIX package).
 - A native crash's report has no stack (its exit code only); a frozen copy with UI access or started elevated cannot be read
   (§2.86).
 - A failed update's reason shows only in a notification and the log; the dialog then shows the plain offer again (§2.29).
-- Startup ends silently when another process holds the store's `-shm` file (§2.29).
+- A history whose first page's copy is older than its last growth loses the entries on the pages added since when that page is
+  damaged; a page that lists the tables, damaged, takes the whole history with it (set aside, §2.89).
 - A hand-made Ctrl+V into Explorer's rename box records the copy again (§2.59).
 - Settings opened by a second launch (a script) leaves the panel on top of it (§2.59).
 - Windows Terminal, Explorer's address bar and the Settings app keep their caret from MSAA: the panel opens at the mouse (§2.64).
@@ -438,6 +455,12 @@ same code as an MSIX package).
   member or a leniently read name. Settings members are additive; an older version drops unknown ones when it saves.
 - Store schema changes stay additive (`CREATE … IF NOT EXISTS`, columns after a check); the forget fingerprint, the prompt keys
   and the key derivation are frozen; bump `PathDetector.RulesVersion` with any rule change that turns a verdict.
+- A new table or column of the store joins the repair (`ClipStore.Salvage`: `Run`'s list, the columns come by themselves); never
+  open the database outside `ClipStore.Open`, which waits while a repaired file takes its place and never creates the file
+  (`InitializeSchema` does); never repair inside an exception filter (the failed statement's connection is still open).
+- Whoever acts because "nothing was chosen yet", or on a setting in a way nobody can take back (deletes, imports, asks the
+  network), asks `SettingsStore.HasUnreadFile` first; a new integration starts in `AppController.StartIntegrations`; small files
+  that must survive go through `AtomicFile`; a limit that deletes joins `PendingLimits`.
 - Clipboard writes go through `ClipboardMonitor.WriteAsync`; nothing goes between a paste's Enter and its Ctrl+V, or between the
   shortcut and the panel (later work queues after them).
 - A modifier BetterClipboard injects stays down until the window took the key, with the user's keys held back meanwhile; never

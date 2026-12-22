@@ -286,7 +286,8 @@ public sealed partial class AppController
     /// Starts storage, capture, the shortcut, the tray icon and (optionally) the Windows-history import
     /// (<see cref="StartCore"/>). The Microsoft Store edition first settles other copies of BetterClipboard on the PC and
     /// shows its welcome when either is due (AppController.Store.cs, CLAUDE.md §2.47); everything else then starts once
-    /// that is done, or never, when the user leaves.
+    /// that is done, or never, when the user leaves. A start whose settings or history another program holds, or whose
+    /// history is damaged, returns before everything runs and goes on by itself (AppController.StartWait.cs).
     /// </summary>
     /// <exception cref="Exception">Storage or the clipboard listener could not start (the app cannot work without them).</exception>
     public void Start()
@@ -316,6 +317,24 @@ public sealed partial class AppController
 
         LogStoreDataFolder();
 
+        // Everything below reads the settings, so a file another program holds is waited for right here, unless this very
+        // process did that already, before it took the lock.
+        if (!Program.WaitedForSettings && SettingsStore.IsHeld(paths.SettingsPath))
+        {
+            _ = StartOnceSettingsReadableAsync();
+            return;
+        }
+
+        SettleAndStart();
+    }
+
+    /// <summary>
+    /// The start once the settings can be read (or were waited for long enough): settles what the Microsoft Store edition has
+    /// to settle first, then opens the history and runs the start itself.
+    /// </summary>
+    /// <exception cref="Exception">As <see cref="Start"/>.</exception>
+    private void SettleAndStart()
+    {
         // First, because it may undo a move that was left unfinished, which changes whether a history exists.
         bool setupDue = NeedsStoreSetup(out bool welcomed);
 
@@ -367,14 +386,15 @@ public sealed partial class AppController
             instance.DiscardPendingCommands();
         }
 
-        StartCore(historyExisted, preopened: null);
+        OpenHistoryThenStart(historyExisted, preopened: null);
     }
 
     /// <summary>
     /// Loads the settings and applies the saved interface language, before any view model or XAML markup words a label.
+    /// Settings that cannot be read now leave the defaults in place and their file alone
+    /// (<see cref="SettingsStore.HasUnreadFile"/>).
     /// </summary>
     /// <returns>The loaded settings store.</returns>
-    /// <exception cref="IOException">The settings file exists but could not be read or set aside.</exception>
     private SettingsStore LoadSettings()
     {
         var loaded = new SettingsStore(paths.SettingsPath);
@@ -395,16 +415,16 @@ public sealed partial class AppController
     /// Whether this copy's folder held a history before this start (or one was just brought over from another edition):
     /// only the language picker's log line uses it, to tell a first start from a later one.
     /// </param>
-    /// <param name="preopened">
-    /// The history store when the Store edition's setup already opened it to check a history it brought over; the start
-    /// goes on with that very store instead of opening it again. <see langword="null"/> for every other start.
+    /// <param name="opened">
+    /// The opened history (<see cref="OpenHistoryThenStart"/>), or the one the Store edition's setup opened to check a history
+    /// it brought over.
     /// </param>
     /// <exception cref="Exception">Storage or the clipboard listener could not start (the app cannot work without them).</exception>
-    private void StartCore(bool historyExisted, MachineBoundHistoryResult? preopened)
+    private void StartCore(bool historyExisted, MachineBoundHistoryResult opened)
     {
         // Loaded here, or a moment ago by the Store edition's setup, which needed them for its welcome.
         settings ??= LoadSettings();
-        rules = CaptureRules.FromSettings(settings.Current);
+        rules = RulesOf(settings.Current);
 
         // The lists on disk were written under these limits (or under the larger caps of older versions): a later change is
         // compared with them (AppController.Limits.cs).
@@ -415,8 +435,7 @@ public sealed partial class AppController
         // Windows has, read on the pool and again at every font change Windows broadcasts (AppController.Fonts.cs).
         StartFonts();
 
-        var store = preopened is null ? OpenMachineBoundStore() : NoteStoreOpened(preopened);
-        history = new ClipHistoryService(store, new WinRtImageAnalyzer(), () => rules);
+        history = new ClipHistoryService(NoteStoreOpened(opened), new WinRtImageAnalyzer(), () => rules);
         history.Changed += (_, e) => ui.TryEnqueueGuarded(() => HistoryChanged?.Invoke(this, e));
 
         // An unsaved edit of a card that left the history goes with it (AppController.Edit.cs).
@@ -427,6 +446,10 @@ public sealed partial class AppController
         // Before the start's prune below: the service keeps a warning's mark when it raises it, so a warning nobody listened
         // to would never come again. Queued to the UI thread, it runs once this start is done and the tray icon exists.
         history.BudgetWarning += (_, warning) => ui.TryEnqueueGuarded(() => ShowBudgetWarning(warning));
+
+        // A history found damaged while the app runs was repaired, or something could not be kept (AppController.StartWait.cs).
+        history.Repaired += (_, result) => ui.TryEnqueueGuarded(() => ShowHistoryRepaired(result));
+        history.Trouble += (_, trouble) => ui.TryEnqueueGuarded(() => OnHistoryTrouble(trouble));
 
         // The Run and Snipping tabs show only with something in them: the worker tells when a tab got its first entry or
         // lost its last (also right after it starts, for a history that has some), through each tab's own status event.
@@ -459,40 +482,13 @@ public sealed partial class AppController
         // on the clipboard alone, as always.
         monitor.Start(options.ReplacesRunningCopy ? options.ClipboardSequence : null);
 
-        // Located on a pool thread (registry + a few small files); the tab appears once it is found.
-        shareX = new ShareXIntegration(history, () => Settings.Current.MaxItemSizeMB * 1024L * 1024L)
+        // The other apps' tabs. Not while the user's settings could not be read: the defaults have every one of them on, and
+        // one that is switched on for the first time brings in what the other app holds already, unasked by a user who
+        // switched it off. They start as soon as the switches are known (OnSettingsChanged).
+        if (!settings.HasUnreadFile)
         {
-            CatchUpLimit = () => Settings.Current.MaxShareXCatchUp,
-        };
-        shareX.StatusChanged += (_, _) => ui.TryEnqueueGuarded(() => ShareXStatusChanged?.Invoke(this, EventArgs.Empty));
-        _ = StartShareXAsync(shareX, settings.Current.ImportShareXScreenshots);
-
-        // Windows' own screenshots (the Snipping tab): the Screenshots folder is looked up on the pool, then watched
-        // (AppController.Snipping.cs).
-        StartSnipping();
-
-        // Notepad++ (its tab): the unsaved tabs from its own files, read once they rest; the files it opens, asked from a
-        // running Notepad++ (AppController.NotepadPlusPlus.cs).
-        StartNotepadPlusPlus();
-
-        // Everything is only talked to while its tab is wanted; the first lookup (window, registry) runs on the pool.
-        if (settings.Current.ShowEverythingTab)
-        {
-            SetEverything(enabled: true);
+            StartIntegrations();
         }
-
-        // The first look (and, on first activation, the import of Windows' 26) runs on the pool; the watch starts first.
-        runHistory = new RunHistoryIntegration(history);
-        runHistory.StatusChanged += (_, _) => ui.TryEnqueueGuarded(() => RunHistoryStatusChanged?.Invoke(this, EventArgs.Empty));
-        _ = StartRunHistoryAsync(runHistory, settings.Current.RecordRunHistory);
-
-        // The shell tabs (Pwsh, Cmd): PowerShell's file is only read when its tab loads; cmd windows are read on a
-        // timer while that tab is on, through helper processes (AppController.Shells.cs).
-        StartShellHistories();
-
-        // The prompt tabs (Claude, Codex): each agent's files are imported once, then followed byte by byte on a
-        // background-mode thread per agent (AppController.Prompts.cs).
-        StartPromptArchives();
 
         if (settings.Current.EnableCommandLine)
         {
@@ -509,18 +505,9 @@ public sealed partial class AppController
         // caught meanwhile opens the panel then (AppController.SilentRestart.cs).
         _ = ApplyHotkeysAndTakeOverAsync();
 
-        // A silent restart's icon was added hidden by the bridge, and the old process revealed it as it removed its own, so
-        // the icon never vanished or doubled: keep it, and wire it. Reveal brings it in line with that, and shows it when the
-        // old process could not (then the icon was missing for the moment in between).
-        tray = RestartBridge?.TakeTray() ?? new TrayIcon(IconPath, TrayTooltip(settings.Current));
-        tray.Reveal();
-        tray.Invoked += (_, _) => ui.TryEnqueueGuarded(() => ShowFlyout(ForegroundContext.CursorOnly()));
-        tray.NotificationClicked += (_, tag) => ui.TryEnqueueGuarded(() => OnNotificationClicked(tag));
-        tray.MenuProvider = BuildTrayMenu;
-
-        // Windows' request to close the app (a package update or removal, an installer through the Restart Manager) reaches
-        // the icon's hidden window: the app exits at once instead of being ended 30 s later (AppController.CloseRequest.cs).
-        WatchCloseRequests(tray);
+        // The bridge's icon after a silent restart, the one a start that waited shows already, or a new one, wired for clicks,
+        // its menu and Windows' request to close the app (AppController.StartWait.cs).
+        EnsureTray(TrayTooltip(settings.Current));
 
         // Updates from GitHub's releases (AppController.Updates.cs). After the tray icon: the outcome of an update that
         // restarted the app is told through its notification. The first automatic check comes a minute later.
@@ -535,16 +522,16 @@ public sealed partial class AppController
 
         // Not after a silent restart or the Store update switch: the old process was capturing until a moment ago, and the
         // clipboard hand-over above reads a copy made in between; the import would only repeat the start's work, on CPU the
-        // user may notice.
-        if (settings.Current.ImportWindowsHistoryOnStartup && !options.ReplacesRunningCopy)
+        // user may notice. Nor while the user's settings could not be read: whether they want the import is not known then.
+        if (settings.Current.ImportWindowsHistoryOnStartup && !options.ReplacesRunningCopy && !settings.HasUnreadFile)
         {
             _ = ImportWindowsHistoryAsync();
         }
 
         // Pictures "Save to temp and" wrote that the setting no longer keeps (AppController.ImageFiles.cs). Not after a silent
         // restart or the Store update switch: neither is a start the user made, and with the setting at 0 it would delete a
-        // file pasted a moment ago.
-        if (!options.ReplacesRunningCopy)
+        // file pasted a moment ago. Nor by the default days while the user's own number could not be read.
+        if (!options.ReplacesRunningCopy && !settings.HasUnreadFile)
         {
             CleanTemporaryPictures();
         }
@@ -565,11 +552,15 @@ public sealed partial class AppController
         // language question: a crash while the picker waits is recovered too.
         StartCrashRecovery();
 
+        // A history that was repaired or set aside, settings that could not be read (AppController.StartWait.cs).
+        TellWhatTheStartFound(opened);
+
         // A start whose user never chose a language asks for it before any other window is built: a first start, and the
         // first start after an update from a version that never asked. The panel and Settings read their labels when they
         // are built, so waiting for the choice spares a restart. Capture, shortcuts and the tray already run meanwhile;
-        // a Win+V or a tray click brings the picker to the front.
-        if (LanguageChoice.ShouldAsk(settings.Current.LanguageChosen, settings.Current.InterfaceLanguage))
+        // a Win+V or a tray click brings the picker to the front. Never while the user's settings could not be read: they
+        // most likely chose long ago.
+        if (!settings.HasUnreadFile && LanguageChoice.ShouldAsk(settings.Current.LanguageChosen, settings.Current.InterfaceLanguage))
         {
             _ = AskForLanguageAsync(showSettingsAfter: !options.Background, afterUpdate: historyExisted);
             return;
@@ -762,6 +753,13 @@ public sealed partial class AppController
             return;
         }
 
+        // The start waits for a file or repairs the history (AppController.StartWait.cs): there is nothing to show yet.
+        if (startWait is not null)
+        {
+            TellStartWait();
+            return;
+        }
+
         // The first start's language picker is still open: the panel would be built with its labels in a language not
         // chosen yet. Bring the picker forward instead.
         if (languageWindow is not null)
@@ -848,6 +846,13 @@ public sealed partial class AppController
     {
         if (ClosingDown)
         {
+            return;
+        }
+
+        // Same as for the panel: a start that waits has no settings to show yet.
+        if (startWait is not null)
+        {
+            TellStartWait();
             return;
         }
 
@@ -1463,6 +1468,10 @@ public sealed partial class AppController
         // error-report window closes (AppController.ErrorReports.cs).
         StopErrorReports();
 
+        // A start that still waits is called off, and a repair of the history stops and leaves the file as it was; settings
+        // changed while their file could not be read get their last chance (AppController.StartWait.cs).
+        await StopStartWaitAsync();
+
         // Stop answering bclip before the history it reads from is drained and disposed.
         await SetCommandLineAsync(enabled: false);
 
@@ -1704,28 +1713,8 @@ public sealed partial class AppController
     private ClipboardFlyout EnsureFlyout() => flyout ??= new ClipboardFlyout(this);
 
     /// <summary>
-    /// Opens this machine's encrypted history: binds to MachineGuid + user SID, unseals the key with DPAPI,
-    /// adopts a legacy plaintext database, and quarantines a store that no longer decrypts.
-    /// </summary>
-    /// <returns>The initialized store.</returns>
-    /// <exception cref="Exception">Any failure <see cref="MachineBoundHistory.Open"/> documents (fatal for startup).</exception>
-    private ClipStore OpenMachineBoundStore()
-    {
-        var identity = MachineIdentity.Current();
-        var binding = MachineBinding.Derive(identity.MachineGuid, identity.UserSid);
-        try
-        {
-            return NoteStoreOpened(MachineBoundHistory.Open(paths, new DpapiKeyProtector(), binding, DateTimeOffset.Now));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(binding);
-        }
-    }
-
-    /// <summary>
     /// Records an opened history store as the one this app runs on: keeps what <see cref="StorageInfo"/> shows and writes
-    /// the log line. For a store <see cref="OpenMachineBoundStore"/> just opened, and for one the Microsoft Store
+    /// the log line. For a store <see cref="OpenMachineBoundHistory"/> just opened, and for one the Microsoft Store
     /// edition's setup opened to check a history it brought over.
     /// </summary>
     /// <param name="opened">The opened store with what happened while opening it.</param>
@@ -1746,7 +1735,22 @@ public sealed partial class AppController
 
         if (opened.QuarantinedDirectory is not null)
         {
-            AppLog.Warn($"The previous history could not be decrypted on this machine and was set aside at '{opened.QuarantinedDirectory}': {opened.QuarantineReason}");
+            AppLog.Warn($"The previous history could not be opened and was set aside at '{opened.QuarantinedDirectory}': {opened.QuarantineReason}");
+        }
+
+        if (opened.KeyRestored)
+        {
+            AppLog.Warn("The history's key file was missing or damaged and was written again from its copy.");
+        }
+
+        if (opened.FinishedRepair)
+        {
+            AppLog.Warn("A repair of the history that was interrupted has been finished: the repaired file is in place, the damaged one beside it.");
+        }
+
+        if (opened.Repair is { } repair)
+        {
+            AppLog.Warn($"The history was damaged and has been repaired: {repair.Describe()}. The damaged file is kept as '{Path.GetFileName(repair.DamagedPath)}'.");
         }
 
         return opened.Store;
@@ -1806,7 +1810,7 @@ public sealed partial class AppController
     private void OnSettingsChanged(object? sender, AppSettings next)
     {
         var previous = rules;
-        rules = CaptureRules.FromSettings(next);
+        rules = RulesOf(next);
 
         // Thread-safe and cheap (it announces a change only when the update settings themselves changed): the automatic
         // check follows its switch at once, and a skipped version stops highlighting the update button.
@@ -1830,6 +1834,12 @@ public sealed partial class AppController
             if (next.EnableCommandLine != IsCommandLineActive && !exiting)
             {
                 await SetCommandLineAsync(next.EnableCommandLine);
+            }
+
+            // After a start without the user's settings (AppController.StartWait.cs): now their switches are known.
+            if (!integrationsStarted && !exiting && !Settings.HasUnreadFile)
+            {
+                StartIntegrations();
             }
 
             // Idempotent: the integration ignores an unchanged value.
@@ -1877,7 +1887,7 @@ public sealed partial class AppController
                 await ApplyNotepadPlusPlusSettingsAsync(next);
             }
 
-            if (next.ShowEverythingTab != (everything is not null) && !exiting)
+            if (integrationsStarted && next.ShowEverythingTab != (everything is not null) && !exiting)
             {
                 SetEverything(next.ShowEverythingTab);
             }
@@ -2208,6 +2218,12 @@ public sealed partial class AppController
     /// <returns>The items.</returns>
     private IReadOnlyList<TrayMenuItem> BuildTrayMenu()
     {
+        // While the start waits there is neither a panel nor settings (AppController.StartWait.cs).
+        if (startWait is { } wait)
+        {
+            return BuildStartWaitMenu(wait);
+        }
+
         var current = Settings.Current;
         List<TrayMenuItem> items =
         [

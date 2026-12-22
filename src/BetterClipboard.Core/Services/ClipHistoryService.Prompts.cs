@@ -78,26 +78,26 @@ public sealed partial class ClipHistoryService
     public Task<IReadOnlyList<PromptSummary>> QueryPromptsAsync(PromptQuery query, bool includeText = false, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return Task.Run(() => store.QueryPrompts(query, includeText, cancellationToken), cancellationToken);
+        return ReadAsync(() => store.QueryPrompts(query, includeText, cancellationToken), cancellationToken);
     }
 
     /// <summary>One archived send with its full text, read on the thread pool.</summary>
     /// <param name="id">The archive row id.</param>
     /// <returns>The row, or <see langword="null"/> when it does not exist (deleted meanwhile).</returns>
     /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The read failed.</exception>
-    public Task<PromptSummary?> GetPromptAsync(long id) => Task.Run(() => store.GetPrompt(id));
+    public Task<PromptSummary?> GetPromptAsync(long id) => ReadAsync(() => store.GetPrompt(id));
 
     /// <summary>Counts over an agent's archive (or both), read on the thread pool.</summary>
     /// <param name="agent">The agent, or <see langword="null"/> for both.</param>
     /// <returns>Sends, distinct texts, tracked files, newest send.</returns>
     /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The read failed.</exception>
-    public Task<PromptStats> GetPromptStatsAsync(PromptAgent? agent) => Task.Run(() => store.GetPromptStats(agent));
+    public Task<PromptStats> GetPromptStatsAsync(PromptAgent? agent) => ReadAsync(() => store.GetPromptStats(agent));
 
     /// <summary>An agent's tracked files and their checkpoints, read on the thread pool.</summary>
     /// <param name="agent">The agent.</param>
     /// <returns>The files.</returns>
     /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The read failed.</exception>
-    public Task<IReadOnlyList<PromptFile>> GetPromptFilesAsync(PromptAgent agent) => Task.Run(() => store.GetPromptFiles(agent));
+    public Task<IReadOnlyList<PromptFile>> GetPromptFilesAsync(PromptAgent agent) => ReadAsync(() => store.GetPromptFiles(agent));
 
     /// <summary>
     /// "Delete" on a prompt card: every send of the text leaves the agent's archive and stays out of it until the text is
