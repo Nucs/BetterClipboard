@@ -335,7 +335,7 @@ bclip prompts migration -a claude         # 我问过 Claude Code 哪些关于�
 **你的剪贴板绝不会离开你的电脑。** BetterClipboard 没有遥测，也不需要账户，不会向任何人发送关于你、你的电脑或你的剪贴板的任何信息，你允许发送的错误报告除外。
 
 - **它自己只发出一个请求：** 每天一次，它向 GitHub 查询本项目公开的版本列表（`https://api.github.com/repos/Nucs/BetterClipboard/releases`），请求中只注明应用的版本（[GitHub 的隐私声明](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)）。*设置 › 更新*，或使用 `-NoUpdateCheck` 安装，都可以关闭它。Microsoft Store 版不发出任何请求。
-- **错误报告，只在你同意时发送：** 当 BetterClipboard 崩溃或停止响应时，它可以向开发者发送一份报告（发往运行在 Cloudflare 上的 `https://reports.nucs.dev`）：错误的类型、消息和它在代码中发生的位置，应用和 Windows 的版本，安装方式，本副本的一个随机编号，以及时间。在发送任何报告之前，它会先询问一次，并展示报告包含的内容；选择 *每次询问* 时，每份报告在发送前都会显示出来。报告会成为 GitHub 上的公开 issue；其中绝不会有你的剪贴板内容，但错误消息中可能会出现文件或文件夹的名称。*设置 › 隐私* 可以更改这一选择，使用 `-NoErrorReports` 安装则会关闭错误报告。服务器会把报告保存 90 天，并记录你的网络地址所在的国家，但绝不记录地址本身（[Cloudflare 的隐私政策](https://www.cloudflare.com/privacypolicy/)）。
+- **错误报告，只在你同意时发送：** 当 BetterClipboard 崩溃或停止响应时，它可以向开发者发送一份报告（发往运行在 Cloudflare 上的 `https://reports.nucs.dev`）：错误的类型、消息和它在代码中发生的位置，应用和 Windows 的版本，安装方式，本副本的一个随机编号，时间，以及你在其 *你当时在做什么？* 框中写下的内容（如果有）。在发送任何报告之前，它会先询问一次，并展示报告包含的内容；选择 *每次询问* 时，每份报告在发送前都会显示出来。报告会成为 GitHub 上的公开 issue；其中绝不会加入你的剪贴板内容，但错误消息中可能会出现文件或文件夹的名称。*设置 › 隐私* 可以更改这一选择，使用 `-NoErrorReports` 安装则会关闭错误报告。服务器会把报告保存 90 天，并记录你的网络地址所在的国家，但绝不记录地址本身（[Cloudflare 的隐私政策](https://www.cloudflare.com/privacypolicy/)）。
 - **其他一切都由你单击触发：** *立即检查*、*更新并重启*、安装程序、你打开的链接。
 - **静态加密：** 历史只对你的账户、在这台电脑上打开。
 - **不会记录：** 标记为私密的复制、46 款密码管理器，以及你 *永久忘记* 的任何内容。

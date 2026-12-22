@@ -418,11 +418,12 @@ you, your PC or your clipboard to anyone, apart from the error reports you allow
   *Settings › Updates*, or installing with `-NoUpdateCheck`, turns it off. The Microsoft Store edition makes none.
 - **Error reports, only with your OK:** when BetterClipboard crashes or stops responding, it can send its developer a
   report (to `https://reports.nucs.dev`, which runs on Cloudflare): the error's type, message and where in the code it
-  happened, the app's and Windows' versions, how it was installed, a random number for this copy, and the time. It asks
-  once before any is sent, showing what a report holds; with *Ask each time*, each report is shown before it goes.
-  Reports become public GitHub issues; your clipboard is never in one, though an error's message can name a file or
-  folder. *Settings › Privacy* changes the answer, and installing with `-NoErrorReports` turns them off. The server
-  keeps a report 90 days, and the country of your network address, never the address
+  happened, the app's and Windows' versions, how it was installed, a random number for this copy, the time, and what
+  you typed into its *What were you doing?* box, if anything. It asks once before any is sent, showing what a report
+  holds; with *Ask each time*, each report is shown before it goes. Reports become public GitHub issues; your
+  clipboard is never added to one, though an error's message can name a file or folder. *Settings › Privacy* changes
+  the answer, and installing with `-NoErrorReports` turns them off. The server keeps a report 90 days, and the country
+  of your network address, never the address
   ([Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/)).
 - **Everything else is your click:** *Check now*, *Update and restart*, the installer, a link you open.
 - **Encrypted at rest:** the history opens only for your account, on this PC.
