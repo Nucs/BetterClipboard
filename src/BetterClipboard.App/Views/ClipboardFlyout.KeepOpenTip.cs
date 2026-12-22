@@ -367,19 +367,9 @@ public sealed partial class ClipboardFlyout
     /// <param name="how">How it was closed, for the log line; content-free.</param>
     private void DismissKeepOpenTip(string how)
     {
-        try
-        {
-            // The settings change makes the controller apply the header again (ApplyHeaderButtons), which closes the tip
-            // through UpdateKeepOpenTip now that it is no longer due.
-            controller.Settings.Update(s => s with { KeepOpenTipDismissed = true });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Held for this session (the store keeps it in memory) and written with the next save; no change event comes,
-            // so the tip is closed below either way.
-            AppLog.Warn($"Saving that the pin's tip was closed failed: {ex.Message}");
-        }
-
+        // The settings change makes the controller apply the header again (ApplyHeaderButtons), which closes the tip
+        // through UpdateKeepOpenTip now that it is no longer due. That is queued, so the tip is closed below at once.
+        controller.Settings.Update(s => s with { KeepOpenTipDismissed = true });
         AppLog.Info($"The pin's tip was closed with {how}; it does not show again.");
         CloseKeepOpenTip();
 

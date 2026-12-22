@@ -54,6 +54,8 @@ public sealed class HistorySafetyTextTests
                     .. Waits.Select(HistorySafetyText.WaitNotification),
                     .. Repairs.Select(HistorySafetyText.Repaired),
                     HistorySafetyText.DefaultSettingsInUse(),
+                    HistorySafetyText.SettingsNotSaved(new UnauthorizedAccessException()),
+                    HistorySafetyText.SettingsNotSaved(new IOException("BC-TEST", HistoryFailure.DriveFullResult)),
                     HistorySafetyText.SetAside(),
                     .. Troubles().Select(HistorySafetyText.Trouble),
                 ])
@@ -68,6 +70,17 @@ public sealed class HistorySafetyTextTests
         {
             UiText.Language = before;
         }
+    }
+
+    /// <summary>Settings that cannot be saved: a full drive is named, since the user can do something about it; anything else is the file.</summary>
+    [Fact]
+    public void SettingsNotSaved_NamesAFullDrive()
+    {
+        Assert.StartsWith("The drive is full.", HistorySafetyText.SettingsNotSaved(new IOException("BC-TEST", HistoryFailure.DriveFullResult)).Text, StringComparison.Ordinal);
+        Assert.All(
+            [new IOException("BC-TEST"), new UnauthorizedAccessException(), new DirectoryNotFoundException()],
+            (Exception failure) => Assert.StartsWith("settings.json cannot be written.", HistorySafetyText.SettingsNotSaved(failure).Text, StringComparison.Ordinal));
+        Assert.Throws<ArgumentNullException>(() => HistorySafetyText.SettingsNotSaved(null!));
     }
 
     /// <summary>"Every item was saved" is only said when that is certain: a list that may miss rows, or an unknown number, is not that.</summary>

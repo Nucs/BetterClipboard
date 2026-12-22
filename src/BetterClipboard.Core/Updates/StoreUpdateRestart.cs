@@ -61,6 +61,12 @@ public sealed record StoreUpdateState
     /// <summary>The clipboard panel is on screen (presented), with or without a popup of its own.</summary>
     public bool PanelOpen { get; init; }
 
+    /// <summary>
+    /// A changed setting is not on the drive yet (<see cref="Settings.SettingsStore.HasUnsavedChanges"/>): the new version
+    /// would read the old file and undo what the user just chose.
+    /// </summary>
+    public bool SettingsUnsaved { get; init; }
+
     /// <summary>Command-line requests being served (a <c>bclip wait</c> would lose its answer).</summary>
     public int CommandLineRequests { get; init; }
 
@@ -108,8 +114,9 @@ public enum StoreUpdateDecision
 /// that runs works as before, and Windows keeps the new version staged.
 /// </para>
 /// <para>
-/// <b>Never</b> while a window of the app shows, while a command-line request is served, while the silent restart runs,
-/// while Windows reports the user busy (a full-screen game), and never when the new process would show a window (the
+/// <b>Never</b> while a window of the app shows, while a changed setting is not saved, while a command-line request is
+/// served, while the silent restart runs, while Windows reports the user busy (a full-screen game), and never when the new
+/// process would show a window (the
 /// language picker, the error-report question) or step aside: a switch that leaves no BetterClipboard running, or opens a
 /// window unasked, would be worse than the old version.
 /// </para>
@@ -182,6 +189,7 @@ public static class StoreUpdateRules
             : state.LanguagePickerOpen ? "the language picker is open"
             : state.ErrorReportWindowOpen ? "the error report window is open"
             : state.PanelOpen ? "the panel is open"
+            : state.SettingsUnsaved ? "a changed setting could not be saved yet"
             : state.CommandLineRequests > 0 ? "a command-line request is being served"
             : state.SilentRestartUnderWay ? "the silent restart after Settings is under way"
             : state.UserBusy ? "Windows reports the user busy (a full-screen app or a presentation)"
@@ -212,6 +220,7 @@ public static class StoreUpdateRules
             : state.LanguagePickerOpen ? "the language picker opened"
             : state.ErrorReportWindowOpen ? "the error report window opened"
             : state.PanelOpen ? "the panel opened"
+            : state.SettingsUnsaved ? "a changed setting could not be saved"
             : state.CommandLineRequests > 0 ? "a command-line request came in"
             : state.SilentRestartUnderWay ? "the silent restart after Settings began"
             : state.UserBusy ? "Windows reports the user busy (a full-screen app or a presentation)"

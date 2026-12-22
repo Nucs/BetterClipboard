@@ -319,14 +319,7 @@ public sealed partial class AppController
             return;
         }
 
-        try
-        {
-            Settings.Update(s => s with { SkippedUpdateVersion = skip ? offered! : string.Empty });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            AppLog.Error("Saving the skipped update failed.", ex);
-        }
+        Settings.Update(s => s with { SkippedUpdateVersion = skip ? offered! : string.Empty });
     }
 
     /// <summary>
@@ -395,17 +388,7 @@ public sealed partial class AppController
             }
         }
 
-        ui.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
-        {
-            try
-            {
-                Settings.Update(s => next.ApplyTo(s));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                AppLog.Warn($"Saving the update tip's reminder days failed: {ex.Message}");
-            }
-        });
+        ui.TryEnqueueGuarded(DispatcherQueuePriority.Low, () => Settings.Update(s => next.ApplyTo(s)));
         return true;
     }
 

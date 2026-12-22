@@ -68,6 +68,7 @@ public sealed class StoreUpdateRestartTests
         { "picker", "the language picker is open" },
         { "error-report window", "the error report window is open" },
         { "panel", "the panel is open" },
+        { "unsaved setting", "a changed setting could not be saved yet" },
         { "bclip", "a command-line request is being served" },
         { "silent restart", "the silent restart after Settings is under way" },
         { "busy", "Windows reports the user busy (a full-screen app or a presentation)" },
@@ -114,6 +115,7 @@ public sealed class StoreUpdateRestartTests
         Assert.Equal("the language picker opened", StoreUpdateRules.CallOffReason(Quiet with { LanguagePickerOpen = true }));
         Assert.Equal("the error report window opened", StoreUpdateRules.CallOffReason(Quiet with { ErrorReportWindowOpen = true }));
         Assert.Equal("the panel opened", StoreUpdateRules.CallOffReason(Quiet with { PanelOpen = true }));
+        Assert.Equal("a changed setting could not be saved", StoreUpdateRules.CallOffReason(Quiet with { SettingsUnsaved = true }));
         Assert.Equal("a command-line request came in", StoreUpdateRules.CallOffReason(Quiet with { CommandLineRequests = 1 }));
         Assert.Equal("the silent restart after Settings began", StoreUpdateRules.CallOffReason(Quiet with { SilentRestartUnderWay = true }));
         Assert.Equal("Windows reports the user busy (a full-screen app or a presentation)", StoreUpdateRules.CallOffReason(Quiet with { UserBusy = true }));
@@ -129,7 +131,7 @@ public sealed class StoreUpdateRestartTests
     public void Decision_AndCallOff_Agree()
     {
         var pauses = new[] { TimeSpan.Zero, StoreUpdateRules.QuietInput - TimeSpan.FromMilliseconds(1), StoreUpdateRules.QuietInput };
-        for (int bits = 0; bits < 1 << 13; bits++)
+        for (int bits = 0; bits < 1 << 14; bits++)
         {
             foreach (var pause in pauses)
             {
@@ -148,6 +150,7 @@ public sealed class StoreUpdateRestartTests
                     UserBusy = (bits & 1024) != 0,
                     ErrorReportQuestionWouldBeAsked = (bits & 2048) != 0,
                     ErrorReportWindowOpen = (bits & 4096) != 0,
+                    SettingsUnsaved = (bits & 8192) != 0,
                     SinceInput = pause,
                 };
                 foreach (bool held in new[] { false, true })
@@ -580,6 +583,7 @@ public sealed class StoreUpdateRestartTests
         "settings" => state with { SettingsOpen = true },
         "picker" => state with { LanguagePickerOpen = true },
         "panel" => state with { PanelOpen = true },
+        "unsaved setting" => state with { SettingsUnsaved = true },
         "bclip" => state with { CommandLineRequests = 2 },
         "silent restart" => state with { SilentRestartUnderWay = true },
         "busy" => state with { UserBusy = true },

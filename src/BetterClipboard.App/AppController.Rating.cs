@@ -201,7 +201,7 @@ public sealed partial class AppController
 
     /// <summary>
     /// Writes the prompt's progress to the settings file when it differs from what was written last; only the three
-    /// rating values change. A failed write is logged and tried again with a later paste or at exit.
+    /// rating values change. A write that fails is the settings' own business: they try again.
     /// </summary>
     private void WriteRatingPrompt()
     {
@@ -210,15 +210,8 @@ public sealed partial class AppController
             return;
         }
 
-        try
-        {
-            Settings.Update(s => state.ApplyTo(s));
-            ratingSaved = state;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            AppLog.Warn($"Saving the rating banner's count failed: {ex.Message}");
-        }
+        Settings.Update(s => state.ApplyTo(s));
+        ratingSaved = state;
     }
 
     /// <summary>

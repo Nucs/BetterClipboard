@@ -62,6 +62,12 @@ public sealed partial class AppController
     private static readonly TimeSpan RepairStopTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// How long an exit keeps trying to save settings another program has open: a scanner lets go within a moment, and the
+    /// person who chose <em>Exit</em>, or an installer, waits for this process to be gone.
+    /// </summary>
+    private static readonly TimeSpan LastSaveTimeout = TimeSpan.FromSeconds(2);
+
+    /// <summary>
     /// What the start waits for; <see langword="null"/> before and after. While it is set, neither settings nor history exist,
     /// and everything that would open a window says so instead (<see cref="TellStartWait"/>). Written on the UI thread, read
     /// by the tray thread's menu.
@@ -82,6 +88,9 @@ public sealed partial class AppController
 
     /// <summary>When the user was last told that a copy could not be kept (<see cref="Environment.TickCount64"/>). UI thread only.</summary>
     private long? troubleToldAt;
+
+    /// <summary>When the user was last told that settings could not be saved (<see cref="Environment.TickCount64"/>). UI thread only.</summary>
+    private long? settingsTroubleToldAt;
 
     /// <summary>Whether the other apps' tabs were started (<see cref="StartIntegrations"/>), which happens once. UI thread only.</summary>
     private bool integrationsStarted;
@@ -409,20 +418,63 @@ public sealed partial class AppController
     {
         // startWait stays as it is: the tray icon's menu, open or opened now, must go on without settings and history.
         unreadSettingsTimer?.Stop();
-        if (settings is { HasUnsavedChanges: true } store)
-        {
-            TryAdoptUnreadSettings(store);
-            if (store.HasUnsavedChanges)
-            {
-                AppLog.Warn("The settings file is still held at the exit: what was changed while it could not be read is lost, the file is as it was.");
-            }
-        }
-
+        settings?.TryAdoptUnreadFile();
         await startWaitCancel.CancelAsync();
         if (startWaitWork is { IsCompleted: false } running)
         {
             await Task.WhenAny(running, Task.Delay(RepairStopTimeout));
         }
+    }
+
+    /// <summary>
+    /// The last attempt to bring changed settings to the drive, at the end of an exit, for at most
+    /// <see cref="LastSaveTimeout"/>: what is not saved then is lost, and the log says so. Nothing when everything is saved.
+    /// </summary>
+    /// <returns>A task completing once nothing is owed any more, or the time is up. Never throws.</returns>
+    private async Task SaveSettingsAtExitAsync()
+    {
+        settingsSaveRetry?.Dispose();
+        if (settings is not { HasUnsavedChanges: true } store)
+        {
+            return;
+        }
+
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            // Changes made while the user's file could not be read go onto that file, never over it.
+            store.TryAdoptUnreadFile();
+            store.TrySave();
+            if (!store.HasUnsavedChanges || waited.Elapsed >= LastSaveTimeout)
+            {
+                break;
+            }
+
+            await Task.Delay(HeldFile.PollInterval);
+        }
+
+        if (store.HasUnsavedChanges)
+        {
+            AppLog.Warn($"The settings could not be saved at the exit either ({store.SaveFailure?.GetType().Name ?? "their file is still held"}): what was changed since the last save is lost, the file is as it was.");
+        }
+    }
+
+    /// <summary>
+    /// Tells the user that changed settings could not be saved for minutes (UI thread; <see cref="SettingsSaveRetry"/>): at
+    /// most once per <see cref="TroubleInterval"/>, because the panel saves things of its own (the tab last shown), so on a
+    /// full drive one attempt after the other would fail and say so.
+    /// </summary>
+    /// <param name="failure">Why they could not be saved.</param>
+    private void TellSettingsNotSaved(Exception failure)
+    {
+        long now = Environment.TickCount64;
+        if (settingsTroubleToldAt is { } last && now - last < TroubleInterval.TotalMilliseconds)
+        {
+            return;
+        }
+
+        settingsTroubleToldAt = now;
+        Tell(HistorySafetyText.SettingsNotSaved(failure));
     }
 
     /// <summary>
@@ -477,11 +529,8 @@ public sealed partial class AppController
             return;
         }
 
-        if (store.HasUnreadFile)
-        {
-            TryAdoptUnreadSettings(store);
-        }
-
+        // Nothing when a change of the user's took them over already.
+        store.TryAdoptUnreadFile();
         if (store.HasUnreadFile)
         {
             return;
@@ -498,20 +547,6 @@ public sealed partial class AppController
         }
     });
 
-    /// <summary>Takes the user's settings over when their file can be read by now (<see cref="SettingsStore.TryAdoptUnreadFile"/>). Never throws.</summary>
-    /// <param name="store">The settings.</param>
-    private static void TryAdoptUnreadSettings(SettingsStore store)
-    {
-        try
-        {
-            store.TryAdoptUnreadFile();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The user's settings apply; only the changes made meanwhile are not on the drive yet. The next change writes them.
-            AppLog.Warn($"The settings with the changes made meanwhile could not be saved ({ex.Message}).");
-        }
-    }
 
     /// <summary>
     /// The capture rules of a settings snapshot. While the user's own settings could not be read, the defaults come without

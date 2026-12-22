@@ -99,6 +99,13 @@ public static class ErrorReportSetupCommand
             }
 
             store.Update(s => s with { ErrorReports = name });
+
+            // The change applies in this process alone, which ends now: saved or not is all that counts here.
+            if (store.SaveFailure is { } failure)
+            {
+                output.WriteLine($"error: the settings could not be saved: {failure.Message}");
+                return ExitSaveFailed;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

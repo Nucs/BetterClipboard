@@ -57,6 +57,12 @@ public sealed record SilentRestartState
     /// </summary>
     public bool DataFileHeld { get; init; }
 
+    /// <summary>
+    /// A changed setting is not on the drive yet (<see cref="Settings.SettingsStore.HasUnsavedChanges"/>): the new process
+    /// would read the old file and undo what the user just chose.
+    /// </summary>
+    public bool SettingsUnsaved { get; init; }
+
     /// <summary>Command-line requests being served (a <c>bclip wait</c> would lose its answer).</summary>
     public int CommandLineRequests { get; init; }
 
@@ -100,7 +106,8 @@ public enum SilentRestartDecision
 /// <b>Never</b> while Settings, the language picker, the error-report window or the panel shows, while an update installs
 /// (its installer restarts the app itself), while the history still works off what Settings changed, or while a command-line
 /// request is served. And never when the new process would ask for a language or about error reports: that would open a
-/// window; nor while another program holds the settings file, which the new process would have to wait for.
+/// window; nor while another program holds the settings file, which the new process would have to wait for, or a changed
+/// setting is not saved, which it would not know.
 /// </para>
 /// </remarks>
 public static class SilentRestartRules
@@ -148,6 +155,7 @@ public static class SilentRestartRules
             : state.PanelOpen ? "the panel is open"
             : state.UpdateInProgress ? "an update is being installed"
             : state.DataFileHeld ? "another program holds settings.json"
+            : state.SettingsUnsaved ? "a changed setting could not be saved yet"
             : state.HistoryBusy ? "the history is still being written"
             : state.CommandLineRequests > 0 ? "a command-line request is being served"
             : state.SinceSettingsClosed < AfterSettingsClosed ? "Settings closed only a moment ago"
@@ -177,6 +185,7 @@ public static class SilentRestartRules
             : state.PanelOpen ? "the panel opened"
             : state.UpdateInProgress ? "an update began"
             : state.DataFileHeld ? "another program took settings.json"
+            : state.SettingsUnsaved ? "a changed setting could not be saved"
             : state.CommandLineRequests > 0 ? "a command-line request came in"
             : null;
     }

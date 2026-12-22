@@ -315,22 +315,14 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// Writes the order (empty while it is the default, <see cref="TabArrangement.ToStored"/>), the hidden tabs and the tabs
-    /// hidden with their rows to the settings. A failed write is logged; the arrangement then lasts until the app closes.
+    /// hidden with their rows to the settings.
     /// </summary>
     private void SaveTabArrangement()
     {
         var order = TabArrangement.ToStored(tabOrder, defaultTabOrder);
         var hidden = tabOrder.Where(name => AppSettings.TryParseTab(name, out var filter) && hiddenTabs.Contains(filter)).ToArray();
         var hiddenRows = tabOrder.Where(name => AppSettings.TryParseTab(name, out var filter) && hiddenRowTabs.Contains(filter)).ToArray();
-        try
-        {
-            controller.Settings.Update(s => s with { TabOrder = order, HiddenTabs = hidden, HiddenTabRows = hiddenRows });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The panel keeps the arrangement in memory; it only fails to reach the next start.
-            AppLog.Warn($"Saving the tabs' order failed: {ex.Message}");
-        }
+        controller.Settings.Update(s => s with { TabOrder = order, HiddenTabs = hidden, HiddenTabRows = hiddenRows });
     }
 
     /// <summary>Scrolls the strip so a tab lies wholly between the arrows (<see cref="TabStripScroll.Reveal"/>).</summary>

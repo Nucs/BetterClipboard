@@ -285,6 +285,28 @@ public sealed class HotkeyTakeoverTests : IDisposable
         Assert.Equal(Own, File.ReadAllText(SettingsPath));
     }
 
+    /// <summary>
+    /// A settings file that can be read but not replaced (a backup has it open): the shortcuts are not on the drive, so the
+    /// command, whose process ends now, says that they were not saved; once the file is free they are.
+    /// </summary>
+    [Fact]
+    public void SetHotkeys_SettingsNotWritable_SaysSo()
+    {
+        const string Own = """{ "SchemaVersion": 2, "Theme": "Dark", "OpenHotkey": "Win+V" }""";
+        Directory.CreateDirectory(dataDirectory);
+        File.WriteAllText(SettingsPath, Own);
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            using var output = new StringWriter();
+            Assert.Equal(HotkeySetupCommand.ExitSaveFailed, HotkeySetupCommand.Run(["--set-hotkeys", "Alt+Win+V"], output, SettingsPath, () => false, TimeSpan.Zero));
+            Assert.StartsWith("error: the settings could not be saved: ", output.ToString(), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(Own, File.ReadAllText(SettingsPath));
+        Assert.Equal(HotkeySetupCommand.ExitOk, HotkeySetupCommand.Run(["--set-hotkeys", "Alt+Win+V"], TextWriter.Null, SettingsPath, () => false, TimeSpan.Zero));
+        Assert.Equal(["Alt+Win+V"], SettingsStore.TryReadSnapshot(SettingsPath)!.OpenHotkeys);
+    }
+
     /// <summary>The settings file in this test's data folder.</summary>
     private string SettingsPath => Path.Combine(dataDirectory, "settings.json");
 

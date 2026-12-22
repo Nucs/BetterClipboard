@@ -1303,22 +1303,16 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <returns>The formatted size.</returns>
     internal static string FormatBytes(long bytes) => ByteSizeText.Format(bytes);
 
-    /// <summary>Persists a settings change unless loading.</summary>
+    /// <summary>
+    /// Makes a settings change unless loading. It applies at once; one that cannot be saved is tried again by the store, and
+    /// the user is told only when that goes on failing (<see cref="SettingsSaveRetry"/>).
+    /// </summary>
     /// <param name="mutate">The change.</param>
     private void Update(Func<AppSettings, AppSettings> mutate)
     {
-        if (loading)
-        {
-            return;
-        }
-
-        try
+        if (!loading)
         {
             controller.Settings.Update(mutate);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            AppLog.Error("Saving settings failed.", ex);
         }
     }
 

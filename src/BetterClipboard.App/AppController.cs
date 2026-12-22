@@ -91,6 +91,20 @@ public sealed partial class AppController
     private volatile CaptureRules rules = new();
 
     /// <summary>
+    /// Everything that follows a changed setting, step by step (<see cref="CreateSettingsFollowers"/>); <see langword="null"/>
+    /// before <see cref="StartCore"/>. UI thread only.
+    /// </summary>
+    private SettingsFollowers? settingsFollowers;
+
+    /// <summary>
+    /// The limits the history was last pruned for: a change of any other setting prunes nothing. UI thread only.
+    /// </summary>
+    private RetentionPolicy? prunedFor;
+
+    /// <summary>Tries again to save settings that could not be written; made with the settings, disposed at the exit.</summary>
+    private SettingsSaveRetry? settingsSaveRetry;
+
+    /// <summary>
     /// Where a paste from the panel goes: the window in front when the shortcut opened it (the caret and the mouse with it),
     /// replaced while a pinned panel shows by each window of another app the user goes to (<see cref="NoteForeignForeground"/>,
     /// CLAUDE.md §2.55). <see langword="null"/> before the first summon. UI thread only.
@@ -398,6 +412,9 @@ public sealed partial class AppController
     private SettingsStore LoadSettings()
     {
         var loaded = new SettingsStore(paths.SettingsPath);
+
+        // From the first change on, which may be the language picker's or the Store edition's welcome.
+        settingsSaveRetry = new SettingsSaveRetry(loaded, failure => ui.TryEnqueueGuarded(() => TellSettingsNotSaved(failure)));
         loaded.Load();
 
         // Read the persisted selection before any view model or XAML markup resolves its labels.
@@ -429,6 +446,10 @@ public sealed partial class AppController
         // The lists on disk were written under these limits (or under the larger caps of older versions): a later change is
         // compared with them (AppController.Limits.cs).
         appliedListLimits = ListLimitsOf(settings.Current);
+
+        // The start prunes by itself, below.
+        prunedFor = rules.Retention;
+        settingsFollowers = CreateSettingsFollowers();
         settings.Changed += OnSettingsChanged;
 
         // The fonts copied text is drawn in (Settings › Panel › Text font): resolved at once, then checked against the fonts
@@ -484,7 +505,7 @@ public sealed partial class AppController
 
         // The other apps' tabs. Not while the user's settings could not be read: the defaults have every one of them on, and
         // one that is switched on for the first time brings in what the other app holds already, unasked by a user who
-        // switched it off. They start as soon as the switches are known (OnSettingsChanged).
+        // switched it off. They start as soon as the switches are known (CreateSettingsFollowers).
         if (!settings.HasUnreadFile)
         {
             StartIntegrations();
@@ -1524,6 +1545,9 @@ public sealed partial class AppController
         // window; whoever waits for a button there gets "quit" and finds the app exiting. The field stays: the setup's
         // own code still holds on to the window for a moment, and a closed window ignores what it is asked.
         setupWindow?.CloseWhenDone();
+
+        // After every window: Settings hands its last changes over as it closes (AppController.StartWait.cs).
+        await SaveSettingsAtExitAsync();
         AppLog.Shutdown();
         Application.Current.Exit();
     }
@@ -1804,142 +1828,139 @@ public sealed partial class AppController
     private static bool PlacesByCaret(FlyoutPlacement placement) =>
         placement is not (FlyoutPlacement.NearCursor or FlyoutPlacement.CenterScreen);
 
-    /// <summary>Reacts to settings changes (any thread; marshals UI work).</summary>
+    /// <summary>
+    /// Reacts to settings changes (any thread): the capture rules and the update check at once, everything else on the UI
+    /// thread, each in a step of its own (<see cref="CreateSettingsFollowers"/>).
+    /// </summary>
+    /// <remarks>
+    /// Awaits nothing itself and keeps no snapshot: what follows a change after an await must follow the settings as they are
+    /// by then (<see cref="SettingsFollowers"/> says what went wrong otherwise).
+    /// </remarks>
     /// <param name="sender">The store.</param>
-    /// <param name="next">The new settings.</param>
-    private void OnSettingsChanged(object? sender, AppSettings next)
+    /// <param name="changed">The settings of this change; the newest are read instead.</param>
+    private void OnSettingsChanged(object? sender, AppSettings changed)
     {
-        var previous = rules;
-        rules = RulesOf(next);
+        // Not from the event's snapshot: of two changes made on two threads, the older one may be heard of last.
+        rules = RulesOf(Settings.Current);
 
         // Thread-safe and cheap (it announces a change only when the update settings themselves changed): the automatic
         // check follows its switch at once, and a skipped version stops highlighting the update button.
         ApplyUpdateSettings();
-        ui.TryEnqueueGuarded(async () =>
-        {
-            tray?.SetTooltip(TrayTooltip(next));
+        ui.TryEnqueueGuarded(() => _ = settingsFollowers?.FollowAsync());
+    }
 
+    /// <summary>
+    /// What follows a changed setting: each part of the app in a step of its own, so that a slow one (a lowered limit deletes
+    /// for seconds) neither holds up the others nor brings back what was switched off meanwhile, and a failing one takes
+    /// nobody with it (<see cref="SettingsFollowers"/>). Every step is idempotent: all of them run at every change, on the UI
+    /// thread, and none begins once the app exits.
+    /// </summary>
+    /// <returns>The steps, in the order they begin.</returns>
+    private SettingsFollowers CreateSettingsFollowers() => new SettingsFollowers(() => Settings.Current, () => exiting)
+        .Add("the tray icon's tooltip", s => tray?.SetTooltip(TrayTooltip(s)))
+        .Add("the shortcuts", async s =>
+        {
             // Only re-register when the shortcut inputs changed: re-registering drops and re-installs the
             // hook, which is cheap but would needlessly flicker the status text on unrelated edits.
-            if ((string.Join('\n', next.OpenHotkeys), next.UseKeyboardHookFallback) != appliedHotkey)
+            if ((string.Join('\n', s.OpenHotkeys), s.UseKeyboardHookFallback) != appliedHotkey)
             {
                 await ApplyHotkeyAsync();
             }
-
+        })
+        .Add("the history's limits", async s =>
+        {
             // Limits changed in Settings arrive here once it has closed (SettingsViewModel.Limits.cs); when the whole app is
             // closing, the next start prunes.
-            if (previous.Retention != rules.Retention && !exiting)
+            var retention = RulesOf(s).Retention;
+            if (retention == prunedFor)
             {
-                int removed = await History.PruneAsync();
-                if (removed > 0)
-                {
-                    AppLog.Info($"The changed limits removed {removed:N0} item(s) from the history.");
-                }
+                return;
             }
 
-            if (next.EnableCommandLine != IsCommandLineActive && !exiting)
+            int removed = await History.PruneAsync();
+            prunedFor = retention;
+            if (removed > 0)
             {
-                await SetCommandLineAsync(next.EnableCommandLine);
+                AppLog.Info($"The changed limits removed {removed:N0} item(s) from the history.");
             }
-
+        })
+        .Add("command-line access", async s =>
+        {
+            if (s.EnableCommandLine != IsCommandLineActive)
+            {
+                await SetCommandLineAsync(s.EnableCommandLine);
+            }
+        })
+        .Add("the start of the other apps' tabs", _ =>
+        {
             // After a start without the user's settings (AppController.StartWait.cs): now their switches are known.
-            if (!integrationsStarted && !exiting && !Settings.HasUnreadFile)
+            if (!integrationsStarted && !Settings.HasUnreadFile)
             {
                 StartIntegrations();
             }
+        })
 
-            // Idempotent: the integration ignores an unchanged value.
-            if (shareX is not null && !exiting)
-            {
-                await shareX.SetEnabledAsync(next.ImportShareXScreenshots);
-            }
+        // The integration ignores an unchanged value.
+        .Add("ShareX", s => shareX?.SetEnabledAsync(s.ImportShareXScreenshots) ?? Task.CompletedTask)
 
-            // Idempotent too: the Screenshots folder watch starts (first activation: from now on) or stops (forgetting its
-            // marker); the Snipping tab follows the setting.
-            if (!exiting)
-            {
-                await ApplySnippingSettingsAsync(next);
-            }
+        // The Screenshots folder watch starts (first activation: from now on) or stops (forgetting its marker); the Snipping
+        // tab follows the setting.
+        .Add("the Snipping tab", ApplySnippingSettingsAsync)
 
-            // Idempotent too; switching on imports what Windows remembers now, off clears the snapshot. The tab
-            // follows through RunHistoryStatusChanged, which applying always raises.
-            if (runHistory is not null && !exiting)
-            {
-                await runHistory.SetEnabledAsync(next.RecordRunHistory);
-            }
+        // Switching on imports what Windows remembers now, off clears the snapshot. The tab follows through
+        // RunHistoryStatusChanged, which applying always raises.
+        .Add("the Run tab", s => runHistory?.SetEnabledAsync(s.RecordRunHistory) ?? Task.CompletedTask)
 
-            // Idempotent like the others: the Cmd tab's reading starts or stops; both shell tabs follow.
-            if (!exiting)
-            {
-                await ApplyShellSettingsAsync(next);
-            }
+        // The Cmd tab's reading starts or stops; both shell tabs follow.
+        .Add("the shell tabs", ApplyShellSettingsAsync)
 
-            // A lowered list limit applies at once (the Cmd tab's kept commands, the hidden lists); nothing when none changed.
-            if (!exiting)
-            {
-                await ApplyListLimitsAsync(next);
-            }
+        // A lowered list limit applies at once (the Cmd tab's kept commands, the hidden lists); nothing when none changed.
+        .Add("the lists' limits", ApplyListLimitsAsync)
 
-            // Idempotent too: an agent's archive reader starts (catching up from its checkpoints) or stops (the archive stays).
-            if (!exiting)
-            {
-                await ApplyPromptSettingsAsync(next);
-            }
+        // An agent's archive reader starts (catching up from its checkpoints) or stops (the archive stays).
+        .Add("the prompt tabs", ApplyPromptSettingsAsync)
 
-            // Idempotent too: Notepad++'s tabs start (first activation: an import) or stop (forgetting which entry is which
-            // tab), and the opened-files watch starts or stops; the Notepad++ tab follows.
-            if (!exiting)
+        // Notepad++'s tabs start (first activation: an import) or stop (forgetting which entry is which tab), and the
+        // opened-files watch starts or stops; the Notepad++ tab follows.
+        .Add("the Notepad++ tab", ApplyNotepadPlusPlusSettingsAsync)
+        .Add("the Everything tab", s =>
+        {
+            if (integrationsStarted && s.ShowEverythingTab != (everything is not null))
             {
-                await ApplyNotepadPlusPlusSettingsAsync(next);
+                SetEverything(s.ShowEverythingTab);
             }
+        })
 
-            if (integrationsStarted && next.ShowEverythingTab != (everything is not null) && !exiting)
-            {
-                SetEverything(next.ShowEverythingTab);
-            }
+        // A new keep time for the panel's memory re-arms its timer, and one already past asks for its trim
+        // (AppController.Memory.cs).
+        .Add("the panel's memory", _ => ApplyPanelMemorySetting())
 
-            // Idempotent too: a new keep time for the panel's memory re-arms its timer, and one already past asks for its
-            // trim (AppController.Memory.cs).
-            if (!exiting)
-            {
-                ApplyPanelMemorySetting();
-            }
+        // Settings › App › Restart after a crash starts the crash watcher or tells it to stop
+        // (AppController.CrashRecovery.cs).
+        .Add("crash recovery", ApplyCrashRecoverySetting)
 
-            // Idempotent too: Settings › App › Restart after a crash starts the crash watcher or tells it to stop
-            // (AppController.CrashRecovery.cs).
-            if (!exiting)
-            {
-                ApplyCrashRecoverySetting(next);
-            }
+        // Settings › Privacy › Error reports: the crash capture follows the answer, and "Don't send" stops what is being sent
+        // and deletes what was kept (AppController.ErrorReports.cs).
+        .Add("error reports", ApplyErrorReportSetting)
 
-            // Idempotent too: Settings › Privacy › Error reports: the crash capture follows the answer, and "Don't send"
-            // deletes what was kept (AppController.ErrorReports.cs).
-            if (!exiting)
-            {
-                ApplyErrorReportSetting(next);
-            }
-
-            // Idempotent too: the header's buttons follow Settings › Buttons in the panel, the pin its state, and a pinned
-            // panel starts or stops following the window in front (ClipboardFlyout.KeepOpen.cs). The cards show the parts
-            // Settings › What cards show leaves ticked and the lines Settings › Lines per card asks for, and draw their titles
-            // bold or not as Settings › Card titles says, also while
-            // the panel shows (ClipboardFlyout.TextPreview.cs). Always open in All, turned on while the panel is closed, sends
-            // it back to All at once (ClipboardFlyout.Navigation.cs). A peek switched off in Settings › Panel › Peek on hover
-            // stops waiting at once, and the change is logged (ClipboardFlyout.HoverPeek.cs). The fonts copied text is drawn in
-            // follow Settings › Panel › Text font: the cards at once, the viewers at their next text (AppController.Fonts.cs).
-            // A panel not built yet reads them all when it is.
-            if (!exiting)
-            {
-                flyout?.ApplyHeaderButtons();
-                flyout?.ApplyCardParts();
-                flyout?.ApplyCardLines();
-                flyout?.ApplyCardTitles();
-                flyout?.ApplyAlwaysOpenInAll();
-                flyout?.ApplyHoverPeekSettings();
-                ApplyTextFonts();
-            }
+        // The header's buttons follow Settings › Buttons in the panel, the pin its state, and a pinned panel starts or stops
+        // following the window in front (ClipboardFlyout.KeepOpen.cs). The cards show the parts Settings › What cards show
+        // leaves ticked and the lines Settings › Lines per card asks for, and draw their titles bold or not as Settings › Card
+        // titles says, also while the panel shows (ClipboardFlyout.TextPreview.cs). Always open in All, turned on while the
+        // panel is closed, sends it back to All at once (ClipboardFlyout.Navigation.cs). A peek switched off in Settings ›
+        // Panel › Peek on hover stops waiting at once, and the change is logged (ClipboardFlyout.HoverPeek.cs). The fonts
+        // copied text is drawn in follow Settings › Panel › Text font: the cards at once, the viewers at their next text
+        // (AppController.Fonts.cs). A panel not built yet reads them all when it is.
+        .Add("the panel", _ =>
+        {
+            flyout?.ApplyHeaderButtons();
+            flyout?.ApplyCardParts();
+            flyout?.ApplyCardLines();
+            flyout?.ApplyCardTitles();
+            flyout?.ApplyAlwaysOpenInAll();
+            flyout?.ApplyHoverPeekSettings();
+            ApplyTextFonts();
         });
-    }
 
     /// <summary>
     /// Starts or stops the Everything integration (UI thread). Off disposes it, so BetterClipboard stops talking to

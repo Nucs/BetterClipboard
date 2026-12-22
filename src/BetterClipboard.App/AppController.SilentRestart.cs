@@ -162,6 +162,7 @@ public sealed partial class AppController
             UpdateInProgress = UpdateStatus?.IsInstalling == true,
             HistoryBusy = history?.IsBusy == true,
             DataFileHeld = Core.Settings.SettingsStore.IsHeld(paths.SettingsPath),
+            SettingsUnsaved = settings?.HasUnsavedChanges == true,
             CommandLineRequests = commandLine?.ActiveConnections ?? 0,
             SinceSettingsClosed = settingsClosedAt is { } closed ? TimeSpan.FromMilliseconds(Environment.TickCount64 - closed) : TimeSpan.Zero,
             SinceInput = UserActivity.SinceLastInput(),

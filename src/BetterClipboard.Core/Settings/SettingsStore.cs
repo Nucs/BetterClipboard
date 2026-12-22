@@ -30,6 +30,13 @@ namespace BetterClipboard.Core.Settings;
 /// truncated file or one full of zeros.
 /// <see cref="Current"/> is swapped with a reference assignment and is therefore safe to read from any thread.
 /// </para>
+/// <para>
+/// <b>A change applies whether or not it can be saved.</b> With the drive full or the file held, <see cref="Update"/> still
+/// changes <see cref="Current"/> and tells everyone, notes the failure (<see cref="SaveFailure"/>) and raises
+/// <see cref="SaveFailed"/>, and <see cref="TrySave"/> writes it later. It used to throw between the two: the tray menu then
+/// said "Pause capturing" was on while copies were still recorded (the review of 2026-12-22). Whoever must know that the
+/// change is on the drive (the installer's commands, whose process ends) looks at <see cref="SaveFailure"/> afterwards.
+/// </para>
 /// </remarks>
 public sealed class SettingsStore
 {
@@ -51,6 +58,9 @@ public sealed class SettingsStore
     /// </summary>
     private AppSettings? unreadDefaults;
 
+    /// <summary>Why the settings in effect are not on the drive; <see langword="null"/> once they are. Written under <see cref="gate"/>.</summary>
+    private Exception? saveFailure;
+
     /// <summary>
     /// Creates a store for the settings file at <paramref name="path"/>. Call <see cref="Load"/> to read it.
     /// </summary>
@@ -64,9 +74,15 @@ public sealed class SettingsStore
 
     /// <summary>
     /// Raised after settings changed through <see cref="Update"/>, or came back from a file that could not be read before
-    /// (<see cref="TryAdoptUnreadFile"/>), on the calling thread, with the new snapshot.
+    /// (<see cref="TryAdoptUnreadFile"/>), on the calling thread, with the new snapshot; also when it could not be saved.
     /// </summary>
     public event EventHandler<AppSettings>? Changed;
+
+    /// <summary>
+    /// Raised after <see cref="Changed"/> when the change could not be written, on the calling thread, with the reason: every
+    /// time, not only the first (<see cref="SettingsSaveRetry"/> tries again from here). Not raised by <see cref="TrySave"/>.
+    /// </summary>
+    public event EventHandler<Exception>? SaveFailed;
 
     /// <summary>Path of the settings file.</summary>
     public string FilePath { get; }
@@ -82,10 +98,23 @@ public sealed class SettingsStore
     public bool HasUnreadFile => Volatile.Read(ref unreadDefaults) is not null;
 
     /// <summary>
-    /// Whether something was changed while the user's file could not be read, and is not saved yet (<see cref="Update"/>). It
-    /// is lost when the app ends before <see cref="TryAdoptUnreadFile"/> worked.
+    /// Whether a change applies that is not on the drive: it could not be written (<see cref="SaveFailure"/>), or it waits
+    /// for a file that was never read (<see cref="HasUnreadFile"/>). It is lost when the app ends before
+    /// <see cref="TrySave"/>, or <see cref="TryAdoptUnreadFile"/> in the second case, worked.
     /// </summary>
-    public bool HasUnsavedChanges => Volatile.Read(ref unreadDefaults) is { } defaults && !ReferenceEquals(Current, defaults);
+    public bool HasUnsavedChanges => SaveFailure is not null || HasChangesOnDefaults;
+
+    /// <summary>
+    /// Why the last change could not be written; <see langword="null"/> when nothing is owed, or when it only waits for a
+    /// file that was never read.
+    /// </summary>
+    public Exception? SaveFailure => Volatile.Read(ref saveFailure);
+
+    /// <summary>
+    /// Whether something was changed while the user's file could not be read. Every change makes a new snapshot, so the very
+    /// object of the defaults means that nothing was.
+    /// </summary>
+    private bool HasChangesOnDefaults => Volatile.Read(ref unreadDefaults) is { } defaults && !ReferenceEquals(Current, defaults);
 
     /// <summary>
     /// Reads the settings file (see class remarks for failure behavior), and runs on the defaults when it cannot be read.
@@ -128,6 +157,7 @@ public sealed class SettingsStore
 
             Volatile.Write(ref current, loaded.Normalize());
             Volatile.Write(ref unreadDefaults, null);
+            Volatile.Write(ref saveFailure, null);
             return true;
         }
     }
@@ -154,38 +184,49 @@ public sealed class SettingsStore
     /// <summary>
     /// After a start on the defaults (<see cref="HasUnreadFile"/>): takes the user's own settings over once their file can be
     /// read, puts what was changed meanwhile on top, saves that, and raises <see cref="Changed"/>. Call it from time to time
-    /// while <see cref="HasUnreadFile"/> is <see langword="true"/>.
+    /// while <see cref="HasUnreadFile"/> is <see langword="true"/>. A save that fails is noted as for any change
+    /// (<see cref="SaveFailure"/>).
     /// </summary>
     /// <returns>
     /// <see langword="true"/> when the user's settings apply again; <see langword="false"/> when there was nothing to take
     /// over or the file is still held.
     /// </returns>
-    /// <exception cref="IOException">The settings with the changes could not be written; they apply in memory, and <see cref="Changed"/> was raised.</exception>
-    /// <exception cref="UnauthorizedAccessException">The file or the folder is not writable; as above.</exception>
     public bool TryAdoptUnreadFile()
     {
-        bool adopted = false;
-        try
+        bool adopted;
+        Exception? failure = null;
+        lock (gate)
         {
-            lock (gate)
+            adopted = AdoptUnreadFile(out bool changed);
+            if (changed)
             {
-                adopted = AdoptUnreadFile(out bool changed);
-                if (changed)
-                {
-                    Save(Current);
-                }
-            }
-        }
-        finally
-        {
-            // Also when the save failed: everyone who follows the settings must hear that they are the user's again.
-            if (adopted)
-            {
-                Changed?.Invoke(this, Current);
+                failure = Write(Current);
             }
         }
 
+        // Also when the save failed: everyone who follows the settings must hear that they are the user's again.
+        if (adopted)
+        {
+            Announce(Current, failure);
+        }
+
         return adopted;
+    }
+
+    /// <summary>
+    /// Writes the settings in effect if a change of theirs could not be written before (<see cref="SaveFailure"/>); nothing
+    /// otherwise. Raises no event: nothing changes. Any thread.
+    /// </summary>
+    /// <returns>
+    /// Whether no failed save is owed any more. Changes waiting for a file that was never read do not count: only
+    /// <see cref="TryAdoptUnreadFile"/> may bring those to the drive.
+    /// </returns>
+    public bool TrySave()
+    {
+        lock (gate)
+        {
+            return saveFailure is null || Write(Current) is null;
+        }
     }
 
     /// <summary>
@@ -220,7 +261,9 @@ public sealed class SettingsStore
     }
 
     /// <summary>
-    /// Applies a change, persists it and raises <see cref="Changed"/>.
+    /// Applies a change, raises <see cref="Changed"/> and persists it. The change applies in any case: when it cannot be
+    /// written, <see cref="SaveFailure"/> says why and <see cref="SaveFailed"/> is raised, and it is saved later with the
+    /// next change or by <see cref="TrySave"/>.
     /// </summary>
     /// <remarks>
     /// While the user's file was never read (<see cref="HasUnreadFile"/>), the file is tried first, so the change goes onto
@@ -231,23 +274,70 @@ public sealed class SettingsStore
     /// <param name="mutate">Returns the new settings from the old ones, typically <c>s =&gt; s with { ... }</c>.</param>
     /// <returns>The new normalized snapshot.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="mutate"/> is <see langword="null"/>.</exception>
-    /// <exception cref="IOException">The file could not be written (the in-memory change is kept).</exception>
-    /// <exception cref="UnauthorizedAccessException">The file or directory is not writable (the in-memory change is kept).</exception>
     public AppSettings Update(Func<AppSettings, AppSettings> mutate)
     {
         ArgumentNullException.ThrowIfNull(mutate);
         AppSettings next;
+        Exception? failure;
         lock (gate)
         {
             // No event of its own for the user's settings coming back here: the one below carries them with the change.
             AdoptUnreadFile(out _);
             next = mutate(Current).Normalize();
             Volatile.Write(ref current, next);
-            Save(next);
+            failure = Write(next);
         }
 
-        Changed?.Invoke(this, next);
+        Announce(next, failure);
         return next;
+    }
+
+    /// <summary>
+    /// Tells everyone about new settings, and then whether they could not be saved. Outside <see cref="gate"/>, which a
+    /// handler that changes a setting in turn would find held by its own thread, in the middle of this change.
+    /// </summary>
+    /// <param name="settings">The settings now in effect.</param>
+    /// <param name="failure">Why they are not on the drive; <see langword="null"/> when they are.</param>
+    private void Announce(AppSettings settings, Exception? failure)
+    {
+        Changed?.Invoke(this, settings);
+        if (failure is not null)
+        {
+            SaveFailed?.Invoke(this, failure);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Save"/> for settings that already apply: a failure is noted and logged, the first of several only, and
+    /// never thrown. The caller holds <see cref="gate"/>.
+    /// </summary>
+    /// <param name="settings">The snapshot to persist.</param>
+    /// <returns>Why it could not be written; <see langword="null"/> when it was, or waits for a file that was never read.</returns>
+    private Exception? Write(AppSettings settings)
+    {
+        bool owed = saveFailure is not null;
+        try
+        {
+            Save(settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!owed)
+            {
+                AppLog.Warn($"The settings could not be saved ({ex.GetType().Name}: {ex.Message}). They apply all the same, and are saved as soon as that works.");
+            }
+
+            Volatile.Write(ref saveFailure, ex);
+            return ex;
+        }
+
+        if (owed)
+        {
+            AppLog.Info("The settings that could not be saved are saved now.");
+        }
+
+        Volatile.Write(ref saveFailure, null);
+        return null;
     }
 
     /// <summary>
@@ -264,9 +354,8 @@ public sealed class SettingsStore
             return false;
         }
 
-        // Every change makes a new snapshot, so the very object of the defaults means that nothing was changed.
         var own = loaded.Normalize();
-        changed = HasUnsavedChanges;
+        changed = HasChangesOnDefaults;
         Volatile.Write(ref current, changed ? SettingsMerge.Apply(defaults, Current, own).Normalize() : own);
         Volatile.Write(ref unreadDefaults, null);
         AppLog.Info($"The settings file could be read again; the user's own settings apply{(changed ? ", with the changes made meanwhile" : string.Empty)}.");

@@ -71,6 +71,23 @@ public static class HistorySafetyText
         UiText.Translate("Another program is still using settings.json. Default settings apply for now; yours are unchanged and come back once it is free."));
 
     /// <summary>
+    /// The notification after changed settings could not be saved for minutes (<see cref="Settings.SettingsSaveRetry"/>): they
+    /// apply, but the next start would not know them, unless a later save works.
+    /// </summary>
+    /// <param name="failure">Why they could not be written.</param>
+    /// <returns>The title and the text.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="failure"/> is <see langword="null"/>.</exception>
+    public static (string Title, string Text) SettingsNotSaved(Exception failure)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        return (
+            UiText.Translate("Your settings are not saved"),
+            HistoryFailure.KindOf(failure) == HistoryFailureKind.DriveFull
+                ? UiText.Translate("The drive is full. Your changes apply until BetterClipboard closes. Once there is room, the next change saves them.")
+                : UiText.Translate("settings.json cannot be written. Your changes apply until BetterClipboard closes. The next change tries to save them again."));
+    }
+
+    /// <summary>
     /// The notification after a damaged history was repaired: what was saved, that some items lack details now (a card without
     /// its app would otherwise look like a fault of its own), and that the damaged file was not thrown away.
     /// </summary>

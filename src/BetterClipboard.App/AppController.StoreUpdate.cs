@@ -484,6 +484,7 @@ public sealed partial class AppController
             LanguagePickerOpen = languageWindow is not null,
             ErrorReportWindowOpen = errorReportWindow is not null,
             PanelOpen = flyout?.IsOpen == true,
+            SettingsUnsaved = settings?.HasUnsavedChanges == true,
             CommandLineRequests = commandLine?.ActiveConnections ?? 0,
             SilentRestartUnderWay = silentRestartInProgress,
             UserBusy = UserActivity.UserBusy(),

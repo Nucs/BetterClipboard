@@ -139,6 +139,13 @@ public static class HotkeySetupCommand
                 }
 
                 store.Update(s => s.WithOpenHotkeys(canonical));
+
+                // The change applies in this process alone, which ends now: saved or not is all that counts here.
+                if (store.SaveFailure is { } failure)
+                {
+                    output.WriteLine($"error: the settings could not be saved: {failure.Message}");
+                    return ExitSaveFailed;
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -358,8 +358,12 @@ same code as an MSIX package).
   icon says what it waits for; a start by hand that fails for good says why in a message box (§2.88).
 - On those defaults no limit deletes, no other app is read, nothing is imported and GitHub is not asked; a change applies at once
   and is saved with the user's settings later, and their language comes with a silent restart (§2.88).
+- A changed setting applies at once, saved or not: one that cannot be written is tried again every 5 s for 5 minutes, then a
+  notification says so (at most half-hourly); the next change and the exit try again (§2.90).
+- What follows a changed setting runs in steps of their own (`CreateSettingsFollowers`), each on the settings as they are when
+  it begins: a slow or failing one neither holds up nor undoes another (§2.90).
 - The silent restart after Settings keeps the shortcuts, the tray icon and every copy through the switch, and waits until the
-  history has worked off what Settings changed (§2.46).
+  history has worked off what Settings changed and every change is saved (§2.46, §2.90).
 - Memory is given back after each use (compacting collections; working-set trim per *Keep the panel in memory*) (§2.45, §2.69).
 - Speed: ReadyToRun releases, tab lookups after the summon, slow summons and pastes log their stages (§2.53, §2.52).
 - The tray icon re-adds itself after Explorer restarts or adds it late; tray menu: Open clipboard, Pause/Resume capturing,
@@ -456,6 +460,9 @@ same code as an MSIX package).
   hooked); what starts a `MessageWindowThread` from the UI thread is made through `CreateOnce` (its wait lets a summon re-enter),
   never with `??=` (`HookOwnerSourceTests`): the panel's input through `FocuslessPanelInput.Shared`, the paste guard through
   `PasteKeyGuard.TryGetShared`.
+- `SettingsStore.Update` never throws for the file: a process that ends right after it (the installer's commands) looks at
+  `SaveFailure`. A new follower of a setting joins `CreateSettingsFollowers` and uses the settings it is handed, never a copy
+  from before an await.
 - Never add a member to an enum `settings.json` stores by name: an older version would set the whole file aside; add a refining
   member or a leniently read name. Settings members are additive; an older version drops unknown ones when it saves.
 - Store schema changes stay additive (`CREATE … IF NOT EXISTS`, columns after a check); the forget fingerprint, the prompt keys

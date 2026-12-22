@@ -360,15 +360,7 @@ public sealed partial class ClipboardFlyout
                 return;
             }
 
-            try
-            {
-                controller.Settings.Update(s => s with { LastTab = tab.ToString() });
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // The store keeps the change in memory; it only fails to reach the next start.
-                AppLog.Warn($"Saving the panel's last tab failed: {ex.Message}");
-            }
+            controller.Settings.Update(s => s with { LastTab = tab.ToString() });
         });
     }
 

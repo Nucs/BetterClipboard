@@ -1269,22 +1269,14 @@ public sealed partial class FlyoutViewModel : ObservableObject
             return;
         }
 
-        try
+        controller.Settings.Update(s => s with
         {
-            controller.Settings.Update(s => s with
-            {
-                SearchMatchCase = MatchCase,
-                SearchWholeWord = WholeWord,
-                SearchUseRegex = UseRegex,
-                SearchFuzzy = Fuzzy,
-                SearchFuzzyBlend = FuzzyBlend,
-            });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The store keeps the change in memory; it only fails to reach the next start.
-            AppLog.Warn($"Saving the search toggles failed: {ex.Message}");
-        }
+            SearchMatchCase = MatchCase,
+            SearchWholeWord = WholeWord,
+            SearchUseRegex = UseRegex,
+            SearchFuzzy = Fuzzy,
+            SearchFuzzyBlend = FuzzyBlend,
+        });
 
         if (!string.IsNullOrWhiteSpace(SearchText))
         {
