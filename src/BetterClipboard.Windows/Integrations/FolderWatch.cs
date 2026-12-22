@@ -230,15 +230,17 @@ internal sealed class FolderWatch : IDisposable
 
         try
         {
-            // Folders only, and only this name: whatever else lies there is none of our business.
+            // Folders only, and only this name: whatever else lies there is none of our business. The attributes tell when it
+            // becomes a link.
             var watcher = new FileSystemWatcher(parent!, name)
             {
                 IncludeSubdirectories = false,
-                NotifyFilter = NotifyFilters.DirectoryName,
+                NotifyFilter = NotifyFilters.DirectoryName | NotifyFilters.Attributes,
             };
             watcher.Created += (_, _) => OnFolderCameOrWent();
             watcher.Deleted += (_, _) => OnFolderCameOrWent();
             watcher.Renamed += (_, _) => OnFolderCameOrWent();
+            watcher.Changed += (_, _) => OnFolderAttributesChanged();
             watcher.Error += (_, e) => OnParentWatchFailed(watcher, e.GetException());
             Publish(ref parentWatcher, watcher);
             parentArmedAt = Environment.TickCount64;
@@ -294,6 +296,20 @@ internal sealed class FolderWatch : IDisposable
 
         AppLog.Info($"{options.Label} {(IsWatching ? "is there (again); watching it" : "is gone; waiting for it")}.");
         Interrupt();
+    }
+
+    /// <summary>
+    /// The folder's attributes changed: a plain folder may have become a link, which is how one is made (<c>mklink /J</c>
+    /// makes the folder, then turns it). The watch set up in between is on the plain folder, and hears nothing of what is
+    /// saved behind the link. Anything else (hidden, not indexed) leaves the same folder, which <see cref="Check"/> sees.
+    /// </summary>
+    private void OnFolderAttributesChanged()
+    {
+        if (Check())
+        {
+            AppLog.Info($"{options.Label} {(IsWatching ? "is another one now; watching it" : "is gone; waiting for it")}.");
+            Interrupt();
+        }
     }
 
     /// <summary>

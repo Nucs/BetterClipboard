@@ -1,5 +1,9 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
 using BetterClipboard.Windows.Integrations;
+using Microsoft.Win32.SafeHandles;
 
 namespace BetterClipboard.Windows.Tests;
 
@@ -23,9 +27,15 @@ public sealed class FolderWatchTests : IDisposable
     {
         try
         {
+            // A link first and by itself: .NET's recursive delete asks for an administrator's rights for one.
+            if (Directory.Exists(folder) && File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+            {
+                Directory.Delete(folder);
+            }
+
             Directory.Delete(root, recursive: true);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Best effort.
         }
@@ -172,6 +182,60 @@ public sealed class FolderWatchTests : IDisposable
         Assert.False(drive.Check());
     }
 
+    /// <summary>
+    /// A link to another folder (<c>mklink /J</c>, PowerShell's <c>New-Item</c>) is made as a plain folder that is turned
+    /// into the link a moment later. A watch set up in that moment is on the plain one and hears nothing of what is saved
+    /// behind the link; the regular look, minutes later, found out (seen on a test desktop, 2026-12-22). Now the turn itself
+    /// is noticed. The same the other way, when the link is taken away and a folder is made in its place.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AFolderThatBecomesALink_IsFollowedAtOnce()
+    {
+        var elsewhere = Directory.CreateDirectory(Path.Combine(root, "Elsewhere")).FullName;
+        using var watch = Create();
+        watch.Start();
+        Assert.True(watch.IsWatching);
+
+        TurnIntoLink(folder, elsewhere);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => Volatile.Read(ref interrupted) > 0);
+        File.WriteAllText(Path.Combine(elsewhere, "behind.txt"), "BC-TEST");
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => seen.Contains("Created behind.txt"));
+
+        Directory.Delete(folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => !watch.IsWatching);
+        Directory.CreateDirectory(folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => watch.IsWatching);
+        File.WriteAllText(Path.Combine(elsewhere, "not here.txt"), "BC-TEST");
+        File.WriteAllText(Path.Combine(folder, "here.txt"), "BC-TEST");
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => seen.Contains("Created here.txt"));
+        Assert.DoesNotContain("Created not here.txt", seen);
+    }
+
+    /// <summary>
+    /// A folder that only looks different (hidden, not indexed) is the same folder: nobody is told, and its files are
+    /// reported as before.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AFolderWithOtherAttributes_IsNoNews()
+    {
+        using var watch = Create();
+        watch.Start();
+        File.SetAttributes(folder, FileAttributes.Directory | FileAttributes.Hidden);
+        File.SetAttributes(folder, FileAttributes.Directory | FileAttributes.NotContentIndexed);
+        File.WriteAllText(Path.Combine(folder, "a.txt"), "BC-TEST");
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => seen.Contains("Created a.txt"));
+
+        // The turn of a folder into a link comes the same way: once that one is noticed, so would have been the two above.
+        var elsewhere = Directory.CreateDirectory(Path.Combine(root, "Elsewhere")).FullName;
+        Assert.Equal(0, Volatile.Read(ref interrupted));
+        File.Delete(Path.Combine(folder, "a.txt"));
+        TurnIntoLink(folder, elsewhere);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => Volatile.Read(ref interrupted) > 0);
+        Assert.Equal(1, Volatile.Read(ref interrupted));
+    }
+
     /// <summary>After it is disposed nothing is watched, looked at or reported, however often it is asked.</summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -220,6 +284,66 @@ public sealed class FolderWatchTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => new FolderWatch(folder, options, null!, () => { }));
         Assert.Throws<ArgumentNullException>(() => new FolderWatch(folder, options, _ => { }, null!));
     }
+
+    /// <summary>Turns an empty folder into a junction, as the last step of <c>mklink /J</c> does.</summary>
+    /// <param name="path">The folder.</param>
+    /// <param name="target">Where the junction leads, a full local path.</param>
+    /// <exception cref="Win32Exception">Windows refused (the folder is not empty, or its drive has no links).</exception>
+    private static void TurnIntoLink(string path, string target)
+    {
+        const uint genericWrite = 0x40000000, shareAll = 7, openExisting = 3, backupSemantics = 0x02000000, openReparsePoint = 0x00200000;
+        const uint setReparsePoint = 0x000900A4, mountPoint = 0xA0000003;
+        byte[] real = Encoding.Unicode.GetBytes(@"\??\" + target), shown = Encoding.Unicode.GetBytes(target);
+
+        // REPARSE_DATA_BUFFER for a mount point: the tag, the length of what follows, then two names with their places.
+        using var data = new MemoryStream();
+        using (var writer = new BinaryWriter(data, Encoding.Unicode, leaveOpen: true))
+        {
+            writer.Write(mountPoint);
+            writer.Write((ushort)(8 + real.Length + 2 + shown.Length + 2));
+            writer.Write((ushort)0);
+            writer.Write((ushort)0);
+            writer.Write((ushort)real.Length);
+            writer.Write((ushort)(real.Length + 2));
+            writer.Write((ushort)shown.Length);
+            writer.Write(real);
+            writer.Write((ushort)0);
+            writer.Write(shown);
+            writer.Write((ushort)0);
+        }
+
+        using var handle = CreateFile(path, genericWrite, shareAll, 0, openExisting, backupSemantics | openReparsePoint, 0);
+        if (handle.IsInvalid || !DeviceIoControl(handle, setReparsePoint, data.ToArray(), (int)data.Length, 0, 0, out _, 0))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+
+    /// <summary>Opens a folder (kernel32).</summary>
+    /// <param name="name">Its path.</param>
+    /// <param name="access">The rights asked for.</param>
+    /// <param name="share">What others may do meanwhile.</param>
+    /// <param name="security">Not used, 0.</param>
+    /// <param name="disposition">What to do when it is there or not.</param>
+    /// <param name="flags">How to open it.</param>
+    /// <param name="template">Not used, 0.</param>
+    /// <returns>The handle; an invalid one on failure.</returns>
+    [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFile(string name, uint access, uint share, nint security, uint disposition, uint flags, nint template);
+
+    /// <summary>Sends a control code to a file system (kernel32).</summary>
+    /// <param name="device">The open folder.</param>
+    /// <param name="code">The code.</param>
+    /// <param name="input">Its data.</param>
+    /// <param name="inputSize">The data's length.</param>
+    /// <param name="output">Not used, 0.</param>
+    /// <param name="outputSize">Not used, 0.</param>
+    /// <param name="returned">Bytes returned.</param>
+    /// <param name="overlapped">Not used, 0.</param>
+    /// <returns><see langword="true"/> on success.</returns>
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeviceIoControl(SafeFileHandle device, uint code, byte[] input, int inputSize, nint output, int outputSize, out int returned, nint overlapped);
 
     /// <summary>A watch that notes what it is told.</summary>
     /// <param name="options">What to report; <see langword="null"/> for the defaults.</param>
