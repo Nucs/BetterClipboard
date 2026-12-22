@@ -477,12 +477,14 @@ same code as an MSIX package).
 - Never add a member to an enum `settings.json` stores by name: an older version would set the whole file aside; add a refining
   member or a leniently read name. Settings members are additive; an older version drops unknown ones when it saves.
 - SQLite's own checks (`quick_check`, `integrity_check`) run on a connection of their own (`Open(pooled: false)`): on one that
-  searched before another connection wrote, FTS5 reports damage that is not there. What runs per copy must not read past the
-  texts (an index covers it).
+  searched before another connection wrote, FTS5 reports damage that is not there.
+- What runs per copy or at every start must not read past the texts: an index covers it. A tab's condition (`FilterPredicate`)
+  that looks at another column needs that column in `ix_clips_tabs`, under a new index name (§2.60).
 - A list kept in the store's state changes in one step (`ClipHistoryService.UpdateStateValueAsync`), never read, changed and
   written back later: quick Deletes overlap, and the last one would undo the others (§2.62).
 - Store schema changes stay additive (`CREATE … IF NOT EXISTS`, columns after a check); the forget fingerprint, the prompt keys
-  and the key derivation are frozen; bump `PathDetector.RulesVersion` with any rule change that turns a verdict.
+  and the key derivation are frozen; bump `PathDetector.RulesVersion` with any rule change that turns a verdict. What a start
+  only adds or corrects beyond the tables runs through `WhenThereIsRoom`: a full drive must not hold a start up (§2.88).
 - A new table or column of the store joins the repair (`ClipStore.Salvage`: `Run`'s list, the columns come by themselves); never
   open the database outside `ClipStore.Open`, which waits while a repaired file takes its place and never creates the file
   (`InitializeSchema` does); never repair inside an exception filter (the failed statement's connection is still open).
