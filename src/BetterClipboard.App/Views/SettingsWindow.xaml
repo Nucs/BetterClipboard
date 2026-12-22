@@ -94,6 +94,39 @@
                         Visibility="{x:Bind HintVisibility}" />
                 </Grid>
             </DataTemplate>
+            <!--
+              One column of What cards show (CardPartGroupViewModel, CLAUDE.md §2.87): the group's box, which shows or hides the
+              whole group and stands at a dash for a mix, and under it, a step to the right, a box per part. Each box names itself
+              for screen readers: its content is a text block, so that a long name in another language wraps instead of being cut.
+            -->
+            <DataTemplate x:Key="CardPartGroupTemplate" x:DataType="vm:CardPartGroupViewModel">
+                <StackPanel>
+                    <CheckBox
+                        MinWidth="0"
+                        AutomationProperties.Name="{x:Bind Label}"
+                        IsChecked="{x:Bind IsShown, Mode=TwoWay}">
+                        <TextBlock
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{x:Bind Label}"
+                            TextWrapping="Wrap" />
+                    </CheckBox>
+                    <ItemsControl
+                        Margin="28,0,0,0"
+                        IsTabStop="False"
+                        ItemsSource="{x:Bind Rows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CardPartRowViewModel">
+                                <CheckBox
+                                    MinWidth="0"
+                                    AutomationProperties.Name="{x:Bind Label}"
+                                    IsChecked="{x:Bind IsShown, Mode=TwoWay}">
+                                    <TextBlock Text="{x:Bind Label}" TextWrapping="Wrap" />
+                                </CheckBox>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </DataTemplate>
         </Grid.Resources>
         <!--
           No title bar of our own: Windows draws it (icon, title, buttons), in the app's theme (SettingsWindow.ApplyCaptionTheme).
@@ -428,6 +461,50 @@
                     Header="{loc:Tr Text='Always open in All'}"
                     Keywords="{loc:Tr Text='tab, tabs, start, reset, default tab, last tab, remember, home'}">
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.AlwaysOpenInAll, Mode=TwoWay}" />
+                </controls:SettingsCard>
+                <!--
+                  Which parts of a card the panel shows (AppSettings.HiddenCardParts, CLAUDE.md §2.87): issue #20's "option to hide
+                  them (or toggle the card header/title)", widened by the owner on 2026-12-22 to "all components inside a row card",
+                  who picked "Boxes + sample cards" over the boxes alone and over clicking the parts on a card, with "ensure all the
+                  kind of boxes previewed". So: sample cards of every kind (Controls/CardSamplesView.xaml), redrawn at every tick,
+                  over three columns of boxes, each under a box for its whole group, and the panel follows at once, also while it
+                  shows. Before Card titles and Lines per card: it decides whether they show at all. E8A1 = a page with a picture
+                  and lines (PreviewLink, checked by rendering).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text='Untick a part to hide it on every card. A card never goes blank: with nothing else left to show, its content stays. The text viewer still shows where a copy came from and when.'}"
+                    Glyph="&#xE8A1;"
+                    Header="{loc:Tr Text='What cards show'}"
+                    Keywords="{loc:Tr Text='hide, show, card header, caption, metadata, app name, timestamp, date, source, icon, badge, thumbnail, clean, minimal, compact, declutter'}">
+                    <controls:SettingsCard.Footer>
+                        <StackPanel Spacing="12">
+                            <controls:CardSamplesView Cards="{x:Bind ViewModel.CardSampleCards}" />
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ContentControl
+                                    HorizontalContentAlignment="Stretch"
+                                    Content="{x:Bind ViewModel.FirstLineParts}"
+                                    ContentTemplate="{StaticResource CardPartGroupTemplate}"
+                                    IsTabStop="False" />
+                                <ContentControl
+                                    Grid.Column="1"
+                                    HorizontalContentAlignment="Stretch"
+                                    Content="{x:Bind ViewModel.AddedParts}"
+                                    ContentTemplate="{StaticResource CardPartGroupTemplate}"
+                                    IsTabStop="False" />
+                                <ContentControl
+                                    Grid.Column="2"
+                                    HorizontalContentAlignment="Stretch"
+                                    Content="{x:Bind ViewModel.ContentParts}"
+                                    ContentTemplate="{StaticResource CardPartGroupTemplate}"
+                                    IsTabStop="False" />
+                            </Grid>
+                        </StackPanel>
+                    </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <!--
                   Titles users give cards (CLAUDE.md §2.73; the card menu's Title…, or Ctrl+T): the owner's "Titles are bold

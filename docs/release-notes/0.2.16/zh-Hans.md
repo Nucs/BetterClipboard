@@ -1,12 +1,14 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.16) / **简体中文**
 
-<!-- source sha256:67ea476bb382f3c5232ae636ba6a36b61f52dd8829d7c3c45f5ed04cca0982b9 -->
+<!-- source sha256:f5641a4cb82d053b947611a9410661a87840e2d4cb69f72c0ca20159377f6b53 -->
 
 BetterClipboard 0.2.16
 
 ```powershell
 irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | iex
 ```
+
+**选择卡片显示的内容。** 在“设置 › 面板 › 卡片显示的内容”中，可以隐藏卡片的任何部分：来源应用、时间、图标、你的标题，甚至文本或图片。取消勾选“第一行”，卡片就只显示你复制的内容。勾选时，示例卡片会立即显示效果。
 
 **按要求关闭。** 现在，任务管理器的 *结束任务*、`taskkill` 和脚本都可以关闭 BetterClipboard，即使设置、面板或编辑器正开着也可以，Windows 也不再把它记录为停止响应的程序。你正在编辑的文本会保留到下次启动。
 
@@ -18,6 +20,7 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 - 在面板仍在打开时再次按下 Win+V，可能会让 BetterClipboard 在几秒钟后崩溃。现在它会继续运行。
 - 当任务管理器或其他程序关闭“选择语言”窗口时，当时高亮的语言会被保存为你的选择。现在，BetterClipboard 会在下次启动时再次询问。
 - 当 Microsoft Store 版的首次启动窗口正在从另一份副本迁移你的历史记录时，Windows 和其他程序无法关闭它。现在它会关闭，下次启动时会从原始历史记录重新开始迁移。
+- 属于两个或更多分组的卡片，其分组图标之间会显示小方框。现在不再显示。
 - 某个卡住的步骤可能会让 BetterClipboard 无法退出。现在每次退出都会在 15 秒内结束。
 - *将 bclip 添加到 PATH* 可能会让 BetterClipboard 卡住几秒钟，打开链接、文件夹和文件也可能会拖慢面板。现在它们都在后台运行。
 

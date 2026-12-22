@@ -90,6 +90,7 @@ public sealed partial class SettingsWindow : Window
         controller.ForgottenChanged += OnForgottenChanged;
         controller.UpdateStatusChanged += OnUpdateStatusChanged;
         controller.FontsChanged += OnFontsChanged;
+        controller.CopiedTextFontsChanged += OnCopiedTextFontsChanged;
         controller.Settings.Changed += OnSettingsChanged;
         Closed += OnClosed;
         Activated += OnActivated;
@@ -236,6 +237,7 @@ public sealed partial class SettingsWindow : Window
         controller.ForgottenChanged -= OnForgottenChanged;
         controller.UpdateStatusChanged -= OnUpdateStatusChanged;
         controller.FontsChanged -= OnFontsChanged;
+        controller.CopiedTextFontsChanged -= OnCopiedTextFontsChanged;
         controller.Settings.Changed -= OnSettingsChanged;
         Activated -= OnActivated;
         CloseSearch();
@@ -494,6 +496,11 @@ public sealed partial class SettingsWindow : Window
     /// <param name="sender">Controller.</param>
     /// <param name="e">Unused.</param>
     private void OnFontsChanged(object? sender, EventArgs e) => ViewModel.RefreshTextFonts();
+
+    /// <summary>The cards' font changed (a pick here, or a font installed or removed): What cards show's samples take it.</summary>
+    /// <param name="sender">Controller.</param>
+    /// <param name="e">Unused.</param>
+    private void OnCopiedTextFontsChanged(object? sender, EventArgs e) => ViewModel.RefreshCardSampleFonts();
 
     /// <summary>The Screenshots folder watch started or stopped, the folder or Snipping Tool changed, or a screenshot came in: refresh its card.</summary>
     /// <param name="sender">Controller.</param>

@@ -51,12 +51,15 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
+                            <!--  As the card shows them: without the type icon when Settings hides it (CLAUDE.md §2.87).  -->
                             <FontIcon
                                 FontSize="12"
                                 Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                Glyph="{x:Bind Card.KindGlyph}" />
+                                Glyph="{x:Bind Card.KindGlyph}"
+                                Visibility="{x:Bind Card.Look.TypeIcon}" />
                             <TextBlock
-                                Grid.Column="1"
+                                Grid.Column="{x:Bind Card.Look.CaptionColumn}"
+                                Grid.ColumnSpan="{x:Bind Card.Look.CaptionColumnSpan}"
                                 views:CaptionInlines.Line="{x:Bind Line, Mode=OneWay}"
                                 views:CaptionInlines.TitleWeight="{x:Bind Card.TitleWeight}"
                                 FontSize="12"
@@ -730,92 +733,112 @@
             </ListView.ItemContainerTransitions>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="vm:ClipItemViewModel">
-                    <Grid AutomationProperties.Name="{x:Bind AutomationName, Mode=OneWay}" RowSpacing="6">
+                    <!--
+                        What a card shows and where is its Look (CardLayout's rules in XAML's types, CLAUDE.md §2.87): Settings ›
+                        Panel › What cards show can hide every element below, so each binds its visibility to it, and a new
+                        element needs a CardPart of its own (the tests compare). Three rows: the first line, the title's own line,
+                        the content. The type icon and the marks (unsaved edit, groups, pin) stand on the first line; when no
+                        words are left there, they stand beside the content and the line is gone, so their row, the marks'
+                        columns and the content's columns are bound too. No row spacing: it would stay above a card without a
+                        first line, so the content brings its own gap (ContentMargin). All one way: the parts follow the setting
+                        while the panel shows. Settings' sample cards draw the same Look (Controls/CardSamplesView.xaml).
+                    -->
+                    <Grid AutomationProperties.Name="{x:Bind AutomationName, Mode=OneWay}" ColumnSpacing="6">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-
-                        <Grid ColumnSpacing="6">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon
-                                FontSize="12"
-                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                Glyph="{x:Bind KindGlyph}"
-                                ToolTipService.ToolTip="{x:Bind KindLabel}" />
-                            <!--
-                                The first row: source app · time · details, and the title the user gave the card at its start
-                                or its end (ClipItemViewModel.Line, CLAUDE.md §2.73). Runs of one text block, so the title can
-                                be bold and in the primary color while the row stays one line of text, laid out right to left
-                                as a whole in a right-to-left language and cut with … at its end. CaptionInlines makes the runs
-                                in code: runs bound with x:Bind here ended the app at the first card (its remarks). Tag carries
-                                the title's color as a theme resource, so it follows the panel's own theme.
-                            -->
-                            <TextBlock
-                                Grid.Column="1"
-                                views:CaptionInlines.Line="{x:Bind Line, Mode=OneWay}"
-                                views:CaptionInlines.TitleWeight="{x:Bind TitleWeight, Mode=OneWay}"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Tag="{ThemeResource TextFillColorPrimaryBrush}"
-                                TextTrimming="CharacterEllipsis" />
-                            <!--
-                                An edit of this card left unsaved (a page with a pencil, E932, checked by rendering): Edit or F2
-                                brings it back (ClipItemViewModel.HasDraft, ClipboardFlyout.Edit.cs, CLAUDE.md §2.71).
-                            -->
-                            <FontIcon
-                                Grid.Column="2"
-                                FontSize="12"
-                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                Glyph="&#xE932;"
-                                ToolTipService.ToolTip="{loc:Tr Text='Unsaved edit: Edit (F2) brings it back'}"
-                                Visibility="{x:Bind DraftVisibility, Mode=OneWay}" />
-                            <!--  The icons of the groups this card is in (symbol-font text)  -->
-                            <TextBlock
-                                Grid.Column="3"
-                                VerticalAlignment="Center"
-                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="{x:Bind GroupBadges, Mode=OneWay}"
-                                ToolTipService.ToolTip="{x:Bind GroupBadgesTooltip, Mode=OneWay}"
-                                Visibility="{x:Bind GroupBadgesVisibility, Mode=OneWay}" />
-                            <FontIcon
-                                Grid.Column="4"
-                                FontSize="12"
-                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                Glyph="&#xE842;"
-                                ToolTipService.ToolTip="{loc:Tr Text='Pinned'}"
-                                Visibility="{x:Bind PinVisibility, Mode=OneWay}" />
-                            <!--
-                                The title on a line of its own, under the first row and above the copied text (the owner's
-                                "2nd line (below 1st row of the card not clipboard text)", CLAUDE.md §2.73). Collapsed, its
-                                row takes no room: the header grid has no row spacing. It reads its direction from its first
-                                letter, so a Hebrew title in an English panel starts at its right.
-                            -->
-                            <TextBlock
-                                Grid.Row="1"
-                                Grid.ColumnSpan="5"
-                                Margin="0,3,0,0"
-                                FontSize="13"
-                                FontWeight="{x:Bind TitleWeight, Mode=OneWay}"
-                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                MaxLines="1"
-                                Text="{x:Bind Line.SecondLine, Mode=OneWay}"
-                                TextReadingOrder="DetectFromContent"
-                                TextTrimming="CharacterEllipsis"
-                                Visibility="{x:Bind SecondLineVisibility, Mode=OneWay}" />
-                        </Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon
+                            Grid.Row="{x:Bind Look.MarkRow, Mode=OneWay}"
+                            Margin="{x:Bind Look.MarkMargin, Mode=OneWay}"
+                            VerticalAlignment="{x:Bind Look.IconAlignment, Mode=OneWay}"
+                            FontSize="12"
+                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                            Glyph="{x:Bind KindGlyph}"
+                            ToolTipService.ToolTip="{x:Bind KindLabel}"
+                            Visibility="{x:Bind Look.TypeIcon, Mode=OneWay}" />
+                        <!--
+                            The first row: source app · time · details, and the title the user gave the card at its start
+                            or its end (ClipItemViewModel.Line, CLAUDE.md §2.73), without the pieces Settings hides. Runs of one
+                            text block, so the title can be bold and in the primary color while the row stays one line of text,
+                            laid out right to left as a whole in a right-to-left language and cut with … at its end.
+                            CaptionInlines makes the runs in code: runs bound with x:Bind here ended the app at the first card
+                            (its remarks). Tag carries the title's color as a theme resource, so it follows the panel's own
+                            theme. Collapsed without words: an empty text block would still take a line's height.
+                        -->
+                        <TextBlock
+                            Grid.Column="{x:Bind Look.CaptionColumn, Mode=OneWay}"
+                            Grid.ColumnSpan="{x:Bind Look.CaptionColumnSpan, Mode=OneWay}"
+                            views:CaptionInlines.Line="{x:Bind Line, Mode=OneWay}"
+                            views:CaptionInlines.TitleWeight="{x:Bind TitleWeight, Mode=OneWay}"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Tag="{ThemeResource TextFillColorPrimaryBrush}"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind Look.Caption, Mode=OneWay}" />
+                        <!--
+                            An edit of this card left unsaved (a page with a pencil, E932, checked by rendering): Edit or F2
+                            brings it back (ClipItemViewModel.HasDraft, ClipboardFlyout.Edit.cs, CLAUDE.md §2.71).
+                        -->
+                        <FontIcon
+                            Grid.Row="{x:Bind Look.MarkRow, Mode=OneWay}"
+                            Grid.Column="{x:Bind Look.UnsavedEditColumn, Mode=OneWay}"
+                            Margin="{x:Bind Look.MarkMargin, Mode=OneWay}"
+                            VerticalAlignment="{x:Bind Look.IconAlignment, Mode=OneWay}"
+                            FontSize="12"
+                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                            Glyph="&#xE932;"
+                            ToolTipService.ToolTip="{loc:Tr Text='Unsaved edit: Edit (F2) brings it back'}"
+                            Visibility="{x:Bind Look.UnsavedEdit, Mode=OneWay}" />
+                        <!--  The icons of the groups this card is in (symbol-font text)  -->
+                        <TextBlock
+                            Grid.Row="{x:Bind Look.MarkRow, Mode=OneWay}"
+                            Grid.Column="{x:Bind Look.GroupsColumn, Mode=OneWay}"
+                            Margin="{x:Bind Look.MarkMargin, Mode=OneWay}"
+                            VerticalAlignment="{x:Bind Look.BadgesAlignment, Mode=OneWay}"
+                            FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind GroupBadges, Mode=OneWay}"
+                            ToolTipService.ToolTip="{x:Bind GroupBadgesTooltip, Mode=OneWay}"
+                            Visibility="{x:Bind Look.Groups, Mode=OneWay}" />
+                        <!--  The pin: always in the last column, so pins line up from card to card.  -->
+                        <FontIcon
+                            Grid.Row="{x:Bind Look.MarkRow, Mode=OneWay}"
+                            Grid.Column="4"
+                            Margin="{x:Bind Look.MarkMargin, Mode=OneWay}"
+                            VerticalAlignment="{x:Bind Look.IconAlignment, Mode=OneWay}"
+                            FontSize="12"
+                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                            Glyph="&#xE842;"
+                            ToolTipService.ToolTip="{loc:Tr Text='Pinned'}"
+                            Visibility="{x:Bind Look.Pin, Mode=OneWay}" />
+                        <!--
+                            The title on a line of its own, under the first row and above the copied text (the owner's
+                            "2nd line (below 1st row of the card not clipboard text)", CLAUDE.md §2.73). Collapsed, its
+                            row takes no room: the grid has no row spacing. It reads its direction from its first
+                            letter, so a Hebrew title in an English panel starts at its right.
+                        -->
+                        <TextBlock
+                            Grid.Row="1"
+                            Grid.ColumnSpan="5"
+                            Margin="0,3,0,0"
+                            FontSize="13"
+                            FontWeight="{x:Bind TitleWeight, Mode=OneWay}"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            MaxLines="1"
+                            Text="{x:Bind Line.SecondLine, Mode=OneWay}"
+                            TextReadingOrder="DetectFromContent"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind Look.SecondLine, Mode=OneWay}" />
 
                         <!--
                             The text, at most as many lines as Settings › Panel › Lines per card says (1 to 40, four by
@@ -828,12 +851,15 @@
                             follows an entry updated in place.
                         -->
                         <Grid
-                            Grid.Row="1"
+                            Grid.Row="2"
+                            Grid.Column="{x:Bind Look.ContentColumn, Mode=OneWay}"
+                            Grid.ColumnSpan="{x:Bind Look.ContentColumnSpan, Mode=OneWay}"
+                            Margin="{x:Bind Look.ContentMargin, Mode=OneWay}"
                             Background="Transparent"
                             PointerEntered="TextCard_PointerEntered"
                             PointerExited="TextCard_PointerExited"
                             PointerMoved="TextCard_PointerMoved"
-                            Visibility="{x:Bind TextVisibility}">
+                            Visibility="{x:Bind Look.Text, Mode=OneWay}">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
@@ -857,7 +883,7 @@
                                 LineHeight="12"
                                 LineStackingStrategy="BlockLineHeight"
                                 Text="&#x22EF;"
-                                Visibility="{x:Bind MoreVisibility, Mode=OneWay}" />
+                                Visibility="{x:Bind Look.MoreLine, Mode=OneWay}" />
                             <!--  Opens the text viewer (F3 and the card menu's View do too).  -->
                             <Button
                                 Grid.RowSpan="2"
@@ -869,7 +895,7 @@
                                 Content="&#xE7B3;"
                                 Style="{StaticResource TextViewButtonStyle}"
                                 ToolTipService.ToolTip="{loc:Tr Text='View the whole text (F3)'}"
-                                Visibility="{x:Bind MoreVisibility, Mode=OneWay}" />
+                                Visibility="{x:Bind Look.TextEye, Mode=OneWay}" />
                         </Grid>
 
                         <!--
@@ -883,11 +909,14 @@
                             VerticalAlignment Center says what WinUI does anyway with an image smaller than its slot.
                         -->
                         <Border
-                            Grid.Row="1"
+                            Grid.Row="2"
+                            Grid.Column="{x:Bind Look.ContentColumn, Mode=OneWay}"
+                            Grid.ColumnSpan="{x:Bind Look.ContentColumnSpan, Mode=OneWay}"
                             Height="128"
+                            Margin="{x:Bind Look.ContentMargin, Mode=OneWay}"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                             CornerRadius="6"
-                            Visibility="{x:Bind ImageVisibility}">
+                            Visibility="{x:Bind Look.Picture, Mode=OneWay}">
                             <Grid>
                                 <Image
                                     HorizontalAlignment="Center"
@@ -906,29 +935,35 @@
                                     Click="ViewImage_Click"
                                     Content="&#xE7B3;"
                                     Style="{StaticResource ImageViewButtonStyle}"
-                                    ToolTipService.ToolTip="{loc:Tr Text='View — zoom and pan (Esc closes)'}" />
+                                    ToolTipService.ToolTip="{loc:Tr Text='View — zoom and pan (Esc closes)'}"
+                                    Visibility="{x:Bind Look.PictureEye, Mode=OneWay}" />
                             </Grid>
                         </Border>
 
                         <StackPanel
-                            Grid.Row="1"
+                            Grid.Row="2"
+                            Grid.Column="{x:Bind Look.ContentColumn, Mode=OneWay}"
+                            Grid.ColumnSpan="{x:Bind Look.ContentColumnSpan, Mode=OneWay}"
+                            Margin="{x:Bind Look.ContentMargin, Mode=OneWay}"
                             Orientation="Horizontal"
                             Spacing="12"
-                            Visibility="{x:Bind ColorVisibility}">
+                            Visibility="{x:Bind Look.ColorRow, Mode=OneWay}">
                             <Border
                                 Width="32"
                                 Height="32"
                                 Background="{x:Bind ColorBrush}"
                                 BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                                 BorderThickness="1"
-                                CornerRadius="16" />
+                                CornerRadius="16"
+                                Visibility="{x:Bind Look.Color, Mode=OneWay}" />
                             <!--  The color's code, in the cards' font (Settings › Panel › Text font): it is text the user copied.  -->
                             <TextBlock
                                 VerticalAlignment="Center"
                                 FontFamily="{x:Bind CardFontFamily, Mode=OneWay}"
                                 FontSize="14"
                                 IsTextSelectionEnabled="False"
-                                Text="{x:Bind Preview}" />
+                                Text="{x:Bind Preview}"
+                                Visibility="{x:Bind Look.ColorCode, Mode=OneWay}" />
                         </StackPanel>
                     </Grid>
                 </DataTemplate>

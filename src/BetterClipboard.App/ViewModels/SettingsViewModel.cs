@@ -582,6 +582,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             IgnoredAppsText = string.Join(Environment.NewLine, settings.IgnoredApps);
             PlacementIndex = PlacementIndexOf(settings);
             RefreshPanelButtonRows(settings);
+            LoadCardParts(settings);
             LinesPerCard = settings.LinesPerCard;
             LoadTextFonts(settings);
             LoadHoverPeek(settings);

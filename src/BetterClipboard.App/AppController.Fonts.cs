@@ -78,6 +78,12 @@ public sealed partial class AppController
     public event EventHandler? FontsChanged;
 
     /// <summary>
+    /// Raised on the UI thread after the fonts copied text is drawn in changed (<see cref="CopiedTextFonts"/>: a pick in Settings,
+    /// or an installed or removed font): Settings' sample cards take them (CLAUDE.md §2.87). The panel is told directly.
+    /// </summary>
+    public event EventHandler? CopiedTextFontsChanged;
+
+    /// <summary>
     /// The fonts Windows had at the last read, or <see langword="null"/> before the first read answered (Settings then lists
     /// only the fonts it proposes at the top). UI thread only.
     /// </summary>
@@ -202,6 +208,7 @@ public sealed partial class AppController
         if (changed)
         {
             flyout?.ApplyTextFonts();
+            CopiedTextFontsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 

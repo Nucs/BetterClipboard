@@ -11,7 +11,7 @@ same code as an MSIX package).
 - Current state only: what exists and what is decided, as dash lines of one to three lines, in the present tense. No dates,
   versions, measurements, QA records or history: those belong in commit messages (extensive, per the global rules).
 - A feature line ends with its tag (§N.N); code comments cite it as `CLAUDE.md §N.N`. A new feature takes the next free number
-  (§2.87 on). A changed feature edits its line; a removed one deletes it.
+  (§2.88 on). A changed feature edits its line; a removed one deletes it.
 - The design notes, verified facts and history behind every tag, up to this rewrite: `git show a8393fb:CLAUDE.md`.
 - Longer write-ups live in `docs/`: `ditto.md`, `rich-previews.md`, `app-formats.md`, `microsoft-store.md`, `store-listing.md`
   (the Store listing kit), `chocolatey.md`, `code-signing.md`, `localization.md`, `release-notes-languages.md`,
@@ -192,6 +192,9 @@ same code as an MSIX package).
 ### Cards
 - A card shows its kind's glyph, a caption (app · time · details), its text in the code font (every text card is monospace),
   picture thumbnails and color swatches; cut-off cards show a "⋯" line and the eye (§2.50, §2.57).
+- *What cards show* (Settings › Panel): a box for each of a card's 17 parts, in three groups with a box of their own (first line,
+  what you added, content), under sample cards of every kind. Without words in the first line the type icon and the marks
+  stand beside the content; a card with nothing else left shows its content; the viewer's header stays whole (§2.87).
 - Card menu: Paste, Paste as plain text (file lists: Paste paths as text), Copy only, Pin/Unpin, Groups, View, Edit, Title…,
   Delete, Forget forever…, plus kind actions (Open link; Run / Run as administrator; a picture's file actions) (§2.11, §2.49).
 - Titles: a title of the user's own at the start or end of the first row or on a second line, optionally instead of the app's
@@ -455,6 +458,9 @@ same code as an MSIX package).
   is `PasteTargetWindow`; a new hideable header button joins `PanelButton` and the Settings card.
 - A pointer event is not proof the mouse moved: compare `ScreenPointer.Cursor()` with a recorded spot; hovering never scrolls.
 - Nothing goes over Start or the shell's surfaces: stand beside them or close them like Esc; check `IsTopmost` after asking for it.
+- Every element of the card template binds its visibility to the card's `Look` (`CardLayout`'s rules, `CardLook`'s XAML values): a
+  new one needs a `CardPart` with a group, a label, a sample that shows it (`CardSamples`) and its twin in
+  `CardSamplesView.xaml`; `CardLayoutTests` and `CardPartsTests` fail until all are there. Names of parts are stored: never rename.
 - x:Bind on a `Window` starts at its first activation (call `Bindings?.Initialize()` for a window shown without one); no x:Bind on
   a `Run` in a `DataTemplate`; popup colors come from App.xaml styles, never `Application.Current.Resources` in code.
 - A closing window removes every handler on itself and its timers (`SettingsWindow.OnClosed`); no title-bar extension on a window

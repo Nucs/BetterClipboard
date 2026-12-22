@@ -3,7 +3,6 @@ using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.Settings;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Microsoft.UI.Xaml;
 
 namespace BetterClipboard.App.ViewModels;
 
@@ -61,11 +60,7 @@ public sealed partial class ClipItemViewModel
     /// keeps the plain card).
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(MoreVisibility))]
     public partial bool IsCutOff { get; private set; }
-
-    /// <summary>The eye and the "⋯" line: shown while <see cref="IsCutOff"/>.</summary>
-    public Visibility MoreVisibility => IsCutOff ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>
     /// Whether the card has text the text viewer can show: text, formatted text, links and file lists (their paths), and the

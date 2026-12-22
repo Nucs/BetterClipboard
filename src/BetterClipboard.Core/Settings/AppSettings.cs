@@ -507,6 +507,33 @@ public sealed record AppSettings
     public int FlyoutHeight { get; init; } = DefaultFlyoutHeight;
 
     /// <summary>
+    /// The parts of a card the panel hides on every card (Settings › Panel › What cards show, CLAUDE.md §2.87; issue #20), as
+    /// <see cref="Presentation.CardPart"/> names; empty by default: every card shows everything it has. A card with nothing else
+    /// left to show keeps its content (<see cref="Presentation.CardLayout"/>).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The hidden ones are stored, not the shown ones, so a part a later version adds shows for a user who hid others, as it
+    /// does for everyone else. Applied to the panel at once, also while it shows (<c>ClipboardFlyout.ApplyCardParts</c>); it
+    /// only changes what is drawn: the text viewer's header, <c>bclip</c>, the search and a screen reader's name of a card
+    /// still know every part.
+    /// </para>
+    /// <para>
+    /// Names, read leniently (<see cref="Presentation.CardParts.TryParse"/>) and kept canonical by <see cref="Normalize"/>,
+    /// never an enum written by name, for <see cref="HiddenPanelButtons"/>'s reason. Footgun: a version from before this member
+    /// drops it when it saves the file, and the cards show everything again.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<string> HiddenCardParts { get; init; } = [];
+
+    /// <summary>
+    /// <see cref="HiddenCardParts"/> as the set every card holds: worked out at each call, so ask once per settings change, not
+    /// per card. Derived, so it is never written to the file.
+    /// </summary>
+    [JsonIgnore]
+    public Presentation.CardPartSet CardPartsShown => Presentation.CardPartSet.FromHidden(HiddenCardParts);
+
+    /// <summary>
     /// How many lines of its text each card in the panel shows before the rest is cut off with "…" (Settings › Panel ›
     /// Lines per card), <see cref="MinLinesPerCard"/> to <see cref="MaxLinesPerCard"/>; <see cref="DefaultLinesPerCard"/>
     /// until the user picks another number. A card that shows less than its whole text still gets the eye, the dotted line
@@ -1642,6 +1669,9 @@ public sealed record AppSettings
             // A size from a hand-edited file, or from a version with other limits, must still open a usable panel.
             FlyoutWidth = Math.Clamp(FlyoutWidth, MinFlyoutWidth, MaxFlyoutSize),
             FlyoutHeight = Math.Clamp(FlyoutHeight, MinFlyoutHeight, MaxFlyoutSize),
+
+            // Known parts only, each once, in Settings' order (a hand-edited "time" becomes "Time", a typo is dropped).
+            HiddenCardParts = Presentation.CardParts.Normalize(HiddenCardParts),
 
             // A hand-edited 0 would hide every card's text, and 1,000 lines more than any preview holds.
             LinesPerCard = Math.Clamp(LinesPerCard, MinLinesPerCard, MaxLinesPerCard),

@@ -16,6 +16,9 @@ public sealed record CaptionLine(string Before, string Title, string After, stri
     /// <summary>A row with no text at all.</summary>
     public static CaptionLine Empty { get; } = new(string.Empty, string.Empty, string.Empty, string.Empty);
 
+    /// <summary>Whether the row shows anything: a card whose row is empty needs no line for it (<see cref="CardLayout"/>).</summary>
+    public bool HasWords => Before.Length > 0 || Title.Length > 0 || After.Length > 0;
+
     /// <summary>The whole row as one text (its title included, isolate marks and all): what a text-only view shows.</summary>
     public string Text => Before + Title + After;
 
@@ -23,6 +26,25 @@ public sealed record CaptionLine(string Before, string Title, string After, stri
     /// <param name="text">The row's text.</param>
     /// <returns>The row.</returns>
     public static CaptionLine Plain(string text) => new(text ?? string.Empty, string.Empty, string.Empty, string.Empty);
+}
+
+/// <summary>
+/// One piece of a card's first line, with the part of a card it is, so Settings › Panel › What cards show can leave it out
+/// (CLAUDE.md §2.87).
+/// </summary>
+/// <param name="Part">
+/// The part: <see cref="CardPart.App"/> and <see cref="CardPart.Document"/> say where the copy came from, which a title may show
+/// instead of; <see cref="CardPart.Time"/>, <see cref="CardPart.Edited"/> and <see cref="CardPart.Details"/> are the rest.
+/// </param>
+/// <param name="Text">The piece's words, in the interface language; a blank one is skipped.</param>
+/// <param name="TextWithoutTime">
+/// What the piece says while the card shows no times, for a piece that carries a time of its own ("edited 5 min ago" becomes
+/// "edited"); <see langword="null"/> when its words hold none.
+/// </param>
+public readonly record struct CaptionPiece(CardPart Part, string Text, string? TextWithoutTime = null)
+{
+    /// <summary>Whether the piece says where the copy came from: a title that shows instead of the app leaves it out.</summary>
+    public bool IsSource => Part is CardPart.App or CardPart.Document;
 }
 
 /// <summary>
@@ -70,6 +92,64 @@ public static class CardCaption
     /// <exception cref="ArgumentNullException"><paramref name="sourceParts"/> or <paramref name="otherParts"/> is <see langword="null"/>.</exception>
     public static CaptionLine Compose(CardTitle? title, IReadOnlyList<string> sourceParts, IReadOnlyList<string> otherParts) =>
         Compose(title, sourceParts, otherParts, UiText.Current);
+
+    /// <summary>
+    /// Composes a card's first row from typed pieces, without the parts the user hides (CLAUDE.md §2.87), in the interface
+    /// language (<see cref="UiText.Current"/>).
+    /// </summary>
+    /// <param name="title">The card's title, or <see langword="null"/>.</param>
+    /// <param name="pieces">The row's pieces in order (<see cref="CaptionPieces"/>).</param>
+    /// <param name="parts">The parts cards show; <see cref="CardPartSet.Everything"/> for the whole row.</param>
+    /// <returns>The row, split around its title, and the second line's title; empty when nothing of it shows.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="pieces"/> is <see langword="null"/>.</exception>
+    public static CaptionLine Compose(CardTitle? title, IReadOnlyList<CaptionPiece> pieces, CardPartSet parts) =>
+        Compose(title, pieces, parts, UiText.Current);
+
+    /// <summary>
+    /// Composes a card's first row from typed pieces, without the parts the user hides, in a given language (the tests' route).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A hidden title counts as none, so one that shows instead of the app lets the app back in: hiding titles must never cost
+    /// a card the words it would have without one.
+    /// </para>
+    /// <para>
+    /// A title meant for a line of its own under the first row takes the row itself when nothing else is left there: it would
+    /// otherwise stand under an empty line that holds only icons.
+    /// </para>
+    /// </remarks>
+    /// <param name="title">The card's title, or <see langword="null"/>.</param>
+    /// <param name="pieces">The row's pieces in order (<see cref="CaptionPieces"/>).</param>
+    /// <param name="parts">The parts cards show; <see cref="CardPartSet.Everything"/> for the whole row.</param>
+    /// <param name="language">The language whose direction the row takes.</param>
+    /// <returns>The row, split around its title, and the second line's title; empty when nothing of it shows.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="pieces"/> or <paramref name="language"/> is <see langword="null"/>.</exception>
+    public static CaptionLine Compose(CardTitle? title, IReadOnlyList<CaptionPiece> pieces, CardPartSet parts, UiLanguage language)
+    {
+        ArgumentNullException.ThrowIfNull(pieces);
+        bool times = parts.Shows(CardPart.Time);
+        var source = new List<string>(2);
+        var others = new List<string>(4);
+        foreach (var piece in pieces)
+        {
+            if (parts.Shows(piece.Part))
+            {
+                string text = times ? piece.Text : piece.TextWithoutTime ?? piece.Text;
+                if (!string.IsNullOrEmpty(text))
+                {
+                    (piece.IsSource ? source : others).Add(text);
+                }
+            }
+        }
+
+        var shown = parts.Shows(CardPart.Title) ? title : null;
+        if (shown is { Place: TitlePlace.SecondLine } && others.Count == 0 && (shown.HidesSource || source.Count == 0))
+        {
+            shown = shown with { Place = TitlePlace.Start };
+        }
+
+        return Compose(shown, source, others, language);
+    }
 
     /// <summary>
     /// Composes a card's first row in a given language (the tests' route): see the class remarks.

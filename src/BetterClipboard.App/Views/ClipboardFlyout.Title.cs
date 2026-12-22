@@ -132,6 +132,18 @@ public sealed partial class ClipboardFlyout
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             IsTabStop = false,
         });
+        if (!item.ShowsTitles)
+        {
+            // The preview shows the title being typed all the same (ClipItemViewModel.CaptionFor); the card will not.
+            panel.Children.Add(new TextBlock
+            {
+                Text = UiText.Translate("Cards show no titles now. To see them, tick Title in Settings › Panel › What cards show."),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Style = OverlayStyle("OverlaySecondaryTextStyle"),
+            });
+        }
+
         panel.Children.Add(box);
         panel.Children.Add(places);
         panel.Children.Add(instead);

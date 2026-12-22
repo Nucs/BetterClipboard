@@ -34,6 +34,12 @@ public sealed partial class ClipItemViewModel : ObservableObject
     private bool thumbnailRequested;
 
     /// <summary>
+    /// Whether the card was on screen and asked for its thumbnail (<see cref="EnsureThumbnail"/>): one that hides its picture
+    /// then reads nothing until the picture shows.
+    /// </summary>
+    private bool thumbnailWanted;
+
+    /// <summary>
     /// A newer time than the entry's last use that the card's tab knows its content by (<see cref="ShowNewerTime"/>), or
     /// <see langword="null"/>. Kept across <see cref="Update"/>: the caption shows whichever of the two is newer.
     /// </summary>
@@ -64,6 +70,10 @@ public sealed partial class ClipItemViewModel : ObservableObject
         // The text for the card's lines (Settings › Lines per card); a preview that is only the start of its text is cut off
         // before any layout says so (ClipItemViewModel.TextView.cs).
         RefreshCardText();
+
+        // Once, now that everything the look depends on is there (ClipItemViewModel.Parts.cs).
+        isBuilt = true;
+        RefreshLook();
     }
 
     /// <summary>
@@ -127,30 +137,22 @@ public sealed partial class ClipItemViewModel : ObservableObject
 
     /// <summary>Whether the entry is pinned; changes in place when the user toggles it.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PinVisibility))]
     public partial bool IsPinned { get; set; }
 
     /// <summary>Thumbnail for image entries, loaded on first realization.</summary>
     [ObservableProperty]
     public partial ImageSource? Thumbnail { get; set; }
 
-    /// <summary>Pin badge visibility.</summary>
-    public Visibility PinVisibility => IsPinned ? Visibility.Visible : Visibility.Collapsed;
-
     /// <summary>
     /// The icons of the groups the entry is in, as symbol-font text (separated by spaces), shown in the
     /// card header so a drop onto a group icon is visibly confirmed; empty when in none.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(GroupBadgesVisibility))]
     public partial string GroupBadges { get; set; }
 
     /// <summary>Tooltip naming the groups behind <see cref="GroupBadges"/>.</summary>
     [ObservableProperty]
     public partial string GroupBadgesTooltip { get; set; }
-
-    /// <summary>Group badges visibility.</summary>
-    public Visibility GroupBadgesVisibility => GroupBadges.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Whether the entry is in the group with <paramref name="groupId"/>.</summary>
     /// <param name="groupId">Group id.</param>
@@ -197,14 +199,14 @@ public sealed partial class ClipItemViewModel : ObservableObject
         _ => UiText.Translate("Text"),
     };
 
-    /// <summary>Text body visibility (text, rich text, links, files).</summary>
+    /// <summary>
+    /// Whether the kind has a text body (text, rich text, links, files), whatever parts cards show: the title dialog's preview
+    /// asks, to show which card is being titled. The card itself binds <see cref="Look"/>.
+    /// </summary>
     public Visibility TextVisibility => Kind is ClipKind.Image or ClipKind.Color ? Visibility.Collapsed : Visibility.Visible;
 
-    /// <summary>Thumbnail visibility.</summary>
+    /// <summary>Whether the kind has a picture, like <see cref="TextVisibility"/>.</summary>
     public Visibility ImageVisibility => Kind == ClipKind.Image ? Visibility.Visible : Visibility.Collapsed;
-
-    /// <summary>Color swatch visibility.</summary>
-    public Visibility ColorVisibility => Kind == ClipKind.Color ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Swatch brush for color entries.</summary>
     public Brush? ColorBrush { get; }
@@ -317,10 +319,13 @@ public sealed partial class ClipItemViewModel : ObservableObject
     /// when its source arrives is decoded at the size it is drawn (WinUI's decode to render size), about 230 × 128 DIPs in
     /// a card, instead of the thumbnail's full 720 × 400 pixels — a quarter or less of the memory per card, for every image
     /// card realized in the list. A bitmap given its source first is decoded at its natural size, as before 2026-11-12.
+    /// A card that hides its picture (Settings › Panel › What cards show) reads none until the picture shows
+    /// (<see cref="OnLookChanged(CardLook)"/> asks again then).
     /// </remarks>
     public async void EnsureThumbnail()
     {
-        if (thumbnailRequested || !Entry.HasThumbnail)
+        thumbnailWanted = true;
+        if (thumbnailRequested || !Entry.HasThumbnail || Look.Picture != Visibility.Visible)
         {
             return;
         }
@@ -348,117 +353,5 @@ public sealed partial class ClipItemViewModel : ObservableObject
             Thumbnail = null;
             AppLog.Warn($"Thumbnail for entry {Id} failed: {ex.Message}");
         }
-    }
-
-    /// <summary>Builds the card's first row with the card's own title (<see cref="ClipEntry.Title"/>).</summary>
-    /// <returns>The row, split around its title, and the second line's title.</returns>
-    private CaptionLine BuildCaption() => BuildCaption(Entry.Title);
-
-    /// <summary>
-    /// Builds "Source · 5 min ago · extra" ("Everything · 5 min ago · opened 3 times" for a pick), with a title at its start,
-    /// at its end or on a line of its own, and with the source or instead of it (CLAUDE.md §2.73).
-    /// </summary>
-    /// <param name="title">The title to show, or <see langword="null"/>.</param>
-    /// <returns>The row, split around its title, and the second line's title.</returns>
-    private CaptionLine BuildCaption(CardTitle? title)
-    {
-        var (source, rest) = CaptionParts();
-        return CardCaption.Compose(title, source, rest);
-    }
-
-    /// <summary>
-    /// The pieces of the card's first row: where the content came from (the app and the document inside it, which a title
-    /// may show instead of), and the rest in order (the time, the edit, the kind's details).
-    /// </summary>
-    /// <returns>
-    /// The source pieces and the rest; joined into one line by <see cref="CardCaption"/>, which in a right-to-left language
-    /// reads from the first piece, at the right.
-    /// </returns>
-    private (IReadOnlyList<string> Source, IReadOnlyList<string> Others) CaptionParts()
-    {
-        if (Command is { } command)
-        {
-            return CommandCaptionParts(command);
-        }
-
-        if (Prompt is { } prompt)
-        {
-            return PromptCaptionParts(prompt);
-        }
-
-        if (Pick is { } pick)
-        {
-            // When it was last opened, and how often: Everything keeps one row per file, not one per opening.
-            var times = UiText.Plural(pick.RunCount, $"opened once", $"opened {pick.RunCount:N0} times");
-
-            // One line of pieces, joined like every other caption: in a right-to-left language it reads from
-            // "Everything", at the right (a plain interpolation laid it out from the left; fixed 2026-11-16).
-            return pick.LastOpened is { } opened
-                ? (["Everything"], [RelativeTimeFormatter.Format(opened, DateTimeOffset.UtcNow), times])
-                : (["Everything"], [times]);
-        }
-
-        var source = new List<string>(2);
-        if (!string.IsNullOrWhiteSpace(Entry.SourceAppName))
-        {
-            // Stored in English (the tabs filter by it); a name BetterClipboard made up is shown in the interface language.
-            source.Add(SourceNames.Display(Entry.SourceAppName));
-        }
-        else if (Entry.Origin == ClipOrigin.Captured)
-        {
-            // A live copy whose producer could not be identified (protected process, exited too fast).
-            source.Add(UiText.Translate("Unknown app"));
-        }
-
-        // The document inside the app, when an integration knows it: a Notepad++ tab's name ("Notepad++ · new 3 · …").
-        // Its own statement, after the app's: chained to the app's if/else, a known app without a title read
-        // "Notepad++ · Unknown app" (found in the live check, 2026-11-08).
-        if (!string.IsNullOrWhiteSpace(Entry.SourceTitle))
-        {
-            source.Add(Entry.SourceTitle!);
-        }
-
-        // Imported items (Windows never records their producer) show no source at all rather than a
-        // placeholder label repeated on every card. In a merged tab the time is the newer of the last use and the time the
-        // content happened again in the other app (ShowNewerTime): the time the card's place in the list follows.
-        var parts = new List<string>(4);
-        var time = newerTime is { } newer && newer > Entry.LastUsedUtc ? newer : Entry.LastUsedUtc;
-        parts.Add(RelativeTimeFormatter.Format(time, DateTimeOffset.UtcNow));
-
-        // A text replaced in place keeps the card's place (its time above); the edit is a time of its own. Shown only while it
-        // is the newer of the two: a later copy of the same text moves the card, and then says it all.
-        if (Entry.EditedUtc is { } edited && edited > Entry.LastUsedUtc)
-        {
-            parts.Add(UiText.Format($"edited {RelativeTimeFormatter.Format(edited, DateTimeOffset.UtcNow)}"));
-        }
-        else if (Entry.Origin == ClipOrigin.Edited)
-        {
-            // A card the editor saved as a card of its own (CLAUDE.md §2.71): its time is the save's, and it says it is an edit.
-            parts.Add(UiText.Translate("edited"));
-        }
-
-        if (Kind == ClipKind.Image && Entry.ImageWidth is > 0 && Entry.ImageHeight is > 0)
-        {
-            parts.Add($"{Entry.ImageWidth} × {Entry.ImageHeight}");
-        }
-        else if (Kind == ClipKind.Files)
-        {
-            int count = Entry.Preview.Split('\n').Length;
-            parts.Add(Entry.Preview.Contains(" more", StringComparison.Ordinal)
-                ? UiText.Translate("many files")
-                : UiText.Plural(count, $"{count:N0} file", $"{count:N0} files"));
-        }
-        else if (Entry.IsPathText)
-        {
-            // Tells why a text card shows up in the Files tab (and wins over "formatted" for a path copied
-            // from a web page).
-            parts.Add(UiText.Plural(Entry.PathCount, $"path", $"{Entry.PathCount:N0} paths"));
-        }
-        else if (Entry.HasRichFormats && Kind == ClipKind.RichText)
-        {
-            parts.Add(UiText.Translate("formatted"));
-        }
-
-        return (source, parts);
     }
 }

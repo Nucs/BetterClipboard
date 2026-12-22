@@ -1904,8 +1904,9 @@ public sealed partial class AppController
             }
 
             // Idempotent too: the header's buttons follow Settings › Buttons in the panel, the pin its state, and a pinned
-            // panel starts or stops following the window in front (ClipboardFlyout.KeepOpen.cs). The cards show the lines
-            // Settings › Lines per card asks for, and draw their titles bold or not as Settings › Card titles says, also while
+            // panel starts or stops following the window in front (ClipboardFlyout.KeepOpen.cs). The cards show the parts
+            // Settings › What cards show leaves ticked and the lines Settings › Lines per card asks for, and draw their titles
+            // bold or not as Settings › Card titles says, also while
             // the panel shows (ClipboardFlyout.TextPreview.cs). Always open in All, turned on while the panel is closed, sends
             // it back to All at once (ClipboardFlyout.Navigation.cs). A peek switched off in Settings › Panel › Peek on hover
             // stops waiting at once, and the change is logged (ClipboardFlyout.HoverPeek.cs). The fonts copied text is drawn in
@@ -1914,6 +1915,7 @@ public sealed partial class AppController
             if (!exiting)
             {
                 flyout?.ApplyHeaderButtons();
+                flyout?.ApplyCardParts();
                 flyout?.ApplyCardLines();
                 flyout?.ApplyCardTitles();
                 flyout?.ApplyAlwaysOpenInAll();
