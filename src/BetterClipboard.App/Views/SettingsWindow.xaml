@@ -919,6 +919,9 @@
                   owner's request of 2026-11-20 "show in History in settings the current number for each configurable"). The
                   lines are read on the pool when the window opens and two seconds after the history last changed
                   (SettingsViewModel.Retention.cs).
+                  A limit that deletes applies when this window closes (the owner's rule, 2026-12-22): until then a line in the
+                  caution color says what it will delete (SettingsViewModel.Limits.cs), and the mouse wheel scrolls the page
+                  over its box instead of changing the number (PageWheel).
                 -->
                 <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='History'}" />
                 <controls:SettingsCard
@@ -928,6 +931,7 @@
                     Keywords="{loc:Tr Text='limit, count, retention, how many'}">
                     <NumberBox
                         MinWidth="140"
+                        controls:PageWheel.ScrollsPage="True"
                         LargeChange="1000"
                         Maximum="1000000"
                         Minimum="0"
@@ -935,11 +939,17 @@
                         SpinButtonPlacementMode="Compact"
                         Value="{x:Bind ViewModel.MaxItems, Mode=TwoWay}" />
                     <controls:SettingsCard.Footer>
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="{x:Bind ViewModel.MaxItemsNow, Mode=OneWay}"
-                            TextWrapping="Wrap" />
+                        <StackPanel Spacing="4">
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.MaxItemsNow, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Style="{StaticResource PendingLimitTextStyle}"
+                                Text="{x:Bind ViewModel.MaxItemsPending, Mode=OneWay}"
+                                Visibility="{x:Bind ViewModel.IsMaxItemsPending, Mode=OneWay}" />
+                        </StackPanel>
                     </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <controls:SettingsCard
@@ -949,16 +959,23 @@
                     Keywords="{loc:Tr Text='age, retention, expire, delete old items'}">
                     <NumberBox
                         MinWidth="140"
+                        controls:PageWheel.ScrollsPage="True"
                         Maximum="36500"
                         Minimum="0"
                         SpinButtonPlacementMode="Compact"
                         Value="{x:Bind ViewModel.RetentionDays, Mode=TwoWay}" />
                     <controls:SettingsCard.Footer>
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="{x:Bind ViewModel.RetentionDaysNow, Mode=OneWay}"
-                            TextWrapping="Wrap" />
+                        <StackPanel Spacing="4">
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.RetentionDaysNow, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Style="{StaticResource PendingLimitTextStyle}"
+                                Text="{x:Bind ViewModel.RetentionDaysPending, Mode=OneWay}"
+                                Visibility="{x:Bind ViewModel.IsRetentionDaysPending, Mode=OneWay}" />
+                        </StackPanel>
                     </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <controls:SettingsCard
@@ -993,6 +1010,7 @@
                     Keywords="{loc:Tr Text='disk space, storage, quota, total size'}">
                     <NumberBox
                         MinWidth="140"
+                        controls:PageWheel.ScrollsPage="True"
                         LargeChange="1024"
                         Maximum="1048576"
                         Minimum="0"
@@ -1026,6 +1044,10 @@
                                 Style="{StaticResource CaptionTextBlockStyle}"
                                 Text="{x:Bind ViewModel.MaxTotalSizeNow, Mode=OneWay}"
                                 TextWrapping="Wrap" />
+                            <TextBlock
+                                Style="{StaticResource PendingLimitTextStyle}"
+                                Text="{x:Bind ViewModel.MaxTotalSizePending, Mode=OneWay}"
+                                Visibility="{x:Bind ViewModel.IsMaxTotalSizePending, Mode=OneWay}" />
                             <InfoBar
                                 IsClosable="False"
                                 IsOpen="{x:Bind ViewModel.IsBudgetWarningShown, Mode=OneWay}"
@@ -1441,12 +1463,17 @@
                                     MinWidth="140"
                                     HorizontalAlignment="Left"
                                     AutomationProperties.Name="{loc:Tr Text='Maximum commands hidden with Delete (0 = unlimited)'}"
+                                    controls:PageWheel.ScrollsPage="True"
                                     LargeChange="1000"
                                     Maximum="1000000"
                                     Minimum="0"
                                     SmallChange="100"
                                     SpinButtonPlacementMode="Compact"
                                     Value="{x:Bind ViewModel.MaxHiddenPowerShellCommands, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource PendingLimitTextStyle}"
+                                    Text="{loc:Tr Text='Applies when you close Settings.'}"
+                                    Visibility="{x:Bind ViewModel.IsMaxHiddenPowerShellPending, Mode=OneWay}" />
                             </StackPanel>
                             <Button
                                 Click="DeleteStored_Click"
@@ -1480,12 +1507,17 @@
                                     MinWidth="140"
                                     HorizontalAlignment="Left"
                                     AutomationProperties.Name="{loc:Tr Text='Maximum commands kept (0 = unlimited)'}"
+                                    controls:PageWheel.ScrollsPage="True"
                                     LargeChange="1000"
                                     Maximum="1000000"
                                     Minimum="0"
                                     SmallChange="100"
                                     SpinButtonPlacementMode="Compact"
                                     Value="{x:Bind ViewModel.MaxKeptCmdCommands, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource PendingLimitTextStyle}"
+                                    Text="{loc:Tr Text='Applies when you close Settings.'}"
+                                    Visibility="{x:Bind ViewModel.IsMaxKeptCmdPending, Mode=OneWay}" />
                             </StackPanel>
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Tr Text='Maximum commands hidden with Delete (0 = unlimited)'}" TextWrapping="Wrap" />
@@ -1493,12 +1525,17 @@
                                     MinWidth="140"
                                     HorizontalAlignment="Left"
                                     AutomationProperties.Name="{loc:Tr Text='Maximum commands hidden with Delete (0 = unlimited)'}"
+                                    controls:PageWheel.ScrollsPage="True"
                                     LargeChange="1000"
                                     Maximum="1000000"
                                     Minimum="0"
                                     SmallChange="100"
                                     SpinButtonPlacementMode="Compact"
                                     Value="{x:Bind ViewModel.MaxHiddenCmdCommands, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource PendingLimitTextStyle}"
+                                    Text="{loc:Tr Text='Applies when you close Settings.'}"
+                                    Visibility="{x:Bind ViewModel.IsMaxHiddenCmdPending, Mode=OneWay}" />
                             </StackPanel>
                             <Button
                                 Click="DeleteStored_Click"
@@ -1582,12 +1619,17 @@
                                     MinWidth="140"
                                     HorizontalAlignment="Left"
                                     AutomationProperties.Name="{loc:Tr Text='Maximum files and folders hidden with Delete (0 = unlimited)'}"
+                                    controls:PageWheel.ScrollsPage="True"
                                     LargeChange="1000"
                                     Maximum="1000000"
                                     Minimum="0"
                                     SmallChange="100"
                                     SpinButtonPlacementMode="Compact"
                                     Value="{x:Bind ViewModel.MaxHiddenEverythingPicks, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource PendingLimitTextStyle}"
+                                    Text="{loc:Tr Text='Applies when you close Settings.'}"
+                                    Visibility="{x:Bind ViewModel.IsMaxHiddenEverythingPending, Mode=OneWay}" />
                             </StackPanel>
                             <Button
                                 Click="DeleteStored_Click"

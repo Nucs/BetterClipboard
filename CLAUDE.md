@@ -129,6 +129,8 @@ same code as an MSIX package).
 - A copy that meets a held file is tried again for ~5 s; one that cannot be kept is told, once per half hour (§2.89).
 - Retention: no item limit and a 16 GB size budget by default, items up to 64 MB, age limit off; pinned and grouped items are
   never pruned; unpinning or leaving the last group restarts an item's retention clock without moving it (§2.60, §2.11).
+- A limit changed in Settings that deletes (items, days, budget, kept and hidden lists) applies once Settings closes, all in one
+  change; a line under its box says how much it will delete, and the wheel over it scrolls the page (§2.60, §2.62).
 - Budget warnings: a tray notification at 90, 92, 94, 96, 98 % and full, each once (click → Settings at the budget); Settings ›
   History shows a "Now:" line under every limit and a bar (§2.60).
 - Tombstones keep deleted content out of imports and catch-ups for 30 days; a new live copy lifts them (§2.6).

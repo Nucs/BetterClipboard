@@ -15,8 +15,8 @@ namespace BetterClipboard.App.ViewModels;
 /// </summary>
 /// <remarks>
 /// The numbers are read on the pool when the window is presented and two seconds after the history last changed (the
-/// window's recount timer), never per copy; a changed limit rewords the lines at once from the numbers already read
-/// (<see cref="ApplyRetentionLines"/>, from <see cref="Load"/>).
+/// window's recount timer), never per copy. The lines speak of the limits in effect: one changed in the window applies when it
+/// closes, and a line of its own says what it will delete then (<c>SettingsViewModel.Limits.cs</c>).
 /// </remarks>
 public sealed partial class SettingsViewModel
 {
@@ -112,6 +112,9 @@ public sealed partial class SettingsViewModel
         }
 
         ApplyRetentionLines();
+
+        // What a changed limit would delete follows the history too (SettingsViewModel.Limits.cs).
+        _ = RefreshPendingNotesAsync();
     }
 
     /// <summary>

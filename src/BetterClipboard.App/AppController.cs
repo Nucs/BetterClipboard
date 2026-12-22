@@ -1826,9 +1826,15 @@ public sealed partial class AppController
                 await ApplyHotkeyAsync();
             }
 
-            if (previous.Retention != rules.Retention)
+            // Limits changed in Settings arrive here once it has closed (SettingsViewModel.Limits.cs); when the whole app is
+            // closing, the next start prunes.
+            if (previous.Retention != rules.Retention && !exiting)
             {
-                await History.PruneAsync();
+                int removed = await History.PruneAsync();
+                if (removed > 0)
+                {
+                    AppLog.Info($"The changed limits removed {removed:N0} item(s) from the history.");
+                }
             }
 
             if (next.EnableCommandLine != IsCommandLineActive && !exiting)

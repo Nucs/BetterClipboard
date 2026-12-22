@@ -89,6 +89,9 @@ after: command-line-for-scripts-and-ai-agents
   language keeps the left-to-right layout, and its text is embedded right to left so each sentence reads in its own
   order. Logs and `bclip`'s output stay English. See [docs/localization.md](https://github.com/Nucs/BetterClipboard/blob/main/docs/localization.md).
 
+Limits you change in *Settings › History* apply when you close Settings; until then a line under the box says how many
+items the new number deletes.
+
 Data lives in `%LOCALAPPDATA%\BetterClipboard` (`stores\<id>\history.db` + `history.key`, `settings.json`,
 `logs\`, `updates\`), for every kind of install, the Microsoft Store edition included (where Windows does not let it
 write that folder for real, it uses `%LOCALAPPDATA%\Packages\<its package>\LocalState\BetterClipboard`). Logs never

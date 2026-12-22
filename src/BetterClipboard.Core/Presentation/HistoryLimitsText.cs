@@ -1,6 +1,7 @@
 using System.Globalization;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Services;
+using BetterClipboard.Core.Settings;
 using BetterClipboard.Core.Storage;
 
 namespace BetterClipboard.Core.Presentation;
@@ -174,6 +175,26 @@ public static class HistoryLimitsText
         }
 
         return Now(pieces);
+    }
+
+    /// <summary>
+    /// The line under a limit that was changed and applies when Settings closes (<see cref="PendingLimits"/>): what it will
+    /// delete then, so that a number typed or turned by mistake shows before it costs anything.
+    /// </summary>
+    /// <param name="preview">
+    /// What the limit alone would delete now (<see cref="ClipStore.PreviewPrune"/>), or <see langword="null"/> while it is not
+    /// counted yet and for limits of other lists.
+    /// </param>
+    /// <returns>The line.</returns>
+    public static string PendingNote(RetentionPreview? preview)
+    {
+        if (preview is not { Items: > 0 and var items, Bytes: var bytes })
+        {
+            return UiText.Translate("Applies when you close Settings.");
+        }
+
+        var size = ByteSizeText.Format(bytes);
+        return UiText.Plural(items, $"Closing Settings deletes {items:N0} item ({size}).", $"Closing Settings deletes {items:N0} items ({size}).");
     }
 
     /// <summary>

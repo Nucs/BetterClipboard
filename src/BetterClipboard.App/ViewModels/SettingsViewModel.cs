@@ -571,10 +571,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             hotkeyHistory = settings.HotkeyHistory;
             HotkeysSummary = string.Join(" · ", hotkeyTexts);
             UseKeyboardHookFallback = settings.UseKeyboardHookFallback;
-            MaxItems = settings.MaxItems;
-            RetentionDays = settings.RetentionDays;
             MaxItemSizeMB = settings.MaxItemSizeMB;
-            MaxTotalSizeMB = settings.MaxTotalSizeMB;
             TempImageDays = settings.TempImageDays;
             CaptureImages = settings.CaptureImages;
             CaptureFiles = settings.CaptureFiles;
@@ -626,7 +623,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             ShowEverythingTab = settings.ShowEverythingTab;
             ShowPowerShellTab = settings.ShowPowerShellTab;
             ShowCmdTab = settings.ShowCmdTab;
-            LoadListLimits(settings);
+            LoadLimits(settings);
             KeepClaudeCodePrompts = settings.KeepClaudeCodePrompts;
             KeepCodexPrompts = settings.KeepCodexPrompts;
             RecordRunHistory = settings.RecordRunHistory;
@@ -1329,26 +1326,6 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <param name="value">New value.</param>
     partial void OnUseKeyboardHookFallbackChanged(bool value) => Update(s => s with { UseKeyboardHookFallback = value });
 
-    /// <summary>Persists the change (NumberBox yields NaN when cleared; ignored).</summary>
-    /// <param name="value">New value.</param>
-    partial void OnMaxItemsChanged(double value)
-    {
-        if (!double.IsNaN(value))
-        {
-            Update(s => s with { MaxItems = (int)value });
-        }
-    }
-
-    /// <summary>Persists the change.</summary>
-    /// <param name="value">New value.</param>
-    partial void OnRetentionDaysChanged(double value)
-    {
-        if (!double.IsNaN(value))
-        {
-            Update(s => s with { RetentionDays = (int)value });
-        }
-    }
-
     /// <summary>Persists the change (a NumberBox cleared by hand reports NaN, which keeps the saved value).</summary>
     /// <param name="value">New value.</param>
     partial void OnTempImageDaysChanged(double value)
@@ -1366,16 +1343,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (!double.IsNaN(value))
         {
             Update(s => s with { MaxItemSizeMB = (int)value });
-        }
-    }
-
-    /// <summary>Persists the change.</summary>
-    /// <param name="value">New value.</param>
-    partial void OnMaxTotalSizeMBChanged(double value)
-    {
-        if (!double.IsNaN(value))
-        {
-            Update(s => s with { MaxTotalSizeMB = (int)value });
         }
     }
 
@@ -1741,6 +1708,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// </summary>
     public void Close()
     {
+        // Limits changed in the window apply only now that it is closed (SettingsViewModel.Limits.cs).
+        ApplyPendingLimits();
         SaveBackgroundTransparency();
         if (backgroundTransparencyTimer is not null)
         {

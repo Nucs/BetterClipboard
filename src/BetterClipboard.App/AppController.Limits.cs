@@ -9,8 +9,9 @@ namespace BetterClipboard.App;
 /// <summary>
 /// The integrations' list limits (CLAUDE.md §2.62): Settings' numbers for the Cmd tab's kept commands and for the hidden
 /// commands and files of the Pwsh, Cmd and Everything tabs — no limit by default (<see cref="ListLimit"/>). The lists follow
-/// a lowered number at once, so Settings' counts and the tabs show what the user just typed instead of waiting for the next
-/// write to trim them. (The screenshot catch-up limits need nothing here: each catch-up asks its setting.)
+/// a lowered number as soon as it is saved, which happens when Settings closes (<see cref="PendingLimits"/>), instead of
+/// waiting for the next write to trim them. (The screenshot catch-up limits need nothing here: each catch-up asks its
+/// setting.)
 /// </summary>
 public sealed partial class AppController
 {

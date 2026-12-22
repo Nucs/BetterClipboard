@@ -107,6 +107,7 @@
   "Any of these opens BetterClipboard. {0} of {1} do not work right now: see below.#other": "Any of these opens BetterClipboard. {0} of {1} do not work right now: see below.", // The same plural string's form for every other count; its text is the string's key. Each language gives the forms its plural rules name (#one, #few, #many, #other…).
   "App": "App", // Settings section header: language, start with Windows, data folder, version.
   "App it came from": "App it came from", // Settings › Panel › What cards show: box for the name of the app the content was copied from ("Notepad"). Short; the same words as in "Instead of the app it came from".
+  "Applies when you close Settings.": "Applies when you close Settings.", // Settings, the line under a limit (Maximum items, Keep items for (days), History size budget, Maximum commands kept…) whose number was just changed: nothing happens until the Settings window is closed. Short.
   "Apply": "Apply", // Settings › Privacy › Ignored apps: button that saves the edited list. One short verb.
   "Approved": "Approved", // Name of a group icon (a page with a check badge) in the group icon picker, in its section “Work & study”; also the group's name when the user types none. One or two short words; it must differ from every other icon name (a test checks).
   "Apps": "Apps", // Name of a group icon (app tiles) in the group icon picker, in its section “Tech & devices”; also the group's name when the user types none. One or two short words; it must differ from every other icon name (a test checks).
@@ -228,6 +229,8 @@
   "Close it and continue": "Close it and continue", // Microsoft Store edition, setup window: the accent button on the page 'Another BetterClipboard is running'; 'it' is that other running BetterClipboard. A button label.
   "Close text viewer": "Close text viewer", // Text viewer: screen-reader name of its close (X) button.
   "Close the other copy": "Close the other copy", // Microsoft Store edition, setup window: the first step of the move, a line that gets a spinner and then a check mark. The steps are worded as tasks.
+  "Closing Settings deletes {0:N0} items ({1}).#one": "Closing Settings deletes {0:N0} item ({1}).", // Settings, the line under a limit whose number was just changed: how many history items the new number deletes once the Settings window is closed. {0}: the number of items, {1}: their size, such as 3.4 MB. This row: the form for a count of 1.
+  "Closing Settings deletes {0:N0} items ({1}).#other": "Closing Settings deletes {0:N0} items ({1}).", // The same plural string's form for every other count; its text is the string's key. Each language gives the forms its plural rules name (#one, #few, #many, #other…).
   "Cloud": "Cloud", // Name of a group icon (a cloud) in the new-group picker; also the group's name when the user types none. One short word; it must differ from every other icon name (a test checks).
   "Cmd tab (Command Prompt history)": "Cmd tab (Command Prompt history)", // Settings › Integrations: card title of the switch that keeps Command Prompt commands in the Cmd tab. Cmd stays as is.
   "Code": "Code", // Name of a group icon (code brackets) in the new-group picker; also the group's name when the user types none. One short word; it must differ from every other icon name (a test checks).

@@ -1103,6 +1103,16 @@
                 <Setter Property="Margin" Value="4,28,0,8" />
             </Style>
 
+            <!--
+              The line under a limit that was changed in Settings and applies when the window closes, with what it will delete
+              then (CLAUDE.md §2.60): in the caution color, and read out by a screen reader when it appears or changes.
+            -->
+            <Style x:Key="PendingLimitTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCautionBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="AutomationProperties.LiveSetting" Value="Polite" />
+            </Style>
+
             <!-- Windows-11-Settings-like card: glyph, title + description, and an action on the right (optional footer below). -->
             <Style TargetType="controls:SettingsCard">
                 <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />

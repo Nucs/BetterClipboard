@@ -45,6 +45,20 @@ public sealed partial class ClipHistoryService
     public Task<RetentionStats> GetRetentionStatsAsync() => ReadAsync(store.GetRetentionStats);
 
     /// <summary>
+    /// Counts what limits would delete if they applied now (<see cref="ClipStore.PreviewPrune"/>), on the thread pool: for
+    /// Settings, which says it before a changed limit applies.
+    /// </summary>
+    /// <param name="policy">The limits to try.</param>
+    /// <returns>What would go.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="policy"/> is <see langword="null"/>.</exception>
+    /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The read failed.</exception>
+    public Task<RetentionPreview> PreviewRetentionAsync(RetentionPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return ReadAsync(() => store.PreviewPrune(policy, time.GetUtcNow()));
+    }
+
+    /// <summary>
     /// Deletes several entries through the worker, in one transaction (<see cref="ClipStore.DeleteMany"/>): each is
     /// tombstoned against re-import, and the file gives the freed space back at once. <c>bclip delete</c> with several ids.
     /// </summary>
