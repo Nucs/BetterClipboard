@@ -11,7 +11,7 @@ same code as an MSIX package).
 - Current state only: what exists and what is decided, as dash lines of one to three lines, in the present tense. No dates,
   versions, measurements, QA records or history: those belong in commit messages (extensive, per the global rules).
 - A feature line ends with its tag (§N.N); code comments cite it as `CLAUDE.md §N.N`. A new feature takes the next free number
-  (§2.90 on). A changed feature edits its line; a removed one deletes it.
+  (§2.92 on). A changed feature edits its line; a removed one deletes it.
 - The design notes, verified facts and history behind every tag, up to this rewrite: `git show a8393fb:CLAUDE.md`.
 - Longer write-ups live in `docs/`: `ditto.md`, `rich-previews.md`, `app-formats.md`, `microsoft-store.md`, `store-listing.md`
   (the Store listing kit), `chocolatey.md`, `code-signing.md`, `localization.md`, `release-notes-languages.md`,
@@ -85,7 +85,7 @@ same code as an MSIX package).
 - `python tools/launch_dev.py` runs a copy of the build next to the installed app (own data folder, Alt+Win+V, the user's
   environment); `--exit`, `--exit --clean`.
 - Release checks: `release_notes.py check`, `test-release-notes.py`, `test-update.ps1`, `test-install-folder.ps1` (both
-  PowerShells), `test-iex.ps1`, `test-all-users.ps1` (CI or a disposable VM only), `test-submit-store.ps1`,
+  PowerShells), `test-failed-update.ps1`, `test-iex.ps1`, `test-all-users.ps1` (CI or a disposable VM only), `test-submit-store.ps1`,
   `test-store-listing.py`, `docs/website-src/build.ps1 -Strict`.
 - Dev builds for this PC: `tools/release/publish-dev.ps1` (skill `local-dev`); the installed app's update button offers them.
 
@@ -352,7 +352,10 @@ same code as an MSIX package).
   the package once nothing of it shows and keyboard and mouse rested a minute, backing off when a switch does not take (§2.47).
 - Chocolatey package `betterclipboard`: embeds the release's .7z per architecture, built and tested in CI, not yet published
   (§3.2).
-- Whatever closes BetterClipboard for an install or an update starts it again for every user it ran for, in their session (§2.83).
+- Whatever closes BetterClipboard for an install or an update starts it again for every user it ran for, in their session, also
+  when the install or update then fails: the new version once it is in place, else the copy that ran (§2.83).
+- Scripts BetterClipboard runs itself (an update, the Store edition's uninstall of another copy) run in Windows PowerShell 5.1, or
+  in PowerShell 7 (`pwsh`) where that one is missing or does not start; never to get around a policy against scripts (§2.91).
 
 ### Reliability
 - Windows' request to close (package update or removal, Restart Manager) is answered; every exit ends itself after 15 s; every
@@ -550,6 +553,8 @@ same code as an MSIX package).
 - Never `New-Item -Force` on a registry key that may exist (it wipes the key); HKLM writes through the 64-bit view.
 - The installer deletes a program folder only through `Remove-ProgramFolder`; `test-install-folder.ps1` takes the functions out of
   the script by name, so a renamed one fails there.
+- What `install.ps1` does between closing BetterClipboard and the new folder being in place belongs into `Switch-ToNewVersion`'s try
+  block. Folders are made with `[IO.Directory]::CreateDirectory`: Windows PowerShell 5.1's `New-Item` refuses a drive's root.
 - A Windows PowerShell started from PowerShell 7 or bash gets no `PSModulePath`; workflow scripts end every path with `exit`;
   `gh release` gets `--repo`; never pipe a script into `Select-Object -First`; `Start-Process -Wait` waits for the whole tree.
 - A process counts as running only while it has a thread; a script counting copies leaves the crash watcher (`--watch-crashes`)

@@ -352,6 +352,12 @@ $script:InstallDirGiven = [bool] $InstallDir
 # - in their own sessions, or in this one under their own account - are started again for them from it once the new
 # version is in place, or the old one is back (Restart-ClosedCopies). Empty until an install or update closes copies.
 $script:CopiesBeforeClosing = @()
+# What this run closed and has not started again yet: $null, or WasRunning (whether a copy of this session was among them)
+# and Exe (the install folder's program). Set with the closing, taken back when BetterClipboard is started again - at the
+# end of the run, by Undo-FailedSwap, or by the script's last catch, so that no failure in between leaves anybody without it.
+$script:ToRestart = $null
+# Whether the new version is in the install folder: from then on it is the one to start, also after a failure.
+$script:NewVersionInPlace = $false
 
 # The first release whose BetterClipboard.exe knows --set-hotkeys, which -Hotkey and -NoTakeOverWinV need. Older
 # versions ignore unknown arguments and start normally (a plain start opens Settings), so they are never asked.
@@ -595,8 +601,9 @@ function Write-InstallResult([bool] $Ok, [string] $Message) {
 
     $script:ResultWritten = $true
     try {
+        # Not New-Item: Windows PowerShell 5.1 refuses it for a drive's root (Switch-ToNewVersion).
         $folder = Split-Path -Parent $ResultPath
-        if ($folder) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
+        if ($folder) { [void] [IO.Directory]::CreateDirectory($folder) }
         $result = [ordered]@{
             version     = $script:ResultVersion
             ok          = $Ok
@@ -772,7 +779,7 @@ function Rename-WithRetry([string] $Path, [string] $NewName) {
     #>
     for ($attempt = 1; ; $attempt++) {
         try {
-            Rename-Item -Path $Path -NewName $NewName -ErrorAction Stop
+            Rename-Item -LiteralPath $Path -NewName $NewName -ErrorAction Stop
             return
         }
         catch {
@@ -1006,8 +1013,7 @@ function Confirm-InstallFolder([string] $Path) {
     #>
     $full = [IO.Path]::GetFullPath($Path)
     if ($full -eq [IO.Path]::GetPathRoot($full)) {
-        # Not directly below the drive: Windows PowerShell 5.1 cannot install there (New-Item fails on a drive's root).
-        throw "$Path is a whole drive, and BetterClipboard needs a folder of its own: use -InstallDir `"$(Join-Path $full "Apps\$AppName")`" instead. Nothing was changed."
+        throw "$Path is a whole drive, and BetterClipboard needs a folder of its own: use -InstallDir `"$(Join-Path $full $AppName)`" instead. Nothing was changed."
     }
 
     if (-not (Test-ProgramFolder $Path)) {
@@ -1179,56 +1185,188 @@ function Remove-TemporaryPictures {
     }
 }
 
-function Undo-FailedSwap([string] $Staging, [string] $Previous, [bool] $WasRunning, [string] $Exe, [string] $Reason) {
+function Switch-ToNewVersion([string] $Staging, [string] $Previous, [string[]] $PackageFiles) {
+    <#
+    .SYNOPSIS
+        Puts the new version into the install folder while BetterClipboard is closed: two renames, then what is not
+        BetterClipboard's comes over from the old folder. A failure puts the previous version back and starts it again.
+    .DESCRIPTION
+        Everything that can fail between the closing and the new version being in place belongs into the try block here, with
+        Undo-FailedSwap behind it. Until 0.2.16 the steps before the first rename stood in front of it, and one of them failed
+        for every folder directly below a drive in Windows PowerShell 5.1, the one the app's update button uses: the install
+        ended, and BetterClipboard stayed closed (found 2026-12-22). An install folder the account may not list did the same.
+    .PARAMETER Staging
+        The new version's folder ("<install>.new"), extracted and with its list of files (Write-FileList).
+    .PARAMETER Previous
+        The name the old folder gets meanwhile ("<install>.old"); free (Clear-SwapNames).
+    .PARAMETER PackageFiles
+        Write-FileList's answer.
+    .NOTES
+        Throws when the new version is not in place; the previous one is then where it was, and runs again if it ran.
+    #>
+    $renaming = $false
+    try {
+        # Not New-Item: Windows PowerShell 5.1 refuses it for a drive's root ("D:\", the parent of D:\BetterClipboard), also
+        # with -Force and with nothing to make.
+        [void] [IO.Directory]::CreateDirectory((Split-Path -Parent $InstallDir))
+        # What somebody else put into the folder, by the list of the version that is there now: it goes along (below).
+        $others = @(if (Test-Path -LiteralPath $InstallDir) { Get-OtherItems -Folder $InstallDir -Own (Get-OwnFiles -Folder $InstallDir -PackageFiles $PackageFiles) })
+        # Each rename retries while another process briefly holds the folder.
+        $renaming = $true
+        if (Test-Path -LiteralPath $InstallDir) { Rename-WithRetry -Path $InstallDir -NewName (Split-Path -Leaf $Previous) }
+        Rename-WithRetry -Path $Staging -NewName (Split-Path -Leaf $InstallDir)
+    }
+    catch {
+        Undo-FailedSwap -Staging $Staging -Previous $Previous -Reason $_.Exception.Message -InUse $renaming
+    }
+
+    # A failure from here on starts the new version, except when the caller asked for no start at all: BetterClipboard is
+    # installed, and -NoLaunch says that whoever runs this starts it.
+    $script:NewVersionInPlace = $true
+    if ($NoLaunch) { $script:ToRestart = $null }
+
+    # What is not BetterClipboard's comes over first; then a file of the old version that another program still holds only
+    # sets the old folder aside under a name of its own, so the next install or update does not trip over it
+    # (Remove-Leftover). Neither is a reason to end the install: the old folder is then left as it is, with everything of
+    # somebody else's still in it, and the next run brings it over (Clear-SwapNames).
+    try {
+        Restore-OtherItems -Previous $Previous -Items $others -PackageFiles $PackageFiles
+        Remove-Leftover $Previous -BestEffort
+    }
+    catch {
+        Write-Warning "What is not BetterClipboard's could not be brought over from the previous version's folder ($($_.Exception.Message)). It is still in $Previous, and the next install or update brings it over."
+    }
+}
+
+function Undo-FailedSwap([string] $Staging, [string] $Previous, [string] $Reason, [bool] $InUse) {
     <#
     .SYNOPSIS
         Leaves the installed version as it was after a swap that failed, starts it again for everyone it was running for
-        (this account, and every other user whose copy this run closed: Restart-ClosedCopies), and throws.
+        (Restart-AfterFailure), and throws.
     .PARAMETER Staging
         The new version's folder ("<install>.new"): removed.
     .PARAMETER Previous
         The old version's backup name ("<install>.old"): renamed back when the old folder was moved already.
-    .PARAMETER WasRunning
-        Whether BetterClipboard ran before the update (Stop-RunningApp's answer).
-    .PARAMETER Exe
-        The installed BetterClipboard.exe, to start again.
     .PARAMETER Reason
-        The rename's error message, quoted in the thrown error.
+        The error message of what failed, quoted in the thrown error.
+    .PARAMETER InUse
+        Whether it was a rename that failed for 10 seconds: a program holds the folder, and the message says what to close.
     #>
-    if ((Test-Path $Previous) -and -not (Test-Path $InstallDir)) {
-        Rename-WithRetry -Path $Previous -NewName (Split-Path $InstallDir -Leaf)
+    if ((Test-Path -LiteralPath $Previous) -and -not (Test-Path -LiteralPath $InstallDir)) {
+        try {
+            Rename-WithRetry -Path $Previous -NewName (Split-Path -Leaf $InstallDir)
+        }
+        catch {
+            # Its only copy, under the name the next run looks for first (Clear-SwapNames). Said instead of the bare error.
+            $Reason = "$Reason The previous version is still in $Previous ($($_.Exception.Message)); the next run of the installer puts it back."
+        }
     }
 
-    Remove-Item $Staging -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $Staging -Recurse -Force -ErrorAction SilentlyContinue
 
-    $failure = "The install folder $InstallDir stayed in use by another program for 10 s, so it was not updated; the installed version is unchanged."
-    # After the app's own update the way back is its update button, not an installer the user never ran.
-    $retry = if ($Update) { 'then update again' } else { 'then run the installer again' }
-    $advice = "Close programs that use that folder (a terminal or File Explorer window open in it), $retry. ($Reason)"
+    $outcome = if (Test-Path -LiteralPath $InstallDir) { 'so it was not updated; the installed version is unchanged.' } else { 'so nothing was installed.' }
+    if ($InUse) {
+        $failure = "The install folder $InstallDir stayed in use by another program for 10 s, $outcome"
+        # After the app's own update the way back is its update button, not an installer the user never ran.
+        $retry = if ($Update) { 'then update again' } else { 'then run the installer again' }
+        $advice = "Close programs that use that folder (a terminal or File Explorer window open in it), $retry. ($Reason)"
+    }
+    else {
+        $failure = "BetterClipboard could not be put into $InstallDir, $outcome"
+        $advice = "($Reason)"
+    }
 
     # Before the app is started again: it reads the result at its start, to tell the user the update failed.
     Write-InstallResult $false "$failure $advice"
+    throw "$failure$(Restart-AfterFailure) $advice"
+}
 
-    # The update stopped the app; leaving it stopped would leave the user without their clipboard history until sign-in.
-    # After the app's own update it comes back the way it ran, in the background (a plain start opens Settings).
-    # Only this account's own copy is started here, and only when this account is the signed-in user's: from another
-    # account (SYSTEM, an administrator's credentials on a user's desktop) it would run as that account, on its history.
+function Restart-AfterFailure {
+    <#
+    .SYNOPSIS
+        Starts BetterClipboard again for everyone this run closed it for, after something failed, and says so in a sentence
+        for the error message. Does it once: a second call has nothing left to start.
+    .DESCRIPTION
+        An install or update stops the app, and leaving it stopped would leave the user without their clipboard history until
+        their next sign-in. What comes back is what is there: the new version once it is in place, else the copy that ran,
+        which an install may have closed in another folder than the one it installs into (-InstallDir on a PC with a copy in
+        %LOCALAPPDATA%\Programs; until 0.2.16 only the install folder was looked at, and that copy stayed closed).
+
+        After the app's own update it comes back the way it ran, in the background; after an install by a plain start, which
+        opens Settings. Only this account's own copy is started here, and only when this account is the signed-in user's:
+        from another account (SYSTEM, an administrator's credentials on a user's desktop) it would run as that account, on
+        its history. Every other user whose copy this run closed gets theirs back too, whatever -NoLaunch says: it is what
+        they ran (Restart-ClosedCopies).
+    .OUTPUTS
+        System.String: '' when nothing was started, else a sentence with a space in front.
+    .NOTES
+        Never throws: the caller is about to report the failure that matters.
+    #>
+    if ($null -eq $script:ToRestart) { return '' }
+    $closed = $script:ToRestart
+    $script:ToRestart = $null
+
     $restarted = $false
     $ownCopy = -not $script:ForAllUsers -or $script:ForDesktopUser
-    if ($WasRunning -and $ownCopy -and (Test-Path $Exe)) {
-        if ($Update) { Start-AppAfterUpdate $Exe } else { Start-AppUnelevated $Exe }
-        $restarted = $true
+    try {
+        $program = if ($closed.WasRunning -and $ownCopy) { Get-ProgramToRestart -Before $script:CopiesBeforeClosing -Exe $closed.Exe } else { '' }
+        if ($program) {
+            if ($Update) { Start-AppAfterUpdate $program } else { Start-AppUnelevated $program }
+            $restarted = $true
+        }
+    }
+    catch {
+        Write-Warning "BetterClipboard was closed and could not be started again ($($_.Exception.Message)). Start it from the Start menu."
     }
 
-    # Every other user whose copy this run closed gets the previous version back too, whatever -NoLaunch says: it is what
-    # they ran, and nothing was installed (Restart-ClosedCopies).
-    $forOthers = Restart-ClosedCopies -Before $script:CopiesBeforeClosing -Exe $Exe
+    $forOthers = Restart-ClosedCopies -Before $script:CopiesBeforeClosing -Exe $closed.Exe
+    if ($restarted -and $forOthers -gt 0) { return " BetterClipboard was started again, and for $forOthers other user(s)." }
+    if ($restarted) { return ' BetterClipboard was started again.' }
+    if ($forOthers -gt 0) { return " BetterClipboard was started again for $forOthers user(s)." }
+    return ''
+}
 
-    $again = if ($restarted -and $forOthers -gt 0) { " BetterClipboard was started again, and for $forOthers other user(s)." }
-    elseif ($restarted) { ' BetterClipboard was started again.' }
-    elseif ($forOthers -gt 0) { " BetterClipboard was started again for $forOthers user(s)." }
-    else { '' }
-    throw "$failure$again $advice"
+function Get-ProgramToRestart([object[]] $Before, [string] $Exe) {
+    <#
+    .SYNOPSIS
+        Which BetterClipboard this account gets back after a run that closed it and then failed.
+    .PARAMETER Before
+        Get-RunningCopies' answer from before this run closed anything.
+    .PARAMETER Exe
+        The BetterClipboard.exe of the install folder; it need not exist.
+    .OUTPUTS
+        System.String: the full path of a program that is there, or '' when there is none to start: none was closed, it is
+        gone, or it runs again already (a second start would only open its window).
+    .NOTES
+        A copy of the Microsoft Store edition is never named: started by its path it would run without its package, on
+        another history (Restart-ClosedCopies). Its user finds it in the Start menu.
+    #>
+    $before = @($Before | Where-Object { $_ -and $_.Path })
+    $now = @(Get-RunningCopies | Where-Object { $_ -and $_.Path })
+    if ($Update -or $script:NewVersionInPlace -or $before.Count -eq 0) {
+        # An update closes only what runs from its own folder. Once the new version is in place, it is the one to start. And
+        # when Windows could not say what ran, the install folder's own is the best guess.
+        $candidates = @($Exe)
+    }
+    else {
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $session = (Get-Process -Id $PID).SessionId
+        # Closed means that its process (the same id and start time) is gone: one that could not be stopped still runs.
+        $closed = @($before | Where-Object {
+                $copy = $_
+                $copy.Session -eq $session -and $copy.Sid -eq $me -and $copy.Path -notlike '*\WindowsApps\*' -and
+                    @($now | Where-Object { $_.Id -eq $copy.Id -and $_.Started -eq $copy.Started }).Count -eq 0
+            } | ForEach-Object { [string] $_.Path })
+        # Of several, the one in the folder this run is about: the others may be test copies with a data folder of their own.
+        $candidates = @($closed | Where-Object { Test-SamePath $_ $Exe }) + @($closed | Where-Object { -not (Test-SamePath $_ $Exe) })
+    }
+
+    foreach ($candidate in $candidates) {
+        if (@($now | Where-Object { Test-SamePath $_.Path $candidate }).Count -gt 0) { return '' }
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+
+    return ''
 }
 
 function Restart-Explorer {
@@ -2361,6 +2499,27 @@ function Remove-FromMachinePath([string] $Directory) {
     return $true
 }
 
+function Get-UninstallShell {
+    <#
+    .SYNOPSIS
+        The PowerShell an Installed-apps entry uninstalls BetterClipboard with, as it stands in the entry's command.
+    .DESCRIPTION
+        Windows PowerShell, as always: it is part of Windows, so it is still there when somebody uses the entry a year from
+        now. A PC without it (removed or locked away, with PowerShell 7 alone, whose program is pwsh.exe) gets the PowerShell
+        that runs this installer, by its full path; the entry could not start anything there until 0.2.16.
+    .OUTPUTS
+        System.String: powershell.exe, or a full path in quotes.
+    #>
+    if (Test-Path -LiteralPath (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe') -PathType Leaf) {
+        return 'powershell.exe'
+    }
+
+    # Another program can host PowerShell and run this script (a management agent): its path would not take the arguments.
+    $running = [string] (Get-Process -Id $PID).Path
+    if ((Split-Path -Leaf $running) -like 'pwsh*.exe') { return "`"$running`"" }
+    return 'pwsh.exe'
+}
+
 function Invoke-ElevatedUninstall {
     <#
     .SYNOPSIS
@@ -3227,6 +3386,8 @@ function Complete-Update([string] $Exe, [string] $Semver, [bool] $WasRunning) {
     # On disk before the app starts: it reads the result at its start.
     Write-InstallResult $true ''
 
+    # From here on this function starts what the run closed; a failure in it must not start it twice.
+    $script:ToRestart = $null
     if ($WasRunning -and -not $NoLaunch) {
         Write-Step 'Starting BetterClipboard'
         Start-AppAfterUpdate $Exe
@@ -3544,7 +3705,10 @@ function Install-BetterClipboard {
         $script:CopiesBeforeClosing = @(Get-RunningCopies)
         # An update closes only what runs from the folder it replaces; an install closes every BetterClipboard of the
         # session, since it is about to register this copy as the one that runs.
+        # Said before the closing, not after it: it closes one copy after the other, and may fail between two.
+        $script:ToRestart = [pscustomobject]@{ WasRunning = $script:CopiesBeforeClosing.Count -gt 0; Exe = $exe }
         $wasRunning = if ($Update) { Stop-InstalledApp $exe } else { Stop-RunningApp $exe }
+        $script:ToRestart = [pscustomobject]@{ WasRunning = $wasRunning; Exe = $exe }
         if ($script:ForAllUsers) {
             # The copy for every user may run in other users' sessions too, and each of those keeps the folder in use.
             $stoppedElsewhere = Stop-AllUsersCopyElsewhere $InstallDir
@@ -3556,23 +3720,8 @@ function Install-BetterClipboard {
 
         Write-Step "Installing $tag to $InstallDir"
         # Swap via renames: if the new files cannot be moved in, the previous version is put back - and started again
-        # when it ran before (Undo-FailedSwap). Each rename retries while another process briefly holds the folder.
-        New-Item -ItemType Directory -Path (Split-Path $InstallDir -Parent) -Force | Out-Null
-        # What somebody else put into the folder, by the list of the version that is there now: it goes along (below).
-        $others = @(if (Test-Path -LiteralPath $InstallDir) { Get-OtherItems -Folder $InstallDir -Own (Get-OwnFiles -Folder $InstallDir -PackageFiles $packageFiles) })
-        try {
-            if (Test-Path $InstallDir) { Rename-WithRetry -Path $InstallDir -NewName (Split-Path $previous -Leaf) }
-            Rename-WithRetry -Path $staging -NewName (Split-Path $InstallDir -Leaf)
-        }
-        catch {
-            Undo-FailedSwap -Staging $staging -Previous $previous -WasRunning $wasRunning -Exe $exe -Reason $_.Exception.Message
-        }
-
-        # The new version is in place. What is not BetterClipboard's comes over first; then a file of the old version that
-        # another program still holds only sets the old folder aside under a name of its own, so the next install or update
-        # does not trip over it (Remove-Leftover).
-        Restore-OtherItems -Previous $previous -Items $others -PackageFiles $packageFiles
-        Remove-Leftover $previous -BestEffort
+        # when it ran before.
+        Switch-ToNewVersion -Staging $staging -Previous $previous -PackageFiles $packageFiles
     }
     finally {
         Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue
@@ -3723,7 +3872,7 @@ function Install-BetterClipboard {
         # (Invoke-ElevatedUninstall), since Settings > Apps starts it with the user's normal ones.
         Write-Step 'Registering in Settings > Apps > Installed apps, for every user'
         $sizeKb = [int] ((Get-ChildItem -Path $InstallDir -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1KB)
-        $uninstallCommand = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'install.ps1')`" -Uninstall -AllUsers -InstallDir `"$InstallDir`""
+        $uninstallCommand = "$(Get-UninstallShell) -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'install.ps1')`" -Uninstall -AllUsers -InstallDir `"$InstallDir`""
         Set-MachineUninstallEntry -Strings @{
             DisplayName          = $AppName
             DisplayVersion       = $semver
@@ -3740,7 +3889,7 @@ function Install-BetterClipboard {
         Write-Step 'Registering in Settings > Apps > Installed apps'
         $sizeKb = [int] ((Get-ChildItem -Path $InstallDir -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1KB)
         Confirm-RegistryKey $UninstallKeyPath
-        $uninstallCommand = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'install.ps1')`" -Uninstall -InstallDir `"$InstallDir`""
+        $uninstallCommand = "$(Get-UninstallShell) -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'install.ps1')`" -Uninstall -InstallDir `"$InstallDir`""
         $values = @{
             DisplayName          = $AppName
             DisplayVersion       = $semver
@@ -3860,7 +4009,7 @@ function Install-BetterClipboard {
     # user by another account (SYSTEM): it released nothing of anyone's, and its profile is nobody's who uses the app.
     if (-not $script:ForAllUsers -or $script:ForDesktopUser) {
         $releasedKeys = -join @(@($recorded) + @($released) | Where-Object { $givenBack -notcontains $_ } | Select-Object -Unique)
-        New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
+        [void] [IO.Directory]::CreateDirectory($DataDir)
         $newState = [ordered]@{
             version      = $semver
             installDir   = $InstallDir
@@ -3874,7 +4023,9 @@ function Install-BetterClipboard {
     }
 
     # Every other user whose copy this run closed (other sessions; the desktop user's under an administrator's
-    # credentials) gets it back now, as it ran, in the notification area; -NoLaunch asks for no start at all.
+    # credentials) gets it back now, as it ran, in the notification area; -NoLaunch asks for no start at all. From here on
+    # the run starts what it closed by itself, so the script's last catch must not start it a second time.
+    $script:ToRestart = $null
     $restartedForOthers = if ($NoLaunch) { 0 } else { Restart-ClosedCopies -Before $script:CopiesBeforeClosing -Exe $exe }
 
     if (-not $NoLaunch -and $script:ForAllUsers -and -not $script:ForDesktopUser) {
@@ -4317,7 +4468,7 @@ if (-not $InstallDir) {
 $transcribing = $false
 if ($LogPath) {
     try {
-        New-Item -ItemType Directory -Path (Split-Path -Parent $LogPath) -Force | Out-Null
+        [void] [IO.Directory]::CreateDirectory((Split-Path -Parent $LogPath))
         Start-Transcript -LiteralPath $LogPath -Force | Out-Null
         $transcribing = $true
     }
@@ -4344,8 +4495,11 @@ try {
     }
 }
 catch {
-    # The report first (the app that asked for this update reads it), then the error goes on to the caller.
+    # The report first (the app that asked for this update reads it at its start), then the start this run still owes for
+    # what it closed, then the error goes on to the caller.
     Write-InstallResult $false $_.Exception.Message
+    $again = Restart-AfterFailure
+    if ($again) { Write-Note $again.Trim() }
     if ($transcribing) {
         # PowerShell prints an uncaught error only after the script ended, which is after the transcript stopped.
         Write-Host "Failed: $($_.Exception.Message)"

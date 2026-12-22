@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
     Tests that install.ps1 never deletes a file that is not BetterClipboard's: which folder it accepts, which files it takes
-    for its own, and what becomes of everything else in an update, a move and an uninstall.
+    for its own, and what becomes of everything else in an update, a move and an uninstall. And that it gives back the
+    BetterClipboard it closed when it fails.
 
 .DESCRIPTION
     Until 0.2.15 the installer took the whole folder for its own. Installing into a folder that held other files renamed it
@@ -111,14 +112,75 @@ $tokens = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $installer).Path, [ref] $tokens, [ref] $parseErrors)
 if ($parseErrors.Count -gt 0) { throw "install.ps1 does not parse: $($parseErrors[0].Message)" }
 $wanted = 'Write-Step', 'Write-Note', 'Test-SamePath', 'Get-ProgramFilesFolder', 'Test-UiAccessFolder', 'Rename-WithRetry', 'Get-ZipFiles', 'Get-OwnFiles', 'Get-OtherItems',
-    'Move-OtherItems', 'Remove-ProgramFolder', 'Test-ProgramFolder', 'Confirm-InstallFolder', 'Clear-SwapNames', 'Restore-OtherItems', 'Write-FileList', 'Remove-Leftover', 'Remove-StaleLeftovers'
+    'Move-OtherItems', 'Remove-ProgramFolder', 'Test-ProgramFolder', 'Confirm-InstallFolder', 'Clear-SwapNames', 'Restore-OtherItems', 'Write-FileList', 'Remove-Leftover', 'Remove-StaleLeftovers',
+    'Write-InstallResult', 'Switch-ToNewVersion', 'Undo-FailedSwap', 'Restart-AfterFailure', 'Get-ProgramToRestart', 'Get-UninstallShell'
 $constants = 'AppName', 'ExeName', 'FileListName', 'OwnFilePattern', 'OwnFolderPattern'
 $parts = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $wanted }, $false) | ForEach-Object { $_.Extent.Text })
 if ($parts.Count -ne $wanted.Count) { throw "Found $($parts.Count) of the $($wanted.Count) functions to test in install.ps1." }
 $assignments = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text.TrimStart('$') -in $constants } | ForEach-Object { $_.Extent.Text })
 if ($assignments.Count -ne $constants.Count) { throw "Found $($assignments.Count) of the $($constants.Count) constants to test in install.ps1." }
 . ([scriptblock]::Create(($assignments + $parts) -join "`n`n"))
+
+# What the script's own start sets, as for an install by hand of the signed-in user.
 $script:ForAllUsers = $false
+$script:ForDesktopUser = $true
+$script:CopiesBeforeClosing = @()
+$script:ToRestart = $null
+$script:NewVersionInPlace = $false
+$script:ResultWritten = $false
+$script:ResultVersion = '9.9.9'
+$ResultPath = ''
+$Update = $false
+$NoLaunch = $false
+
+# Nothing is started and nobody's programs are looked at: these four stand in for the script's own.
+$script:Started = @()
+$script:RunningNow = @()
+$script:OtherUsersStarted = 0
+
+function Start-AppAfterUpdate([string] $Exe) {
+    <#
+    .SYNOPSIS
+        Notes what an update would start again.
+    .PARAMETER Exe
+        The program.
+    #>
+    $script:Started += "background: $Exe"
+}
+
+function Start-AppUnelevated([string] $Exe) {
+    <#
+    .SYNOPSIS
+        Notes what an install would start again.
+    .PARAMETER Exe
+        The program.
+    #>
+    $script:Started += "plain: $Exe"
+}
+
+function Get-RunningCopies {
+    <#
+    .SYNOPSIS
+        The copies a test says are running at this moment.
+    .OUTPUTS
+        PSCustomObject (New-RunningCopy).
+    #>
+    return @($script:RunningNow)
+}
+
+function Restart-ClosedCopies([object[]] $Before, [string] $Exe) {
+    <#
+    .SYNOPSIS
+        The number of other users a test says a copy was started again for.
+    .PARAMETER Before
+        Not looked at.
+    .PARAMETER Exe
+        Not looked at.
+    .OUTPUTS
+        System.Int32.
+    #>
+    return $script:OtherUsersStarted
+}
 
 # A small release: a program, a library, a language and a picture, and the lists .NET writes.
 $package = 'Assets\BetterClipboard.ico', 'BetterClipboard.deps.json', 'BetterClipboard.dll', 'BetterClipboard.exe', 'LICENSE', 'de-DE\Microsoft.ui.xaml.dll.mui', 'install.ps1', 'new.dll'
@@ -149,11 +211,60 @@ function Invoke-Swap([string[]] $PackageFiles) {
     Clear-SwapNames -Staging $staging -Previous $previous -PackageFiles $PackageFiles
     New-Files $staging $PackageFiles
     $files = @(Write-FileList $staging)
-    $others = @(if (Test-Path -LiteralPath $InstallDir) { Get-OtherItems -Folder $InstallDir -Own (Get-OwnFiles -Folder $InstallDir -PackageFiles $files) })
-    if (Test-Path -LiteralPath $InstallDir) { Rename-WithRetry -Path $InstallDir -NewName (Split-Path $previous -Leaf) }
-    Rename-WithRetry -Path $staging -NewName (Split-Path $InstallDir -Leaf)
-    Restore-OtherItems -Previous $previous -Items $others -PackageFiles $files
-    Remove-Leftover $previous -BestEffort
+    Switch-ToNewVersion -Staging $staging -Previous $previous -PackageFiles $files
+}
+
+function New-RunningCopy([string] $Path, [int] $Id = 11, [string] $Sid = '', [int] $Session = -1) {
+    <#
+    .SYNOPSIS
+        A running BetterClipboard as Get-RunningCopies describes one; by default this account's, in this session.
+    .PARAMETER Path
+        Its program.
+    .PARAMETER Id
+        Its process id.
+    .PARAMETER Sid
+        Its account.
+    .PARAMETER Session
+        Its Windows session.
+    .OUTPUTS
+        PSCustomObject.
+    #>
+    [pscustomobject]@{
+        Id      = $Id
+        Session = if ($Session -ge 0) { $Session } else { (Get-Process -Id $PID).SessionId }
+        Started = [datetime] '2026-12-22 10:00'
+        Path    = $Path
+        Sid     = if ($Sid) { $Sid } else { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+    }
+}
+
+function Get-FailedRun([object[]] $Before, [object[]] $Now = @(), [scriptblock] $Run = $null) {
+    <#
+    .SYNOPSIS
+        Lets a run fail that closed BetterClipboard first, and returns its message and what it started again.
+    .PARAMETER Before
+        The copies that ran before it (New-RunningCopy).
+    .PARAMETER Now
+        The copies that run at the time of the failure.
+    .PARAMETER Run
+        What fails; by default a swap whose folder another program holds, without the 10 seconds of trying.
+    .OUTPUTS
+        System.String: "<message> => <starts>".
+    #>
+    $script:CopiesBeforeClosing = $Before
+    $script:RunningNow = $Now
+    $script:Started = @()
+    $script:NewVersionInPlace = $false
+    $script:ToRestart = [pscustomobject]@{ WasRunning = $true; Exe = (Join-Path $InstallDir $ExeName) }
+    if (-not $Run) {
+        $Run = {
+            # In this block's scope only: what the installer calls from here on finds this one first.
+            Set-Item function:local:Rename-WithRetry { throw 'BC-TEST held.' }
+            Switch-ToNewVersion -Staging "$InstallDir.new" -Previous "$InstallDir.old" -PackageFiles $package
+        }
+    }
+
+    return "$(Get-Refusal $Run) => $($script:Started -join ', ')"
 }
 
 $installed = ((@($package) + $FileListName) | Sort-Object) -join ' | '
@@ -187,7 +298,8 @@ try {
     Confirm-That 'not a file' ((Get-Refusal { Confirm-InstallFolder (Join-Path $InstallDir 'notes.txt') }) -ne '')
     $root = [IO.Path]::GetPathRoot($scratch)
     $refusal = Get-Refusal { Confirm-InstallFolder $root }
-    Confirm-That 'not a whole drive' ($refusal -like "*whole drive*-InstallDir `"$($root)Apps\BetterClipboard`"*") $refusal
+    Confirm-That 'not a whole drive, and the message names a folder on it' ($refusal -like "*whole drive*-InstallDir `"$($root)BetterClipboard`"*") $refusal
+    Confirm-That 'a folder directly below a drive, as that message proposes' ((Get-Refusal { Confirm-InstallFolder "$($root)BC-TEST-$([Guid]::NewGuid().ToString('N'))" }) -eq '')
 
     Write-Host '==> 2. An update of a copy from before the list: everything of somebody else''s stays, everything of the old version goes'
     $InstallDir = Join-Path $scratch 'old copy'
@@ -265,6 +377,91 @@ try {
     Invoke-Swap (@($package) + 'open.log\in the way.txt') 3> $null
     $listing = Get-Listing $InstallDir
     Confirm-That 'a file whose place the package needs is kept under another name' (@($listing -split ' \| ' | Where-Object { $_ -like 'open.log.kept-*' }).Count -eq 1 -and ($listing -split ' \| ') -contains 'closed.log') $listing
+
+    Write-Host '==> 7. A run that fails after it closed BetterClipboard gives back the copy that ran'
+    $ran = Join-Path $scratch 'where it ran\BetterClipboard.exe'
+    New-Files (Split-Path -Parent $ran) @('BetterClipboard.exe')
+    $InstallDir = Join-Path $scratch 'new place'
+    $exe = Join-Path $InstallDir 'BetterClipboard.exe'
+    $found = Get-FailedRun -Before @(New-RunningCopy $ran)
+    Confirm-That 'one that ran in another folder than the new one' ($found -like "The install folder $InstallDir stayed in use by another program for 10 s, so nothing was installed. BetterClipboard was started again. *then run the installer again. (BC-TEST held.) => plain: $ran") $found
+    $found = Get-FailedRun -Before @((New-RunningCopy $ran 11), (New-RunningCopy (Join-Path $scratch 'gone\BetterClipboard.exe') 12))
+    Confirm-That 'one that is still there, not one that is gone' ($found -like "* => plain: $ran") $found
+    New-OldCopy $InstallDir
+    $found = Get-FailedRun -Before @((New-RunningCopy $ran 11), (New-RunningCopy $exe 12))
+    Confirm-That 'of two, the one in the install folder' ($found -like "*so it was not updated; the installed version is unchanged. BetterClipboard was started again.* => plain: $exe") $found
+    $found = Get-FailedRun -Before @(New-RunningCopy $ran)
+    Confirm-That 'the one that ran, not an older one that lies in the install folder' ($found -like "* => plain: $ran") $found
+    $found = Get-FailedRun -Before @()
+    Confirm-That 'the install folder''s, when Windows could not say which one ran' ($found -like "* => plain: $exe") $found
+    $found = Get-FailedRun -Before @(New-RunningCopy $ran) -Now @(New-RunningCopy $ran)
+    Confirm-That 'nothing when it could not be closed and still runs' ($found -like '*(BC-TEST held.) => ' -and $found -notlike '*started again*') $found
+    $found = Get-FailedRun -Before @(New-RunningCopy $ran 11) -Now @(New-RunningCopy $ran 99)
+    Confirm-That 'nothing when somebody started it again meanwhile' ($found -like '* => ') $found
+    $found = Get-FailedRun -Before @((New-RunningCopy $ran 11 'S-1-5-21-1-2-3-1001'), (New-RunningCopy $ran 12 '' 77), (New-RunningCopy 'C:\Program Files\WindowsApps\x\BetterClipboard.exe' 13))
+    Confirm-That 'nothing of another user''s, of another session''s or of the Store edition''s' ($found -like '* => ') $found
+    $script:OtherUsersStarted = 2
+    $found = Get-FailedRun -Before @(New-RunningCopy $ran)
+    Confirm-That 'and the message counts the other users who got theirs back' ($found -like '* BetterClipboard was started again, and for 2 other user(s). *') $found
+    $script:OtherUsersStarted = 0
+    $script:ForAllUsers = $true
+    $script:ForDesktopUser = $false
+    $found = Get-FailedRun -Before @(New-RunningCopy $ran)
+    Confirm-That 'nothing from an account that is not the signed-in user''s' ($found -like '* => ') $found
+    $script:ForAllUsers = $false
+    $script:ForDesktopUser = $true
+    $Update = $true
+    $found = Get-FailedRun -Before @((New-RunningCopy $ran 11), (New-RunningCopy $exe 12)) -Now @(New-RunningCopy $ran 11)
+    Confirm-That 'an update starts its own folder''s in the background, whatever else runs' ($found -like "*then update again.* => background: $exe") $found
+    $Update = $false
+    $found = Get-FailedRun -Before @(New-RunningCopy $exe) -Run {
+        Set-Item function:local:Get-OtherItems { throw 'BC-TEST no access.' }
+        New-Files "$InstallDir.new" $package
+        Switch-ToNewVersion -Staging "$InstallDir.new" -Previous "$InstallDir.old" -PackageFiles $package
+    }
+    Confirm-That 'also after a failure that is not about the folder being in use' ($found -like "BetterClipboard could not be put into $InstallDir, so it was not updated; the installed version is unchanged. BetterClipboard was started again. (BC-TEST no access.) => plain: $exe") $found
+    Confirm-That 'and the new version''s folder is gone again' (-not (Test-Path -LiteralPath "$InstallDir.new"))
+    Confirm-That 'only once: the script''s last catch asks again' ((Restart-AfterFailure) -eq '' -and $script:Started.Count -eq 1) ($script:Started -join ', ')
+    $lastTry = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] })[-1]
+    $lastCatch = $lastTry.CatchClauses[0].Body.Extent.Text
+    Confirm-That 'that catch reports the failure first: the app reads the report at its start' ($lastCatch.IndexOf('Write-InstallResult $false') -ge 0 -and $lastCatch.IndexOf('Restart-AfterFailure') -gt $lastCatch.IndexOf('Write-InstallResult $false'))
+
+    Write-Host '==> 8. A failure once the new version is in place'
+    New-Files $InstallDir @('notes.txt')
+    $failing = {
+        Set-Item function:local:Restore-OtherItems { throw 'BC-TEST held.' }
+        Invoke-Swap $package
+    }
+    $script:NewVersionInPlace = $false
+    $script:Started = @()
+    $script:ToRestart = [pscustomobject]@{ WasRunning = $true; Exe = $exe }
+    $warnings = & $failing 3>&1 6> $null | Out-String
+    Confirm-That 'files that cannot be brought over do not end the install, and are named' ($warnings -like "*still in $InstallDir.old*") $warnings
+    Confirm-That 'the new version is in place, and the files wait in the old folder' ((Get-Listing $InstallDir) -eq $installed -and (Get-Listing "$InstallDir.old") -like '*notes.txt*') (Get-Listing $InstallDir)
+    Confirm-That 'it is the new version that is started after a later failure' ((Restart-AfterFailure) -eq ' BetterClipboard was started again.' -and ($script:Started -join ', ') -eq "plain: $exe") ($script:Started -join ', ')
+    $NoLaunch = $true
+    $script:ToRestart = [pscustomobject]@{ WasRunning = $true; Exe = $exe }
+    Invoke-Swap $package 6> $null
+    Confirm-That 'and nothing at all with -NoLaunch' ($null -eq $script:ToRestart -and (Restart-AfterFailure) -eq '')
+    $NoLaunch = $false
+    Confirm-That 'the next run brings the files over' ((Get-Listing $InstallDir) -eq (((@($package) + $FileListName + 'notes.txt') | Sort-Object) -join ' | ') -and -not (Test-Path -LiteralPath "$InstallDir.old")) (Get-Listing $InstallDir)
+
+    Write-Host '==> 9. An undo that fails too'
+    $found = Get-FailedRun -Before @(New-RunningCopy $ran) -Run {
+        # The old folder moves away, the new one does not get its place, and the old one cannot come back.
+        Set-Item function:local:Rename-WithRetry { param([string] $Path, [string] $NewName) if ($Path -eq $InstallDir) { Rename-Item -LiteralPath $Path -NewName $NewName } else { throw 'BC-TEST held.' } }
+        New-Files "$InstallDir.new" $package
+        Switch-ToNewVersion -Staging "$InstallDir.new" -Previous "$InstallDir.old" -PackageFiles $package
+    }
+    Confirm-That 'says where the previous version is' ($found -like "*The previous version is still in $InstallDir.old (BC-TEST held.); the next run of the installer puts it back.) => plain: $ran") $found
+    Invoke-Swap $package 6> $null
+    Confirm-That 'and the next run does' ((Get-Listing $InstallDir) -eq (((@($package) + $FileListName + 'notes.txt') | Sort-Object) -join ' | ')) (Get-Listing $InstallDir)
+
+    Write-Host '==> 10. The PowerShell in the Installed-apps entry'
+    Confirm-That 'Windows'' own, where there is one' ((Get-UninstallShell) -eq 'powershell.exe') (Get-UninstallShell)
+    $shell = & { Set-Item function:local:Test-Path { $false }; Get-UninstallShell }
+    $expected = if ($PSVersionTable.PSEdition -eq 'Core') { "`"$((Get-Process -Id $PID).Path)`"" } else { 'pwsh.exe' }
+    Confirm-That 'else PowerShell 7, by the full path of the one that runs' ($shell -eq $expected) $shell
 }
 finally {
     # The link first, on its own: older versions of Remove-Item delete what is behind one.
@@ -277,4 +474,4 @@ if ($script:Failures -gt 0) {
 }
 
 Write-Host ''
-Write-Host 'install.ps1 deletes nothing but BetterClipboard''s own files.' -ForegroundColor Green
+Write-Host 'install.ps1 deletes nothing but BetterClipboard''s own files, and gives back what it closed.' -ForegroundColor Green

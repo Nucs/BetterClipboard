@@ -25,7 +25,8 @@ namespace BetterClipboard.Windows.Updates;
 /// A later app version may add arguments only when every package it can update to accepts them.
 /// </para>
 /// <para>
-/// <b>How it is started.</b> Windows PowerShell 5.1 (part of every Windows 10 and 11), without a window and without the
+/// <b>How it is started.</b> Windows PowerShell 5.1 (part of every Windows 10 and 11) or, on a PC where that one is missing
+/// or cannot be started, PowerShell 7 (<see cref="PowerShellPrograms"/>), without a window and without the
 /// user's profile. <c>PSModulePath</c> is removed from its environment: an app that was started from PowerShell 7
 /// inherits that shell's module path, with which Windows PowerShell cannot load its own modules (not even
 /// <c>Get-FileHash</c>). The working folder is the temp folder, never the install folder, which is about to be renamed.
@@ -62,23 +63,26 @@ public sealed class ScriptUpdateInstaller : IUpdateInstaller
     /// <summary>The environment variable removed from the installer's environment (see the class remarks).</summary>
     internal const string ModulePathVariable = "PSModulePath";
 
-    private readonly string powerShellPath;
+    private readonly Func<bool, IReadOnlyList<string>> findPowerShells;
 
-    /// <summary>Creates an installer that runs the script with this PC's Windows PowerShell.</summary>
+    /// <summary>Creates an installer that runs the script with the first of this PC's PowerShells that starts.</summary>
     public ScriptUpdateInstaller()
-        : this(DefaultPowerShellPath)
+        : this(PowerShellPrograms.Find)
     {
     }
 
     /// <summary>
-    /// Creates an installer that runs the script with a given PowerShell; tests use it to prove what happens without one.
+    /// Creates an installer that finds its PowerShell another way; tests use it to prove what happens without the usual one.
     /// </summary>
-    /// <param name="powerShellPath">Full path of <c>powershell.exe</c>.</param>
-    /// <exception cref="ArgumentException"><paramref name="powerShellPath"/> is null or blank.</exception>
-    internal ScriptUpdateInstaller(string powerShellPath)
+    /// <param name="findPowerShells">
+    /// Gives the PowerShells to try, best first, as <see cref="PowerShellPrograms.Find(bool)"/> does; its argument says
+    /// whether the script will run as administrator. Asked at each start.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="findPowerShells"/> is <see langword="null"/>.</exception>
+    internal ScriptUpdateInstaller(Func<bool, IReadOnlyList<string>> findPowerShells)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(powerShellPath);
-        this.powerShellPath = powerShellPath;
+        ArgumentNullException.ThrowIfNull(findPowerShells);
+        this.findPowerShells = findPowerShells;
     }
 
     /// <summary>
@@ -120,7 +124,7 @@ public sealed class ScriptUpdateInstaller : IUpdateInstaller
 
         // The last moment an update can still be cancelled: after this line another process owns it.
         cancellationToken.ThrowIfCancellationRequested();
-        var process = elevate ? StartElevated(CreateElevatedStartInfo(request, scriptPath)) : Start(CreateStartInfo(request, scriptPath));
+        var process = Start(findPowerShells(elevate), powerShell => elevate ? CreateElevatedStartInfo(request, scriptPath, powerShell) : CreateStartInfo(request, scriptPath, powerShell));
         return new UpdateInstallerRun(WaitForExitAsync(process));
     }
 
@@ -228,10 +232,11 @@ public sealed class ScriptUpdateInstaller : IUpdateInstaller
     /// </summary>
     /// <param name="request">What to install, and where.</param>
     /// <param name="scriptPath">The extracted installer script.</param>
+    /// <param name="powerShell">Full path of the PowerShell to run it with.</param>
     /// <returns>The start information; nothing is started.</returns>
-    internal ProcessStartInfo CreateStartInfo(UpdateInstallRequest request, string scriptPath)
+    internal static ProcessStartInfo CreateStartInfo(UpdateInstallRequest request, string scriptPath, string powerShell)
     {
-        var info = new ProcessStartInfo(powerShellPath)
+        var info = new ProcessStartInfo(powerShell)
         {
             // CreateProcess, not the shell: the arguments reach the script exactly as listed, and the environment below applies.
             UseShellExecute = false,
@@ -257,6 +262,7 @@ public sealed class ScriptUpdateInstaller : IUpdateInstaller
     /// </summary>
     /// <param name="request">What to install, and where.</param>
     /// <param name="scriptPath">The extracted installer script.</param>
+    /// <param name="powerShell">Full path of the PowerShell to run it with.</param>
     /// <returns>The start information; nothing is started.</returns>
     /// <remarks>
     /// The environment is not touched, and cannot be through the shell: Windows starts an elevated program with its
@@ -264,8 +270,8 @@ public sealed class ScriptUpdateInstaller : IUpdateInstaller
     /// are joined here with the quoting rules <see cref="ProcessStartInfo.ArgumentList"/> uses (<see cref="JoinArguments"/>),
     /// so the script receives exactly what the unelevated start would hand it.
     /// </remarks>
-    internal ProcessStartInfo CreateElevatedStartInfo(UpdateInstallRequest request, string scriptPath) =>
-        new(powerShellPath)
+    internal static ProcessStartInfo CreateElevatedStartInfo(UpdateInstallRequest request, string scriptPath, string powerShell) =>
+        new(powerShell)
         {
             UseShellExecute = true,
             Verb = "runas",
@@ -363,48 +369,27 @@ public sealed class ScriptUpdateInstaller : IUpdateInstaller
         return line.ToString();
     }
 
-    /// <summary>Starts the installer process.</summary>
-    /// <param name="info">The process description from <see cref="CreateStartInfo"/>.</param>
+    /// <summary>
+    /// Starts the installer with the first PowerShell that starts; as administrator (<see cref="CreateElevatedStartInfo"/>)
+    /// Windows asks for consent first.
+    /// </summary>
+    /// <param name="powerShells">The PowerShells to try, best first.</param>
+    /// <param name="describe">Builds the process description for one of them.</param>
     /// <returns>The running process; the caller disposes it.</returns>
     /// <exception cref="UpdateException">
-    /// Windows PowerShell is missing or could not be started (<see cref="UpdateFailure.Installer"/>). Nothing was changed.
-    /// </exception>
-    private static Process Start(ProcessStartInfo info)
-    {
-        if (!File.Exists(info.FileName))
-        {
-            throw new UpdateException(UpdateFailure.Installer, UpdateMessages.Format(UpdateMessages.PowerShellMissing, info.FileName));
-        }
-
-        try
-        {
-            return Process.Start(info)
-                   ?? throw new UpdateException(UpdateFailure.Installer, UpdateMessages.InstallerProcessMissing);
-        }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
-        {
-            throw new UpdateException(UpdateFailure.Installer, UpdateMessages.Format(UpdateMessages.InstallerNotStarted, ex.Message), ex);
-        }
-    }
-
-    /// <summary>Starts the installer as administrator (<see cref="CreateElevatedStartInfo"/>); Windows asks for consent first.</summary>
-    /// <param name="info">The process description.</param>
-    /// <returns>The running process; the caller disposes it.</returns>
-    /// <exception cref="UpdateException">
-    /// Windows PowerShell is missing, the consent prompt was declined (<see cref="UpdateMessages.ElevationDeclined"/>), or the
+    /// There is no PowerShell, the consent prompt was declined (<see cref="UpdateMessages.ElevationDeclined"/>), or the
     /// installer could not be started (<see cref="UpdateFailure.Installer"/>). Nothing was changed.
     /// </exception>
-    private static Process StartElevated(ProcessStartInfo info)
+    private static Process Start(IReadOnlyList<string> powerShells, Func<string, ProcessStartInfo> describe)
     {
-        if (!File.Exists(info.FileName))
-        {
-            throw new UpdateException(UpdateFailure.Installer, UpdateMessages.Format(UpdateMessages.PowerShellMissing, info.FileName));
-        }
-
         try
         {
-            return Process.Start(info)
+            return PowerShellPrograms.Start(powerShells, describe)
                    ?? throw new UpdateException(UpdateFailure.Installer, UpdateMessages.InstallerProcessMissing);
+        }
+        catch (FileNotFoundException ex)
+        {
+            throw new UpdateException(UpdateFailure.Installer, UpdateMessages.Format(UpdateMessages.PowerShellMissing, powerShells[0]), ex);
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == Interop.NativeMethods.ERROR_CANCELLED)
         {

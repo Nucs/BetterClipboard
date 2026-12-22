@@ -5,7 +5,8 @@ after: ways-to-install
 # The PowerShell installer
 
 `install.ps1` installs, updates and uninstalls BetterClipboard from its GitHub releases. It is the script the one-line
-install command downloads and runs. It runs in Windows PowerShell 5.1, which every Windows has, and in PowerShell 7.
+install command downloads and runs. It runs in Windows PowerShell 5.1, which comes with Windows, and in PowerShell 7
+(`pwsh`). The app's own update button uses the first, and the second on a PC where the first is missing or does not start.
 
 ## Run it
 
@@ -134,6 +135,7 @@ On-Screen Keyboard do. With `-UIAccess`, in PowerShell as administrator, the ins
   something else already. Name the subfolder the message suggests. Nothing was downloaded or changed.
 - **A program holds the install folder** (a terminal whose current folder is inside it, say): the installer retries
   for a few seconds. If the folder stays in use, the previous version is left in place and started again, also for the
-  other users whose copy it closed, and the installer says what to close.
+  other users whose copy it closed, and the installer says what to close. The same goes for anything else that fails once
+  BetterClipboard was closed.
 - **No "Windows protected your PC" warning:** that is expected. The installer downloads the release itself and unblocks
   the files it installs; the warning belongs to a zip downloaded with a browser ([The portable zip](portable-zip.md)).

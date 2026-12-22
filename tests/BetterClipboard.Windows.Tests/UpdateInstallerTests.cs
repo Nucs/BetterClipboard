@@ -246,7 +246,7 @@ public sealed class UpdateInstallerTests : IDisposable
         var request = Request(Path.Combine(root, "pkg", "BetterClipboard-9.9.9-win-x64.zip"), installDirectory: Path.Combine(root, "Programs", "BetterClipboard") + @"\");
         var script = Path.Combine(request.WorkDirectory, "install.ps1");
 
-        var info = new ScriptUpdateInstaller().CreateStartInfo(request, script);
+        var info = ScriptUpdateInstaller.CreateStartInfo(request, script, ScriptUpdateInstaller.DefaultPowerShellPath);
 
         Assert.Equal(ScriptUpdateInstaller.DefaultPowerShellPath, info.FileName);
         Assert.Equal(
@@ -271,15 +271,24 @@ public sealed class UpdateInstallerTests : IDisposable
     }
 
     /// <summary>
-    /// End to end through the real Windows PowerShell: the script taken from the package runs in update mode and
+    /// End to end through the real PowerShells: the script taken from the package runs in update mode and
     /// receives every path whole (spaces, a quote, an ampersand, percent signs, a non-ASCII letter), its exit code
     /// comes back, it works in the temp folder, and a module path the app inherited from another PowerShell does not
-    /// reach it — so its own modules load.
+    /// reach it — so its own modules load. Windows PowerShell where there is one; on a PC with PowerShell 7 alone, or whose
+    /// Windows PowerShell does not start, PowerShell 7, which was never tried until 0.2.16.
     /// </summary>
+    /// <param name="windowsPowerShell">What this PC's Windows PowerShell is like: <c>there</c>, <c>missing</c> or <c>broken</c>.</param>
+    /// <param name="edition">The major version that runs the script.</param>
     /// <returns>A task completing when the stand-in installer ended and was checked.</returns>
-    [Fact]
-    public async Task Start_RunsThePackagesScript_WithEveryArgumentWhole()
+    [Theory]
+    [InlineData("there", "5")]
+    [InlineData("missing", "7")]
+    [InlineData("broken", "7")]
+    public async Task Start_RunsThePackagesScript_WithEveryArgumentWhole(string windowsPowerShell, string edition)
     {
+        var powerShells = PowerShellPrograms.Find(asAdministrator: false);
+        Assert.SkipWhen(edition == "7" && powerShells.Count < 2, "PowerShell 7 is not on this PC.");
+        var installer = windowsPowerShell == "there" ? new ScriptUpdateInstaller() : new ScriptUpdateInstaller(_ => [MakeWindowsPowerShell(windowsPowerShell), .. powerShells.Skip(1)]);
         var package = WritePackage("BetterClipboard-9.9.9-win-x64.zip", ("install.ps1", Encoding.ASCII.GetBytes(ReportingScript)), ("BetterClipboard.exe", new byte[] { 1 }));
         var request = Request(package, installDirectory: Path.Combine(root, "Programs", "Better Clipboard") + @"\");
         var poison = Path.Combine(root, "BC-TEST poisoned modules");
@@ -290,7 +299,7 @@ public sealed class UpdateInstallerTests : IDisposable
         int exitCode;
         try
         {
-            var run = await new ScriptUpdateInstaller().StartAsync(request, TestContext.Current.CancellationToken);
+            var run = await installer.StartAsync(request, TestContext.Current.CancellationToken);
             exitCode = await run.ExitCode.WaitAsync(ScriptTimeout, TestContext.Current.CancellationToken);
         }
         finally
@@ -306,7 +315,7 @@ public sealed class UpdateInstallerTests : IDisposable
         Assert.Equal(Sha256, json.GetProperty("sha256").GetString());
         Assert.Equal(Path.Combine(root, "Programs", "Better Clipboard"), json.GetProperty("installDir").GetString());
         Assert.Equal(request.LogPath, json.GetProperty("logPath").GetString());
-        Assert.Equal("5", json.GetProperty("edition").GetString());
+        Assert.Equal(edition, json.GetProperty("edition").GetString());
         Assert.True(json.GetProperty("canHash").GetBoolean());
         Assert.DoesNotContain("BC-TEST poisoned modules", json.GetProperty("modulePath").GetString(), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(
@@ -323,22 +332,50 @@ public sealed class UpdateInstallerTests : IDisposable
     }
 
     /// <summary>
-    /// Without Windows PowerShell nothing is started and the failure says so; the script was extracted, which changes
-    /// nothing outside the working folder.
+    /// Without any PowerShell nothing is started and the failure says so; the script was extracted, which changes
+    /// nothing outside the working folder. One that is there and does not start is another failure, in Windows' words.
     /// </summary>
+    /// <param name="windowsPowerShell"><c>missing</c> or <c>broken</c>.</param>
+    /// <param name="message">How the failure starts.</param>
     /// <returns>A task completing when the refusal was checked.</returns>
-    [Fact]
-    public async Task Start_WithoutPowerShell_FailsAsAnInstallerProblem()
+    [Theory]
+    [InlineData("missing", "Windows PowerShell was not found (")]
+    [InlineData("broken", "The installer could not be started (")]
+    public async Task Start_WithoutPowerShell_FailsAsAnInstallerProblem(string windowsPowerShell, string message)
     {
         var package = WritePackage("p.zip", ("install.ps1", Encoding.ASCII.GetBytes(ReportingScript)));
         var request = Request(package, installDirectory: Path.Combine(root, "Programs", "BetterClipboard"));
-        var installer = new ScriptUpdateInstaller(Path.Combine(root, "missing", "powershell.exe"));
+        var program = MakeWindowsPowerShell(windowsPowerShell);
+        var installer = new ScriptUpdateInstaller(_ => [program]);
 
         var ex = await Assert.ThrowsAsync<UpdateException>(() => installer.StartAsync(request, TestContext.Current.CancellationToken));
 
         Assert.Equal(UpdateFailure.Installer, ex.Failure);
-        Assert.Contains("Windows PowerShell was not found", ex.Message, StringComparison.Ordinal);
+        Assert.StartsWith(message, ex.Message, StringComparison.Ordinal);
         Assert.False(File.Exists(request.ResultPath));
+    }
+
+    /// <summary>
+    /// Whether the script will run as administrator is decided before a PowerShell is looked for: a copy in a folder this
+    /// account may change asks for one with its own rights.
+    /// </summary>
+    /// <returns>A task completing when the stand-in installer ended.</returns>
+    [Fact]
+    public async Task Start_AsksForAPowerShellWithTheRightsItNeeds()
+    {
+        var package = WritePackage("p.zip", ("install.ps1", Encoding.ASCII.GetBytes(ReportingScript)));
+        var request = Request(package, installDirectory: Path.Combine(root, "Programs", "BetterClipboard"));
+        var asked = new List<bool>();
+        var installer = new ScriptUpdateInstaller(asAdministrator =>
+        {
+            asked.Add(asAdministrator);
+            return [ScriptUpdateInstaller.DefaultPowerShellPath];
+        });
+
+        var run = await installer.StartAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(7, await run.ExitCode.WaitAsync(ScriptTimeout, TestContext.Current.CancellationToken));
+        Assert.Equal([false], asked);
     }
 
     /// <summary>A cancelled update starts no installer.</summary>
@@ -367,10 +404,9 @@ public sealed class UpdateInstallerTests : IDisposable
     {
         var request = Request(Path.Combine(root, "pkg", "BetterClipboard-9.9.9-win-x64.zip"), installDirectory: Path.Combine(root, "Program Files", "BetterClipboard") + @"\");
         var script = Path.Combine(request.WorkDirectory, "install.ps1");
-        var installer = new ScriptUpdateInstaller();
 
-        var elevated = installer.CreateElevatedStartInfo(request, script);
-        var plain = installer.CreateStartInfo(request, script);
+        var elevated = ScriptUpdateInstaller.CreateElevatedStartInfo(request, script, ScriptUpdateInstaller.DefaultPowerShellPath);
+        var plain = ScriptUpdateInstaller.CreateStartInfo(request, script, ScriptUpdateInstaller.DefaultPowerShellPath);
 
         Assert.Equal(ScriptUpdateInstaller.DefaultPowerShellPath, elevated.FileName);
         Assert.True(elevated.UseShellExecute);
@@ -554,6 +590,21 @@ public sealed class UpdateInstallerTests : IDisposable
     /// <returns>0 on success.</returns>
     [System.Runtime.InteropServices.DllImport("kernel32.dll")]
     private static extern nint LocalFree(nint hMem);
+
+    /// <summary>A place for Windows PowerShell on a PC that has none, or one that does not start.</summary>
+    /// <param name="kind"><c>missing</c>, or <c>broken</c> for a file that is no program.</param>
+    /// <returns>Its full path.</returns>
+    private string MakeWindowsPowerShell(string kind)
+    {
+        var path = Path.Combine(root, "System32", "powershell.exe");
+        if (kind == "broken")
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "BC-TEST");
+        }
+
+        return path;
+    }
 
     /// <summary>Builds a request whose working, result and log paths lie in the test's folder.</summary>
     /// <param name="package">The package's path.</param>

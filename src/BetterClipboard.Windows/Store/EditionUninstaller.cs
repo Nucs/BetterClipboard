@@ -16,7 +16,7 @@ public enum EditionUninstallFailure
     /// <summary>This package carries no <c>install.ps1</c> (a broken or hand-made package).</summary>
     ScriptMissing = 1,
 
-    /// <summary>Windows PowerShell is not where every Windows has it.</summary>
+    /// <summary>Windows PowerShell is not where every Windows has it, and there is no PowerShell 7 either.</summary>
     PowerShellMissing = 2,
 
     /// <summary>
@@ -197,7 +197,7 @@ public static class EditionUninstaller
     /// <exception cref="ArgumentException"><paramref name="workDirectory"/> is null or blank.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static Task<EditionUninstallResult> CheckAsync(OtherEdition edition, string workDirectory, CancellationToken cancellationToken) =>
-        CheckAsync(edition, workDirectory, PackagedScriptPath, cancellationToken);
+        CheckAsync(edition, workDirectory, PackagedScriptPath, PowerShellPrograms.Find(asAdministrator: false), cancellationToken);
 
     /// <summary>
     /// <see cref="CheckAsync(OtherEdition, string, CancellationToken)"/> with the installer script expected at a path of
@@ -207,12 +207,13 @@ public static class EditionUninstaller
     /// <param name="edition">The copy that would be uninstalled.</param>
     /// <param name="workDirectory">The app's folder for this move; created when missing.</param>
     /// <param name="packagedScript">Where the installer script is expected; only its existence is checked here.</param>
+    /// <param name="powerShells">The PowerShells to try, best first (<see cref="PowerShellPrograms.Find(bool)"/>).</param>
     /// <param name="cancellationToken">Stops waiting for the probe.</param>
     /// <returns>The verdict, as for the public overload.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="edition"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="workDirectory"/> or <paramref name="packagedScript"/> is null or blank.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    internal static async Task<EditionUninstallResult> CheckAsync(OtherEdition edition, string workDirectory, string packagedScript, CancellationToken cancellationToken)
+    internal static async Task<EditionUninstallResult> CheckAsync(OtherEdition edition, string workDirectory, string packagedScript, IReadOnlyList<string> powerShells, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(edition);
         ArgumentException.ThrowIfNullOrWhiteSpace(workDirectory);
@@ -222,8 +223,7 @@ public static class EditionUninstaller
             return new EditionUninstallResult(EditionUninstallFailure.ScriptMissing, null);
         }
 
-        string powerShell = ScriptUpdateInstaller.DefaultPowerShellPath;
-        if (!File.Exists(powerShell))
+        if (!powerShells.Any(File.Exists))
         {
             return new EditionUninstallResult(EditionUninstallFailure.PowerShellMissing, null);
         }
@@ -245,7 +245,7 @@ public static class EditionUninstaller
 
         try
         {
-            var (code, timedOut) = await RunAsync(powerShell, ["-File", probe, "-InstallDir", edition.Directory, "-ResultPath", found], ProbeTimeout, cancellationToken).ConfigureAwait(false);
+            var (code, timedOut) = await RunAsync(powerShells, ["-File", probe, "-InstallDir", edition.Directory, "-ResultPath", found], ProbeTimeout, cancellationToken).ConfigureAwait(false);
             if (timedOut)
             {
                 return new EditionUninstallResult(EditionUninstallFailure.ScriptsBlocked, NoAnswerDetail);
@@ -296,7 +296,7 @@ public static class EditionUninstaller
     /// <exception cref="ArgumentException">The copy is of another kind, or a path is null or blank.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static Task<EditionUninstallResult> UninstallAsync(OtherEdition edition, string workDirectory, string logPath, CancellationToken cancellationToken) =>
-        UninstallAsync(edition, workDirectory, logPath, PackagedScriptPath, cancellationToken);
+        UninstallAsync(edition, workDirectory, logPath, PackagedScriptPath, PowerShellPrograms.Find(asAdministrator: false), cancellationToken);
 
     /// <summary>
     /// <see cref="UninstallAsync(OtherEdition, string, string, CancellationToken)"/> with the installer script at a path
@@ -308,12 +308,13 @@ public static class EditionUninstaller
     /// <param name="workDirectory">The app's folder for this move; the script and its result go there.</param>
     /// <param name="logPath">Where the uninstaller writes what it did.</param>
     /// <param name="packagedScript">The installer script to copy out and run in its uninstall mode.</param>
+    /// <param name="powerShells">The PowerShells to try, best first (<see cref="PowerShellPrograms.Find(bool)"/>).</param>
     /// <param name="cancellationToken">Stops waiting (the uninstaller itself is not stopped).</param>
     /// <returns>The outcome, as for the public overload.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="edition"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The copy is of another kind, or a path is null or blank.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    internal static async Task<EditionUninstallResult> UninstallAsync(OtherEdition edition, string workDirectory, string logPath, string packagedScript, CancellationToken cancellationToken)
+    internal static async Task<EditionUninstallResult> UninstallAsync(OtherEdition edition, string workDirectory, string logPath, string packagedScript, IReadOnlyList<string> powerShells, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(edition);
         ArgumentException.ThrowIfNullOrWhiteSpace(workDirectory);
@@ -364,11 +365,15 @@ public static class EditionUninstaller
         int code;
         try
         {
-            (code, bool timedOut) = await RunAsync(ScriptUpdateInstaller.DefaultPowerShellPath, arguments, UninstallTimeout, cancellationToken).ConfigureAwait(false);
+            (code, bool timedOut) = await RunAsync(powerShells, arguments, UninstallTimeout, cancellationToken).ConfigureAwait(false);
             if (timedOut)
             {
                 return new EditionUninstallResult(EditionUninstallFailure.TimedOut, null);
             }
+        }
+        catch (FileNotFoundException)
+        {
+            return new EditionUninstallResult(EditionUninstallFailure.PowerShellMissing, null);
         }
         catch (Win32Exception ex)
         {
@@ -392,37 +397,43 @@ public static class EditionUninstaller
     }
 
     /// <summary>
-    /// Runs Windows PowerShell on a script file, without a window, without the user's profile, and without the module
+    /// Runs PowerShell on a script file, without a window, without the user's profile, and without the module
     /// path of whatever shell started the app (<see cref="ScriptUpdateInstaller"/> has why), and waits for it.
     /// </summary>
-    /// <param name="powerShell">Full path of <c>powershell.exe</c>.</param>
+    /// <param name="powerShells">The PowerShells to try, best first: the first that starts runs the script.</param>
     /// <param name="arguments">The arguments after the fixed switches, starting with <c>-File</c>.</param>
     /// <param name="timeout">How long to wait.</param>
     /// <param name="cancellationToken">Stops waiting.</param>
     /// <returns>The exit code, and whether the wait ran out (the process then goes on by itself).</returns>
+    /// <exception cref="FileNotFoundException">None of them is on this PC.</exception>
     /// <exception cref="Win32Exception">PowerShell could not be started.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    private static async Task<(int ExitCode, bool TimedOut)> RunAsync(string powerShell, IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken cancellationToken)
+    private static async Task<(int ExitCode, bool TimedOut)> RunAsync(IReadOnlyList<string> powerShells, IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        var start = new ProcessStartInfo
+        ProcessStartInfo Describe(string powerShell)
         {
-            FileName = powerShell,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WorkingDirectory = Path.GetTempPath(),
-        };
-        foreach (string fixedSwitch in (string[])["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"])
-        {
-            start.ArgumentList.Add(fixedSwitch);
+            var start = new ProcessStartInfo
+            {
+                FileName = powerShell,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = Path.GetTempPath(),
+            };
+            foreach (string fixedSwitch in (string[])["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"])
+            {
+                start.ArgumentList.Add(fixedSwitch);
+            }
+
+            foreach (string argument in arguments)
+            {
+                start.ArgumentList.Add(argument);
+            }
+
+            start.Environment.Remove(ScriptUpdateInstaller.ModulePathVariable);
+            return start;
         }
 
-        foreach (string argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        start.Environment.Remove(ScriptUpdateInstaller.ModulePathVariable);
-        using var process = Process.Start(start) ?? throw new Win32Exception("PowerShell did not start.");
+        using var process = PowerShellPrograms.Start(powerShells, Describe) ?? throw new Win32Exception("PowerShell did not start.");
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(timeout);
         try
