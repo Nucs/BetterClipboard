@@ -427,6 +427,30 @@ public sealed class PathTextStoreTests : IDisposable
         Assert.Equal((1, 0), (newRules.GetEntry(path.Id)!.PathCount, newRules.GetEntry(prose.Id)!.PathCount));
     }
 
+    /// <summary>
+    /// The look for rows without a verdict comes at every start and finds none: it goes through an index, not past every
+    /// stored text, and reads a row only when there is one.
+    /// </summary>
+    [Fact]
+    public void MissingVerdicts_AreFoundThroughAnIndex()
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={temp.DatabasePath}");
+        connection.Open();
+        using var plan = connection.CreateCommand();
+        plan.CommandText = "EXPLAIN QUERY PLAN " + ClipStore.UndecidedPathsSql;
+        var steps = new List<string>();
+        using (var reader = plan.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                steps.Add(reader.GetString(3));
+            }
+        }
+
+        Assert.Contains(steps, step => step.Contains("SCAN", StringComparison.Ordinal) && step.Contains("USING COVERING INDEX ix_clips_tabs", StringComparison.Ordinal));
+        Assert.DoesNotContain(steps, step => step.Contains("SCAN", StringComparison.Ordinal) && !step.Contains("COVERING INDEX", StringComparison.Ordinal));
+    }
+
     /// <summary>Copying the same text again stores a fresh verdict along with the fresh formats.</summary>
     [Fact]
     public void CopyingAgain_RefreshesTheVerdict()

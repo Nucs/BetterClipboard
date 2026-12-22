@@ -561,6 +561,13 @@ public sealed partial class ClipStore
     }
 
     /// <summary>
+    /// The entries <see cref="BackfillPathCounts"/> has to decide: none, as a rule. It runs at every start, so they are found
+    /// through <c>ix_clips_tabs</c> (<see cref="EnsureCountIndexes"/>) first and only then read; asked for directly, SQLite
+    /// read past every stored text to find that there are none (half a second with 25,000 longer ones).
+    /// </summary>
+    internal const string UndecidedPathsSql = "SELECT id, kind, search_text FROM clips WHERE id IN (SELECT id FROM clips WHERE path_count IS NULL);";
+
+    /// <summary>
     /// Decides <see cref="PathDetector"/>'s verdict for every row that has none yet: all rows of a store from
     /// before the column, rows an older build inserted since, and — once per <see cref="PathDetector.RulesVersion"/>
     /// — every row, because verdicts of older rules may be wrong now.
@@ -588,7 +595,7 @@ public sealed partial class ClipStore
         }
 
         var decided = new List<(long Id, int Count)>();
-        using (var pending = Command(connection, "SELECT id, kind, search_text FROM clips WHERE path_count IS NULL;"))
+        using (var pending = Command(connection, UndecidedPathsSql))
         using (var reader = pending.ExecuteReader())
         {
             while (reader.Read())
