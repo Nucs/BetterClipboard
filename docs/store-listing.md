@@ -110,8 +110,9 @@ This block goes to two places, and both must say it, true for the version being 
 - **The page above**, which belongs to the product (`/products/9PHL574X9BF9/suppinfo/additionaltestinginfo`, headed
   "Notes for Certification", a text box of at most 6,000 characters). It lives outside every submission: the testers
   of every later submission read what it holds, saving it starts no submission, and only a person changes it. After
-  any change of this block, paste it there before the next tag. It holds this block since 2026-11-20 (until then the
-  v0.2.11 text, which said the history leaves with the app).
+  any change of this block, paste it there before the next tag. It holds this block since 2026-12-22 (read back
+  after a reload: 1,985 characters, SHA-256 6a62cfa7…18dc); from 2026-11-20 until then the 0.2.12 text, which said
+  the app makes no network requests, and before that the v0.2.11 text, which said the history leaves with the app.
 - **The submission's own field**, `notesForCertification`, which the Store's API sets: every release sends this
   block there by itself (`tools/release/submit-store.ps1`, since 2026-11-20). The API does not show the page: the
   published submission's field read empty while the page held 1,770 characters.
@@ -149,7 +150,10 @@ Uninstall: Windows removes the package and its folders. The history folder stays
   owner chose these ten ("set A"), drawn from 0.2.14: fuzzy search took the regular-expression search's place, and
   card titles and the editor were added. The Store takes PNG of 1366 × 768 or larger, at most 50 MB each, up to ten;
   at least one per language, four or more recommended. All five listings show the same ten uploads. **Uploaded on
-  2026-12-07** in Submission 5 (§4, "Replacing the pictures"), live since 08:39 UTC that day.
+  2026-12-07** in Submission 5 (§4, "Replacing the pictures"), live since 08:39 UTC that day. **Waiting since
+  2026-12-22:** 09-settings and 10-welcome, retaken on 0.2.16, and every language's Description bullet and fifth
+  feature ("Nothing leaves … without your OK"), for an import of their own after 0.2.16 is published (the owner's
+  "Release first, listing after"); the listing then live still says the app makes no network requests.
 - **Headline frames**: the headline and the line of each picture are in the block below, in the pictures' order,
   each after the picture's file name. The headlines stay English in every listing. `tools/readme/store-frames.py
   draw` reads the block and draws the pictures from it.
