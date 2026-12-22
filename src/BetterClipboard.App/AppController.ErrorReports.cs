@@ -243,10 +243,11 @@ public sealed partial class AppController
                     var fresh = kept.Where(report => !report.Approved && now - report.Report.Occurred <= ErrorReportNotifyWithin).ToList();
 
                     // Not for a start by hand: it opens the failure window itself, at its end (ShowForLaunch), and a
-                    // notification on top would only offer the same window again.
+                    // notification on top would only offer the same window again. After the crash watcher's restart it
+                    // waits first (ErrorReportChoice.NotifyDelay): a copy that fails again at once leaves no orphan.
                     if (fresh.Count > 0 && !options.IsSilentRestart && options.Background)
                     {
-                        ui.TryEnqueueGuarded(() => NotifyErrorReports(fresh));
+                        _ = NotifyErrorReportsAfterAsync(ErrorReportChoice.NotifyDelay(startedAgainAfterFailure: options.WatchedBy is not null));
                     }
 
                     if (approved.Count > 0)
@@ -357,13 +358,56 @@ public sealed partial class AppController
     }
 
     /// <summary>
+    /// Shows the failure notification after a wait (thread pool), for the reports that still wait then: a launch by hand
+    /// meanwhile may have opened them (and the user answered), and the copy may be on its way out. Never throws.
+    /// </summary>
+    /// <param name="delay">
+    /// How long to wait first (<see cref="ErrorReportChoice.NotifyDelay"/>): zero, or the crash watcher's restart's wait, so
+    /// a copy that fails again at once never shows a notification Windows would keep on screen, orphaned.
+    /// </param>
+    /// <returns>A task completing once the notification was asked for, or found not needed.</returns>
+    private async Task NotifyErrorReportsAfterAsync(TimeSpan delay)
+    {
+        try
+        {
+            if (delay > TimeSpan.Zero)
+            {
+                AppLog.Info($"Error reports: the notification waits {delay.TotalSeconds:0} s after the crash watcher's restart, so a copy that fails again at once leaves none on screen.");
+                await Task.Delay(delay, errorReportStop.Token).ConfigureAwait(false);
+            }
+
+            if (errorReports is not { } folder || ClosingDown)
+            {
+                return;
+            }
+
+            // Read again: what still waits now, not what waited at the start.
+            var now = DateTimeOffset.UtcNow;
+            var fresh = folder.List().Where(report => !report.Approved && now - report.Report.Occurred <= ErrorReportNotifyWithin).ToList();
+            if (fresh.Count > 0)
+            {
+                ui.TryEnqueueGuarded(() => NotifyErrorReports(fresh));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The app exits during the wait: no notification of a copy that goes.
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn($"Error reports: the kept reports could not be read for the notification ({ex.Message}).");
+        }
+    }
+
+    /// <summary>
     /// The notification after a failure under "Ask each time" (UI thread): it says what happened and that a click sends the
-    /// developer a report. Shown once, at the start right after the failure (<see cref="ErrorReportNotifyWithin"/>).
+    /// developer a report. Shown once, at the start right after the failure (<see cref="ErrorReportNotifyWithin"/>), and
+    /// not while the report window shows (the user has the reports in front of them already).
     /// </summary>
     /// <param name="fresh">The failures' reports, oldest first.</param>
     private void NotifyErrorReports(IReadOnlyList<PendingErrorReport> fresh)
     {
-        if (ClosingDown || tray is null)
+        if (ClosingDown || tray is null || errorReportWindow is not null)
         {
             return;
         }

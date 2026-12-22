@@ -407,6 +407,20 @@ public sealed class ErrorReportChoiceTests : IDisposable
     public void LaunchByHand_OpensWaitingReports(ErrorReportConsent consent, int waiting, bool windowOpen, bool opensReports) =>
         Assert.Equal(opensReports, ErrorReportChoice.LaunchOpensReports(consent, waiting, windowOpen));
 
+    /// <summary>
+    /// After the crash watcher starts BetterClipboard again, the failure's notification waits ten seconds: a copy that fails
+    /// again within them (a crash loop) never shows one, so it never leaves one behind. Windows 11 keeps a crashed copy's
+    /// notification on screen, orphaned: its click reaches no one and every newer notification waits behind it (measured
+    /// 2026-12-21). Any other start notifies at once (the owner's "Option for the crash case - do it", 2026-12-22).
+    /// </summary>
+    /// <param name="startedAgain">Whether the crash watcher started this copy again after a crash or a freeze.</param>
+    /// <param name="seconds">The wait expected.</param>
+    [Theory]
+    [InlineData(true, 10)]
+    [InlineData(false, 0)]
+    public void FailureNotification_WaitsAfterACrashWatchersRestartOnly(bool startedAgain, int seconds) =>
+        Assert.Equal(TimeSpan.FromSeconds(seconds), ErrorReportChoice.NotifyDelay(startedAgain));
+
     /// <summary>An install id is 16 lowercase hexadecimal digits, new each time; anything else is not one.</summary>
     [Fact]
     public void InstallIds_AreRandomHex()

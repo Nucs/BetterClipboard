@@ -367,8 +367,9 @@ same code as an MSIX package).
 - Keys typed within ~15–30 ms of Win+V reach the app below (needs a key buffer in the hook) (§2.27).
 - Error reports under *Ask each time*: the notification is the tray balloon (Windows' 5 s, not in the notification center), and a
   report over an hour old at a start gets none; a launch by hand opens waiting reports, which go at 30 days (§2.86).
-- A copy that crashes while its notification shows leaves it orphaned (Windows 11 has already dropped the icon, so nothing can
-  take it down): its click only takes it away, and the next notification waits behind it until then (§2.48, §2.86).
+- A copy that crashes while a notification shows leaves it orphaned (Windows 11 has already dropped the icon): its click only
+  takes it away, newer ones wait behind it. The crash watcher's restart waits 10 s before notifying, so a crash loop leaves
+  none; a later crash still can (§2.48, §2.86).
 - A native crash's report has no stack (its exit code only); a frozen copy with UI access or started elevated cannot be read
   (§2.86).
 - A failed update's reason shows only in a notification and the log; the dialog then shows the plain offer again (§2.29).

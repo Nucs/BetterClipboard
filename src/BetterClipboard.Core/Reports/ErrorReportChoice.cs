@@ -128,6 +128,30 @@ public static partial class ErrorReportChoice
     public static bool LaunchOpensReports(ErrorReportConsent consent, int waitingForAnswer, bool reportWindowOpen) =>
         reportWindowOpen || (consent == ErrorReportConsent.Ask && waitingForAnswer > 0);
 
+    /// <summary>
+    /// How long the crash watcher's restart waits before it shows the failure's notification (under "Ask each time"): long
+    /// enough that a copy failing again right after its start (a crash loop: the watcher restarts it about 2 s after each
+    /// crash, up to the fifth within ten minutes) never shows one.
+    /// </summary>
+    public static readonly TimeSpan NotifyDelayAfterRestart = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How long a start waits before it shows the notification of a failure that waits for the user's answer (CLAUDE.md
+    /// §2.86): <see cref="NotifyDelayAfterRestart"/> when the crash watcher started this copy again after a crash or a
+    /// freeze, at once otherwise.
+    /// </summary>
+    /// <remarks>
+    /// <b>Why:</b> Windows 11 keeps a crashed copy's notification on screen, orphaned: Explorer has already dropped the
+    /// icon, so nothing can take it down, a click on it reaches no one (it only goes away), and every newer notification
+    /// waits behind it (measured in a test desktop, 2026-12-21). A copy that waits before notifying and fails again within
+    /// the wait leaves none; the copy that keeps running shows one, once, for every report that still waits. The owner
+    /// chose it on 2026-12-22 ("Option for the crash case - do it").
+    /// </remarks>
+    /// <param name="startedAgainAfterFailure">Whether the crash watcher started this copy again after a crash or a freeze.</param>
+    /// <returns>The wait; zero for any other start.</returns>
+    public static TimeSpan NotifyDelay(bool startedAgainAfterFailure) =>
+        startedAgainAfterFailure ? NotifyDelayAfterRestart : TimeSpan.Zero;
+
     /// <summary>A new random id for this copy: 64 random bits as 16 lowercase hexadecimal digits, no name and no machine id.</summary>
     /// <returns>The id.</returns>
     public static string NewInstallId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
