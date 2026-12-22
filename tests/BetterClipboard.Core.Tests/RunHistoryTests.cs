@@ -277,7 +277,7 @@ public sealed class RunHistoryStoreTests : IDisposable
     public void Initialize_AddsTheColumnToAnOlderStore()
     {
         var run = Add(RunMru.CreateCapture("BC-TEST old", TestData.Now, observedRun: true), bump: true);
-        ExecuteRaw("DROP INDEX ix_clips_run; ALTER TABLE clips DROP COLUMN run_last_utc;");
+        ExecuteRaw("DROP INDEX ix_clips_run; DROP INDEX ix_clips_tabs; ALTER TABLE clips DROP COLUMN run_last_utc;");
 
         var reopened = new ClipStore(temp.DatabasePath);
         reopened.Initialize();

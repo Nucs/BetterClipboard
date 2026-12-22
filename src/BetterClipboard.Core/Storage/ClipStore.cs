@@ -222,7 +222,7 @@ public sealed partial class ClipStore
 
     /// <summary>
     /// The payload the size budget counts: every entry that is not protected. Runs for every copy, so it must never read the
-    /// entries themselves, only <c>ix_clips_size</c> (<see cref="EnsureSizeIndex"/>), which holds all it needs.
+    /// entries themselves, only <c>ix_clips_size</c> (<see cref="EnsureCountIndexes"/>), which holds all it needs.
     /// </summary>
     internal const string CountedBytesSql = $"SELECT coalesce(sum(size_bytes), 0) FROM clips WHERE {Unprotected};";
 
@@ -479,7 +479,7 @@ public sealed partial class ClipStore
         EnsureTrackedDocumentsSchema(connection);
         EnsureSourceFileColumns(connection);
         EnsureTitleColumns(connection);
-        EnsureSizeIndex(connection);
+        EnsureCountIndexes(connection);
         transaction.Commit();
         ApplyDataFixups(connection);
         BackfillPathCounts(connection);
@@ -487,18 +487,29 @@ public sealed partial class ClipStore
     }
 
     /// <summary>
-    /// Adds the index <see cref="CountedBytesSql"/> is answered from when it is missing: only the two numbers the sum needs, in
-    /// about 10 bytes per entry.
+    /// Adds the indexes that what is counted after every copy is answered from, when they are missing: <c>ix_clips_size</c>
+    /// with the two numbers <see cref="CountedBytesSql"/> and the footer's totals need (about 10 bytes per entry), and
+    /// <c>ix_clips_tabs</c> with every column a tab's condition looks at (<see cref="FilterPredicate"/>; mostly the source
+    /// app's path, about 100 bytes per entry), for the footer's count of hidden rows.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Additive and unversioned like the columns above: SQLite itself keeps an index current, also when an older version
-    /// writes. A history from before the index pays for it once, at this start: SQLite reads past every stored text one last
-    /// time (about 0.1 s for 5,000 longer texts, which is what every single copy cost until then).
+    /// writes. A history from before the indexes pays for them once, at this start: SQLite reads past every stored text one
+    /// last time for each (about 0.1 s for 5,000 longer texts, which is what every single copy cost until then).
+    /// </para>
+    /// <para>
+    /// Footgun: a tab whose condition looks at another column needs that column in <c>ix_clips_tabs</c> (under a new name:
+    /// <c>IF NOT EXISTS</c> goes by the name alone), or hiding that tab brings the pass over every text back.
+    /// </para>
     /// </remarks>
     /// <param name="connection">Open connection inside the migration transaction.</param>
-    /// <exception cref="SqliteException">The index could not be created (lock timeout, disk full); the migration transaction rolls back.</exception>
-    private static void EnsureSizeIndex(SqliteConnection connection) =>
+    /// <exception cref="SqliteException">An index could not be created (lock timeout, disk full); the migration transaction rolls back.</exception>
+    private static void EnsureCountIndexes(SqliteConnection connection)
+    {
         Execute(connection, "CREATE INDEX IF NOT EXISTS ix_clips_size ON clips (is_pinned, size_bytes);");
+        Execute(connection, "CREATE INDEX IF NOT EXISTS ix_clips_tabs ON clips (kind, origin, is_pinned, path_count, run_last_utc, source_app_name, source_app_path);");
+    }
 
     /// <summary>
     /// Adds the nullable <c>clips.path_count</c> column when missing (additive and unversioned like the groups,
@@ -1669,9 +1680,9 @@ public sealed partial class ClipStore
     /// limit would reach first, the largest entry, and how large the database file is.
     /// </summary>
     /// <remarks>
-    /// One pass over <c>clips</c> (the same scan <see cref="GetStats(IReadOnlyList{ClipFilter})"/> makes, plus a lookup in
-    /// <c>clip_groups</c>' primary key per row), and the file size from SQLite's page count, so no file system call. Call it
-    /// when a window that shows it opens or the history changed, never per copy.
+    /// One pass over <c>clips</c>, past every stored text (unlike <see cref="GetStats(IReadOnlyList{ClipFilter})"/>), with a
+    /// lookup in <c>clip_groups</c>' primary key per row, and the file size from SQLite's page count, so no file system call.
+    /// Call it when a window that shows it opens or the history changed, never per copy.
     /// </remarks>
     /// <returns>The numbers.</returns>
     /// <exception cref="SqliteException">The read failed.</exception>
@@ -1768,8 +1779,11 @@ public sealed partial class ClipStore
     /// rows — the footer's "· N hidden".
     /// </summary>
     /// <remarks>
-    /// One pass over the table either way (the totals already read every row), so counting the hidden rows costs no second
-    /// scan; their condition is <see cref="HiddenRowsCondition"/>, the same the panel's lists leave out.
+    /// The panel asks after every copy, also in the background, so the entries themselves are never read: they hold the
+    /// texts, and with 10,000 longer ones each count took a core for a third of a second, several at once while copies came
+    /// in (found 2026-12-22). The totals come from <c>ix_clips_size</c>, the runs from <c>ix_clips_run</c>, and the hidden
+    /// rows, by the condition the panel's lists leave them out with (<see cref="HiddenRowsCondition"/>), from
+    /// <c>ix_clips_tabs</c>. A test asks SQLite whether that still holds for every tab.
     /// </remarks>
     /// <param name="hiddenRows">The tabs hidden with their rows (<see cref="ClipQuery.HiddenRows"/>); <see langword="null"/> or empty count nothing.</param>
     /// <returns>The statistics.</returns>
@@ -1777,13 +1791,22 @@ public sealed partial class ClipStore
     public StoreStats GetStats(IReadOnlyList<ClipFilter>? hiddenRows)
     {
         using var connection = Open();
-        string hidden = HiddenRowsCondition(hiddenRows) is { } condition ? $"coalesce(sum({condition}), 0)" : "0";
-        using var command = Command(connection,
-            "SELECT count(*), coalesce(sum(c.is_pinned), 0), coalesce(sum(c.size_bytes), 0), (SELECT count(DISTINCT clip_id) FROM clip_groups), " +
-            $"(SELECT count(*) FROM forgotten), count(c.run_last_utc), {hidden} FROM clips c;");
+        using var command = Command(connection, StatsSql(hiddenRows));
         using var reader = command.ExecuteReader();
         reader.Read();
         return new StoreStats(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5), reader.GetInt64(6));
+    }
+
+    /// <summary>The query behind <see cref="GetStats(IReadOnlyList{ClipFilter})"/>, in the order of <see cref="StoreStats"/>.</summary>
+    /// <param name="hiddenRows">The tabs hidden with their rows.</param>
+    /// <returns>The SQL; built from enum constants only, so safe to inline.</returns>
+    internal static string StatsSql(IReadOnlyList<ClipFilter>? hiddenRows)
+    {
+        // A query of its own for the runs and for the hidden rows: each index holds what one of them needs, none holds all.
+        // The runs are counted by a column that only the small index of the runs has, or SQLite takes the wide one for them.
+        string hidden = HiddenRowsCondition(hiddenRows) is { } condition ? $"(SELECT count(*) FROM clips c WHERE {condition})" : "0";
+        return "SELECT count(*), coalesce(sum(clips.is_pinned), 0), coalesce(sum(clips.size_bytes), 0), (SELECT count(DISTINCT clip_id) FROM clip_groups), " +
+            $"(SELECT count(*) FROM forgotten), (SELECT count(last_used_utc) FROM clips WHERE run_last_utc IS NOT NULL), {hidden} FROM clips;";
     }
 
     /// <summary>

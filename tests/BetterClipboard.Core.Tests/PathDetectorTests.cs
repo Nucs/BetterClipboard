@@ -399,7 +399,7 @@ public sealed class PathTextStoreTests : IDisposable
         var path = Add(TestData.Text(@"C:\BC-TEST\old.txt"));
         var prose = Add(TestData.Text("BC-TEST old prose", TestData.Now.AddMinutes(1)));
         var files = Add(TestData.Files(@"C:\BC-TEST\f.txt"));
-        ExecuteRaw("ALTER TABLE clips DROP COLUMN path_count; DELETE FROM meta WHERE key LIKE 'fixup.path_text.%';");
+        ExecuteRaw("DROP INDEX ix_clips_tabs; ALTER TABLE clips DROP COLUMN path_count; DELETE FROM meta WHERE key LIKE 'fixup.path_text.%';");
 
         var reopened = Reopen();
         reopened.Initialize();
