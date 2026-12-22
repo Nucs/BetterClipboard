@@ -320,7 +320,7 @@ same code as an MSIX package).
   folder and restarts the app; a copy in Program Files asks for administrator rights once (§2.29, §2.63).
 - Portable copies update themselves in their own folder, file by file, all or nothing; an old file that cannot go back stays in
   `betterclipboard-previous-files-…` until an update succeeds, never in `.betterclipboard-update-backup…`, which every version
-  empties at its start (§2.48).
+  empties at its start; the helper holds its staging folder open and asks a copy started meanwhile to exit (§2.48).
 - A newer copy started by hand takes over from an older one; Start with Windows follows the copy that runs (§2.48).
 - Chocolatey and all-users copies never check by themselves and copy their command instead; the Store edition updates through
   the Store (§2.29, §2.34, §2.47).

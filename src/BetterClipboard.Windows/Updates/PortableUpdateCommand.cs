@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
+using BetterClipboard.Core.Startup;
 using BetterClipboard.Core.Updates;
 using BetterClipboard.Windows.Shell;
 
@@ -254,6 +255,13 @@ public static class PortableUpdateCommand
 /// visible. (Until 0.2.16 it was deleted there and then.)
 /// </para>
 /// <para>
+/// <b>A start by hand meanwhile</b> (a double click, since the app is gone from the notification area) runs the old version:
+/// its program is replaced last. Its start removes what earlier updates left, which must not be this one's: the previous
+/// files have a name of their own (above), and the staging folder this helper runs from is held open
+/// (<see cref="HoldSource"/>). At the end that copy is asked to exit, so that the one started then is what the folder holds
+/// (<see cref="CloseCopyStartedMeanwhile"/>).
+/// </para>
+/// <para>
 /// <b>Logged</b> to the request's log file (the same file an installer's transcript goes to), with folder names but never
 /// clipboard content. The helper is the new version, so its words are the new version's.
 /// </para>
@@ -263,6 +271,9 @@ public sealed class PortableUpdateHelper
     /// <summary>The program at the root of a release, which must exist in both folders.</summary>
     private const string ProgramName = PortableUpdateInstaller.ProgramName;
 
+    /// <summary>How long a copy that was started meanwhile and does not listen for commands yet is given to begin with it.</summary>
+    private static readonly TimeSpan ListenWait = TimeSpan.FromSeconds(2);
+
     /// <summary>The staging folder holding the new version (the folder this helper runs from).</summary>
     public required string SourceDirectory { get; init; }
 
@@ -271,6 +282,7 @@ public sealed class PortableUpdateHelper
 
     /// <summary>
     /// Asks the running copy to exit (its instance's <c>Exit</c> event); <see langword="false"/> when no such instance listens.
+    /// Asking one that is exiting already changes nothing, so it also tells whether that one is gone.
     /// </summary>
     public required Func<bool> RequestExit { get; init; }
 
@@ -299,6 +311,12 @@ public sealed class PortableUpdateHelper
     public TimeSpan RetryInterval { get; init; } = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
+    /// The other copies of BetterClipboard that run in this session (<see cref="RunningCopies.ListOthers"/>); asked at the
+    /// end, for one the user started while the update worked. Tests give their own.
+    /// </summary>
+    internal Func<IReadOnlyList<RunningCopy>> ListRunning { get; init; } = RunningCopies.ListOthers;
+
+    /// <summary>
     /// Copies one file of the new version (from, to) to a place that is free; by default <see cref="File.Copy(string, string)"/>.
     /// Tests fail here, or do meanwhile what another program would.
     /// </summary>
@@ -322,6 +340,7 @@ public sealed class PortableUpdateHelper
         var target = request.TargetDirectory;
         var program = Path.Combine(target, ProgramName);
         bool closed = false;
+        var source = new List<FileStream>();
         try
         {
             // Before the running copy is disturbed: a folder without the program is not what the old version meant to
@@ -333,6 +352,7 @@ public sealed class PortableUpdateHelper
                 return PortableUpdateCommand.NotAnAppFolder;
             }
 
+            HoldSource(source);
             closed = CloseRunningCopy(request, log);
             if (!closed)
             {
@@ -366,8 +386,90 @@ public sealed class PortableUpdateHelper
             // success, the previous one after a rollback. Its start reads the result file and says what happened.
             if (closed)
             {
+                CloseCopyStartedMeanwhile(log);
+            }
+
+            // Let go right before the start, whose first work is to remove this folder (some 190 MB).
+            source.ForEach(file => file.Dispose());
+            if (closed)
+            {
                 log.Write(StartApp(program) ? "Started BetterClipboard again from its folder." : "BetterClipboard could not be started again; start it by hand.");
             }
+        }
+    }
+
+    /// <summary>
+    /// Opens every file of the staging folder in a way that lets others read but not delete them, for as long as this helper
+    /// needs them: every version removes staging folders at its start, also one the user starts by hand while this runs, and
+    /// took the new files, and libraries of the helper itself, away in the middle of an update (found 2026-12-22).
+    /// </summary>
+    /// <param name="held">Receives the open files; the caller closes them.</param>
+    private void HoldSource(List<FileStream> held)
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(SourceDirectory, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    held.Add(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 0));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Not held, then; when it cannot be read either, its copying says so.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Listed again for the copying, which reports what is wrong.
+        }
+    }
+
+    /// <summary>
+    /// Asks a BetterClipboard that was started while its files were replaced to exit, and waits for it. It is the old
+    /// version, perhaps with new libraries, and holds the place of the one that is started next, which would end at once.
+    /// </summary>
+    /// <remarks>
+    /// By the rule of a newer copy started by hand (<see cref="InstanceTakeover"/>): only when every other copy of the
+    /// session is older than this version and none is the Microsoft Store's. Never throws: without it, the copy that runs
+    /// goes on, and what the folder holds starts the next time.
+    /// </remarks>
+    /// <param name="log">The helper's log.</param>
+    private void CloseCopyStartedMeanwhile(HelperLog log)
+    {
+        try
+        {
+            if (!SemanticVersion.TryParse(Version, out var own) || !InstanceTakeover.ShouldTakeOver(own, Path.Combine(SourceDirectory, ProgramName), ListRunning()))
+            {
+                return;
+            }
+
+            var watch = Stopwatch.StartNew();
+            bool listened = false;
+            while (watch.Elapsed < ExitWait)
+            {
+                bool listens = RequestExit();
+                if (listens && !listened)
+                {
+                    listened = true;
+                    log.Write("BetterClipboard was started while its files were replaced; asked it to exit, so that what is in the folder now runs.");
+                }
+
+                // It stopped listening: it is gone. One that never did may be another instance, or still starting.
+                if (!listens && (listened || watch.Elapsed >= ListenWait))
+                {
+                    return;
+                }
+
+                Thread.Sleep(RetryInterval);
+            }
+
+            log.Write($"It did not exit within {ExitWait.TotalSeconds:0} s; what is in the folder now runs from its next start on.");
+        }
+        catch (Exception ex)
+        {
+            log.Write($"Looking for a copy started meanwhile failed: {ex.Message}");
         }
     }
 

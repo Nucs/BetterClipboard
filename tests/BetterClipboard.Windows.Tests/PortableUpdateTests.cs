@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using BetterClipboard.Core.Startup;
 using BetterClipboard.Core.Updates;
 using BetterClipboard.Windows.Shell;
 using BetterClipboard.Windows.Updates;
@@ -368,6 +369,153 @@ public sealed class PortableUpdateTests : IDisposable
     }
 
     /// <summary>
+    /// Every version also removes the staging folders of earlier updates at its start, and the helper runs from one: started
+    /// by hand meanwhile, it took the new files away while they were copied, so an update with nothing wrong failed, and its
+    /// report could not be written (seen on a test desktop, 2026-12-22: 451 of 480 files gone). The helper keeps them.
+    /// Once it is done it lets go, so that the version it starts can clean up.
+    /// </summary>
+    [Fact]
+    public void Run_TheOldVersionStartedMeanwhile_LeavesTheNewFiles()
+    {
+        MakeFolders();
+        Write(Source, "zzz.dll", "BC-TEST new last");
+        var freeAtTheStart = false;
+        var helper = new PortableUpdateHelper
+        {
+            SourceDirectory = Source,
+            Version = "0.2.12",
+            ListRunning = () => [],
+            RequestExit = () => true,
+            CopyFile = (from, to) =>
+            {
+                if (to.EndsWith("core.dll", StringComparison.Ordinal))
+                {
+                    CleanUpdatesFolder();
+                }
+
+                File.Copy(from, to);
+            },
+            StartApp = _ =>
+            {
+                CleanUpdatesFolder();
+                freeAtTheStart = !Directory.Exists(Source);
+                return true;
+            },
+            FileRetry = TimeSpan.FromMilliseconds(300),
+            RetryInterval = TimeSpan.FromMilliseconds(50),
+        };
+
+        Assert.Equal(PortableUpdateCommand.Updated, helper.Run(Request(EndedProcess())));
+        Assert.Equal("BC-TEST new exe", Read("BetterClipboard.exe"));
+        Assert.Equal("BC-TEST new res", Read(@"sub\res.dll"));
+        Assert.Equal("BC-TEST new last", Read("zzz.dll"));
+        Assert.True(UpdateResult.TryRead(ResultPath)!.Succeeded);
+        Assert.True(freeAtTheStart);
+        AssertNothingLeft();
+    }
+
+    /// <summary>
+    /// The old version the user started by hand during the update holds the place of the one the helper starts at the end,
+    /// which would then end at once: it is asked to exit first, and waited for. After a failure too, since it may have loaded
+    /// new files and knows nothing of the report.
+    /// </summary>
+    /// <param name="fails">Whether the update fails.</param>
+    /// <exception cref="IOException">Never out of the test: the failure the helper meets.</exception>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Run_ACopyStartedMeanwhile_ExitsBeforeTheStart(bool fails)
+    {
+        MakeFolders();
+        var events = new List<string>();
+        int asked = 0;
+        var helper = new PortableUpdateHelper
+        {
+            SourceDirectory = Source,
+            Version = "0.2.12",
+            ListRunning = () => [new RunningCopy(4242, Path.Combine(Target, "BetterClipboard.exe"), new SemanticVersion(0, 2, 11), Packaged: false)],
+            RequestExit = () =>
+            {
+                // It listens for a while after it was asked: it saves its queued copies first.
+                events.Add("exit?");
+                return ++asked < 4;
+            },
+            CopyFile = (from, to) =>
+            {
+                if (fails && to.EndsWith(@"sub\res.dll", StringComparison.Ordinal))
+                {
+                    throw new IOException("BC-TEST no space left");
+                }
+
+                File.Copy(from, to);
+            },
+            StartApp = path =>
+            {
+                events.Add("start");
+                return true;
+            },
+            FileRetry = TimeSpan.FromMilliseconds(100),
+            RetryInterval = TimeSpan.FromMilliseconds(20),
+        };
+
+        Assert.Equal(fails ? PortableUpdateCommand.RolledBack : PortableUpdateCommand.Updated, helper.Run(Request(EndedProcess())));
+        Assert.Equal(["exit?", "exit?", "exit?", "exit?", "start"], events);
+        Assert.Contains("was started while its files were replaced", File.ReadAllText(LogPath), StringComparison.Ordinal);
+    }
+
+    /// <summary>What must not be closed: a copy that is not older than the new version, one of the Microsoft Store, and nobody.</summary>
+    /// <param name="version">The running copy's version; <see langword="null"/> when none runs.</param>
+    /// <param name="packaged">Whether it is the Store edition.</param>
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("0.2.12", false)]
+    [InlineData("0.3.0", false)]
+    [InlineData("0.2.11", true)]
+    public void Run_AnotherCopy_IsLeftAlone(string? version, bool packaged)
+    {
+        MakeFolders();
+        int asked = 0;
+        bool started = false;
+        var helper = new PortableUpdateHelper
+        {
+            SourceDirectory = Source,
+            Version = "0.2.12",
+            ListRunning = () => SemanticVersion.TryParse(version, out var parsed) ? [new RunningCopy(4242, @"C:\BC-TEST\BetterClipboard.exe", parsed, packaged)] : [],
+            RequestExit = () => ++asked > 0,
+            StartApp = _ => started = true,
+        };
+
+        Assert.Equal(PortableUpdateCommand.Updated, helper.Run(Request(EndedProcess())));
+        Assert.Equal(0, asked);
+        Assert.True(started);
+    }
+
+    /// <summary>
+    /// A copy that is there but does not listen (still starting, or an instance with a data folder of its own) holds the
+    /// start up for a moment only.
+    /// </summary>
+    [Fact]
+    public void Run_ACopyThatDoesNotListen_IsNotWaitedForLong()
+    {
+        MakeFolders();
+        bool started = false;
+        var watch = Stopwatch.StartNew();
+        var helper = new PortableUpdateHelper
+        {
+            SourceDirectory = Source,
+            Version = "0.2.12",
+            ListRunning = () => [new RunningCopy(4242, @"C:\BC-TEST\BetterClipboard.exe", new SemanticVersion(0, 2, 11), Packaged: false)],
+            RequestExit = () => false,
+            StartApp = _ => started = true,
+            RetryInterval = TimeSpan.FromMilliseconds(20),
+        };
+
+        Assert.Equal(PortableUpdateCommand.Updated, helper.Run(Request(EndedProcess())));
+        Assert.True(started);
+        Assert.InRange(watch.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(15));
+    }
+
+    /// <summary>
     /// An old copy that is gone (deleted by a person or a cleaning program meanwhile) cannot be put back: the new file stays
     /// in its place, since a program with a newer file may start and one without the file cannot. The rest goes back.
     /// </summary>
@@ -496,6 +644,7 @@ public sealed class PortableUpdateTests : IDisposable
         {
             SourceDirectory = Source,
             Version = "0.2.12",
+            ListRunning = () => [],
             RequestExit = () => true,
             StartApp = _ => true,
             ExitWait = TimeSpan.FromMilliseconds(300),
@@ -654,6 +803,22 @@ public sealed class PortableUpdateTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// The other thing every version does at its start: it removes the staging folders in its updates folder, file by file
+    /// as far as that goes (<c>UpdateService.CleanWorkDirectory</c>), written out like <see cref="StartOlderVersion"/>.
+    /// </summary>
+    private void CleanUpdatesFolder()
+    {
+        try
+        {
+            Directory.Delete(Source, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // In use: the next start tries again.
+        }
+    }
+
     /// <summary>The files below the portable folder, outside their places, that hold an old file's text.</summary>
     /// <param name="text">The old file's text.</param>
     /// <returns>Their paths.</returns>
@@ -684,6 +849,7 @@ public sealed class PortableUpdateTests : IDisposable
     /// <returns>The helper.</returns>
     private PortableUpdateHelper Helper(Func<bool> requestExit, List<string> started, Action<string, string>? copy = null) => new()
     {
+        ListRunning = () => [],
         CopyFile = copy ?? ((from, to) => File.Copy(from, to)),
         UndoRetry = TimeSpan.FromSeconds(copy is null ? 1 : 3),
         SourceDirectory = Source,
