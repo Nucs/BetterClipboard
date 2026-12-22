@@ -143,6 +143,9 @@ same code as an MSIX package).
 - Error reports, opt in, every edition: asked once in a window of its own that shows the report as it would be sent; then sent
   automatically, after asking each time, or never (Settings › Privacy, `install.ps1 -NoErrorReports`); a crash or a freeze, with
   its stack, goes as JSON to `https://reports.nucs.dev`, a Cloudflare Worker (§2.86).
+- The answer in force decides at every single report: a new *Don't send* stops a round that waits or sends, deletes what is kept
+  and closes an open report window. Only the Worker's own (JSON) answer deletes a report; a sign-in page's or a proxy's keeps it
+  (§2.86).
 - Every report window's first step has an optional "What were you doing?" box, sent as the report's `note` and shown in its
   preview; one written over the question's example waits for the next report. A launch by hand opens reports that wait for an
   answer instead of Settings: the Store edition's notification click is such a launch (§2.86).

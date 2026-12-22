@@ -20,40 +20,6 @@ using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 
 namespace BetterClipboard.App.Views;
 
-/// <summary>Why the error-report window opens (<see cref="ErrorReportWindow"/>).</summary>
-public enum ErrorReportWindowMode
-{
-    /// <summary>
-    /// The question, asked once at the first start of the version that brings error reports: "Send reports" or "Don't send",
-    /// then "Automatically" or "Ask each time".
-    /// </summary>
-    Question,
-
-    /// <summary>
-    /// A failure's report, offered after its notification was clicked (the answer "Ask each time"): "Send" or "Don't send",
-    /// then, once sent, "Automatically from now on?".
-    /// </summary>
-    Failure,
-}
-
-/// <summary>What the user answered in the error-report window (<see cref="ErrorReportWindow.Answer"/>).</summary>
-/// <param name="Consent">The answer to save; <see langword="null"/> to leave the saved one as it is.</param>
-/// <param name="SendShown">
-/// For <see cref="ErrorReportWindowMode.Question"/>: whether the reports shown (a failure before the question) go now. For
-/// <see cref="ErrorReportWindowMode.Failure"/>: whether the user chose "Send" (the window sent them already).
-/// </param>
-/// <param name="Note">
-/// What the user wrote in the first step's "What were you doing?" box, as typed (empty for nothing): the caller sends it with
-/// the reports shown, or, over the question's example, keeps it for the next report. A failure's window already sent it
-/// with its "Send". Meaningless with an answer that sends nothing.
-/// </param>
-public sealed record ErrorReportAnswer(ErrorReportConsent? Consent, bool SendShown, string Note);
-
-/// <summary>What a send from the window did (<see cref="ErrorReportWindow"/>'s send callback).</summary>
-/// <param name="Sent">How many reports the Worker took.</param>
-/// <param name="Kept">How many could not be sent now and go by themselves at a later start.</param>
-public sealed record ErrorReportSendSummary(int Sent, int Kept);
-
 /// <summary>
 /// The error-report window (CLAUDE.md §2.86): a window of its own, like the language picker (the owner's choice "A window of
 /// its own"), that asks about error reports and shows, under its buttons, exactly what would be sent (the owner: "so user
@@ -70,7 +36,8 @@ public sealed record ErrorReportSendSummary(int Sent, int Kept);
 /// <b>Closing is an answer, the safe one:</b> at the first step it is "Don't send" (nothing is sent, and the question is not
 /// asked again), at the second "Ask each time" (nothing goes by itself). Esc does the same. A close from outside (Windows
 /// ending the app or the session, Task Manager's <em>End task</em>) is no answer at all: <see cref="ClosedFromOutside"/>
-/// says so and the caller saves nothing, as for the language picker (CLAUDE.md §2.82).
+/// says so and the caller saves nothing, as for the language picker (CLAUDE.md §2.82). Neither is a close because Settings
+/// answered meanwhile (<see cref="Withdrawn"/>).
 /// </para>
 /// <para>
 /// <b>The user's words</b> (the owner's review of 2026-12-21): the first step, and only it, has a "What were you doing?"
@@ -102,8 +69,6 @@ public sealed partial class ErrorReportWindow : Window
     /// <summary>Completes once, with the answer; continuations run off the closing window's call stack.</summary>
     private readonly TaskCompletionSource<ErrorReportAnswer> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>Why the window is open.</summary>
-    private readonly ErrorReportWindowMode mode;
 
     /// <summary>
     /// The caller's rendering of what the report box shows for a note: the reports with it, exactly as they would be sent, or
@@ -142,7 +107,7 @@ public sealed partial class ErrorReportWindow : Window
     /// <summary>Whether the user passed the first step (the second's close is "Ask each time", not "Don't send").</summary>
     private bool secondStep;
 
-    /// <summary>For a failure: whether the reports were sent (or kept for a later start) from the first step's "Send".</summary>
+    /// <summary>For a failure: whether "Send" was pressed at the first step: the reports go, went, or wait for a later start.</summary>
     private bool sentShown;
 
     /// <summary>Set before the window closes itself, so that close is never read as another program's.</summary>
@@ -186,7 +151,7 @@ public sealed partial class ErrorReportWindow : Window
             ArgumentNullException.ThrowIfNull(send);
         }
 
-        this.mode = mode;
+        Mode = mode;
         this.renderReports = renderReports;
         this.send = send;
         shownReports = reportCount;
@@ -259,6 +224,31 @@ public sealed partial class ErrorReportWindow : Window
     /// <summary>Whether another program closed it (Task Manager, taskkill, a script), not Windows; only the caller's log line uses it.</summary>
     public bool ClosedByAnotherProgram { get; private set; }
 
+    /// <summary>Why the window is open.</summary>
+    public ErrorReportWindowMode Mode { get; }
+
+    /// <summary>
+    /// Whether the window closed because its question was settled elsewhere (<see cref="Withdraw"/>): <see cref="Answer"/> is
+    /// then not the user's, and the caller saves, sends and deletes nothing because of it.
+    /// </summary>
+    public bool Withdrawn { get; private set; }
+
+    /// <summary>
+    /// Closes the window without an answer, because Settings › Privacy answered it (<see cref="ErrorReportChoice.ClosesWindow"/>).
+    /// UI thread. Nothing once the user has answered: the caller carries that answer out already.
+    /// </summary>
+    public void Withdraw()
+    {
+        if (answer.Task.IsCompleted)
+        {
+            return;
+        }
+
+        // Before the answer completes, since its waiter reads it then.
+        Withdrawn = true;
+        Finish(new ErrorReportAnswer(Consent: null, SendShown: false, typedNote));
+    }
+
     /// <summary>Shows the window in front, the keyboard on its first answer.</summary>
     public void Present()
     {
@@ -290,7 +280,7 @@ public sealed partial class ErrorReportWindow : Window
         AutomationProperties.SetHelpText(NoteBox, NoteHint.Text);
         NotePanel.Visibility = Visibility.Visible;
 
-        if (mode == ErrorReportWindowMode.Question)
+        if (Mode == ErrorReportWindowMode.Question)
         {
             Heading.Text = UiText.Translate("Send error reports to BetterClipboard's developer?");
             Body.Text = UiText.Translate("When BetterClipboard crashes or stops responding, it can send a report so the problem gets fixed: the error, where in its code it happened, and the app's and Windows' versions. Reports become public issues on GitHub. Your clipboard is never added, though an error's message can name a file or a folder.");
@@ -358,11 +348,11 @@ public sealed partial class ErrorReportWindow : Window
     {
         if (secondStep)
         {
-            Finish(new ErrorReportAnswer(ErrorReportConsent.Automatic, SendShown: mode == ErrorReportWindowMode.Question || sentShown, typedNote));
+            Finish(new ErrorReportAnswer(ErrorReportConsent.Automatic, SendShown: Mode == ErrorReportWindowMode.Question || sentShown, typedNote));
             return;
         }
 
-        if (mode == ErrorReportWindowMode.Question)
+        if (Mode == ErrorReportWindowMode.Question)
         {
             ShowSecondStep(summary: null);
             return;
@@ -379,8 +369,10 @@ public sealed partial class ErrorReportWindow : Window
         RenderNote();
         Status.Text = UiText.Translate("Sending…");
         Status.Visibility = Visibility.Visible;
-        var summary = await send!(typedNote);
+
+        // Before the send, not after it: closing the window meanwhile must not count as "Don't send" and delete the report.
         sentShown = true;
+        var summary = await send!(typedNote);
         if (!answer.Task.IsCompleted)
         {
             ShowSecondStep(summary);
@@ -395,19 +387,9 @@ public sealed partial class ErrorReportWindow : Window
     /// <summary>The second answer, also Esc's: the safe one of the step (see the class remarks).</summary>
     private void FinishWithSecondary() => Finish(SafeAnswer());
 
-    /// <summary>
-    /// The safe answer of the step the window is at: at the first, "Don't send" (for the question, nothing is ever sent; for a
-    /// failure, only these reports are not); at the second, "Ask each time" (the question's answer; for a failure, the answer
-    /// in force stays).
-    /// </summary>
+    /// <summary>The safe answer of the step the window is at (<see cref="ErrorReportChoice.SafeAnswer"/>).</summary>
     /// <returns>The answer.</returns>
-    private ErrorReportAnswer SafeAnswer() => (secondStep, mode) switch
-    {
-        (false, ErrorReportWindowMode.Question) => new ErrorReportAnswer(ErrorReportConsent.Off, SendShown: false, typedNote),
-        (false, _) => new ErrorReportAnswer(Consent: null, SendShown: false, typedNote),
-        (true, ErrorReportWindowMode.Question) => new ErrorReportAnswer(ErrorReportConsent.Ask, SendShown: true, typedNote),
-        (true, _) => new ErrorReportAnswer(Consent: null, SendShown: sentShown, typedNote),
-    };
+    private ErrorReportAnswer SafeAnswer() => ErrorReportChoice.SafeAnswer(Mode, secondStep, sentShown, typedNote);
 
     /// <summary>Completes the answer and closes the window (the user's answer: never read as a close from outside).</summary>
     /// <param name="result">The answer.</param>

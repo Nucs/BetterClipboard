@@ -29,6 +29,11 @@ namespace BetterClipboard.App;
 /// half a minute after the start. A report that could not be sent stays for a later start, at most 30 days.
 /// </para>
 /// <para>
+/// <b>A new answer is followed at once</b>, whatever is under way (<see cref="ErrorReportRounds"/>): "Don't send" stops a
+/// round that waits or sends, deletes what is kept, and closes a window that still offers it; a question still open closes
+/// with any answer given in Settings, which it would replace otherwise.
+/// </para>
+/// <para>
 /// <b>A launch by hand</b> (<see cref="ShowForLaunch"/>) opens the failure window instead of Settings while reports wait for
 /// the user's answer under "Ask each time" (<see cref="ErrorReportChoice.LaunchOpensReports"/>): the Microsoft Store
 /// edition's notification is a toast whose click Windows turns into a launch of the packaged app, which used to open
@@ -68,7 +73,7 @@ public sealed partial class AppController
     /// </summary>
     private static readonly TimeSpan ErrorReportNotifyWithin = TimeSpan.FromHours(1);
 
-    /// <summary>Cancels a send in flight when the app exits.</summary>
+    /// <summary>Cancels the notification's wait when the app exits (the sending has a stop of its own, <see cref="ErrorReportRounds.Stop"/>).</summary>
     private readonly CancellationTokenSource errorReportStop = new();
 
     /// <summary>The kept reports; <see langword="null"/> while this copy keeps none (an isolated instance without a stand-in Worker).</summary>
@@ -86,8 +91,8 @@ public sealed partial class AppController
     /// <summary>The error-report window while it shows (UI thread); <see langword="null"/> otherwise.</summary>
     private ErrorReportWindow? errorReportWindow;
 
-    /// <summary>1 while a send runs (a second one waits for a later start rather than sending a report twice).</summary>
-    private int errorReportSending;
+    /// <summary>Sends the reports, under the answer in force at each one; <see langword="null"/> exactly when <see cref="errorReports"/> is.</summary>
+    private ErrorReportRounds? errorReportRounds;
 
     /// <summary>The user's answer now (<see cref="AppSettings.ErrorReports"/>).</summary>
     private ErrorReportConsent ErrorReportConsentNow => ErrorReportChoice.Parse(settings?.Current.ErrorReports);
@@ -119,6 +124,8 @@ public sealed partial class AppController
 
             errorReportEdition = ErrorReportEditionOfThisCopy();
             errorReports = new ErrorReportFolder(paths.ErrorReportsDirectory);
+            var origin = errorReportOrigin;
+            errorReportRounds = new ErrorReportRounds(errorReports, () => ErrorReportConsentNow, () => new ErrorReportSender(origin, Version));
             var consent = ErrorReportConsentNow;
             ApplyErrorReportCapture(consent);
             AppLog.Info($"Error reports: {DescribeErrorReportConsent(consent)} (this copy: {errorReportEdition}).");
@@ -130,6 +137,7 @@ public sealed partial class AppController
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             errorReports = null;
+            errorReportRounds = null;
             errorReportOrigin = null;
             ErrorReportCapture.Configure(null, null);
             AppLog.Warn($"Error reports are off for this run: {ex.Message}");
@@ -138,12 +146,13 @@ public sealed partial class AppController
 
     /// <summary>
     /// Follows a change of Settings › Privacy › <em>Error reports</em> (UI thread; idempotent): the crash capture follows the
-    /// answer, and "Don't send" deletes what was kept.
+    /// answer, what is being sent stops when the answer no longer allows it, "Don't send" deletes what was kept, and a
+    /// report window the answer settled closes.
     /// </summary>
     /// <param name="next">The settings now.</param>
     private void ApplyErrorReportSetting(AppSettings next)
     {
-        if (errorReports is not { } folder || exiting)
+        if (errorReportRounds is not { } rounds || exiting)
         {
             return;
         }
@@ -167,16 +176,13 @@ public sealed partial class AppController
             ReplaceCrashWatch(ErrorReportChoice.KeepsReports(consent) ? "error reports are kept again" : "error reports are no longer kept");
         }
 
-        if (consent == ErrorReportConsent.Off)
+        // Not awaited: it stops the sending and deletes on the thread pool, and never faults.
+        _ = rounds.FollowAnswerAsync(consent);
+
+        // The window's own answers arrive here after it closed, so one that is still open was answered over its head.
+        if (errorReportWindow is { } window && ErrorReportChoice.ClosesWindow(window.Mode, consent))
         {
-            _ = Task.Run(() =>
-            {
-                int deleted = folder.DeleteAll();
-                if (deleted > 0)
-                {
-                    AppLog.Info($"Error reports: deleted {deleted} kept report file(s), since they are not to be sent.");
-                }
-            });
+            window.Withdraw();
         }
     }
 
@@ -206,8 +212,15 @@ public sealed partial class AppController
     {
         try
         {
-            if (errorReports is not { } folder)
+            if (errorReports is not { } folder || errorReportRounds is not { } rounds)
             {
+                return;
+            }
+
+            if (consent == ErrorReportConsent.Off)
+            {
+                // Also without a report: a note, or half a file a crash left, would stay behind "Don't send" otherwise.
+                await rounds.FollowAnswerAsync(consent).ConfigureAwait(false);
                 return;
             }
 
@@ -221,15 +234,12 @@ public sealed partial class AppController
 
             switch (consent)
             {
-                case ErrorReportConsent.Off:
-                    AppLog.Info($"Error reports: deleted {folder.DeleteAll()} kept report file(s), since they are not to be sent.");
-                    break;
                 case ErrorReportConsent.Automatic:
                     // A note written over the question's example, before any failure, goes with the first reports that go;
                     // spent once one of them arrived, kept for a later start while none could be sent.
                     string note = folder.ReadNote();
                     var sending = note.Length > 0 ? WithNote(kept, note) : kept;
-                    var result = await SendErrorReportsAsync(sending, install!, ErrorReportSending.Automatic, ErrorReportSendDelay).ConfigureAwait(false);
+                    var result = await rounds.SendKeptAsync(sending, install!, ErrorReportSending.Automatic, ErrorReportSendDelay).ConfigureAwait(false);
                     if (note.Length > 0 && result.Sent > 0 && folder.DeleteNote())
                     {
                         AppLog.Info("Error reports: the note written before the first failure went with the report(s).");
@@ -252,7 +262,7 @@ public sealed partial class AppController
 
                     if (approved.Count > 0)
                     {
-                        await SendErrorReportsAsync(approved, install!, ErrorReportSending.Manual, ErrorReportSendDelay).ConfigureAwait(false);
+                        await rounds.SendKeptAsync(approved, install!, ErrorReportSending.Manual, ErrorReportSendDelay).ConfigureAwait(false);
                     }
 
                     break;
@@ -264,96 +274,6 @@ public sealed partial class AppController
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             AppLog.Warn($"Error reports: the kept reports could not be read ({ex.Message}); they wait for the next start.");
-        }
-    }
-
-    /// <summary>
-    /// Sends reports to the Worker, one after the other, and deletes each one it took (or refused for good). The first one
-    /// that does not arrive ends the round: the network is down, and the rest wait for a later start with it. Never throws.
-    /// </summary>
-    /// <param name="reports">The reports.</param>
-    /// <param name="install">This copy's id (<see cref="EnsureErrorReportInstallId"/>).</param>
-    /// <param name="sending">Whether the user sent them or they go by themselves (the Worker records which).</param>
-    /// <param name="delay">How long to wait first (zero for the window's "Send").</param>
-    /// <returns>How many were sent, and how many wait for a later start.</returns>
-    private async Task<ErrorReportSendSummary> SendErrorReportsAsync(IReadOnlyList<PendingErrorReport> reports, string install, ErrorReportSending sending, TimeSpan delay)
-    {
-        if (errorReports is not { } folder || errorReportOrigin is not { } origin || reports.Count == 0)
-        {
-            return new ErrorReportSendSummary(0, reports.Count);
-        }
-
-        if (Interlocked.Exchange(ref errorReportSending, 1) != 0)
-        {
-            // Another send runs (the start's, while the window's "Send" was pressed): these wait for a later start. Approved
-            // first, so a later start sends the user's choice without asking again.
-            ApproveForLater(folder, reports, sending);
-            return new ErrorReportSendSummary(0, reports.Count);
-        }
-
-        int sent = 0, refused = 0;
-        try
-        {
-            if (delay > TimeSpan.Zero)
-            {
-                await Task.Delay(delay, errorReportStop.Token).ConfigureAwait(false);
-            }
-
-            using var sender = new ErrorReportSender(origin, Version);
-            foreach (var report in reports)
-            {
-                var result = await sender.SendAsync(report.Report.ToBody(install, sending), errorReportStop.Token).ConfigureAwait(false);
-                if (result == ErrorReportSendResult.Failed)
-                {
-                    break;
-                }
-
-                folder.Delete(report);
-                if (result == ErrorReportSendResult.Sent)
-                {
-                    sent++;
-                }
-                else
-                {
-                    refused++;
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The app exits: the rest wait for the next start.
-        }
-        finally
-        {
-            Volatile.Write(ref errorReportSending, 0);
-        }
-
-        int waiting = reports.Count - sent - refused;
-        if (waiting > 0)
-        {
-            ApproveForLater(folder, reports.Skip(sent + refused), sending);
-        }
-
-        AppLog.Info($"Error reports: sent {sent} of {reports.Count} ({(sending == ErrorReportSending.Automatic ? "automatically" : "as the user chose")})"
-            + (refused > 0 ? $"; the Worker refused {refused}, which were deleted" : string.Empty)
-            + (waiting > 0 ? $"; {waiting} could not be sent now and wait for a later start" : string.Empty) + ".");
-        return new ErrorReportSendSummary(sent, waiting);
-    }
-
-    /// <summary>Marks reports the user chose to send as approved, so a later start sends them without asking (nothing for automatic ones).</summary>
-    /// <param name="folder">The folder.</param>
-    /// <param name="reports">The reports that wait.</param>
-    /// <param name="sending">How they were being sent.</param>
-    private static void ApproveForLater(ErrorReportFolder folder, IEnumerable<PendingErrorReport> reports, ErrorReportSending sending)
-    {
-        if (sending != ErrorReportSending.Manual)
-        {
-            return;
-        }
-
-        foreach (var report in reports)
-        {
-            folder.Approve(report);
         }
     }
 
@@ -433,7 +353,7 @@ public sealed partial class AppController
             return;
         }
 
-        if (errorReports is not { } folder || ClosingDown)
+        if (errorReports is not { } folder || errorReportRounds is not { } rounds || ClosingDown)
         {
             return;
         }
@@ -460,7 +380,7 @@ public sealed partial class AppController
                 waiting.Count,
                 waiting.Count == 1 ? waiting[0].Report.Kind : null,
                 initialNote,
-                note => SendErrorReportsAsync(WithNote(waiting, note), install, ErrorReportSending.Manual, TimeSpan.Zero));
+                note => rounds.SendShownAsync(WithNote(waiting, note), install));
             errorReportWindow = window;
             window.Present();
             var answer = await window.Answer;
@@ -475,6 +395,13 @@ public sealed partial class AppController
             {
                 // No answer: the reports wait, as a question closed from outside does (CLAUDE.md §2.82), and so does the note.
                 TakeCloseRequest(window.ClosedByAnotherProgram ? "another program closed the error report window" : "the error report window", cameEarlier: false);
+                return;
+            }
+
+            if (window.Withdrawn)
+            {
+                // "Don't send" was chosen in Settings meanwhile, which deleted the reports and the note: nothing is left to do.
+                AppLog.Info("The error report window closed: error reports were switched off in Settings.");
                 return;
             }
 
@@ -518,7 +445,7 @@ public sealed partial class AppController
     /// </returns>
     private async Task<bool> AskAboutErrorReportsAsync()
     {
-        if (errorReports is not { } folder)
+        if (errorReports is not { } folder || errorReportRounds is not { } rounds)
         {
             return true;
         }
@@ -562,6 +489,14 @@ public sealed partial class AppController
                 return false;
             }
 
+            if (window.Withdrawn)
+            {
+                // Settings › Privacy answered it: that answer stands, and the reports follow it (sent at the next start, offered
+                // at the next launch by hand, or deleted already).
+                AppLog.Info("The error report question closed: it was answered in Settings.");
+                return true;
+            }
+
             var consent = answer.Consent ?? ErrorReportConsent.Off;
             Settings.Update(s => s with { ErrorReports = ErrorReportChoice.NameOf(consent) });
             AppLog.Info($"Error reports: the question was answered: {DescribeErrorReportConsent(consent)}.");
@@ -573,7 +508,7 @@ public sealed partial class AppController
 
             if (answer.SendShown && kept.Count > 0)
             {
-                _ = SendErrorReportsAsync(WithNote(kept, answer.Note), install, ErrorReportSending.Manual, TimeSpan.Zero);
+                _ = rounds.SendShownAsync(WithNote(kept, answer.Note), install);
             }
             else if (kept.Count == 0 && ErrorReport.NoteAsSent(answer.Note) is { Length: > 0 } note)
             {
@@ -784,6 +719,7 @@ public sealed partial class AppController
     private void StopErrorReports()
     {
         errorReportStop.Cancel();
+        errorReportRounds?.Stop();
 
         // Closed by the app: its answer is the safe one of its step, which the caller ignores, since the app is exiting.
         errorReportWindow?.Close();

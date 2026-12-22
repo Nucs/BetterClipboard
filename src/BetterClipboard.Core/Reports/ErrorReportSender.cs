@@ -15,8 +15,17 @@ public enum ErrorReportSendResult
     /// </summary>
     Refused,
 
-    /// <summary>It did not arrive (no network, the Worker busy or limiting requests): kept, and tried again at a later start.</summary>
+    /// <summary>
+    /// It did not arrive (no network, the Worker busy or limiting requests, a sign-in page answering for it): kept, and tried
+    /// again at a later start, like every report after it.
+    /// </summary>
     Failed,
+
+    /// <summary>
+    /// Something on the way turned this very report away (a company's proxy, a firewall): kept, and tried again at a later
+    /// start; the reports after it may still get through.
+    /// </summary>
+    Blocked,
 }
 
 /// <summary>
@@ -31,8 +40,13 @@ public enum ErrorReportSendResult
 /// as every server does, and keeps only the country it names (Cloudflare's), never the address.
 /// </para>
 /// <para>
+/// <b>Whose answer it is:</b> a report is deleted only on the Worker's own word. Every answer of the Worker is JSON; what a
+/// hotel's sign-in page, a company's proxy or a firewall answers in its place is not, and the report stays kept then, at most
+/// the 30 days of <see cref="ErrorReportFolder.MaxAge"/>.
+/// </para>
+/// <para>
 /// <b>Bounds:</b> 20 seconds per request, no redirect (a report goes to the Worker or nowhere), and answers are not read past
-/// their status. Thread-safe: one instance serves concurrent requests.
+/// their status and headers. Thread-safe: one instance serves concurrent requests.
 /// </para>
 /// </remarks>
 public sealed class ErrorReportSender : IDisposable
@@ -100,10 +114,7 @@ public sealed class ErrorReportSender : IDisposable
     /// <summary>Sends one report's body (see the class remarks). Never throws for a network failure: it says so instead.</summary>
     /// <param name="body">The body (<see cref="ErrorReport.ToBody"/>).</param>
     /// <param name="cancellationToken">Cancels the request (the app exiting).</param>
-    /// <returns>
-    /// <see cref="ErrorReportSendResult.Sent"/> for a 2xx answer; <see cref="ErrorReportSendResult.Refused"/> for a 4xx other
-    /// than 408 and 429 (the report itself is wrong); <see cref="ErrorReportSendResult.Failed"/> for everything else.
-    /// </returns>
+    /// <returns>What became of the report (<see cref="ReadAnswer"/>); <see cref="ErrorReportSendResult.Failed"/> without an answer.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="body"/> is <see langword="null"/>.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public async Task<ErrorReportSendResult> SendAsync(byte[] body, CancellationToken cancellationToken = default)
@@ -116,16 +127,7 @@ public sealed class ErrorReportSender : IDisposable
         try
         {
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-            int status = (int)response.StatusCode;
-            return status switch
-            {
-                >= 200 and < 300 => ErrorReportSendResult.Sent,
-
-                // 408 and 429: the Worker could not take it now (its limit of reports per hour and address), not never.
-                (int)HttpStatusCode.RequestTimeout or (int)HttpStatusCode.TooManyRequests => ErrorReportSendResult.Failed,
-                >= 400 and < 500 => ErrorReportSendResult.Refused,
-                _ => ErrorReportSendResult.Failed,
-            };
+            return ReadAnswer(response.StatusCode, response.Content.Headers.ContentType?.MediaType);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -136,6 +138,39 @@ public sealed class ErrorReportSender : IDisposable
         {
             return ErrorReportSendResult.Failed;
         }
+    }
+
+    /// <summary>
+    /// What an answer means. Only two kinds end a report's life, and both must be the Worker's own words, which are always
+    /// JSON (<c>cloudflare/bc-reports/src/worker.js</c>): "I have it", and "I can never take this one".
+    /// </summary>
+    /// <remarks>
+    /// Reading any 2xx as "arrived" and any 4xx as "never" lost reports: behind a hotel's sign-in page every request gets a
+    /// web page with a 200, and a proxy answers 403 or 407 for addresses it does not know.
+    /// </remarks>
+    /// <param name="status">The answer's status.</param>
+    /// <param name="mediaType">What it says it holds, without parameters; <see langword="null"/> when it does not say.</param>
+    /// <returns>
+    /// <see cref="ErrorReportSendResult.Sent"/> for the Worker's 2xx; <see cref="ErrorReportSendResult.Refused"/> for its 400
+    /// (not a report it knows), 413 and 415; <see cref="ErrorReportSendResult.Blocked"/> for a 4xx that is not the Worker's;
+    /// <see cref="ErrorReportSendResult.Failed"/> for everything else: a later start may find it different.
+    /// </returns>
+    internal static ErrorReportSendResult ReadAnswer(HttpStatusCode status, string? mediaType)
+    {
+        bool workers = string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase);
+        return (int)status switch
+        {
+            >= 200 and < 300 => workers ? ErrorReportSendResult.Sent : ErrorReportSendResult.Failed,
+            400 or 413 or 415 when workers => ErrorReportSendResult.Refused,
+
+            // Nothing about this report: the proxy wants the user's password (407), a time limit (408), or too many reports
+            // from this address or today (429). The next one would fare the same.
+            407 or 408 or 429 => ErrorReportSendResult.Failed,
+
+            // The Worker's other 4xx are about its address or how it is asked, which no report can change.
+            >= 400 and < 500 => workers ? ErrorReportSendResult.Failed : ErrorReportSendResult.Blocked,
+            _ => ErrorReportSendResult.Failed,
+        };
     }
 
     /// <inheritdoc/>

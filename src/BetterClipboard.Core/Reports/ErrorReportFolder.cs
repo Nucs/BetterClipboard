@@ -27,6 +27,11 @@ public sealed record PendingErrorReport(string Path, ErrorReport Report, int Pro
 /// file.
 /// </para>
 /// <para>
+/// <b>What the running app changes takes turns</b> (one object for the whole app): approving a report writes and renames its
+/// file, and without turns "Don't send" could delete everything between the two and still leave a report behind.
+/// <see cref="Save"/> waits for nobody: it runs in a process that is going down, maybe with another thread stopped in here.
+/// </para>
+/// <para>
 /// <b>Bounded:</b> at most <see cref="MaxKept"/> reports (a crash loop writes five in ten minutes, then the watcher gives up),
 /// none older than <see cref="MaxAge"/> (the Worker refuses reports older than 90 days), so a PC that is never online or a
 /// question never answered leaves no growing folder. <see cref="Prune"/> keeps that.
@@ -59,6 +64,9 @@ public sealed class ErrorReportFolder
 
     /// <summary>The time format at the start of a name: sortable, UTC, milliseconds.</summary>
     private const string TimeFormat = "yyyyMMdd'T'HHmmss'.'fff'Z'";
+
+    /// <summary>Held while the running app renames or deletes files here (see the class remarks); never by <see cref="Save"/>.</summary>
+    private readonly Lock changing = new();
 
     /// <summary>Creates the folder object (nothing is touched on disk until a report is saved or read).</summary>
     /// <param name="directory">The folder (<c>&lt;data&gt;\error-reports</c>).</param>
@@ -160,18 +168,26 @@ public sealed class ErrorReportFolder
     /// <summary>
     /// Marks a report as approved by the user (its sending failed, so a later start sends it without asking), with the note
     /// the user sent it with (<see cref="ErrorReport.Note"/> of <paramref name="report"/>), which the later start sends too.
+    /// A report that was deleted meanwhile stays deleted.
     /// </summary>
     /// <param name="report">The report, carrying the user's note when they wrote one.</param>
-    /// <returns>The report under its new name; the same one when it was approved already or could not be renamed.</returns>
+    /// <returns>The report under its new name; the same one when it was approved already, is gone, or could not be renamed.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="report"/> is <see langword="null"/>.</exception>
     public PendingErrorReport Approve(PendingErrorReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
-        if (report.Approved)
+        lock (changing)
         {
-            return report;
+            // Writing the note below creates the file, so a deleted report would be back, note and all.
+            return report.Approved || !File.Exists(report.Path) ? report : ApproveKept(report);
         }
+    }
 
+    /// <summary>The work of <see cref="Approve"/> for a report that is there; the caller holds <see cref="changing"/>.</summary>
+    /// <param name="report">The report.</param>
+    /// <returns>The report under its new name; the same one when it could not be renamed.</returns>
+    private static PendingErrorReport ApproveKept(PendingErrorReport report)
+    {
         string approvedPath = report.Path[..^Extension.Length] + ApprovedMark + Extension;
         string temporary = report.Path + TemporaryExtension;
         try
@@ -283,15 +299,21 @@ public sealed class ErrorReportFolder
     public int DeleteAll()
     {
         int deleted = 0;
-        foreach (var path in Files(includeTemporary: true))
+
+        // Listed and deleted in one turn: a report approved between the two would keep its new name.
+        lock (changing)
         {
-            if (TryDelete(path))
+            foreach (var path in Files(includeTemporary: true))
             {
-                deleted++;
+                if (TryDelete(path))
+                {
+                    deleted++;
+                }
             }
+
+            DeleteNote();
         }
 
-        DeleteNote();
         return deleted;
     }
 

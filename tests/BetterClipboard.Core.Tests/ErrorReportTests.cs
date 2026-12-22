@@ -421,6 +421,61 @@ public sealed class ErrorReportChoiceTests : IDisposable
     public void FailureNotification_WaitsAfterACrashWatchersRestartOnly(bool startedAgain, int seconds) =>
         Assert.Equal(TimeSpan.FromSeconds(seconds), ErrorReportChoice.NotifyDelay(startedAgain));
 
+    /// <summary>
+    /// What may leave this PC, by the answer in force: everything under "Automatically", only what the user sent under "Ask
+    /// each time", nothing otherwise, also while the question was never answered.
+    /// </summary>
+    /// <param name="consent">The answer.</param>
+    /// <param name="sending">How the report would go.</param>
+    /// <param name="may">Whether it may.</param>
+    [Theory]
+    [InlineData(ErrorReportConsent.NotAsked, ErrorReportSending.Automatic, false)]
+    [InlineData(ErrorReportConsent.NotAsked, ErrorReportSending.Manual, false)]
+    [InlineData(ErrorReportConsent.Off, ErrorReportSending.Automatic, false)]
+    [InlineData(ErrorReportConsent.Off, ErrorReportSending.Manual, false)]
+    [InlineData(ErrorReportConsent.Ask, ErrorReportSending.Automatic, false)]
+    [InlineData(ErrorReportConsent.Ask, ErrorReportSending.Manual, true)]
+    [InlineData(ErrorReportConsent.Automatic, ErrorReportSending.Automatic, true)]
+    [InlineData(ErrorReportConsent.Automatic, ErrorReportSending.Manual, true)]
+    public void MaySend_FollowsTheAnswer(ErrorReportConsent consent, ErrorReportSending sending, bool may) =>
+        Assert.Equal(may, ErrorReportChoice.MaySend(consent, sending));
+
+    /// <summary>
+    /// Closing the window is the safe answer of its step: "Don't send", then "Ask each time". Closing a failure's window while
+    /// it sends does not take the "Send" back, so a report that could not go just then is not deleted.
+    /// </summary>
+    /// <param name="mode">Why the window is open.</param>
+    /// <param name="secondStep">Whether it is at its second step.</param>
+    /// <param name="sendPressed">Whether "Send" was pressed.</param>
+    /// <param name="consent">The answer to save.</param>
+    /// <param name="sent">Whether the reports shown count as sent.</param>
+    [Theory]
+    [InlineData(ErrorReportWindowMode.Question, false, false, ErrorReportConsent.Off, false)]
+    [InlineData(ErrorReportWindowMode.Question, true, false, ErrorReportConsent.Ask, true)]
+    [InlineData(ErrorReportWindowMode.Failure, false, false, null, false)]
+    [InlineData(ErrorReportWindowMode.Failure, false, true, null, true)]
+    [InlineData(ErrorReportWindowMode.Failure, true, true, null, true)]
+    public void SafeAnswer_IsTheStepsOwn(ErrorReportWindowMode mode, bool secondStep, bool sendPressed, ErrorReportConsent? consent, bool sent) =>
+        Assert.Equal(new ErrorReportAnswer(consent, sent, "BC-TEST"), ErrorReportChoice.SafeAnswer(mode, secondStep, sendPressed, "BC-TEST"));
+
+    /// <summary>
+    /// An open window goes when Settings answered for it: the question with any answer, a failure's report with "Don't send"
+    /// (which deleted what it shows).
+    /// </summary>
+    /// <param name="mode">Why the window is open.</param>
+    /// <param name="consent">The answer now.</param>
+    /// <param name="closes">Whether it closes.</param>
+    [Theory]
+    [InlineData(ErrorReportWindowMode.Question, ErrorReportConsent.NotAsked, false)]
+    [InlineData(ErrorReportWindowMode.Question, ErrorReportConsent.Off, true)]
+    [InlineData(ErrorReportWindowMode.Question, ErrorReportConsent.Ask, true)]
+    [InlineData(ErrorReportWindowMode.Question, ErrorReportConsent.Automatic, true)]
+    [InlineData(ErrorReportWindowMode.Failure, ErrorReportConsent.Off, true)]
+    [InlineData(ErrorReportWindowMode.Failure, ErrorReportConsent.Ask, false)]
+    [InlineData(ErrorReportWindowMode.Failure, ErrorReportConsent.Automatic, false)]
+    public void ClosesWindow_WhenSettingsAnswered(ErrorReportWindowMode mode, ErrorReportConsent consent, bool closes) =>
+        Assert.Equal(closes, ErrorReportChoice.ClosesWindow(mode, consent));
+
     /// <summary>An install id is 16 lowercase hexadecimal digits, new each time; anything else is not one.</summary>
     [Fact]
     public void InstallIds_AreRandomHex()
@@ -600,6 +655,56 @@ public sealed class ErrorReportFolderTests : IDisposable
     }
 
     /// <summary>
+    /// A report that was deleted meanwhile ("Don't send", or by hand) is not brought back by approving it, with a note or
+    /// without: it used to be written again with the note in it.
+    /// </summary>
+    /// <param name="note">The user's note; empty for none.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("BC-TEST: private")]
+    public void Approve_NeverBringsADeletedReportBack(string note)
+    {
+        var folder = Folder;
+        var saved = folder.Save(Report(TestData.Now, ErrorReportKind.Crash), 3);
+        folder.DeleteAll();
+
+        var left = folder.Approve(saved with { Report = saved.Report with { Note = note } });
+
+        Assert.False(left.Approved);
+        Assert.Empty(Directory.GetFiles(folder.DirectoryPath));
+    }
+
+    /// <summary>
+    /// Approving while "Don't send" deletes everything, on two threads: whichever comes first, nothing is left at the end.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task Approve_WhileEverythingIsDeleted_LeavesNothing()
+    {
+        var folder = Folder;
+        for (int i = 0; i < 150; i++)
+        {
+            var saved = folder.Save(Report(TestData.Now.AddSeconds(i), ErrorReportKind.Crash), 3);
+            var noted = saved with { Report = saved.Report with { Note = "BC-TEST: private" } };
+            using var together = new Barrier(2);
+            await Task.WhenAll(
+                Task.Run(() =>
+                {
+                    together.SignalAndWait();
+                    folder.Approve(noted);
+                }, TestContext.Current.CancellationToken),
+                Task.Run(() =>
+                {
+                    together.SignalAndWait();
+                    Thread.SpinWait(i * 200);
+                    folder.DeleteAll();
+                }, TestContext.Current.CancellationToken));
+
+            Assert.Empty(Directory.GetFiles(folder.DirectoryPath));
+        }
+    }
+
+    /// <summary>
     /// The note written over the question's example waits for the next report: kept as it would be sent, never read or
     /// pruned as a report, replaced by a newer one, removed by a blank one, and deleted with every report by "Don't send".
     /// </summary>
@@ -719,7 +824,7 @@ public sealed class ErrorReportSenderTests
                 method = request.Method;
                 contentType = request.Content?.Headers.ContentType?.ToString();
                 posted = await request.Content!.ReadAsByteArrayAsync(token);
-                return FakeHttpHandler.Status(HttpStatusCode.Created);
+                return Answer(202, "application/json");
             },
         };
         using var sender = new ErrorReportSender(new Uri("https://reports.example"), "0.2.16", handler);
@@ -738,8 +843,9 @@ public sealed class ErrorReportSenderTests
     }
 
     /// <summary>
-    /// What each answer means: kept (2xx), refused for good (a 4xx: deleted, never sent again), or not now (408, 429, 5xx,
-    /// no network, our own time limit: kept for a later start).
+    /// What each of the Worker's answers means (all of them JSON): kept (2xx), refused for good (400, 413, 415: this report
+    /// can never be taken; deleted, never sent again), or not now (everything else, no network, our own time limit: kept for
+    /// a later start).
     /// </summary>
     /// <param name="status">The Worker's answer; 0 for a network failure.</param>
     /// <param name="expected">What it means.</param>
@@ -748,24 +854,82 @@ public sealed class ErrorReportSenderTests
     [Theory]
     [InlineData(200, ErrorReportSendResult.Sent)]
     [InlineData(201, ErrorReportSendResult.Sent)]
+    [InlineData(202, ErrorReportSendResult.Sent)]
     [InlineData(400, ErrorReportSendResult.Refused)]
     [InlineData(413, ErrorReportSendResult.Refused)]
+    [InlineData(415, ErrorReportSendResult.Refused)]
+    [InlineData(404, ErrorReportSendResult.Failed)]
+    [InlineData(405, ErrorReportSendResult.Failed)]
     [InlineData(408, ErrorReportSendResult.Failed)]
     [InlineData(429, ErrorReportSendResult.Failed)]
     [InlineData(500, ErrorReportSendResult.Failed)]
     [InlineData(503, ErrorReportSendResult.Failed)]
     [InlineData(0, ErrorReportSendResult.Failed)]
-    public async Task Send_ReadsTheAnswer(int status, ErrorReportSendResult expected)
+    public Task Send_ReadsTheWorkersAnswer(int status, ErrorReportSendResult expected) =>
+        AssertAnswerMeansAsync(status, "application/json; charset=utf-8", expected);
+
+    /// <summary>
+    /// An answer of something else on the way never deletes a report: the sign-in page of a hotel's network (a 200, or a
+    /// redirect to it), a company proxy that wants a password, forbids the address or limits the size, a firewall's page, or
+    /// an answer that says nothing about what it is. All of those used to count as "arrived" or "refused for good".
+    /// </summary>
+    /// <param name="status">The answer's status.</param>
+    /// <param name="contentType">What it says it holds; <see langword="null"/> for nothing.</param>
+    /// <param name="expected">What it means: the network is not there (ends a round), or this report did not get through.</param>
+    /// <returns>A task completing when done.</returns>
+    [Theory]
+    [InlineData(200, "text/html", ErrorReportSendResult.Failed)]
+    [InlineData(200, "text/html; charset=utf-8", ErrorReportSendResult.Failed)]
+    [InlineData(200, null, ErrorReportSendResult.Failed)]
+    [InlineData(204, null, ErrorReportSendResult.Failed)]
+    [InlineData(302, "text/html", ErrorReportSendResult.Failed)]
+    [InlineData(511, "text/html", ErrorReportSendResult.Failed)]
+    [InlineData(407, "text/html", ErrorReportSendResult.Failed)]
+    [InlineData(408, "text/html", ErrorReportSendResult.Failed)]
+    [InlineData(429, "text/html", ErrorReportSendResult.Failed)]
+    [InlineData(502, "text/html", ErrorReportSendResult.Failed)]
+    [InlineData(400, "text/html", ErrorReportSendResult.Blocked)]
+    [InlineData(400, null, ErrorReportSendResult.Blocked)]
+    [InlineData(401, "text/html", ErrorReportSendResult.Blocked)]
+    [InlineData(403, "text/html", ErrorReportSendResult.Blocked)]
+    [InlineData(404, "text/plain", ErrorReportSendResult.Blocked)]
+    [InlineData(413, "text/html", ErrorReportSendResult.Blocked)]
+    [InlineData(451, null, ErrorReportSendResult.Blocked)]
+    public Task Send_KeepsAReport_SomethingElseAnsweredFor(int status, string? contentType, ErrorReportSendResult expected) =>
+        AssertAnswerMeansAsync(status, contentType, expected);
+
+    /// <summary>Sends a report to a stand-in that gives one answer, and checks what the sender makes of it.</summary>
+    /// <param name="status">The answer's status; 0 for a network failure.</param>
+    /// <param name="contentType">What it says it holds; <see langword="null"/> for nothing.</param>
+    /// <param name="expected">What it means.</param>
+    /// <returns>A task completing when done.</returns>
+    /// <exception cref="HttpRequestException">Never out of the test: the stand-in's network failure.</exception>
+    private static async Task AssertAnswerMeansAsync(int status, string? contentType, ErrorReportSendResult expected)
     {
         var handler = new FakeHttpHandler
         {
             Respond = (_, _) => status == 0
                 ? throw new HttpRequestException("BC-TEST: no network")
-                : Task.FromResult(FakeHttpHandler.Status((HttpStatusCode)status)),
+                : Task.FromResult(Answer(status, contentType)),
         };
         using var sender = new ErrorReportSender(new Uri("https://reports.example"), "0.2.16", handler);
 
         Assert.Equal(expected, await sender.SendAsync([1, 2, 3], TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>An answer with a status and a content type.</summary>
+    /// <param name="status">The status.</param>
+    /// <param name="contentType">The content type; <see langword="null"/> for none.</param>
+    /// <returns>The answer.</returns>
+    private static HttpResponseMessage Answer(int status, string? contentType)
+    {
+        var answer = new HttpResponseMessage((HttpStatusCode)status) { Content = new ByteArrayContent([]) };
+        if (contentType is not null)
+        {
+            answer.Content.Headers.TryAddWithoutValidation("Content-Type", contentType);
+        }
+
+        return answer;
     }
 
     /// <summary>The installed app sends to the Worker whatever its environment says; an isolated instance only to its stand-in, and with none, nowhere.</summary>

@@ -34,6 +34,35 @@ public enum ErrorReportConsent
     Automatic,
 }
 
+/// <summary>Why the error-report window opens (the app's <c>ErrorReportWindow</c>).</summary>
+public enum ErrorReportWindowMode
+{
+    /// <summary>
+    /// The question, asked once at the first start of the version that brings error reports: "Send reports" or "Don't send",
+    /// then "Automatically" or "Ask each time".
+    /// </summary>
+    Question,
+
+    /// <summary>
+    /// A failure's report, offered after its notification was clicked (the answer "Ask each time"): "Send" or "Don't send",
+    /// then, once sent, "Automatically from now on?".
+    /// </summary>
+    Failure,
+}
+
+/// <summary>What the user answered in the error-report window (the app's <c>ErrorReportWindow.Answer</c>).</summary>
+/// <param name="Consent">The answer to save; <see langword="null"/> to leave the saved one as it is.</param>
+/// <param name="SendShown">
+/// For <see cref="ErrorReportWindowMode.Question"/>: whether the reports shown (a failure before the question) go now. For
+/// <see cref="ErrorReportWindowMode.Failure"/>: whether the user chose "Send" (the window sent them already).
+/// </param>
+/// <param name="Note">
+/// What the user wrote in the first step's "What were you doing?" box, as typed (empty for nothing): the caller sends it with
+/// the reports shown, or, over the question's example, keeps it for the next report. A failure's window already sent it
+/// with its "Send". Meaningless with an answer that sends nothing.
+/// </param>
+public sealed record ErrorReportAnswer(ErrorReportConsent? Consent, bool SendShown, string Note);
+
 /// <summary>
 /// The rules around <see cref="ErrorReportConsent"/> (CLAUDE.md §2.86): how the answer is stored, which answers keep, ask or
 /// send reports, and the copy's random id that lets the developer count PCs instead of reports.
@@ -98,6 +127,23 @@ public static partial class ErrorReportChoice
     public static bool KeepsReports(ErrorReportConsent consent) => consent != ErrorReportConsent.Off;
 
     /// <summary>
+    /// Whether a report may leave this PC under this answer. Asked again right before every single report
+    /// (<see cref="ErrorReportRounds"/>), because an answer can change while a round waits.
+    /// </summary>
+    /// <param name="consent">The answer in force now.</param>
+    /// <param name="sending">Whether the user pressed "Send" for the report, or it would go by itself.</param>
+    /// <returns>
+    /// <see langword="true"/> under "Automatically"; under "Ask each time" only for a report the user sent;
+    /// <see langword="false"/> for "Don't send", and as long as the question was never answered.
+    /// </returns>
+    public static bool MaySend(ErrorReportConsent consent, ErrorReportSending sending) => consent switch
+    {
+        ErrorReportConsent.Automatic => true,
+        ErrorReportConsent.Ask => sending == ErrorReportSending.Manual,
+        _ => false,
+    };
+
+    /// <summary>
     /// Whether going from one answer to another changes whether failures are kept (<see cref="KeepsReports"/>). Then the
     /// running crash watcher, which got the reports' folder or none on its command line when it started, is replaced by one
     /// started with the new answer's: a "Don't send" given in the question or in Settings is followed at once (no frozen stack
@@ -127,6 +173,42 @@ public static partial class ErrorReportChoice
     /// <returns><see langword="true"/> to open (or bring forward) the error-report window; <see langword="false"/> for Settings.</returns>
     public static bool LaunchOpensReports(ErrorReportConsent consent, int waitingForAnswer, bool reportWindowOpen) =>
         reportWindowOpen || (consent == ErrorReportConsent.Ask && waitingForAnswer > 0);
+
+    /// <summary>
+    /// The safe answer of the step the error-report window is at: what closing it means, by its close button or Esc. At the
+    /// first step, "Don't send" (for the question, nothing is ever sent; for a failure, only these reports are not); at the
+    /// second, "Ask each time" (the question's answer; for a failure, the answer in force stays).
+    /// </summary>
+    /// <remarks>
+    /// A failure's window closed while it says "Sending…" is past the first step's answer: the user pressed "Send", and the
+    /// close does not take that back. It used to count as "Don't send", which deleted the report, so one that could not be
+    /// sent just then was lost.
+    /// </remarks>
+    /// <param name="mode">Why the window is open.</param>
+    /// <param name="secondStep">Whether it is at the second step.</param>
+    /// <param name="sendPressed">For a failure: whether the user pressed "Send" (the reports went, go, or wait for a later start).</param>
+    /// <param name="note">What the note box holds.</param>
+    /// <returns>The answer.</returns>
+    public static ErrorReportAnswer SafeAnswer(ErrorReportWindowMode mode, bool secondStep, bool sendPressed, string note) => mode switch
+    {
+        ErrorReportWindowMode.Question => secondStep
+            ? new ErrorReportAnswer(ErrorReportConsent.Ask, SendShown: true, note)
+            : new ErrorReportAnswer(ErrorReportConsent.Off, SendShown: false, note),
+        _ => new ErrorReportAnswer(Consent: null, SendShown: sendPressed, note),
+    };
+
+    /// <summary>
+    /// Whether the open error-report window must close by itself, unanswered, because the answer was given elsewhere
+    /// (Settings › Privacy) while it was open.
+    /// </summary>
+    /// <param name="mode">Why the window is open.</param>
+    /// <param name="consent">The answer now in force.</param>
+    /// <returns>
+    /// <see langword="true"/> for the question once there is any answer (it would replace the one just given), and for a
+    /// failure's report once the answer is "Don't send" (the report it shows is deleted, and its "Send" would send it after all).
+    /// </returns>
+    public static bool ClosesWindow(ErrorReportWindowMode mode, ErrorReportConsent consent) =>
+        mode == ErrorReportWindowMode.Question ? consent != ErrorReportConsent.NotAsked : consent == ErrorReportConsent.Off;
 
     /// <summary>
     /// How long the crash watcher's restart waits before it shows the failure's notification (under "Ask each time"): long
