@@ -220,11 +220,11 @@ public sealed class ClipStoreTests : IDisposable
         Add(TestData.Text("BC-TEST something else", TestData.Now.AddMinutes(-1)));
         Add(TestData.Text(stored));
 
-        Assert.Equal(found ? [stored] : [], store.Query(new ClipQuery { SearchText = search }).Select(e => e.Preview));
+        Assert.Equal(found ? [stored] : [], store.Query(new ClipQuery { SearchText = search }, cancellationToken: TestContext.Current.CancellationToken).Select(e => e.Preview));
 
         // Match case still tells the two apart.
         Assert.Equal(found && stored.Split(' ').Length > 1 && search.Split(' ').All(word => stored.Contains(word, StringComparison.Ordinal)),
-            store.Query(new ClipQuery { SearchText = search, SearchOptions = SearchOptions.MatchCase }).Count > 0);
+            store.Query(new ClipQuery { SearchText = search, SearchOptions = SearchOptions.MatchCase }, cancellationToken: TestContext.Current.CancellationToken).Count > 0);
     }
 
     /// <summary>A short word in another script keeps the list's order, pages and filters, and finds titled cards by their title.</summary>
@@ -237,13 +237,13 @@ public sealed class ClipStoreTests : IDisposable
         }
 
         Add(TestData.Files(@"C:\BC-TEST\ЯК.txt"));
-        var page = store.Query(new ClipQuery { SearchText = "яК", Filter = ClipFilter.Text, Offset = 1, Limit = 3 });
+        var page = store.Query(new ClipQuery { SearchText = "яК", Filter = ClipFilter.Text, Offset = 1, Limit = 3 }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(["BC-TEST як 3", "BC-TEST ЯК 2", "BC-TEST як 1"], page.Select(e => e.Preview));
 
         long titled = Add(TestData.Text("BC-TEST nothing of it here", TestData.Now.AddHours(1)))!.Entry.Id;
         store.SetTitle(titled, new CardTitle("Мой ЯК", TitlePlace.Start, HidesSource: false));
-        Assert.Equal([titled], store.Query(new ClipQuery { SearchText = "як", TitleMatchesOnly = true }).Select(e => e.Id));
-        Assert.Equal(7, store.Query(new ClipQuery { SearchText = "як" }).Count);
+        Assert.Equal([titled], store.Query(new ClipQuery { SearchText = "як", TitleMatchesOnly = true }, cancellationToken: TestContext.Current.CancellationToken).Select(e => e.Id));
+        Assert.Equal(7, store.Query(new ClipQuery { SearchText = "як" }, cancellationToken: TestContext.Current.CancellationToken).Count);
     }
 
     /// <summary>FTS operators typed by the user are literal text, never syntax errors.</summary>

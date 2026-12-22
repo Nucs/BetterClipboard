@@ -180,7 +180,7 @@ public sealed class ForgetStoreTests : IDisposable
         var other = Add(TestData.Text(new string('b', before) + "😁 BC-TEST token", TestData.Now.AddMinutes(-2)));
 
         Assert.Equal([entry.Id, crlf.Id, spaced.Id], store.Forget(entry.Id, TestData.Now)!.RemovedIds.Order());
-        Assert.Equal([other.Id], store.Query(new ClipQuery()).Select(e => e.Id));
+        Assert.Equal([other.Id], store.Query(new ClipQuery(), cancellationToken: TestContext.Current.CancellationToken).Select(e => e.Id));
     }
 
     /// <summary>The same at the edges of a first line: nothing but emoji, one that ends the line, and a line of 64 exactly.</summary>

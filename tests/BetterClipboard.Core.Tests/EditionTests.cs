@@ -498,7 +498,7 @@ public class EditionTests
         }
 
         // The store's idle connection has searched; everything after that is written through another one, outside its pool.
-        Assert.Equal(12, store.Query(new ClipQuery { SearchText = "xxx" }).Count);
+        Assert.Equal(12, store.Query(new ClipQuery { SearchText = "xxx" }, cancellationToken: TestContext.Current.CancellationToken).Count);
         using (var other = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={temp.DatabasePath};Pooling=False"))
         {
             other.Open();
@@ -513,7 +513,7 @@ public class EditionTests
         }
 
         Assert.Equal("ok", store.QuickCheck());
-        Assert.Equal(40, store.Query(new ClipQuery { SearchText = "xxx", Limit = 100 }).Count);
+        Assert.Equal(40, store.Query(new ClipQuery { SearchText = "xxx", Limit = 100 }, cancellationToken: TestContext.Current.CancellationToken).Count);
     }
 
     /// <summary>
