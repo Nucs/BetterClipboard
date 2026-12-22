@@ -94,7 +94,7 @@ public sealed class PortableUpdateTests : IDisposable
         Assert.Equal("BC-TEST new license", Read("LICENSE"));
         Assert.Equal("BC-TEST only the old release had this", Read("dropped.dll"));
         Assert.Equal("BC-TEST the user's own notes", Read("notes.txt"));
-        Assert.Empty(Directory.GetDirectories(Target, PortableUpdate.BackupFolderPrefix + "*"));
+        Assert.Empty(Directory.GetDirectories(Target, PortableUpdate.LeftoverFolderPrefix + "*"));
 
         var result = UpdateResult.TryRead(ResultPath)!;
         Assert.True(result.Succeeded);
@@ -126,7 +126,7 @@ public sealed class PortableUpdateTests : IDisposable
         Assert.Equal("BC-TEST old license", Read("LICENSE"));
         Assert.False(File.Exists(Path.Combine(Target, "fresh", "only-new.dll")));
         Assert.False(Directory.Exists(Path.Combine(Target, "fresh")));
-        Assert.Empty(Directory.GetDirectories(Target, PortableUpdate.BackupFolderPrefix + "*"));
+        Assert.Empty(Directory.GetDirectories(Target, PortableUpdate.LeftoverFolderPrefix + "*"));
 
         var result = UpdateResult.TryRead(ResultPath)!;
         Assert.False(result.Succeeded);
@@ -153,7 +153,7 @@ public sealed class PortableUpdateTests : IDisposable
         {
             Assert.Equal(PortableUpdateCommand.Updated, Helper(() => true, []).Run(Request(EndedProcess())));
             Assert.Equal("BC-TEST new loaded", Read("loaded.dll"));
-            var backup = Assert.Single(Directory.GetDirectories(Target, PortableUpdate.BackupFolderPrefix + "*"));
+            var backup = Assert.Single(Directory.GetDirectories(Target, PortableUpdate.LeftoverFolderPrefix + "*"));
             Assert.True(File.Exists(Path.Combine(backup, "loaded.dll")));
             Assert.Equal(0, PortableUpdateCommand.CleanLeftovers(Target));
         }
@@ -163,7 +163,309 @@ public sealed class PortableUpdateTests : IDisposable
         }
 
         Assert.Equal(1, PortableUpdateCommand.CleanLeftovers(Target));
-        Assert.Empty(Directory.GetDirectories(Target, PortableUpdate.BackupFolderPrefix + "*"));
+        Assert.Empty(Directory.GetDirectories(Target, PortableUpdate.LeftoverFolderPrefix + "*"));
+    }
+
+    /// <summary>
+    /// The finding: a file fails, and a file replaced before it cannot be put back, because another program opened the new
+    /// one without letting it be deleted. The old copy waiting in the backup folder is then the only one there is, and it
+    /// was deleted with the folder. Now it is kept, visible, where neither this version nor an older one removes it at its
+    /// start; every other file is back, and the user is told.
+    /// </summary>
+    /// <exception cref="IOException">Never out of the test: the failure the helper meets.</exception>
+    [Fact]
+    public void Run_AnUndoThatCannotFinish_KeepsTheOldFiles()
+    {
+        MakeFolders();
+        var started = new List<string>();
+        FileStream? held = null;
+        int code;
+        try
+        {
+            code = Helper(() => true, started, (from, to) =>
+            {
+                if (to.EndsWith(@"sub\res.dll", StringComparison.Ordinal))
+                {
+                    held ??= new FileStream(Path.Combine(Target, "core.dll"), FileMode.Open, FileAccess.Read, FileShare.Read);
+                    throw new IOException("BC-TEST no space left");
+                }
+
+                File.Copy(from, to);
+            }).Run(Request(EndedProcess()));
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+
+        Assert.Equal(PortableUpdateCommand.RollbackIncomplete, code);
+        Assert.Equal("BC-TEST new core", Read("core.dll"));
+        Assert.Equal("BC-TEST old exe", Read("BetterClipboard.exe"));
+        Assert.Equal("BC-TEST old res", Read(@"sub\res.dll"));
+        Assert.Equal("BC-TEST old license", Read("LICENSE"));
+        Assert.False(Directory.Exists(Path.Combine(Target, "fresh")));
+        Assert.Contains("the previous version could not be put back completely", UpdateResult.TryRead(ResultPath)!.Error, StringComparison.Ordinal);
+        Assert.Single(started);
+
+        // The version that starts now is the old one: it cleans up by its own rule.
+        StartOlderVersion();
+        PortableUpdateCommand.CleanLeftovers(Target);
+        var kept = Assert.Single(OldCopies("BC-TEST old core"));
+        var folder = Path.GetDirectoryName(kept)!;
+        Assert.False(File.GetAttributes(folder).HasFlag(FileAttributes.Hidden));
+        Assert.Contains(folder, File.ReadAllText(LogPath), StringComparison.Ordinal);
+
+        // Only what is missing from its place is kept.
+        Assert.Equal([kept], Directory.GetFiles(folder, "*", SearchOption.AllDirectories));
+    }
+
+    /// <summary>
+    /// The same for the file the update fails at: its half-written copy cannot be removed, so its old copy cannot go back.
+    /// Nobody noticed: the result said that the previous version was back, and the only copy of the file was deleted.
+    /// </summary>
+    /// <exception cref="IOException">Never out of the test: the failure the helper meets.</exception>
+    [Fact]
+    public void Run_TheFailingFilesOwnOldCopy_CountsToo()
+    {
+        MakeFolders();
+        FileStream? held = null;
+        int code;
+        try
+        {
+            code = Helper(() => true, [], (from, to) =>
+            {
+                if (to.EndsWith("core.dll", StringComparison.Ordinal))
+                {
+                    if (held is null)
+                    {
+                        held = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+                        held.Write("BC-TEST ha"u8);
+                        held.Flush();
+                    }
+
+                    throw new IOException("BC-TEST a scanner holds the file");
+                }
+
+                File.Copy(from, to);
+            }).Run(Request(EndedProcess()));
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+
+        Assert.Equal(PortableUpdateCommand.RollbackIncomplete, code);
+        Assert.Contains("the previous version could not be put back completely", UpdateResult.TryRead(ResultPath)!.Error, StringComparison.Ordinal);
+        StartOlderVersion();
+        PortableUpdateCommand.CleanLeftovers(Target);
+        Assert.Single(OldCopies("BC-TEST old core"));
+    }
+
+    /// <summary>
+    /// A new file another program has loaded already (one that finds DLLs through the PATH, or BetterClipboard itself, started
+    /// by hand during the update) cannot be deleted, but it can be renamed: the old one is put back all the same, and the new
+    /// one goes at a later start, once it is free.
+    /// </summary>
+    /// <exception cref="IOException">Never out of the test: the failure the helper meets.</exception>
+    [Fact]
+    public void Run_ANewFileLoadedMeanwhile_DoesNotStopTheUndo()
+    {
+        MakeFolders();
+        Write(Target, "loaded.dll", "BC-TEST old loaded");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "version.dll"), Path.Combine(Source, "loaded.dll"));
+        nint module = 0;
+        try
+        {
+            int code = Helper(() => true, [], (from, to) =>
+            {
+                if (to.EndsWith(@"sub\res.dll", StringComparison.Ordinal))
+                {
+                    module = module == 0 ? LoadLibraryEx(Path.Combine(Target, "loaded.dll"), 0, LoadLibraryAsImageResource) : module;
+                    throw new IOException("BC-TEST no space left");
+                }
+
+                File.Copy(from, to);
+            }).Run(Request(EndedProcess()));
+
+            Assert.NotEqual(0, module);
+            Assert.Equal(PortableUpdateCommand.RolledBack, code);
+            Assert.Equal("BC-TEST old loaded", Read("loaded.dll"));
+            Assert.Equal("BC-TEST old core", Read("core.dll"));
+            Assert.Equal(0, PortableUpdateCommand.CleanLeftovers(Target));
+        }
+        finally
+        {
+            FreeLibrary(module);
+        }
+
+        Assert.Equal(1, PortableUpdateCommand.CleanLeftovers(Target));
+        AssertNothingLeft();
+    }
+
+    /// <summary>
+    /// A file is waited for longer on the way back than on the way there: giving up there costs one update, giving up on the
+    /// way back leaves a folder that is neither version. Here the other program lets go after three times the wait of the
+    /// way there.
+    /// </summary>
+    /// <exception cref="IOException">Never out of the test: the failure the helper meets.</exception>
+    [Fact]
+    public void Run_ANewFileHeldForAWhile_IsWaitedFor()
+    {
+        MakeFolders();
+        Task? release = null;
+        int code = Helper(() => true, [], (from, to) =>
+        {
+            if (to.EndsWith(@"sub\res.dll", StringComparison.Ordinal))
+            {
+                if (release is null)
+                {
+                    var held = new FileStream(Path.Combine(Target, "core.dll"), FileMode.Open, FileAccess.Read, FileShare.Read);
+                    release = Task.Run(async () =>
+                    {
+                        await Task.Delay(1_200); // 300 ms of trying this file, then three times as long on the way back
+                        await held.DisposeAsync();
+                    });
+                }
+
+                throw new IOException("BC-TEST no space left");
+            }
+
+            File.Copy(from, to);
+        }).Run(Request(EndedProcess()));
+
+        Assert.Equal(PortableUpdateCommand.RolledBack, code);
+        Assert.Equal("BC-TEST old core", Read("core.dll"));
+        Assert.Equal("BC-TEST old res", Read(@"sub\res.dll"));
+        Assert.EndsWith("The previous version was put back.", UpdateResult.TryRead(ResultPath)!.Error, StringComparison.Ordinal);
+        AssertNothingLeft();
+    }
+
+    /// <summary>
+    /// BetterClipboard started by hand while the helper works is still the old version (its program is replaced last), and
+    /// every version removes the leftovers of earlier updates at its start. It must not take the files of the update that is
+    /// running: they are the way back.
+    /// </summary>
+    /// <exception cref="IOException">Never out of the test: the failure the helper meets.</exception>
+    [Fact]
+    public void Run_TheOldVersionStartedMeanwhile_LeavesTheWayBack()
+    {
+        MakeFolders();
+        int code = Helper(() => true, [], (from, to) =>
+        {
+            if (to.EndsWith(@"sub\res.dll", StringComparison.Ordinal))
+            {
+                StartOlderVersion();
+                PortableUpdateCommand.CleanLeftovers(Target);
+                throw new IOException("BC-TEST no space left");
+            }
+
+            File.Copy(from, to);
+        }).Run(Request(EndedProcess()));
+
+        Assert.Equal(PortableUpdateCommand.RolledBack, code);
+        AssertOldVersion();
+        AssertNothingLeft();
+    }
+
+    /// <summary>
+    /// An old copy that is gone (deleted by a person or a cleaning program meanwhile) cannot be put back: the new file stays
+    /// in its place, since a program with a newer file may start and one without the file cannot. The rest goes back.
+    /// </summary>
+    /// <exception cref="IOException">Never out of the test: the failure the helper meets.</exception>
+    [Fact]
+    public void Run_AnOldCopyThatIsGone_LeavesTheNewFile()
+    {
+        MakeFolders();
+        int code = Helper(() => true, [], (from, to) =>
+        {
+            if (to.EndsWith(@"sub\res.dll", StringComparison.Ordinal))
+            {
+                OldCopies("BC-TEST old core").ForEach(File.Delete);
+                throw new IOException("BC-TEST no space left");
+            }
+
+            File.Copy(from, to);
+        }).Run(Request(EndedProcess()));
+
+        Assert.Equal(PortableUpdateCommand.RollbackIncomplete, code);
+        Assert.Equal("BC-TEST new core", Read("core.dll"));
+        Assert.Equal("BC-TEST old exe", Read("BetterClipboard.exe"));
+        Assert.Equal("BC-TEST old license", Read("LICENSE"));
+        Assert.Equal("BC-TEST old res", Read(@"sub\res.dll"));
+        AssertNothingLeft();
+    }
+
+    /// <summary>Whatever goes wrong is undone, also what no one expected of a file (here: no I/O error at all).</summary>
+    /// <exception cref="NotSupportedException">Never out of the test: the failure the helper meets.</exception>
+    [Fact]
+    public void Run_AnUnexpectedFailure_IsUndoneToo()
+    {
+        MakeFolders();
+        int code = Helper(() => true, [], (from, to) =>
+        {
+            if (to.EndsWith(@"sub\res.dll", StringComparison.Ordinal))
+            {
+                throw new NotSupportedException("BC-TEST");
+            }
+
+            File.Copy(from, to);
+        }).Run(Request(EndedProcess()));
+
+        Assert.Equal(PortableUpdateCommand.RolledBack, code);
+        AssertOldVersion();
+        AssertNothingLeft();
+    }
+
+    /// <summary>A file the old version did not have, copied half when the disk was full, is removed with its folder.</summary>
+    /// <exception cref="IOException">Never out of the test: the failure the helper meets.</exception>
+    [Fact]
+    public void Run_ANewFileCopiedHalf_IsRemoved()
+    {
+        MakeFolders();
+        int code = Helper(() => true, [], (from, to) =>
+        {
+            if (to.EndsWith("only-new.dll", StringComparison.Ordinal))
+            {
+                File.WriteAllText(to, "BC-TEST bra");
+                throw new IOException("BC-TEST no space left");
+            }
+
+            File.Copy(from, to);
+        }).Run(Request(EndedProcess()));
+
+        Assert.Equal(PortableUpdateCommand.RolledBack, code);
+        AssertOldVersion();
+        AssertNothingLeft();
+    }
+
+    /// <summary>
+    /// What a failed update kept is removed by the next one that succeeds: the folder then holds one whole version again, and
+    /// the old copies are of no use to it. One of them still in use goes at a later start, like every leftover.
+    /// </summary>
+    [Fact]
+    public void Run_ASuccess_RemovesWhatAFailureKept()
+    {
+        Run_AnUndoThatCannotFinish_KeepsTheOldFiles();
+        var kept = Path.GetDirectoryName(Assert.Single(OldCopies("BC-TEST old core")))!;
+        var used = Path.Combine(kept, "sub", "used.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(used)!);
+        File.Copy(Path.Combine(Environment.SystemDirectory, "version.dll"), used);
+        nint module = LoadLibraryEx(used, 0, LoadLibraryAsImageResource);
+        Assert.NotEqual(0, module);
+        try
+        {
+            Assert.Equal(PortableUpdateCommand.Updated, Helper(() => true, []).Run(Request(EndedProcess())));
+            Assert.Equal("BC-TEST new core", Read("core.dll"));
+            Assert.False(Directory.Exists(kept));
+            Assert.Empty(OldCopies("BC-TEST old core"));
+        }
+        finally
+        {
+            FreeLibrary(module);
+        }
+
+        StartOlderVersion();
+        AssertNothingLeft();
     }
 
     /// <summary>A folder without BetterClipboard.exe is not touched, and the running copy is not asked to exit.</summary>
@@ -340,12 +642,50 @@ public sealed class PortableUpdateTests : IDisposable
         Directory.CreateDirectory(Path.Combine(root, "updates"));
     }
 
+    /// <summary>
+    /// What every version up to 0.2.15 does at the start of a portable copy: it removes the folders with this name, whatever
+    /// is in them. Written out, not taken from <see cref="PortableUpdate"/>: those versions are out there as they are.
+    /// </summary>
+    private void StartOlderVersion()
+    {
+        foreach (var folder in Directory.GetDirectories(Target, ".betterclipboard-update-backup*"))
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>The files below the portable folder, outside their places, that hold an old file's text.</summary>
+    /// <param name="text">The old file's text.</param>
+    /// <returns>Their paths.</returns>
+    private List<string> OldCopies(string text) =>
+        [.. Directory.EnumerateDirectories(Target, "*betterclipboard-*")
+            .SelectMany(folder => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            .Where(file => !file.EndsWith("used.dll", StringComparison.Ordinal) && File.ReadAllText(file) == text)];
+
+    /// <summary>Every file is the old version's, and nothing of the new one is left.</summary>
+    private void AssertOldVersion()
+    {
+        Assert.Equal("BC-TEST old exe", Read("BetterClipboard.exe"));
+        Assert.Equal("BC-TEST old core", Read("core.dll"));
+        Assert.Equal("BC-TEST old res", Read(@"sub\res.dll"));
+        Assert.Equal("BC-TEST old license", Read("LICENSE"));
+        Assert.Equal("BC-TEST only the old release had this", Read("dropped.dll"));
+        Assert.Equal("BC-TEST the user's own notes", Read("notes.txt"));
+        Assert.False(Directory.Exists(Path.Combine(Target, "fresh")));
+    }
+
+    /// <summary>No folder of an update is left in the portable folder, under any name.</summary>
+    private void AssertNothingLeft() => Assert.Empty(Directory.GetDirectories(Target, "*betterclipboard-*"));
+
     /// <summary>Builds a helper for these folders, with short waits and a recorded start.</summary>
     /// <param name="requestExit">The exit request.</param>
     /// <param name="started">Receives the program paths the helper starts.</param>
+    /// <param name="copy">Copies a file of the new version to its place (from, to), or fails; a plain copy when omitted.</param>
     /// <returns>The helper.</returns>
-    private PortableUpdateHelper Helper(Func<bool> requestExit, List<string> started) => new()
+    private PortableUpdateHelper Helper(Func<bool> requestExit, List<string> started, Action<string, string>? copy = null) => new()
     {
+        CopyFile = copy ?? ((from, to) => File.Copy(from, to)),
+        UndoRetry = TimeSpan.FromSeconds(copy is null ? 1 : 3),
         SourceDirectory = Source,
         Version = "0.2.12",
         RequestExit = requestExit,

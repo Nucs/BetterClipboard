@@ -51,11 +51,23 @@ public static class PortableUpdate
     public const string LogSwitch = "--log";
 
     /// <summary>
-    /// The start of the name of the folder, inside the portable folder, that holds the previous version's files during an
-    /// update. A suffix makes each run's folder its own; the app removes leftovers (a file another program kept open) at
-    /// its next start.
+    /// The start of the name of the folder, inside the portable folder, that holds the previous version's files while an
+    /// update replaces them, and afterwards those an update that failed could not put back. A suffix makes each run's folder
+    /// its own. Only an update that succeeds removes such a folder: until then its files may be the only copies there are.
     /// </summary>
-    public const string BackupFolderPrefix = ".betterclipboard-update-backup";
+    /// <remarks>
+    /// Never one that starts like <see cref="LeftoverFolderPrefix"/>, which every version removes at its start, also the old
+    /// one that starts after a failed update, or that the user starts while the update runs (0.2.16; until then the files
+    /// waited under that name).
+    /// </remarks>
+    public const string PreviousFilesFolderPrefix = "betterclipboard-previous-files";
+
+    /// <summary>
+    /// The start of the name of the folder, inside the portable folder, for files nobody needs any more but another program
+    /// still uses (a DLL loaded through the PATH): the app removes it, with everything in it, at its next start. Part of the
+    /// contract between versions: every one since <see cref="MinimumVersion"/> does.
+    /// </summary>
+    public const string LeftoverFolderPrefix = ".betterclipboard-update-backup";
 
     /// <summary>The start of the name of a staging folder in the updates folder (<see cref="StagingFolderName"/>).</summary>
     public const string StagingFolderPrefix = "portable-";

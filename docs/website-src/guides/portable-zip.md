@@ -39,7 +39,9 @@ notification area. Press Win+V.
   is highlighted when one does. From 0.2.11 on, *Update and restart* updates the copy in its own folder: the new
   version closes BetterClipboard, replaces the release's files one by one and starts it again. Files that are not part
   of the release stay, and if one of its files cannot be replaced (another program holds it open), every file goes back
-  as it was. A copy in a folder you may not change gets the download page and the install command instead.
+  as it was. Should another program keep even that from one of them for a minute, BetterClipboard asks you to extract the
+  release over the folder, and the old file waits in its folder `betterclipboard-previous-files-…` until an update
+  succeeds. A copy in a folder you may not change gets the download page and the install command instead.
 - **Your history is not in the folder.** Like every other kind of install, it lives in `%LOCALAPPDATA%\BetterClipboard`
   on the PC, encrypted for your Windows account. A copy you carry on a USB stick to another PC starts there with that
   PC's history, not with this one's.

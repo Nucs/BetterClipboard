@@ -107,10 +107,14 @@ public static class PortableUpdateCommand
     }
 
     /// <summary>
-    /// Removes what earlier updates left in a portable folder: backup folders (<see cref="PortableUpdate.BackupFolderPrefix"/>)
-    /// whose files another program still held when the update ended (a DLL that a program loaded through the PATH). Run at
-    /// the app's start; anything still in use stays for the next start.
+    /// Removes what earlier updates left in a portable folder: folders (<see cref="PortableUpdate.LeftoverFolderPrefix"/>)
+    /// of files nobody needs, which another program still held when the update ended (a DLL that a program loaded through
+    /// the PATH). Run at the app's start; anything still in use stays for the next start.
     /// </summary>
+    /// <remarks>
+    /// Never the previous version's files an update could not put back (<see cref="PortableUpdate.PreviousFilesFolderPrefix"/>,
+    /// counted by <see cref="CountPreviousFiles"/>), nor those of an update running at this moment.
+    /// </remarks>
     /// <param name="appDirectory">The running copy's folder.</param>
     /// <returns>How many leftover folders were removed. Never throws.</returns>
     public static int CleanLeftovers(string appDirectory)
@@ -123,7 +127,7 @@ public static class PortableUpdateCommand
                 return 0;
             }
 
-            foreach (var folder in Directory.EnumerateDirectories(appDirectory, PortableUpdate.BackupFolderPrefix + "*"))
+            foreach (var folder in Directory.EnumerateDirectories(appDirectory, PortableUpdate.LeftoverFolderPrefix + "*"))
             {
                 try
                 {
@@ -149,6 +153,26 @@ public static class PortableUpdateCommand
         }
 
         return removed;
+    }
+
+    /// <summary>
+    /// How many files of a previous version wait in a portable folder because an update that failed could not put them back,
+    /// or was cut off (a power failure): this copy may then be a mix of two versions. For the log at the app's start, where
+    /// someone looking into a copy that misbehaves finds it; the next update that succeeds removes them.
+    /// </summary>
+    /// <param name="appDirectory">The running copy's folder.</param>
+    /// <returns>The count, also while an update is running; 0 when there are none or the folder cannot be read. Never throws.</returns>
+    public static int CountPreviousFiles(string appDirectory)
+    {
+        try
+        {
+            return Directory.EnumerateDirectories(appDirectory, PortableUpdate.PreviousFilesFolderPrefix + "*")
+                .Sum(folder => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Count());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return 0;
+        }
     }
 
     /// <summary>Stores a switch's value unless the switch was given before.</summary>
@@ -211,16 +235,23 @@ public static class PortableUpdateCommand
 /// <para>
 /// <b>Replacing, not swapping.</b> An installer's update renames the whole folder aside and puts the new one in its place
 /// (<c>install.ps1 -Update</c>). A portable folder may hold other things (a zip extracted into a shared tools folder), so
-/// here only the files the release ships are touched: each old file is renamed into a backup folder inside the portable
+/// here only the files the release ships are touched: each old file is renamed into a folder of its own inside the portable
 /// folder (a rename, so a DLL another program loaded through the PATH can still be moved), then the new file is copied
 /// to its place. Files the release does not ship stay as they are — the user's own files, and also files an older
 /// release had and this one no longer ships (no list of them exists).
 /// </para>
 /// <para>
 /// <b>All or nothing.</b> A file that cannot be moved or written within <see cref="FileRetry"/> (a program holds it open
-/// without sharing it) undoes every replacement made so far, in reverse order; the previous version then starts again,
-/// and the result file says which file and why. Only when putting a file back fails too does the folder hold a mix, and
-/// the message says to extract the release over it.
+/// without sharing it) undoes every replacement made so far, the file's own included; the previous version then starts
+/// again, and the result file says which file and why. The way back is more patient (<see cref="UndoRetry"/>), and a new
+/// file that cannot be deleted because a program loaded it is renamed out of the way.
+/// </para>
+/// <para>
+/// <b>The old files are never the ones that go.</b> Until the new version is completely in place, they wait under a name no
+/// version removes (<see cref="PortableUpdate.PreviousFilesFolderPrefix"/>): not the old version's start after a failure or
+/// in the middle of an update, and not the end of an update cut off by a power failure. When a file cannot be put back at
+/// all, the folder holds a mix, the message says to extract the release over it, and the old copy stays in that folder, now
+/// visible. (Until 0.2.16 it was deleted there and then.)
 /// </para>
 /// <para>
 /// <b>Logged</b> to the request's log file (the same file an installer's transcript goes to), with folder names but never
@@ -258,8 +289,20 @@ public sealed class PortableUpdateHelper
     /// <summary>How long one file is retried while another program holds it (an antivirus scan, an editor).</summary>
     public TimeSpan FileRetry { get; init; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How long the way back waits for files other programs hold, all of them together. Longer than <see cref="FileRetry"/>:
+    /// giving up on a new file costs one update, giving up on an old one leaves a folder that is neither version.
+    /// </summary>
+    public TimeSpan UndoRetry { get; init; } = TimeSpan.FromSeconds(60);
+
     /// <summary>The pause between two tries of a held file.</summary>
     public TimeSpan RetryInterval { get; init; } = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// Copies one file of the new version (from, to) to a place that is free; by default <see cref="File.Copy(string, string)"/>.
+    /// Tests fail here, or do meanwhile what another program would.
+    /// </summary>
+    internal Action<string, string> CopyFile { get; init; } = File.Copy;
 
     /// <summary>
     /// Runs the update.
@@ -403,27 +446,29 @@ public sealed class PortableUpdateHelper
             .ThenBy(relative => relative, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var backup = Path.Combine(target, $"{PortableUpdate.BackupFolderPrefix}-{DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)}");
+        var run = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
+        var previous = Path.Combine(target, $"{PortableUpdate.PreviousFilesFolderPrefix}-{run}");
+        var leftovers = Path.Combine(target, $"{PortableUpdate.LeftoverFolderPrefix}-{run}");
         try
         {
-            Directory.CreateDirectory(backup);
+            Directory.CreateDirectory(previous);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The folder cannot be written (it could when the update was offered): nothing was touched yet.
-            log.Write($"The backup folder could not be created: {ex.Message}");
+            log.Write($"The folder for the previous version's files could not be created: {ex.Message}");
             return new ReplaceOutcome(ProgramName, ex.Message.TrimEnd('.'), RestoredCompletely: true);
         }
 
-        TryHide(backup);
-        log.Write($"Replacing {files.Count:N0} files; the previous ones are kept in {backup} until the end.");
+        TrySetHidden(previous, hidden: true);
+        log.Write($"Replacing {files.Count:N0} files; the previous ones are kept in {previous} until the end.");
 
         var done = new List<Replacement>(files.Count);
         var createdFolders = new List<string>();
         foreach (var relative in files)
         {
             var newFile = Path.Combine(target, relative);
-            var aside = Path.Combine(backup, relative);
+            var aside = Path.Combine(previous, relative);
             try
             {
                 if (Directory.Exists(newFile))
@@ -442,81 +487,210 @@ public sealed class PortableUpdateHelper
                     Retry(() => File.Move(newFile, aside));
                 }
 
-                try
+                // Before the copying, not after it: from here on this file is out of its place too, and a failure below
+                // must put it back like the ones before it, and count when that does not work.
+                done.Add(new Replacement(newFile, relative, existed ? aside : null));
+                EnsureFolder(Path.GetDirectoryName(newFile)!, createdFolders);
+                Retry(() =>
                 {
-                    EnsureFolder(Path.GetDirectoryName(newFile)!, createdFolders);
-                    Retry(() =>
+                    // A try that failed half-way leaves a partial file behind; the next try starts from nothing.
+                    if (File.Exists(newFile))
                     {
-                        // A try that failed half-way leaves a partial file behind; the next try starts from nothing.
-                        if (File.Exists(newFile))
-                        {
-                            File.Delete(newFile);
-                        }
-
-                        File.Copy(Path.Combine(SourceDirectory, relative), newFile);
-                    });
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // This file's own half first: its old copy goes back before the earlier files are undone.
-                    if (existed)
-                    {
-                        TryDelete(newFile);
-                        TryMove(aside, newFile);
+                        File.Delete(newFile);
                     }
 
-                    throw;
+                    CopyFile(Path.Combine(SourceDirectory, relative), newFile);
+                });
+            }
+            catch (Exception ex)
+            {
+                // Any failure, also one no file operation is known for: half a version must not stay.
+                log.Write($"{relative} could not be replaced: {ex.Message} Putting the previous version back.");
+                bool restored = Undo(done, createdFolders, leftovers, log);
+                RemoveIfEmpty(leftovers);
+                if (HoldsFiles(previous))
+                {
+                    // The only copies of these files. In plain sight, for whoever looks into the folder.
+                    TrySetHidden(previous, hidden: false);
+                    log.Write($"The previous version's files that could not be put back stay in {previous}.");
+                }
+                else
+                {
+                    RemoveIfEmpty(previous);
                 }
 
-                done.Add(new Replacement(newFile, existed ? aside : null));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                log.Write($"{relative} could not be replaced: {ex.Message} Putting the previous version back.");
-                bool restored = Undo(done, createdFolders, log);
-                TryDeleteFolder(backup);
                 return new ReplaceOutcome(relative, ex.Message.TrimEnd('.'), restored);
             }
         }
 
         log.Write($"Replaced {files.Count:N0} files ({done.Count(step => step.Aside is null):N0} new) in {watch.ElapsedMilliseconds:N0} ms.");
-        log.Write(TryDeleteFolder(backup)
+
+        // The folder holds one whole version: the previous files of this update are of no use now, and neither are those an
+        // earlier update that failed had to keep.
+        bool removed = true;
+        foreach (var folder in PreviousFilesFolders(target))
+        {
+            removed &= Discard(folder, leftovers);
+        }
+
+        RemoveIfEmpty(leftovers);
+        log.Write(removed
             ? "Removed the previous version's files."
-            : $"Some of the previous version's files are still in use by another program; they stay in {backup} and are removed at a later start.");
+            : $"Some of the previous version's files are still in use by another program; they stay in {target} and are removed at a later start or update.");
         return new ReplaceOutcome(null, null, RestoredCompletely: true);
     }
 
-    /// <summary>Undoes replacements in reverse order: the new file deleted, the old one renamed back.</summary>
-    /// <param name="done">The replacements made.</param>
+    /// <summary>Whether a folder still holds a file, in it or below it.</summary>
+    /// <param name="folder">The folder.</param>
+    /// <returns><see langword="true"/> also when it cannot be read: what is not known to be empty is not deleted.</returns>
+    private static bool HoldsFiles(string folder)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any();
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Removes a folder of the update unless it holds a file; one that is missing is fine, and so is a failure.</summary>
+    /// <param name="folder">The folder.</param>
+    private static void RemoveIfEmpty(string folder)
+    {
+        if (!HoldsFiles(folder))
+        {
+            TryDeleteFolder(folder);
+        }
+    }
+
+    /// <summary>The folders of previous files in a portable folder: this update's, and those of earlier ones that failed.</summary>
+    /// <param name="target">The portable folder.</param>
+    /// <returns>Their paths; none when the folder cannot be read (they then stay, which only costs space).</returns>
+    private static string[] PreviousFilesFolders(string target)
+    {
+        try
+        {
+            return Directory.GetDirectories(target, PortableUpdate.PreviousFilesFolderPrefix + "*");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Removes a folder of previous files nobody needs any more. One a program still uses is renamed into the folder every
+    /// version empties at its start, which works for a loaded DLL.
+    /// </summary>
+    /// <param name="folder">The folder.</param>
+    /// <param name="leftovers">The folder for files in use (created when there is one).</param>
+    /// <returns><see langword="true"/> when nothing of it is left, under either name.</returns>
+    private static bool Discard(string folder, string leftovers)
+    {
+        if (TryDeleteFolder(folder))
+        {
+            return true;
+        }
+
+        try
+        {
+            foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                TryMoveToLeftovers(file, Path.GetRelativePath(folder, file), leftovers);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // What could not be listed stays where it is; the next update that succeeds tries again.
+        }
+
+        TryDeleteFolder(folder);
+        return false;
+    }
+
+    /// <summary>Renames a file nobody needs into the folder every version empties at its start.</summary>
+    /// <param name="file">The file; another program may have it loaded.</param>
+    /// <param name="relative">Its name in that folder. One that is taken gets a number.</param>
+    /// <param name="leftovers">The folder, created hidden when it is missing.</param>
+    /// <returns><see langword="false"/> when even a rename is refused (it is open without sharing its deletion).</returns>
+    private static bool TryMoveToLeftovers(string file, string relative, string leftovers)
+    {
+        try
+        {
+            if (!Directory.Exists(leftovers))
+            {
+                Directory.CreateDirectory(leftovers);
+                TrySetHidden(leftovers, hidden: true);
+            }
+
+            var place = Path.Combine(leftovers, relative);
+            for (int number = 2; File.Exists(place); number++)
+            {
+                place = Path.Combine(leftovers, $"{relative}.{number.ToString(CultureInfo.InvariantCulture)}");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(place)!);
+            File.Move(file, place);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Undoes replacements: the new file goes, the old one is renamed back. Files another program holds are tried again until
+    /// <see cref="UndoRetry"/> is over, all of them in every round, so one that stays held does not keep the others waiting.
+    /// </summary>
+    /// <param name="done">The replacements made, the one that failed included.</param>
     /// <param name="createdFolders">Folders created for new files, deepest last.</param>
+    /// <param name="leftovers">The folder for new files that can be renamed but not deleted (a program loaded them).</param>
     /// <param name="log">The helper's log.</param>
-    /// <returns><see langword="true"/> when every file is back as it was.</returns>
-    private bool Undo(List<Replacement> done, List<string> createdFolders, HelperLog log)
+    /// <returns><see langword="true"/> when every file is back as it was. The old copies of the others stay where they wait.</returns>
+    private bool Undo(List<Replacement> done, List<string> createdFolders, string leftovers, HelperLog log)
     {
         bool complete = true;
-        for (int i = done.Count - 1; i >= 0; i--)
+        var watch = Stopwatch.StartNew();
+        var waiting = done.AsEnumerable().Reverse().ToList();
+        while (true)
         {
-            var step = done[i];
-            try
+            // Asked before the round, so the last one always comes after the whole wait, and its failures are the final ones.
+            bool last = watch.Elapsed >= UndoRetry;
+            var held = new List<Replacement>();
+            foreach (var step in waiting)
             {
-                Retry(() =>
+                try
                 {
-                    if (File.Exists(step.Path))
+                    PutBack(step, leftovers);
+                }
+                catch (Exception ex)
+                {
+                    if (last || ex is FileNotFoundException)
                     {
-                        File.Delete(step.Path);
+                        complete = false;
+                        log.Write($"{step.Path} could not be put back: {ex.Message}");
                     }
-                });
-
-                if (step.Aside is not null)
-                {
-                    Retry(() => File.Move(step.Aside, step.Path));
+                    else
+                    {
+                        held.Add(step);
+                    }
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+            if (held.Count == 0)
             {
-                complete = false;
-                log.Write($"{step.Path} could not be put back: {ex.Message}");
+                break;
             }
+
+            waiting = held;
+            Thread.Sleep(RetryInterval);
         }
 
         // Folders made for files the old version did not have: removed when they are empty again.
@@ -537,6 +711,46 @@ public sealed class PortableUpdateHelper
 
         log.Write(complete ? "The previous version is back in place." : "The previous version could not be put back completely.");
         return complete;
+    }
+
+    /// <summary>
+    /// Undoes one replacement. Tried again after a failure, it goes on where it stopped.
+    /// </summary>
+    /// <param name="step">The replacement.</param>
+    /// <param name="leftovers">The folder for a new file that can be renamed but not deleted.</param>
+    /// <exception cref="FileNotFoundException">
+    /// The old copy is gone. The new file is then left in its place: a program with a newer file may start, one without the
+    /// file cannot.
+    /// </exception>
+    /// <exception cref="IOException">A program holds one of the files.</exception>
+    /// <exception cref="UnauthorizedAccessException">Windows refused.</exception>
+    private static void PutBack(Replacement step, string leftovers)
+    {
+        if (step.Aside is not null && !File.Exists(step.Aside))
+        {
+            throw new FileNotFoundException("its old copy is gone; the new file stays.", step.Aside);
+        }
+
+        if (File.Exists(step.Path))
+        {
+            try
+            {
+                File.Delete(step.Path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A program that has loaded a DLL keeps it from being deleted, not from being renamed.
+                if (!TryMoveToLeftovers(step.Path, step.Relative, leftovers))
+                {
+                    throw;
+                }
+            }
+        }
+
+        if (step.Aside is not null)
+        {
+            File.Move(step.Aside, step.Path);
+        }
     }
 
     /// <summary>Creates a folder (and its parents), remembering each one that did not exist.</summary>
@@ -627,52 +841,28 @@ public sealed class PortableUpdateHelper
     private static bool SameFolder(string first, string second) =>
         string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(first)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(second)), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Marks the backup folder hidden, so Explorer does not show it while the update runs; failures are ignored.</summary>
+    /// <summary>
+    /// Hides a folder of the update from Explorer while it is only the update's business, or shows it when it holds files the
+    /// user may need; failures are ignored.
+    /// </summary>
     /// <param name="folder">The folder.</param>
-    private static void TryHide(string folder)
+    /// <param name="hidden">Whether to hide it.</param>
+    private static void TrySetHidden(string folder, bool hidden)
     {
         try
         {
-            File.SetAttributes(folder, File.GetAttributes(folder) | FileAttributes.Hidden);
+            var attributes = File.GetAttributes(folder);
+            File.SetAttributes(folder, hidden ? attributes | FileAttributes.Hidden : attributes & ~FileAttributes.Hidden);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Visible is only untidy.
-        }
-    }
-
-    /// <summary>Deletes a file, ignoring a failure.</summary>
-    /// <param name="path">The file.</param>
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The undo below reports what stays wrong.
-        }
-    }
-
-    /// <summary>Renames a file back, ignoring a failure (the caller's undo reports the outcome).</summary>
-    /// <param name="from">The file now.</param>
-    /// <param name="to">Where it belongs.</param>
-    private static void TryMove(string from, string to)
-    {
-        try
-        {
-            File.Move(from, to);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Left in the backup folder; the result says the previous version could not be put back.
+            // Visible is only untidy, and hidden is named in the log.
         }
     }
 
     /// <summary>Removes a folder and its contents.</summary>
     /// <param name="folder">The folder.</param>
-    /// <returns><see langword="false"/> when something in it is still in use (left for <see cref="PortableUpdateCommand.CleanLeftovers"/>).</returns>
+    /// <returns><see langword="false"/> when something in it could not be removed (it is in use, or read-only); the rest is gone.</returns>
     private static bool TryDeleteFolder(string folder)
     {
         try
@@ -691,9 +881,10 @@ public sealed class PortableUpdateHelper
     }
 
     /// <summary>One replaced file.</summary>
-    /// <param name="Path">The file in the portable folder (now the new version's).</param>
-    /// <param name="Aside">Where its old copy waits in the backup folder; <see langword="null"/> for a file the old version did not have.</param>
-    private sealed record Replacement(string Path, string? Aside);
+    /// <param name="Path">The file in the portable folder (now the new version's, or missing or half written while it is copied).</param>
+    /// <param name="Relative">The same, relative to the folder.</param>
+    /// <param name="Aside">Where its old copy waits; <see langword="null"/> for a file the old version did not have.</param>
+    private sealed record Replacement(string Path, string Relative, string? Aside);
 }
 
 /// <summary>What <see cref="PortableUpdateHelper.Replace"/> did.</summary>

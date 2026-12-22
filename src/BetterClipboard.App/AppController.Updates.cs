@@ -131,6 +131,11 @@ public sealed partial class AppController
                 AppLog.Info($"Updates: removed {removed} backup folder(s) an earlier update left in this copy's folder.");
             }
 
+            if (kind == UpdateInstallKind.Portable && PortableUpdateCommand.CountPreviousFiles(appDirectory) is > 0 and var notPutBack)
+            {
+                AppLog.Warn($"Updates: an update of this copy did not finish; {notPutBack} file(s) of the version before it are still in its folder ({PortableUpdate.PreviousFilesFolderPrefix}-…), so it may be a mix of two versions. The next update that succeeds removes them.");
+            }
+
             // Only a copy that can install a build by itself reads the dev-builds folder: the others could only point at
             // a download page, and a local build has none.
             var localBuilds = kind == UpdateInstallKind.Installer ? paths.DevBuildsDirectory : null;
