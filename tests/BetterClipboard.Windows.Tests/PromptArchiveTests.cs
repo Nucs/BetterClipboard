@@ -91,6 +91,40 @@ public sealed class PromptArchiveTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// One line nobody can read never stands in the way of the prompts after it: half an emoji (the finding: the archive
+    /// stopped there for good, and read the file again and again), a time of another shape, a torn line, and a parser that
+    /// fails for a reason nobody thought of.
+    /// </summary>
+    /// <param name="failing">Whether the parser itself throws for one line.</param>
+    /// <returns>A task.</returns>
+    /// <exception cref="TimeoutException">A prompt after the unreadable line did not arrive.</exception>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Claude_AnUnreadableLine_StopsNothing(bool failing)
+    {
+        var path = Path.Combine(ClaudeRoot, "history.jsonl");
+        AppendLines(path,
+            ClaudeLine("BC-TEST before", 1_000, "s-1"),
+            ClaudeLine(@"BC-TEST cut \ud83d", 2_000, "s-1"),
+            """{"display":"BC-TEST no time","timestamp":"yesterday","sessionId":"s-1"}""",
+            """{"display":"BC-TEST torn""",
+            ClaudeLine("BC-TEST fails", 3_000, "s-1"),
+            ClaudeLine("BC-TEST after", 4_000, "s-1"));
+        await using var reader = new AgentPromptsIntegration(history, failing ? new FailingSource(ClaudeRoot) : new ClaudeCodePromptSource(ClaudeRoot));
+        await reader.SetEnabledAsync(true);
+        await WaitFor(() => Texts(PromptAgent.ClaudeCode).Contains("BC-TEST after"));
+        Assert.Equal(
+            failing ? ["BC-TEST after", "BC-TEST before", "BC-TEST cut \uFFFD"] : ["BC-TEST after", "BC-TEST before", "BC-TEST cut \uFFFD", "BC-TEST fails"],
+            Texts(PromptAgent.ClaudeCode).Order(StringComparer.Ordinal));
+
+        // The file counts as read: the next prompt is appended to it, not read from its start again.
+        AppendLines(path, ClaudeLine("BC-TEST live", 5_000, "s-1"));
+        await WaitFor(() => Texts(PromptAgent.ClaudeCode).Contains("BC-TEST live"));
+        Assert.Equal(0, Assert.Single(store.GetPromptFiles(PromptAgent.ClaudeCode)).Checkpoint.Rewrites);
+    }
+
+    /// <summary>
     /// Codex's sessions folder is deleted and made again (a reset, a restored backup): the prompt of the next session, which
     /// is a new file, is stored within seconds. It used to wait for the look at every file, up to five minutes later: the
     /// poll in between only knows files that were there before.
@@ -486,4 +520,28 @@ public sealed class PromptArchiveTests : IAsyncLifetime
     /// <param name="at">The time.</param>
     /// <returns>The text.</returns>
     private static string Iso(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Claude Code's files, read by a parser that fails for one of the lines.</summary>
+    /// <param name="root">The folder.</param>
+    private sealed class FailingSource(string root) : AgentPromptSource(root)
+    {
+        private readonly ClaudeCodePromptSource real = new(root);
+
+        /// <inheritdoc/>
+        public override PromptAgent Agent => real.Agent;
+
+        /// <inheritdoc/>
+        public override IReadOnlyList<AgentWatch> Watches => real.Watches;
+
+        /// <inheritdoc/>
+        public override IEnumerable<AgentFile> EnumerateFiles() => real.EnumerateFiles();
+
+        /// <inheritdoc/>
+        public override AgentFile? Classify(string path) => real.Classify(path);
+
+        /// <inheritdoc/>
+        /// <exception cref="FormatException">The line holds "fails".</exception>
+        public override AgentPrompt? ParseLine(AgentFile file, ReadOnlySpan<byte> line, CodexThread? thread) =>
+            line.IndexOf("fails"u8) >= 0 ? throw new FormatException("BC-TEST") : real.ParseLine(file, line, thread);
+    }
 }

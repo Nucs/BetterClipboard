@@ -267,7 +267,8 @@ same code as an MSIX package).
 - Pwsh: PowerShell's own history files (every host), read live when the tab opens with every sharing mode; Cmd: open Command
   Prompt windows' history read by a helper process and kept; both live views, a command stored only when used (§2.19).
 - Claude and Codex: every prompt the user sends to Claude Code or Codex, read from the agents' files as they write (watchers,
-  a hot poll, a reconcile), kept in an encrypted archive that is not history (§2.21).
+  a hot poll, a reconcile), kept in an encrypted archive that is not history; a line that cannot be read is left out, never the
+  ones after it (§2.21).
 - Everything: files and folders opened from Everything's results, live over its IPC after an Authenticode owner check, its saved
   run history while it is not running; Show in Everything on file cards (§2.14).
 - The merged tabs order every row by its newest activity, one row per content; a kept item shows at the newer of its two times

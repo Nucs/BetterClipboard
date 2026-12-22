@@ -98,6 +98,71 @@ public sealed class ClaudeCodeHistoryTests
     [InlineData("""[1,2]""")]
     public void Parse_RejectsWhatIsNotAPrompt(string line) => Assert.Null(Parse(line));
 
+    /// <summary>
+    /// The finding: a display that was cut in the middle of an emoji. Claude Code writes the half that is left as an escape
+    /// (as JavaScript does), .NET refuses to read such a string, and the exception stopped the archive at that line: no later
+    /// prompt was ever stored. The prompt is kept, with U+FFFD for each half.
+    /// </summary>
+    /// <param name="display">The display as the JSON has it.</param>
+    /// <param name="text">The prompt's text.</param>
+    [Theory]
+    [InlineData(@"BC-TEST cut \ud83d", "BC-TEST cut \uFFFD")]
+    [InlineData(@"\ude00 BC-TEST", "\uFFFD BC-TEST")]
+    [InlineData(@"BC-TEST \ude00\ud83d turned", "BC-TEST \uFFFD\uFFFD turned")]
+    [InlineData(@"BC-TEST \ud83d\u0041\n\ud83d\ude00", "BC-TEST \uFFFDA\n\U0001F600")]
+    [InlineData(@"BC-TEST \ud83d\t\r\b\f\/\\\"" end", "BC-TEST \uFFFD\t\r\b\f/\\\" end")]
+    [InlineData(@"BC-TEST \ud83d שלום", "BC-TEST \uFFFD שלום")]
+    public void Parse_KeepsAPromptWithHalfAnEmoji(string display, string text)
+    {
+        var prompt = Parse($$"""{"display":"{{display}}","pastedContents":{},"timestamp":1759316465000,"project":"p","sessionId":"s"}""");
+        Assert.Equal(text, prompt!.Text);
+        Assert.Equal(prompt.Key, Parse($$"""{"display":"{{display}}","pastedContents":{},"timestamp":1759316465000,"project":"other","sessionId":"s"}""")!.Key);
+    }
+
+    /// <summary>Half an emoji anywhere else in the line costs only the place it is in: a paste, the project, the session, a name.</summary>
+    [Fact]
+    public void Parse_ReadsALineWithHalvesElsewhere()
+    {
+        var prompt = Parse("""{"\ud83d":1,"display":"BC-TEST [Pasted text #1] [Pasted text #2]","pastedContents":{"\ude00":{"type":"text"},"1":{"id":1,"type":"text","content":"BC-TEST \ud83d"},"2":{"\ud83d":0,"id":2,"type":"text","content":"BC-TEST two"}},"timestamp":5,"project":"K:\\\ud83d","sessionId":"s\ude00"}""");
+        Assert.Equal("BC-TEST BC-TEST \uFFFD BC-TEST two", prompt!.Text);
+        Assert.Equal("K:\\\uFFFD", prompt.Project);
+        Assert.Equal("s\uFFFD", prompt.SessionId);
+    }
+
+    /// <summary>Bytes that are no UTF-8 (a file another program touched) become U+FFFD instead of stopping the archive.</summary>
+    [Fact]
+    public void Parse_ReadsALineWithBrokenBytes()
+    {
+        byte[] line = [.. Utf8("""{"display":"BC-TEST """), 0xC3, 0x28, 0xFF, .. Utf8("\",\"timestamp\":5,\"sessionId\":\"s\"}")];
+        Assert.Equal("BC-TEST \uFFFD(\uFFFD", ClaudeCodeHistory.Parse(line, _ => null)!.Text);
+    }
+
+    /// <summary>
+    /// A time of another shape: any number is read as one, and what is no number makes the line no prompt. None of them throws,
+    /// which stopped the archive like the half emoji.
+    /// </summary>
+    /// <param name="timestamp">The value in the JSON.</param>
+    /// <param name="milliseconds">The time read, or <see langword="null"/> when the line is no prompt.</param>
+    [Theory]
+    [InlineData("1759316465000", 1759316465000)]
+    [InlineData("1759316465000.75", 1759316465000)]
+    [InlineData("1.759316465e12", 1759316465000)]
+    [InlineData("\"1759316465000\"", null)]
+    [InlineData("\"2026-10-01T09:30:15Z\"", null)]
+    [InlineData("null", null)]
+    [InlineData("true", null)]
+    [InlineData("{}", null)]
+    [InlineData("[5]", null)]
+    [InlineData("0", null)]
+    [InlineData("1e300", null)]
+    [InlineData("-1e300", null)]
+    [InlineData("99999999999999999999", null)]
+    public void Parse_ReadsAnyNumberAsTheTime_AndNothingElse(string timestamp, long? milliseconds)
+    {
+        var prompt = Parse($$"""{"display":"BC-TEST","timestamp":{{timestamp}},"sessionId":"s"}""");
+        Assert.Equal(milliseconds, prompt?.SentUtc.ToUnixTimeMilliseconds());
+    }
+
     /// <summary>A paste-cache path is built only from hex digits: a hand-edited hash cannot escape the folder.</summary>
     [Fact]
     public void PasteCachePath_AcceptsOnlyHexHashes()
@@ -137,6 +202,31 @@ public sealed class CodexSessionsTests
         Assert.Equal("x1:h:t-1:1780000000:d5170deba60d", prompt.Key);
         Assert.Null(CodexSessions.ParseHistoryLine(Encoding.UTF8.GetBytes("""{"session_id":"t-1","ts":1,"text":"  "}""")));
         Assert.Null(CodexSessions.ParseHistoryLine("garbage"u8));
+    }
+
+    /// <summary>
+    /// Half an emoji or a time of another shape in any of Codex's lines costs its place or the line, never an exception, which
+    /// stopped the archive there (see the tests of Claude Code's history).
+    /// </summary>
+    [Fact]
+    public void Lines_WithHalfAnEmojiOrAnotherTime_NeverThrow()
+    {
+        Assert.Equal("BC-TEST \uFFFD", CodexSessions.ParseHistoryLine("""{"session_id":"t-1","ts":1780000000,"text":"BC-TEST \ud83d"}"""u8)!.Text);
+        Assert.Equal("BC-TEST", CodexSessions.ParseHistoryLine("""{"\ud83d":"","session_id":"\ude00","ts":1780000000.5,"text":"BC-TEST"}"""u8)!.Text);
+        Assert.Null(CodexSessions.ParseHistoryLine("""{"session_id":"t-1","ts":"1780000000","text":"BC-TEST"}"""u8));
+        Assert.Null(CodexSessions.ParseHistoryLine("""{"session_id":"t-1","ts":null,"text":"BC-TEST"}"""u8));
+
+        const string name = "rollout-2026-09-30T07-10-48-01a0f082-0630-7d50-a1b2-c3d4e5f6a7b8.jsonl";
+        var thread = CodexSessions.ReadThread("""{"timestamp":"\ud83d","type":"session_meta","payload":{"id":"t-\ud83d","timestamp":"2026-09-30T07:10:48.000Z","cwd":"K:\\\ud83d","source":{"\ud83d":"x"}}}"""u8, name);
+        Assert.Equal(("t-\uFFFD", "K:\\\uFFFD", true), (thread.Id, thread.Cwd, thread.IsUserThread));
+        Assert.False(CodexSessions.ReadThread("""{"type":"session_meta","payload":{"id":"t","source":{"subagent":"\ud83d"}}}"""u8, name).IsUserThread);
+        Assert.False(CodexSessions.ReadThread("""{"\ud83d":1,"type":"session_meta","payload":{"\ud83d":1,"id":"t","source":"exec"}}"""u8, name).IsUserThread);
+
+        var item = CodexSessions.ParseSessionLine("""{"timestamp":"2026-09-30T07:11:00.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"i","content":[{"type":"text","text":"BC-TEST \ud83d"},{"type":"\ude00"},{"type":"text","text":" and more"}]}}}"""u8, UserThread("t"));
+        Assert.Equal("BC-TEST \uFFFD and more", item!.Text);
+        var plain = CodexSessions.ParseSessionLine("""{"timestamp":"2026-09-30T07:11:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"BC-TEST \ud83d","images":[]}}"""u8, UserThread("t"));
+        Assert.Equal("BC-TEST \uFFFD", plain!.Text);
+        Assert.Null(CodexSessions.ParseSessionLine("""{"timestamp":5,"type":"event_msg","payload":{"type":"user_message","message":"BC-TEST"}}"""u8, UserThread("t")));
     }
 
     /// <summary>Whose prompts a thread holds, from its <c>session_meta</c>: people's front-ends yes, programs no.</summary>

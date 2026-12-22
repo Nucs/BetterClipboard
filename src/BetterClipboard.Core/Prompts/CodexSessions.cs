@@ -120,11 +120,11 @@ public static class CodexSessions
             }
 
             // The meta is the payload of a "session_meta" line; the oldest files had it as the whole line.
-            var meta = root.TryGetProperty("payload", out var payload) && payload.ValueKind == JsonValueKind.Object
-                && StringOf(root, "type") == "session_meta" ? payload : root;
-            var id = StringOf(meta, "id") ?? fallbackId;
-            var started = TimeOf(StringOf(meta, "timestamp")) ?? TimeOf(StringOf(root, "timestamp"));
-            return new CodexThread(id, started, StringOf(meta, "cwd"), ExclusionOf(meta));
+            var meta = PromptJson.TryGet(root, "payload", out var payload) && payload.ValueKind == JsonValueKind.Object
+                && PromptJson.StringOf(root, "type") == "session_meta" ? payload : root;
+            var id = PromptJson.StringOf(meta, "id") ?? fallbackId;
+            var started = TimeOf(PromptJson.StringOf(meta, "timestamp")) ?? TimeOf(PromptJson.StringOf(root, "timestamp"));
+            return new CodexThread(id, started, PromptJson.StringOf(meta, "cwd"), ExclusionOf(meta));
         }
         catch (JsonException)
         {
@@ -160,18 +160,18 @@ public static class CodexSessions
         {
             using var document = JsonDocument.Parse(line.ToArray());
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || StringOf(root, "type") != "event_msg"
-                || !root.TryGetProperty("payload", out var payload) || payload.ValueKind != JsonValueKind.Object
-                || TimeOf(StringOf(root, "timestamp")) is not { } at)
+            if (PromptJson.StringOf(root, "type") != "event_msg"
+                || !PromptJson.TryGet(root, "payload", out var payload) || payload.ValueKind != JsonValueKind.Object
+                || TimeOf(PromptJson.StringOf(root, "timestamp")) is not { } at)
             {
                 return null;
             }
 
-            switch (StringOf(payload, "type"))
+            switch (PromptJson.StringOf(payload, "type"))
             {
                 case "item_completed"
-                    when payload.TryGetProperty("item", out var item) && item.ValueKind == JsonValueKind.Object
-                        && StringOf(item, "type") == "UserMessage" && StringOf(item, "id") is { } itemId:
+                    when PromptJson.TryGet(payload, "item", out var item) && item.ValueKind == JsonValueKind.Object
+                        && PromptJson.StringOf(item, "type") == "UserMessage" && PromptJson.StringOf(item, "id") is { } itemId:
                 {
                     var (text, images) = ReadInputs(item);
                     return string.IsNullOrWhiteSpace(text)
@@ -182,12 +182,12 @@ public static class CodexSessions
                 case "user_message":
                 {
                     // Older builds also sent the injected instructions and environment as user messages, marked by a kind.
-                    if (StringOf(payload, "kind") is { } kind && kind != "plain")
+                    if (PromptJson.StringOf(payload, "kind") is { } kind && kind != "plain")
                     {
                         return null;
                     }
 
-                    var text = StringOf(payload, "message");
+                    var text = PromptJson.StringOf(payload, "message");
                     if (string.IsNullOrWhiteSpace(text) || text.StartsWith("<user_instructions>", StringComparison.Ordinal)
                         || text.StartsWith("<environment_context>", StringComparison.Ordinal))
                     {
@@ -225,15 +225,14 @@ public static class CodexSessions
         {
             using var document = JsonDocument.Parse(line.ToArray());
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || StringOf(root, "text") is not { } text || string.IsNullOrWhiteSpace(text)
-                || !root.TryGetProperty("ts", out var tsElement) || !tsElement.TryGetInt64(out long seconds)
+            if (PromptJson.StringOf(root, "text") is not { } text || string.IsNullOrWhiteSpace(text)
+                || !PromptJson.TryGet(root, "ts", out var tsElement) || !PromptJson.TryNumber(tsElement, out long seconds)
                 || seconds <= 0 || seconds > DateTimeOffset.MaxValue.ToUnixTimeSeconds())
             {
                 return null;
             }
 
-            var session = StringOf(root, "session_id");
+            var session = PromptJson.StringOf(root, "session_id");
             return new AgentPrompt(PromptSourceKind.CodexHistory, PromptRules.CodexHistoryKey(session, seconds, text), session, null,
                 DateTimeOffset.FromUnixTimeSeconds(seconds), text, 0, PromptRules.IsSlashCommand(text));
         }
@@ -250,13 +249,13 @@ public static class CodexSessions
     /// <returns>The reason, or <see langword="null"/>.</returns>
     private static string? ExclusionOf(JsonElement meta)
     {
-        var threadSource = StringOf(meta, "thread_source");
+        var threadSource = PromptJson.StringOf(meta, "thread_source");
         if (threadSource is "subagent" or "guardian_review" or "memory_consolidation")
         {
             return threadSource;
         }
 
-        if (!meta.TryGetProperty("source", out var source))
+        if (!PromptJson.TryGet(meta, "source", out var source))
         {
             return null;
         }
@@ -264,7 +263,7 @@ public static class CodexSessions
         if (source.ValueKind == JsonValueKind.String)
         {
             // cli, vscode (also the app) and unknown future front-ends are people; exec and mcp are programs.
-            return source.GetString() is "exec" or "mcp" ? source.GetString() : null;
+            return PromptJson.TextOf(source) is "exec" or "mcp" ? PromptJson.TextOf(source) : null;
         }
 
         if (source.ValueKind == JsonValueKind.Object)
@@ -272,7 +271,8 @@ public static class CodexSessions
             // {"custom": "client"} is a front-end someone built on Codex's app server: a person types there too.
             foreach (var property in source.EnumerateObject())
             {
-                return property.Name is "subagent" or "internal" ? property.Name : null;
+                var name = PromptJson.NameOf(property);
+                return name is "subagent" or "internal" ? name : null;
             }
         }
 
@@ -284,7 +284,7 @@ public static class CodexSessions
     /// <returns>The concatenated text inputs and the number of image inputs.</returns>
     private static (string Text, int Images) ReadInputs(JsonElement item)
     {
-        if (!item.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+        if (!PromptJson.TryGet(item, "content", out var content) || content.ValueKind != JsonValueKind.Array)
         {
             return (string.Empty, 0);
         }
@@ -293,10 +293,10 @@ public static class CodexSessions
         int images = 0;
         foreach (var input in content.EnumerateArray())
         {
-            switch (StringOf(input, "type"))
+            switch (PromptJson.StringOf(input, "type"))
             {
                 case "text":
-                    text.Append(StringOf(input, "text"));
+                    text.Append(PromptJson.StringOf(input, "text"));
                     break;
                 case "image" or "local_image" or "localImage":
                     images++;
@@ -312,7 +312,7 @@ public static class CodexSessions
     /// <param name="name">The property.</param>
     /// <returns>The count.</returns>
     private static int CountOf(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array ? value.GetArrayLength() : 0;
+        PromptJson.TryGet(element, name, out var value) && value.ValueKind == JsonValueKind.Array ? value.GetArrayLength() : 0;
 
     /// <summary>Parses an ISO 8601 time (Codex writes UTC with a Z), or <see langword="null"/>.</summary>
     /// <param name="value">The text.</param>
@@ -320,15 +320,5 @@ public static class CodexSessions
     private static DateTimeOffset? TimeOf(string? value) =>
         value is not null && DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at)
             ? at
-            : null;
-
-    /// <summary>A string property, or <see langword="null"/> when missing, not a string, or empty.</summary>
-    /// <param name="element">The object.</param>
-    /// <param name="name">The property.</param>
-    /// <returns>The value.</returns>
-    private static string? StringOf(JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            && value.GetString() is { Length: > 0 } text
-            ? text
             : null;
 }

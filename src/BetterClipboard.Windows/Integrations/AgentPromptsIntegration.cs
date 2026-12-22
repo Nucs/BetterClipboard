@@ -613,13 +613,30 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
     private void ReadAndStore(AgentFile file, TailFileState state, FileTrack? track, CodexThread? thread, Stream content, CancellationToken token)
     {
         var prompts = new List<AgentPrompt>();
+        int unreadable = 0;
+        string? why = null;
         var result = JsonlTail.Read(content, state, track?.Checkpoint, line =>
         {
-            if (source.ParseLine(file, line, thread) is { } prompt)
+            try
             {
-                prompts.Add(prompt);
+                if (source.ParseLine(file, line, thread) is { } prompt)
+                {
+                    prompts.Add(prompt);
+                }
+            }
+            catch (Exception ex) when (ex is not (OperationCanceledException or IOException or UnauthorizedAccessException))
+            {
+                // The parsers throw for no line, but if one ever does, that line is left out. Out of here, the exception would
+                // end the read before its checkpoint moves: the same line would stop every later read, and every prompt after
+                // it would be missing for good. A failure to read a file is another matter: it is tried again.
+                unreadable++;
+                why = ex.GetType().Name;
             }
         }, token);
+        if (unreadable > 0)
+        {
+            AppLog.Warn($"{PromptAgents.NameOf(Agent)} prompts: {unreadable:N0} line(s) of a {file.Kind} file could not be read ({why}) and were left out.");
+        }
 
         bool samePath = track is not null && string.Equals(track.Path, file.Path, StringComparison.OrdinalIgnoreCase);
         if (result.Change == TailChange.Unchanged && track is not null && samePath && result.Checkpoint.Length == track.Checkpoint.Length)
