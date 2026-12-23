@@ -161,6 +161,9 @@ public sealed class FocuslessPanelInput : IDisposable
     /// </summary>
     private bool searchIsEmpty;
 
+    /// <summary>Each engagement needs the state just before its first event, including any release on the previous hook chain.</summary>
+    private bool needModifierSnapshot;
+
     /// <summary>Left and right Shift, Ctrl, Alt and Windows keys as the hook saw them (hook thread).</summary>
     private bool leftShift, rightShift, leftCtrl, rightCtrl, leftAlt, rightAlt, leftWin, rightWin;
 
@@ -428,15 +431,8 @@ public sealed class FocuslessPanelInput : IDisposable
             taken.Clear();
         }
 
-        // The modifiers as they are now (Win may still be down from Win+V), and Caps Lock's toggle, read once and then followed.
-        leftShift = IsDown(VK_LSHIFT);
-        rightShift = IsDown(VK_RSHIFT);
-        leftCtrl = IsDown(VK_LCONTROL);
-        rightCtrl = IsDown(VK_RCONTROL);
-        leftAlt = IsDown(VK_LMENU);
-        rightAlt = IsDown(VK_RMENU);
-        leftWin = IsDown(VK_LWIN);
-        rightWin = IsDown(VK_RWIN);
+        // A modifier can still be released on the old chain while this hook is being installed.
+        needModifierSnapshot = true;
         capsLock = (GetKeyState((int)VK_CAPITAL) & 1) != 0;
         RestartAcknowledgmentClock();
 
@@ -472,8 +468,6 @@ public sealed class FocuslessPanelInput : IDisposable
 
         Volatile.Write(ref taking, true);
         return true;
-
-        static bool IsDown(uint virtualKey) => (GetAsyncKeyState((int)virtualKey) & 0x8000) != 0;
     }
 
     /// <summary>Removes every hook and forgets the keys (hook thread). Idempotent.</summary>
@@ -553,6 +547,24 @@ public sealed class FocuslessPanelInput : IDisposable
         }
 
         return seen < sequence && now - waitingSince > (long)UnresponsiveAfter.TotalMilliseconds;
+    }
+
+    /// <summary>
+    /// Read the modifiers once on the first callback. Low-level hooks run before the asynchronous key state is
+    /// updated for the current event, so this includes earlier releases even if Windows sent them to the previous
+    /// hook chain. Follow then applies this event and every later transition, including keys another hook consumes.
+    /// </summary>
+    private void SnapshotModifiers()
+    {
+        needModifierSnapshot = false;
+        leftShift = IsPhysicallyDown(VK_LSHIFT);
+        rightShift = IsPhysicallyDown(VK_RSHIFT);
+        leftCtrl = IsPhysicallyDown(VK_LCONTROL);
+        rightCtrl = IsPhysicallyDown(VK_RCONTROL);
+        leftAlt = IsPhysicallyDown(VK_LMENU);
+        rightAlt = IsPhysicallyDown(VK_RMENU);
+        leftWin = IsPhysicallyDown(VK_LWIN);
+        rightWin = IsPhysicallyDown(VK_RWIN);
     }
 
     /// <summary>The modifiers held now, as the hook followed them.</summary>
@@ -707,6 +719,11 @@ public sealed class FocuslessPanelInput : IDisposable
         if (handoff is not null)
         {
             Interlocked.Exchange(ref handoff, null)?.Cancel();
+        }
+
+        if (needModifierSnapshot)
+        {
+            SnapshotModifiers();
         }
 
         // Win may be released before V. Taking V's repeat as search input would also take its key-up,

@@ -235,6 +235,49 @@ public sealed class FocuslessPanelInputTests
         Assert.Equal(expected, FocuslessKeyRules.Printable(typed));
 
     /// <summary>
+    /// A modifier down while the hook is installed can be released on the previous chain. Use Ctrl and the
+    /// paste helper's tagged release to put Windows in exactly that state without opening the Start menu.
+    /// The hook ignores its own injection, so its first observed event is the F24 press.
+    /// </summary>
+    /// <param name="released">Whether the modifier went up unseen before the first key.</param>
+    /// <returns>A task completing when the first key has passed through the real hook chain.</returns>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FirstPanelKey_UsesModifiersAtHandoff(bool released)
+    {
+        SkipUnlessHooksAllowed();
+        using var observer = await KeyObserver.StartAsync(F24);
+        Assert.SkipUnless(observer is not null, "No interactive keyboard hook.");
+        var keys = new ConcurrentQueue<PanelKey>();
+        using var input = new FocuslessPanelInput(keys.Enqueue, (_, _) => { });
+        Type(NativeMethods.VK_LCONTROL, up: false);
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() => FocuslessPanelInput.IsPhysicallyDown(NativeMethods.VK_LCONTROL), 3000));
+            Assert.True(await input.EngageAsync(0, 0));
+            if (released)
+            {
+                Assert.True(KeyboardInput.ReleaseCtrl());
+                Assert.True(SpinWait.SpinUntil(() => !FocuslessPanelInput.IsPhysicallyDown(NativeMethods.VK_LCONTROL), 3000));
+            }
+
+            Type(F24, up: false);
+            Type(F24, up: true);
+            Type(Sentinel, up: false);
+            Type(Sentinel, up: true);
+            Assert.True(observer.WaitFor(Sentinel, up: true, count: 1));
+            var key = Assert.Single(keys);
+            Assert.Equal(F24, key.VirtualKey);
+            Assert.Equal(released ? HotkeyModifiers.None : HotkeyModifiers.Control, key.Modifiers);
+        }
+        finally
+        {
+            Type(NativeMethods.VK_LCONTROL, up: true);
+        }
+    }
+
+    /// <summary>
     /// Recreate the two-hook Win+V handoff with F24 as a harmless stand-in for the held main key.
     /// Its repeat after the modifiers are released must not type into search or strand its key-up.
     /// </summary>

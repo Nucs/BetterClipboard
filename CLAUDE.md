@@ -162,6 +162,8 @@ same code as an MSIX package).
 - Win+V uses `RegisterHotKey` when free, else a low-level hook that takes the chord and taps an unassigned key so Start stays
   closed. Repeats and the key-up stay with the hook that took the press even if a modifier is released before V. Quitting
   gives Win+V back at once (§2.4, §2.59).
+- The panel reads the modifier keys at its first hook event so a release still traveling through an older hook cannot
+  leave Win held in the panel after the user lets go (§2.59).
 - *Release from Explorer* (the installer's default) writes Win+letter keys to `DisabledHotkeys` and restarts Explorer once:
   plain `RegisterHotKey`, also over elevated windows (§2.4, §2.25).
 - Up to 8 shortcuts; the shortcut box records any combination pressed (also ones other programs own), names every key, refuses
