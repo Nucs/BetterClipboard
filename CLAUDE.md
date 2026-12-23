@@ -264,6 +264,8 @@ same code as an MSIX package).
   complete; the tab shows once it has a picture (§2.22, §2.36).
 - No screenshot is left behind or comes twice (`ScreenshotIntake`, both flows): one that is held, still being written or that the
   history cannot store is tried again, across restarts, and holds up no other; reading never keeps its writer out (§2.10, §2.22).
+- Prompts and Notepad++ tabs that the history cannot store (a full drive, a held file) are read again after a rest that grows from
+  0.1 s to 5 min; a first import is over only once all of it is stored, so the pause never throws any of it away (§2.21, §2.41).
 - Notepad++: its unsaved "new" tabs as cards updated in place while the tab alone holds the card (a new copy once a fifth of the
   text is lost, or once a copy, an import, an edit or another tab holds the card too), renamed with the tab; the files it opens
   as path cards; asked through plugin messages after an Authenticode owner check; nothing written to it (§2.41).
@@ -499,8 +501,12 @@ same code as an MSIX package).
   goes. It looks after itself. An exception that leaves a watch's or timer's callback ends the process.
 - A file that is not dealt with yet holds back the mark up to which everything is known (`FileLedger`): place the hold before
   anything else knows of the file, release it only once the file is stored or left out on purpose (§2.10, §2.22).
+- A mark that says "read this again" is taken away before the reading, never after it, and comes back when the history refuses
+  (`HistoryRest`); no failure to store may end a watch, a reader or a timer (§2.41, §2.21).
 - The folder watches, their files' turns and the ledger use no lock, and must not get one: one immutable state replaced by
   compare-and-swap, or one run at a time (`CoalescedWork`). Never wait for a drive under a lock, on the UI thread or in an exit.
+- One place alone tells the history of a followed document, in the order in which things happened (the tab watcher's looks): a
+  rename beside a text on its way leaves two cards. Whoever switches such a watch off waits for the look in hand (`StopAsync`).
 - Another program's file is opened with every sharing mode, read and closed before anything else happens (storing it can take
   long): Windows refuses to rename a file over one that anybody has open, whatever the reader shares (§2.21, §2.10).
 - Clipboard writes go through `ClipboardMonitor.WriteAsync`; nothing goes between a paste's Enter and its Ctrl+V, or between the
