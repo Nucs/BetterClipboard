@@ -25,8 +25,8 @@ public sealed class ErrorReportWindowSourceTests
     }
 
     /// <summary>
-    /// The question can hold the keyboard, and comes before the answers. Without the first, WinUI puts it on the first element
-    /// that can: "Send reports" again, silently.
+    /// The question can hold the keyboard, and comes before the answers: WinUI puts it on the first tab stop as the window
+    /// opens, which would be "Send reports" again, silently.
     /// </summary>
     [Fact]
     public void App_TheQuestionCanHoldTheKeyboard()

@@ -62,17 +62,17 @@
                     Glyph="&#xEBE8;" />
                 <!--
                   Every step starts with the keyboard here, on its question, never on an answer: keys typed into another
-                  program as this window comes in front must not answer it (StartAtTheQuestion in the code-behind). A stop of
-                  the Tab key like any other, so it shows a frame then, a little outside its letters.
+                  program as this window comes in front must not answer it (StartAtTheQuestion in the code-behind). A tab stop
+                  from the beginning, because WinUI gives the keyboard to the first one as the window opens; no longer one
+                  once the keyboard went on to the answers (Heading_LostFocus).
                 -->
                 <TextBlock
                     x:Name="Heading"
                     Grid.Column="1"
-                    FocusVisualMargin="-6,-2,-6,-3"
                     IsTabStop="True"
+                    LostFocus="Heading_LostFocus"
                     Style="{StaticResource SubtitleTextBlockStyle}"
-                    TextWrapping="Wrap"
-                    UseSystemFocusVisuals="True" />
+                    TextWrapping="Wrap" />
             </Grid>
             <!--  Read out by a screen reader when it changes to what became of a report (the code-behind raises it).  -->
             <TextBlock

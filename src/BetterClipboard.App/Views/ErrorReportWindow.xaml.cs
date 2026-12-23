@@ -302,9 +302,24 @@ public sealed partial class ErrorReportWindow : Window
     /// </remarks>
     private void StartAtTheQuestion()
     {
-        // As a click would, which draws no frame: a frame round a heading nobody went to looks like something to press. The
-        // Tab key still shows one.
-        Heading.Focus(FocusState.Pointer);
+        Heading.IsTabStop = true;
+        Heading.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>
+    /// The keyboard left the question for an answer or a box: the Tab key does not come back to it, since it draws no frame
+    /// (one round a heading looks like something to press) and one stop of the round would seem to do nothing.
+    /// </summary>
+    /// <param name="sender">The heading.</param>
+    /// <param name="e">Focus data.</param>
+    private void Heading_LostFocus(object sender, RoutedEventArgs e)
+    {
+        // Not when the whole window lost the keyboard (another program came in front): WinUI still names the heading then, and
+        // gives it the keyboard again when the window comes back. As no tab stop it would be passed over for "Send reports".
+        if (Heading.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is { } next && !ReferenceEquals(next, Heading))
+        {
+            Heading.IsTabStop = false;
+        }
     }
 
     /// <summary>Brings the window back in front (its notification was clicked again, or the tray icon while it waits).</summary>
