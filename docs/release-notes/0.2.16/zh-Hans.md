@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.16) / **简体中文**
 
-<!-- source sha256:8a4bc5af0f6ef3178059c2820b1a166114eab8349948780ba897c1c75593f88f -->
+<!-- source sha256:f6755987a02b10eedfa6e5e35f169e6648897910f23d0056b42f6d38d6961e64 -->
 
 BetterClipboard 0.2.16
 
@@ -36,6 +36,7 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 - 在 BetterClipboard 询问你的语言时按下 Win+V，面板会一直使用 Windows 的语言，直到下次启动。现在面板始终使用你选择的语言。
 - 当 Microsoft Store 版的首次启动窗口正在从另一份副本迁移你的历史记录时，Windows 和其他程序无法关闭它。现在它会关闭，下次启动时会从原始历史记录重新开始迁移。
 - 属于两个或更多分组的卡片，其分组图标之间会显示小方框。现在不再显示。
+- 当 BetterClipboard 设为深色而 Windows 为浅色（或相反）时，“选择语言”窗口的关闭按钮看不见。现在可以看见了。
 - 某个卡住的步骤可能会让 BetterClipboard 无法退出。现在每次退出都会在 15 秒内结束。
 - *将 bclip 添加到 PATH* 可能会让 BetterClipboard 卡住几秒钟，打开链接、文件夹和文件也可能会拖慢面板。现在它们都在后台运行。
 
