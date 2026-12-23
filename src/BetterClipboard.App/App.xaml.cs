@@ -1,4 +1,5 @@
 using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Presentation;
 using BetterClipboard.Windows.Input;
 using BetterClipboard.Windows.Shell;
@@ -122,7 +123,7 @@ public partial class App : Application
         if (!options.Background)
         {
             var (title, text) = HistorySafetyText.StartFailed(ex, controller?.Paths.LogDirectory ?? string.Empty);
-            NativeMessageBox.ShowError(title, text);
+            NativeMessageBox.ShowError(title, text, UiText.Current.IsRightToLeft);
         }
 
         AppLog.Shutdown();

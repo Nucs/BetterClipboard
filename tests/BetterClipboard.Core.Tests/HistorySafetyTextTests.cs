@@ -187,6 +187,37 @@ public sealed class HistorySafetyTextTests
         Assert.Throws<ArgumentNullException>(() => HistorySafetyText.StartFailed(failed, null!));
     }
 
+    /// <summary>
+    /// Windows' and .NET's own words stand in English in the middle of a Hebrew box, and Windows draws every line it wraps on
+    /// its own: each word is kept between two left-to-right marks, so a quotation mark, a comma or the full stop stays with
+    /// its word wherever the line breaks. BetterClipboard's own reason is Hebrew then and needs none, and a language written
+    /// left to right gets the words exactly as they come.
+    /// </summary>
+    [Fact]
+    public void StartFailed_ForeignWordsInARightToLeftBox_KeepTheirPunctuation()
+    {
+        const char Lrm = (char)0x200E;
+        const string Foreign = "BC-TEST cannot open 'x.db', it is used.";
+        string before = UiText.Language;
+        try
+        {
+            foreach (var language in UiText.Languages)
+            {
+                UiText.Language = language.Tag;
+                string text = HistorySafetyText.StartFailed(new IOException(Foreign), "x").Text;
+                Assert.Contains(language.IsRightToLeft ? string.Join(' ', Foreign.Split(' ').Select(word => $"{Lrm}{word}{Lrm}")) : Foreign, text, StringComparison.Ordinal);
+                Assert.Equal(language.IsRightToLeft, text.Contains(Lrm, StringComparison.Ordinal));
+
+                string own = HistorySafetyText.StartFailed(new InvalidOperationException(HistorySafetyText.StartFailureTemplates[^1]), "x").Text;
+                Assert.False(own.Contains(Lrm, StringComparison.Ordinal), $"{language.Tag}: {own}");
+            }
+        }
+        finally
+        {
+            UiText.Language = before;
+        }
+    }
+
     /// <summary>A repair shows whole per cent, never more than 100.</summary>
     /// <param name="progress">How much is done.</param>
     /// <param name="shown">What the tooltip says.</param>

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.RegularExpressions;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Security;
 using BetterClipboard.Core.Services;
@@ -20,6 +21,12 @@ public static class HistorySafetyText
 {
     /// <summary>The most characters of a tray icon's tooltip Windows shows (<c>szTip</c> holds 128 with its NUL).</summary>
     public const int MaxTooltip = 127;
+
+    /// <summary>
+    /// U+200E LEFT-TO-RIGHT MARK: invisible, and a left-to-right letter to whatever orders a line, so the punctuation between
+    /// it and a word stays with the word.
+    /// </summary>
+    private const char LeftToRightMark = '\u200E';
 
     /// <summary>The tray icon's tooltip while a start waits.</summary>
     /// <param name="wait">What it waits for.</param>
@@ -153,7 +160,8 @@ public static class HistorySafetyText
     /// The reason is the innermost error's, since what wraps it says only that the start failed, which the title says already.
     /// BetterClipboard's own reasons are shown in the interface language (<see cref="StartFailureTemplates"/>), .NET's as they
     /// come. An error of a Windows call gets Windows' words for it: the message BetterClipboard gives such an error names the
-    /// call ("AddClipboardFormatListener failed."), which only helps in the log.
+    /// call ("AddClipboardFormatListener failed."), which only helps in the log. In a language written right to left the box
+    /// reads that way too, so words from outside the catalogs carry marks that keep their own direction.
     /// </remarks>
     /// <param name="failure">What ended the start.</param>
     /// <param name="logDirectory">The folder of the log.</param>
@@ -169,6 +177,13 @@ public static class HistorySafetyText
         string reason = innermost is Win32Exception { NativeErrorCode: not 0 } windows
             ? new Win32Exception(windows.NativeErrorCode).Message
             : UiText.TranslateFormatted(innermost.Message, StartFailureTemplates);
+        if (UiText.Current.IsRightToLeft && !UiText.HoldsRightToLeftText(reason))
+        {
+            // Without the marks the full stop of an English sentence lands in front of its last line. They go round every word
+            // and not round the sentence, because Windows orders each line it wraps on its own, wherever the line breaks.
+            reason = Regex.Replace(reason, @"\S+", $"{LeftToRightMark}$0{LeftToRightMark}", RegexOptions.CultureInvariant);
+        }
+
         return (
             UiText.Translate("BetterClipboard could not start"),
             UiText.Format($"{reason}\n\nThe log has the details: {logDirectory}"));

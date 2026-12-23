@@ -323,7 +323,8 @@ same code as an MSIX package).
 - English, Simplified Chinese, Russian, Spanish and Hebrew; one embedded catalog per language keyed by the English text, with
   CLDR plurals, a description per row and a flag; a new language is a new catalog file (§2.37).
 - A picker with flags asks at every start until a language is chosen; Settings switches it with *Restart now* (§2.37).
-- Hebrew reads right to left inside left-to-right windows; WinUI's own text and dates follow the chosen language (§2.37).
+- Hebrew reads right to left inside left-to-right windows, in a mirrored box where Windows draws it (a failed start's); WinUI's
+  own text and dates follow the chosen language (§2.37).
 
 ### Command line (`bclip`)
 - Off by default (Settings › Privacy › Command line): while on, any program of the user can read the history. It talks to the

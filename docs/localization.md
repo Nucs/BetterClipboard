@@ -146,6 +146,12 @@ choice, confirmed 2026-11-09 ("Keep left-to-right"). The text carries its direct
   skips them and puts its period inside the embedding; anything like it must too. A group's default name is its icon's
   translated name, which comes embedded: the store drops direction controls from every group name (`ClipStore`), so a
   name never turns the direction of the text it is set into.
+- **Windows' own message box is the exception** (`NativeMessageBox`, the box of a start that failed; the app has no
+  other). Windows orders each line it wraps there on its own, so the embedding holds for the first line only, and in the
+  lines after it names, numbers and full stops change places. The box is therefore asked to read right to left
+  (`rightToLeft: UiText.Current.IsRightToLeft`), and Windows mirrors it, as it does for a Hebrew program. Words from
+  outside the catalogs in it (Windows' or SQLite's) get a left-to-right mark (U+200E) on both sides of every word
+  (`HistorySafetyText.StartFailed`), or the full stop of an English sentence would stand in front of its last line.
 - **What stays left to right:** the layout (the tab strip's order, icons, buttons), the user's own copies (a copy is
   shown as it is: one that starts with Latin letters reads left to right), and text a paragraph of several lines
   shows aligned left, so its lines start ragged.
