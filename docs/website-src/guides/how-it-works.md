@@ -18,16 +18,14 @@ after: command-line-for-scripts-and-ai-agents
   itself: the new copy holds the shortcuts and takes over the tray icon before the old one exits, and reads any copy
   made in between. On a test machine without a graphics card, it needed about 53 MB of private memory at rest after a
   start (87 MB in 0.2.10), and Task Manager's *Memory* column showed 32 to 52 MB.
-- **Capture.** BetterClipboard listens with `AddClipboardFormatListener` — the same change notification
-  Windows' own clipboard-history service uses (there is no "atomic, never miss" clipboard API in
-  Windows; every consumer reads the clipboard right after being told it changed). It reads each change
-  immediately on a high-priority thread.
-  - **What was measured:** copies 2 ms apart or more are all captured, and at 1 ms nearly all. A program
-    that copies in a tight loop overwrites its intermediate copies before anyone, Win+V included, can
-    read them.
-  - **What happens then:** BetterClipboard still gets the last copy and keeps an exact tally of the
-    overwritten ones, shown in Settings › Capture reliability.
-  - **Safety net:** a watchdog re-arms the listener if Windows ever stops delivering.
+- **Capture.** Windows sends a change notification through `AddClipboardFormatListener`. The listener reads
+  the current clipboard on a high-priority thread. It skips paused and ignored sources before requesting
+  content. An app using OLE may still be writing the copy, so BetterClipboard gives it time to finish.
+  - During a rapid burst, a later copy can replace an earlier one before the listener runs. There is no
+    fixed interval that guarantees every intermediate copy on every machine.
+  - The listener retries the latest eligible copy if the clipboard is busy. *Settings › Capture reliability*
+    counts superseded notifications. One copy published in several stages can generate several notifications.
+  - A watchdog re-arms the listener if Windows stops delivering notifications.
 - **Privacy markers.** Copies flagged by apps as private (`ExcludeClipboardContentFromMonitorProcessing`,
   `CanIncludeInClipboardHistory = 0`, `Clipboard Viewer Ignore` — used by password managers) are never
   recorded. Many managers, Electron-based ones especially, don't set these flags. The ignored-apps list

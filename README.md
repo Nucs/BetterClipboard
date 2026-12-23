@@ -60,8 +60,8 @@ but it remembers everything, survives restarts, searches instantly, and keeps it
   and grouped items outlive every limit ([Groups](https://nucs.github.io/BetterClipboard/docs/groups.html)).
 - <a id="how-it-works"></a>**Light on memory.** After each use it frees the memory it no longer needs and keeps just
   what the next Win+V needs ready ([How it works](https://nucs.github.io/BetterClipboard/docs/how-it-works.html)).
-- **Reads every copy.** Copies 2 ms apart or more are all kept. Faster ones overwrite each other before any app can
-  read them: the last one is kept and the rest are counted
+- **Rapid copies.** BetterClipboard reads changes as they arrive. If a burst overwrites a copy before Windows lets
+  the app read it, BetterClipboard keeps the latest eligible copy and counts the superseded changes
   ([How it works](https://nucs.github.io/BetterClipboard/docs/how-it-works.html)).
 - **Private.** No telemetry and no account; the only request it makes by itself is a daily update check, which a
   switch turns off. The history is encrypted at rest, copies that apps mark as private and 46 password managers stay

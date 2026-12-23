@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Model;
+using BetterClipboard.Core.Services;
 using BetterClipboard.Windows.Clipboard;
 using BetterClipboard.Windows.Imaging;
 using BetterClipboard.Windows.Interop;
@@ -21,6 +22,93 @@ public sealed class ClipboardCaptureTests : IDisposable
 
     /// <summary>Restores the process window station.</summary>
     public void Dispose() => isolation.Dispose();
+
+    /// <summary>Only a second message from the same OLE publication can skip the delayed-render grace period.</summary>
+    /// <param name="before">Initial owner.</param>
+    /// <param name="first">Sequence at the first notification.</param>
+    /// <param name="after">Owner at the next notification.</param>
+    /// <param name="second">Sequence at the next notification.</param>
+    /// <param name="flush">Whether the notification can complete a flush.</param>
+    [Theory]
+    [InlineData(0, 0u, 10, 2u, false)]
+    [InlineData(1, 12u, 2, 14u, false)]
+    [InlineData(1, 12u, 1, 12u, true)]
+    [InlineData(1, 12u, 1, 14u, true)]
+    [InlineData(1, 12u, 1, 20u, false)]
+    [InlineData(1, uint.MaxValue, 1, 1u, true)]
+    public void FlushHasToBelongToThePendingOleCopy(int before, uint first, int after, uint second, bool flush) =>
+        Assert.Equal(flush, ClipboardMonitor.CompletesOlePublication(before, first, after, second));
+
+    /// <summary>Pause and app exclusions must prevent even a request for delayed data. A later copy is eligible again.</summary>
+    /// <param name="pause">Use Pause or the producer's ignored process name.</param>
+    /// <returns>A task completing once the next allowed state is read.</returns>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PrivateSource_NeverAsksTheProducerToRender(bool pause)
+    {
+        var rules = new CaptureRules
+        {
+            IsPaused = pause,
+            IgnoredProcessNames = pause ? new HashSet<string>() :
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFileNameWithoutExtension(Environment.ProcessPath!) },
+        };
+        using var monitor = new ClipboardMonitor(() => new CaptureOptions { Rules = Volatile.Read(ref rules) }, new SourceAppResolver())
+        {
+            IsolatedDesktop = isolation.Desktop,
+        };
+        monitor.Start();
+        using var producer = new ClipboardProducer(isolation);
+        await producer.PromiseAsync("BC-TEST private");
+        await WaitUntil(monitor, () => monitor.Statistics.Read == 1);
+        Assert.Equal(0, producer.RendersServed);
+        Assert.Equal(0, monitor.Statistics.Captured);
+        Assert.Equal(NativeMethods.GetClipboardSequenceNumber(), monitor.LastHandledSequence);
+
+        monitor.SkipCurrentOnResume();
+        Volatile.Write(ref rules, new CaptureRules());
+        await producer.PromiseAsync("BC-TEST permitted");
+        await WaitUntil(monitor, () => monitor.Statistics.Captured == 1);
+        Assert.Equal(1, producer.RendersServed);
+        Assert.True(Balanced(monitor.Statistics));
+    }
+
+    /// <summary>A late watchdog recovery after Resume must not read a copy from the paused interval.</summary>
+    /// <returns>A task completing once the listener is restored and the following live write arrives.</returns>
+    [Fact]
+    public async Task Resuming_SkipsTheCurrentStateEvenAfterAListenerOutage()
+    {
+        using var monitor = StartMonitor(watchdogMilliseconds: 100);
+        using var producer = new ClipboardProducer(isolation);
+        await monitor.SimulateListenerLossAsync();
+        await producer.PromiseAsync("BC-TEST paused");
+        monitor.SkipCurrentOnResume();
+        await WaitUntil(monitor, () => monitor.Statistics.Recovered == 1 && Balanced(monitor.Statistics));
+        Assert.Equal(0, producer.RendersServed);
+        await producer.WriteBurstAsync(["BC-TEST after"]);
+        await WaitUntil(monitor, () => captured.Count == 1);
+        Assert.Equal("BC-TEST after", captured.Single());
+    }
+
+    /// <summary>After many rapid overwrites, a final copy is kept, each read belongs to the burst and counters balance.</summary>
+    /// <param name="milliseconds">Requested gap for the test producer.</param>
+    /// <returns>A task completing after the final notification.</returns>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(5)]
+    public async Task MaterializedTextBurst_PreservesOrderAndTheFinalState(int milliseconds)
+    {
+        using var monitor = StartMonitor();
+        using var producer = new ClipboardProducer(isolation);
+        var texts = Enumerable.Range(0, 100).Select(i => $"BC-TEST burst {i}").ToArray();
+        await producer.WriteBurstAsync(texts, TimeSpan.FromMilliseconds(milliseconds));
+        await WaitUntil(monitor, () => monitor.Statistics.Notifications == texts.Length && Balanced(monitor.Statistics)
+            && captured.LastOrDefault() == texts[^1]);
+        var seen = captured.ToArray();
+        Assert.Equal(texts[^1], seen.Last());
+        Assert.Equal(texts.Where(seen.Contains), seen);
+        Assert.Equal(texts.Length, monitor.Statistics.Superseded + seen.Length);
+    }
 
     /// <summary>
     /// 25 copies 20 ms apart — three times faster than the old 60 ms debounce, which merged them into

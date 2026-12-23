@@ -149,6 +149,9 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <summary>Whether the keys are taken now (any thread: written from the panel's thread, read in the callback).</summary>
     private bool taking;
 
+    /// <summary>Bridges events already sent to the shortcut hook before this hook joined the chain.</summary>
+    private PanelTypeAhead? handoff;
+
     /// <summary>
     /// Whether the panel's search is empty, as the panel last said (any thread: written from the panel's thread, read in the
     /// callback). Starts <see langword="false"/>, the safe answer: Ctrl+A is taken until the panel says otherwise.
@@ -279,11 +282,27 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <param name="panelWindow">The panel's window.</param>
     /// <param name="targetWindow">The window the user types in (any of its windows: its root is used).</param>
     /// <returns><see langword="true"/> when the keys are taken now; <see langword="false"/> when the keyboard hook could not be installed (the panel then takes the keyboard instead).</returns>
-    public async Task<bool> EngageAsync(nint panelWindow, nint targetWindow)
+    /// <param name="typeAhead">Early keys to dispatch before this thread starts taking the next keys.</param>
+    public async Task<bool> EngageAsync(nint panelWindow, nint targetWindow, PanelTypeAhead? typeAhead = null)
     {
         try
         {
-            return await thread.InvokeAsync(() => Engage(panelWindow, targetWindow)).ConfigureAwait(false);
+            return await thread.InvokeAsync(() =>
+            {
+                bool installed = Engage(panelWindow, targetWindow);
+                // This is the new hook's own thread. Drain before returning to its pump, so the second
+                // character cannot reach the dispatcher before the first one.
+                if (installed && typeAhead is not null)
+                {
+                    handoff = typeAhead;
+                    foreach (var key in typeAhead.Take(targetWindow, Environment.TickCount64, onKey))
+                    {
+                        onKey(key with { Sequence = ++sequence });
+                    }
+                }
+
+                return installed;
+            }).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is Win32Exception or ObjectDisposedException or InvalidOperationException)
         {
@@ -297,7 +316,11 @@ public sealed class FocuslessPanelInput : IDisposable
     /// away, or the user left a pinned panel for the app. Keys typed from now on reach the app; the key-up of a key the panel
     /// took is still taken.
     /// </summary>
-    public void StopTaking() => Volatile.Write(ref taking, false);
+    public void StopTaking()
+    {
+        Volatile.Write(ref taking, false);
+        Interlocked.Exchange(ref handoff, null)?.Cancel();
+    }
 
     /// <summary>
     /// Stops taking keys at once and removes the hooks once the key-ups of the keys the panel took have come (at most
@@ -311,7 +334,7 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <returns>A task completing once the hooks are removed, or kept for a new engagement.</returns>
     public async Task DisengageAsync()
     {
-        Volatile.Write(ref taking, false);
+        StopTaking();
         try
         {
             long deadline = Environment.TickCount64 + (long)KeyUpWait.TotalMilliseconds;
@@ -591,7 +614,12 @@ public sealed class FocuslessPanelInput : IDisposable
     /// thread of the app's frame was asked until 2026-12-05, and Hebrew typed over Windows 11's Notepad, whose text has a
     /// thread of its own, reached the search as Latin letters (CLAUDE.md §2.59).
     /// </remarks>
-    private unsafe string? Translate(uint virtualKey, uint scanCode, HotkeyModifiers held)
+    /// <param name="leftShift">Left Shift is down.</param>
+    /// <param name="leftCtrl">Left Control is down.</param>
+    /// <param name="rightAlt">Right Alt is down (AltGr).</param>
+    /// <param name="capsLock">Caps Lock is toggled.</param>
+    internal static unsafe string? Translate(uint virtualKey, uint scanCode, HotkeyModifiers held,
+        bool leftShift, bool leftCtrl, bool rightAlt, bool capsLock)
     {
         nint layout = SystemCaret.TypingLayout();
 
@@ -667,6 +695,13 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <returns><see langword="true"/> to take the event.</returns>
     private bool TakeKey(uint virtualKey, uint scanCode, bool isUp)
     {
+        // Windows walks a snapshot of the hook chain. Only the first event seen here proves the old
+        // chain has finished. Until then the shortcut hook forwards any in-flight press.
+        if (handoff is not null)
+        {
+            Interlocked.Exchange(ref handoff, null)?.Cancel();
+        }
+
         if (isUp)
         {
             down.Remove(virtualKey);
@@ -704,7 +739,7 @@ public sealed class FocuslessPanelInput : IDisposable
 
         string? text = virtualKey == FocuslessKeyRules.PacketKey
             ? FocuslessKeyRules.Printable([(char)scanCode])
-            : FocuslessKeyRules.MayType(virtualKey, held) ? Translate(virtualKey, scanCode, held) : null;
+            : FocuslessKeyRules.MayType(virtualKey, held) ? Translate(virtualKey, scanCode, held, leftShift, leftCtrl, rightAlt, capsLock) : null;
 
         // A key taken while Alt is held: the app saw Alt go down, and will see it go up with nothing between, which opens its
         // menu bar (and ends a rename). A tap of the mask key between them keeps that from happening (once per press).

@@ -49,7 +49,7 @@
 - **随你调整的面板。** 可以移动它、调整大小、让每段文本显示 1 到 40 行，重新排列或隐藏它的标签页和按钮；它会在你上次使用的标签页中打开（[标签页](#tabs)）。
 - <a id="groups"></a>**固定和分组。** 固定你常用的内容，并用你自己选的图标把内容收进分组。固定和分组的项目不受任何上限影响（[分组](https://nucs.github.io/BetterClipboard/docs/groups.html)，英文）。
 - <a id="how-it-works"></a>**占用内存少。** 每次用完后，它都会释放不再需要的内存，只为下一次 Win+V 留下所需的部分（[工作原理](https://nucs.github.io/BetterClipboard/docs/how-it-works.html)，英文）。
-- **读取每一次复制。** 间隔 2 毫秒及以上的复制都会被保留。更快的复制会在任何应用读到之前互相覆盖：最后一次会被保留，其余的会被计数（[工作原理](https://nucs.github.io/BetterClipboard/docs/how-it-works.html)，英文）。
+- **快速复制。** BetterClipboard 在剪贴板更改时读取内容。如果连续复制在应用读取前覆盖了内容，它会保留最后一条符合条件的内容，并统计被覆盖的更改（[工作原理](https://nucs.github.io/BetterClipboard/docs/how-it-works.html)，英文）。
 - **注重隐私。** 没有遥测，也不需要账户；它唯一主动发出的请求是每天一次的更新检查，可以用开关关闭。历史以加密形式保存，应用标记为私密的复制和 46 款密码管理器都不会被记录，*永久忘记* 会让一条机密永远不再被记录（[隐私](#privacy)）。
 - **命令行 `bclip`**，供脚本和 AI 代理使用：列出、搜索、grep 和读取你的历史，或等待你的下一次复制，支持 JSON 输出（[命令行](#command-line-for-scripts-and-ai-agents)）。
 - **一行命令安装**，按用户安装，无需管理员权限，也可以为一台电脑的每位用户安装（[安装](#install)）。

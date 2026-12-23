@@ -216,7 +216,11 @@ public sealed partial class AppController
     /// and as it is put away. UI thread; does nothing while crash recovery does not run.
     /// </summary>
     /// <param name="onScreen">Whether the panel is on screen from now on.</param>
-    internal void NotePanelOnScreen(bool onScreen) => Volatile.Read(ref crashWatch)?.SetPanelOnScreen(onScreen);
+    internal void NotePanelOnScreen(bool onScreen)
+    {
+        hotkeys?.SetPanelOpen(onScreen);
+        Volatile.Read(ref crashWatch)?.SetPanelOnScreen(onScreen);
+    }
 
     /// <summary>
     /// Shows the panel once a start by the crash watcher runs, when the watcher asked for it (<see cref="CrashWatch.RestorePanelSwitch"/>:

@@ -593,7 +593,15 @@ public sealed partial class ClipboardFlyout : Window
 
             // On screen in one step: no fade, no slide, no DWM animation (ClipboardFlyout.Summon.cs has the numbers).
             timeline?.Mark("prepared");
-            await PresentAsync(rect, timeline);
+            var presentation = PresentAsync(rect, timeline);
+            if (!focusless && presented)
+            {
+                // PresentAsync has activated the panel before it waits for rendering. Deliver the prefix
+                // before native keyboard events can append to the search box.
+                ApplyEarlySearch(context);
+            }
+
+            await presentation;
             if (!presented)
             {
                 return; // dismissed again (the shortcut pressed twice) while it waited for a frame
@@ -1717,8 +1725,7 @@ public sealed partial class ClipboardFlyout : Window
     private void PauseButton_Click(object sender, RoutedEventArgs e)
     {
         var paused = !controller.Settings.Current.IsCapturePaused;
-        controller.Settings.Update(s => s with { IsCapturePaused = paused });
-        ViewModel.IsPaused = paused;
+        ViewModel.IsPaused = controller.Settings.Update(s => s with { IsCapturePaused = paused }).IsCapturePaused;
     }
 
     /// <summary>Confirmed "clear history" (unpinned only).</summary>
@@ -1738,7 +1745,6 @@ public sealed partial class ClipboardFlyout : Window
     /// <param name="e">Click data.</param>
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        CloseByUser(restoreFocus: false);
         controller.ShowSettings();
     }
 

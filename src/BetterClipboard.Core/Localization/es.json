@@ -104,7 +104,7 @@
   "An isolated instance ({0}) cannot update a copy in a folder only administrators may change: the installer would run as administrator without its data folder. The installed version is unchanged.": "Una instancia aislada ({0}) no puede actualizar una copia en una carpeta que solo los administradores pueden cambiar: el instalador se ejecutaría como administrador sin su carpeta de datos. La versión instalada no cambió.",
   "Announcements": "Anuncios",
   "Another BetterClipboard is running": "Hay otro BetterClipboard en ejecución",
-  "Another program is still using settings.json. Default settings apply for now; yours are unchanged and come back once it is free.": "Otro programa sigue usando settings.json. Por ahora rige la configuración predeterminada; la tuya no cambia y vuelve cuando quede libre.",
+  "Another program is using settings.json. Capture stays paused until BetterClipboard can read your settings.": "Otro programa usa settings.json. La captura seguirá en pausa hasta que BetterClipboard pueda leer tu configuración.",
   "Another program is using its history. BetterClipboard starts by itself once the history is free.": "Otro programa está usando su historial. BetterClipboard se inicia solo en cuanto el historial quede libre.",
   "Another program is using its settings file. BetterClipboard starts once the file is free, or after 5 minutes with default settings.": "Otro programa usa su archivo de configuración. BetterClipboard se inicia cuando quede libre, o tras 5 minutos sin tu configuración.",
   "Another program is using the history's file. Copies are kept again once it is free.": "Otro programa está usando el archivo del historial. Las copias se guardarán de nuevo cuando quede libre.",

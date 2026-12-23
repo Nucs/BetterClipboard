@@ -45,7 +45,7 @@ same code as an MSIX package).
 ### Threads
 - UI thread (WinUI dispatcher): controller, panel, Settings, view models. Every other thread posts through
   `TryEnqueueGuarded`.
-- Clipboard STA message window (AboveNormal): format listener, immediate read, 2-s watchdog. Input message window: RegisterHotKey
+- Clipboard STA message window (Highest): format listener, immediate read, 2-s watchdog. Input message window: RegisterHotKey
   and the takeover hook. Tray: a hidden top-level window. Commands thread: named events of second launches.
 - History worker: one consumer channel; every store write goes through it (classify, analyze pictures, upsert, prune, events).
   Reads hit SQLite (WAL) from the thread pool.
@@ -92,8 +92,8 @@ same code as an MSIX package).
 ## Features
 
 ### Capture
-- Every clipboard change is read at once on `WM_CLIPBOARDUPDATE` (no debounce): copies ≥ 2 ms apart are all kept; overwritten
-  ones are counted, and the last copy of a burst is always kept (§2.3).
+- The listener reads ordinary copies immediately. A pending OLE producer gets time to flush. Intermediate copies a burst
+  overwrites before the reader runs are counted, and the last eligible copy is retried (§2.3).
 - The source app is the clipboard owner's window, else the window in front, never BetterClipboard's own ("Unknown app") (§2.3).
 - Own writes are skipped by sequence number, and so is a change that leaves BetterClipboard's window the owner (Explorer's rename
   box rewrites the clipboard at every paste) (§2.3, §2.59).
@@ -187,6 +187,9 @@ same code as an MSIX package).
 - *Always open in All* (off): every close returns the panel to All; otherwise it opens in the tab last chosen (§2.70, §2.28).
 - Theme: Windows', light or dark; *Text font* for copied text, one for all or one per place (§2.79).
 - Tooltips, the rating banner and every popup keep the search box's keyboard; only popups may take it (§2.66).
+
+- The shortcut holds early panel input until the hook or focused search can take it. Ctrl+F keeps taking search keys through
+  activation. Opening Settings from any entry point puts the panel away and keeps its pin for next time (§2.27, §2.59).
 
 ### Getting around
 - Tabs: All, Pinned, Text, Images, Links, Files, then each integration's tab while it is on and has something; Left/Right go round
@@ -379,8 +382,8 @@ same code as an MSIX package).
 - A start waits for files another program holds: `settings.json` for 300 s, then it runs on the defaults, never writes over the
   unread file and takes the user's settings over once it can read them; the history for as long as it takes. After 3 s the tray
   icon says what it waits for; a start by hand that fails for good says why in a message box (§2.88).
-- On those defaults no limit deletes, no other app is read, nothing is imported and GitHub is not asked; a change applies at once
-  and is saved with the user's settings later, and their language comes with a silent restart (§2.88).
+- While the settings are unread, capture stays paused, no limit deletes, nothing is imported and GitHub is not asked. The user's
+  settings take over when readable. Other changes made meanwhile follow them, and language changes restart quietly (§2.88).
 - A changed setting applies at once, saved or not: one that cannot be written is tried again every 5 s for 5 minutes, then a
   notification says so (at most half-hourly); the next change and the exit try again (§2.90).
 - What follows a changed setting runs in steps of their own (`CreateSettingsFollowers`), each on the settings as they are when
@@ -419,7 +422,6 @@ same code as an MSIX package).
 ## Known gaps
 - On Windows older than 11 24H2 (which ignores the defer), a Store update reaching a copy that Modern Standby keeps suspended
   still ends it as hung ~30 s later, one hang in the Store's report, before the new version starts (§2.82).
-- Keys typed within ~15–30 ms of Win+V reach the app below (needs a key buffer in the hook) (§2.27).
 - Error reports under *Ask each time*: the notification is the tray balloon (Windows' 5 s, not in the notification center), and a
   report over an hour old at a start gets none; a launch by hand opens waiting reports, which go at 30 days (§2.86).
 - A copy that crashes while a notification shows leaves it orphaned (Windows 11 has already dropped the icon): its click only
@@ -431,7 +433,6 @@ same code as an MSIX package).
 - A history whose first page's copy is older than its last growth loses the entries on the pages added since when that page is
   damaged; a page that lists the tables, damaged, takes the whole history with it (set aside, §2.89).
 - A hand-made Ctrl+V into Explorer's rename box records the copy again (§2.59).
-- Settings opened by a second launch (a script) leaves the panel on top of it (§2.59).
 - Windows Terminal, Explorer's address bar and the Settings app keep their caret from MSAA: the panel opens at the mouse (§2.64).
 - Cards dragged onto a group can keep a selection bar until a restart (§2.11).
 - DirectWrite breaks a line before the "+" of a shortcut name outside the Delete stored dialog (§2.43).

@@ -30,8 +30,8 @@ namespace BetterClipboard.App;
 /// </para>
 /// <para>
 /// <b>On the defaults</b> nothing happens that the user's own settings could forbid and nobody could take back: no limit
-/// deletes (<see cref="RulesOf"/>), nothing is imported from Windows or another app, and GitHub is not asked. Copies are
-/// recorded, by the default rules.
+/// deletes (<see cref="RulesOf"/>), nothing is imported from Windows or another app, and GitHub is not asked.
+/// Capture stays paused until the actual privacy preferences are available.
 /// </para>
 /// <para>
 /// <b>The window thread stays free.</b> Every wait is awaited and every opening and repair during it runs on the pool:

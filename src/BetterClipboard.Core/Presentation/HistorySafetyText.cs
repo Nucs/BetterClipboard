@@ -68,7 +68,7 @@ public static class HistorySafetyText
     /// <returns>The title and the text.</returns>
     public static (string Title, string Text) DefaultSettingsInUse() => (
         UiText.Translate("Your settings could not be read"),
-        UiText.Translate("Another program is still using settings.json. Default settings apply for now; yours are unchanged and come back once it is free."));
+        UiText.Translate("Another program is using settings.json. Capture stays paused until BetterClipboard can read your settings."));
 
     /// <summary>
     /// The notification after changed settings could not be saved for minutes (<see cref="Settings.SettingsSaveRetry"/>): they

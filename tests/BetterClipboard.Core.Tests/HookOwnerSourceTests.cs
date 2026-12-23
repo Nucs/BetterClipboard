@@ -13,6 +13,31 @@ namespace BetterClipboard.Core.Tests;
 /// </summary>
 public sealed class HookOwnerSourceTests
 {
+    /// <summary>The search handoff keeps intercepting until WinUI has taken the keyboard and can accept input.</summary>
+    [Fact]
+    public void CtrlF_VerifiesForegroundBeforeReleasingThePanelHook()
+    {
+        string source = AppSources().Single(s => s.File.EndsWith("ClipboardFlyout.Focusless.cs", StringComparison.Ordinal)).Code;
+        string method = source.Split("private async Task FocusSearchFromHookAsync()", StringSplitOptions.None)[1]
+            .Split("private void ApplyEarlySearch", StringSplitOptions.None)[0];
+        int activate = method.IndexOf("ForegroundHelper.Activate(hwnd)", StringComparison.Ordinal);
+        int verify = method.IndexOf("ForegroundHelper.IsForeground(hwnd)", StringComparison.Ordinal);
+        int release = method.IndexOf("input.DisengageAsync()", StringComparison.Ordinal);
+        Assert.True(activate >= 0 && activate < verify && verify < release);
+        Assert.Contains("transferredSearch = focuslessGeneration", method, StringComparison.Ordinal);
+    }
+
+    /// <summary>Every path into Settings, including a second process signalling it, clears the topmost panel first.</summary>
+    [Fact]
+    public void Settings_DismissesThePanelBeforePresenting()
+    {
+        string source = AppSources().Single(s => Path.GetFileName(s.File) == "AppController.cs").Code;
+        int sharedEntry = source.IndexOf("public void ShowSettings()", StringComparison.Ordinal);
+        int hide = source.IndexOf("panel.CloseByUser(restoreFocus: false)", sharedEntry, StringComparison.Ordinal);
+        int show = source.IndexOf("settingsWindow.Present()", sharedEntry, StringComparison.Ordinal);
+        Assert.True(sharedEntry >= 0 && hide > sharedEntry && hide < show);
+    }
+
     /// <summary>
     /// No App source makes a <c>FocuslessPanelInput</c> or a <c>PasteKeyGuard</c> with <c>new</c> (comments skipped), and the
     /// App does get them through their helpers. 0.2.12 to 0.2.15 had <c>focuslessInput ??= new FocuslessPanelInput(…)</c> in

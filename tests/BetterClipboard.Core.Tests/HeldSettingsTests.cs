@@ -117,6 +117,31 @@ public sealed class HeldSettingsTests : IDisposable
         Assert.Equal((10, TimeSpan.FromDays(3), AppSettings.DefaultMaxTotalSizeMB * 1024L * 1024L), (usual.MaxItems, usual.MaxAge, usual.MaxTotalBytes));
     }
 
+    /// <summary>Neither fallback nor a settings change may leak copies. Adoption restores the real privacy preferences.</summary>
+    /// <param name="paused">The user's saved Pause switch.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnreadPrivacySettings_StopCaptureUntilAdoption(bool paused)
+    {
+        File.WriteAllText(FilePath, paused ? OwnSettings : OwnSettings.Replace("true", "false", StringComparison.Ordinal));
+        var store = new SettingsStore(FilePath);
+        using (Hold(FileShare.None))
+        {
+            Assert.True(CaptureRules.FromSettings(store.Load()).IsPaused);
+            store.Update(s => s with { LinesPerCard = 7, IsCapturePaused = false });
+            Assert.True(store.Current.IsCapturePaused);
+            Assert.False(store.TryAdoptUnreadFile());
+        }
+
+        Assert.True(store.TryAdoptUnreadFile());
+        var restored = new SettingsStore(FilePath).Load();
+        Assert.Equal(paused, store.Current.IsCapturePaused);
+        Assert.Equal(paused, restored.IsCapturePaused);
+        Assert.Contains("BC-TEST-Vault", restored.IgnoredApps);
+        Assert.Equal(7, restored.LinesPerCard);
+    }
+
     /// <summary>A change made once the file can be read goes onto the user's own settings, not onto the defaults.</summary>
     [Fact]
     public void Update_OnceReadable_ChangesTheUsersOwnSettings()

@@ -539,7 +539,7 @@ public sealed partial class AppController
             _ = SetCommandLineAsync(enabled: true);
         }
 
-        hotkeys = new HotkeyService();
+        hotkeys = new HotkeyService() { ProtectPanelInput = true };
 
         // High priority: the summon goes ahead of whatever else is queued (a list refresh, thumbnail decodes), since every
         // millisecond until the panel is in front is a millisecond in which typed keys still reach the app underneath.
@@ -801,12 +801,14 @@ public sealed partial class AppController
     {
         if (ClosingDown)
         {
+            context.TypeAhead?.Cancel();
             return;
         }
 
         // The start waits for a file or repairs the history (AppController.StartWait.cs): there is nothing to show yet.
         if (startWait is not null)
         {
+            context.TypeAhead?.Cancel();
             TellStartWait();
             return;
         }
@@ -816,6 +818,7 @@ public sealed partial class AppController
         // start) there is nothing to bring forward: it shows by itself in a moment.
         if (languageWindow is not null || languagePickerDue)
         {
+            context.TypeAhead?.Cancel();
             languageWindow?.Present();
             return;
         }
@@ -824,6 +827,7 @@ public sealed partial class AppController
         // no panel to show. Bring the setup forward, so "nothing happens" never looks like a broken app.
         if (setupWindow is not null)
         {
+            context.TypeAhead?.Cancel();
             setupWindow.Present();
             return;
         }
@@ -849,6 +853,7 @@ public sealed partial class AppController
         // opens over the window that has the keyboard then.
         if (MustCloseShellSurface(window, context, bringForward: false))
         {
+            context.TypeAhead?.Cancel();
             CloseShellSurfaceThenSummon(context);
             return;
         }
@@ -928,6 +933,13 @@ public sealed partial class AppController
         {
             setupWindow.Present();
             return;
+        }
+
+        // A second launch and the tray bypass the gear click. An always-on-top panel would obscure Settings
+        // even after it takes focus. Close it just as the gear does, retaining the pin for the next summon.
+        if (flyout is { IsOpen: true } panel)
+        {
+            panel.CloseByUser(restoreFocus: false);
         }
 
         if (settingsWindow is null)
@@ -1914,6 +1926,7 @@ public sealed partial class AppController
         var current = Settings.Current;
         return new CaptureOptions
         {
+            Rules = rules,
             PreserveAllFormats = current.PreserveAllFormats,
             CaptureImages = current.CaptureImages,
             CaptureFiles = current.CaptureFiles,
@@ -1948,7 +1961,13 @@ public sealed partial class AppController
     private void OnSettingsChanged(object? sender, AppSettings changed)
     {
         // Not from the event's snapshot: of two changes made on two threads, the older one may be heard of last.
-        rules = RulesOf(Settings.Current);
+        var updatedRules = RulesOf(Settings.Current);
+        if (rules.IsPaused && !updatedRules.IsPaused)
+        {
+            monitor?.SkipCurrentOnResume();
+        }
+
+        rules = updatedRules;
 
         // Thread-safe and cheap (it announces a change only when the update settings themselves changed): the automatic
         // check follows its switch at once, and a skipped version stops highlighting the update button.

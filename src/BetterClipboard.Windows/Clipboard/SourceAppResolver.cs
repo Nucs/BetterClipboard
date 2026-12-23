@@ -73,7 +73,13 @@ public sealed class SourceAppResolver
     /// </summary>
     /// <param name="processId">Process id.</param>
     /// <returns>The source app, or <see langword="null"/> when the process no longer exists.</returns>
-    public SourceAppInfo? ResolveProcess(uint processId)
+    public SourceAppInfo? ResolveProcess(uint processId) =>
+        IdentifyProcess(processId) is { } identity ? WithDisplayName(identity) : null;
+
+    /// <summary>Resolve the privacy-relevant name without doing file I/O before the clipboard read.</summary>
+    /// <param name="processId">Process that owned the window at notification time.</param>
+    /// <returns>Identity without a display label, or null for an exited process.</returns>
+    internal static SourceAppInfo? IdentifyProcess(uint processId)
     {
         var path = TryGetImagePath(processId);
         string processName;
@@ -98,9 +104,16 @@ public sealed class SourceAppResolver
             }
         }
 
-        var display = path is null ? processName : displayNames.GetOrAdd(path, static (p, fallback) => ReadDisplayName(p) ?? fallback, processName);
-        return new SourceAppInfo(processName, path, display);
+        return new SourceAppInfo(processName, path, processName);
     }
+
+    /// <summary>Consult version resources only once the bytes are safe and the clipboard is closed.</summary>
+    /// <param name="identity">Process details captured before the read.</param>
+    /// <returns>Source with the cached friendly label, when one is available.</returns>
+    internal SourceAppInfo WithDisplayName(SourceAppInfo identity) =>
+        identity.ExecutablePath is { } path
+            ? identity with { DisplayName = displayNames.GetOrAdd(path, static (p, fallback) => ReadDisplayName(p) ?? fallback, identity.ProcessName) }
+            : identity;
 
     /// <summary>
     /// Queries the full image path of a process (also used to check who owns voidtools Everything's IPC window).
@@ -150,7 +163,7 @@ public sealed class SourceAppResolver
             var info = FileVersionInfo.GetVersionInfo(path);
             return ChooseDisplayName(info.FileDescription, info.ProductName, Path.GetFileName(path));
         }
-        catch (FileNotFoundException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             return null;
         }

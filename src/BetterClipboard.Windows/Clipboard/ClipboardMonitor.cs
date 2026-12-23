@@ -56,7 +56,7 @@ public readonly record struct ClipboardMonitorStatistics(
 /// <b>Minimizing the miss window.</b> What can be done is shrinking the time between a change and the read:
 /// the change is read <b>immediately</b> in the notification handler (no debounce — the earlier 60 ms
 /// debounce silently merged any two copies made within 60 ms), on a thread running at
-/// <see cref="ThreadPriority.AboveNormal"/> so it wakes promptly under load, and every notification is
+/// <see cref="ThreadPriority.Highest"/> so it wakes promptly under load, and every notification is
 /// accounted for in <see cref="Statistics"/> so a miss is visible instead of silent. Producers that update
 /// one copy in stages are harmless: each stage carries the same text, hashes to the same entry, and the
 /// history's "latest copy wins" merge keeps the final, complete set of formats.
@@ -150,6 +150,24 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
     /// </summary>
     private SourceAppInfo? pendingSource;
 
+    /// <summary>Never carry an ignored or trusted source over to a replacement copy during a retry.</summary>
+    private uint pendingSequence;
+
+    /// <summary>OLE first advertises delayed formats, then normally publishes a second notification for the flush.</summary>
+    private (nint Owner, uint Sequence) olePublication;
+
+    /// <summary>Allow a producer that flushes after pumping messages to finish without competing for the clipboard.</summary>
+    private static readonly TimeSpan OleRenderGrace = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>Last producer, cached for a burst only while its original process still exists (PID reuse).</summary>
+    private (uint Pid, nint Handle, SourceAppInfo? Source, bool NeedsLabel) producer;
+
+    /// <summary>The clipboard state already present when capture resumed, even if its notification was delayed.</summary>
+    private long excludedSequence = -1;
+
+    /// <summary>Exclude the state copied during Pause before publishing the new capture rules.</summary>
+    public void SkipCurrentOnResume() => Volatile.Write(ref excludedSequence, GetClipboardSequenceNumber());
+
     /// <summary>
     /// Creates a monitor. Nothing happens until <see cref="Start()"/>.
     /// </summary>
@@ -234,8 +252,8 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
         }
 
         var host = IsolatedDesktop == 0
-            ? new MessageWindowThread("Clipboard", messageOnly: true, sta: true, priority: ThreadPriority.AboveNormal)
-            : new MessageWindowThread("Clipboard", messageOnly: true, sta: false, priority: ThreadPriority.AboveNormal, desktop: IsolatedDesktop);
+            ? new MessageWindowThread("Clipboard", messageOnly: true, sta: true, priority: ThreadPriority.Highest)
+            : new MessageWindowThread("Clipboard", messageOnly: true, sta: false, priority: ThreadPriority.Highest, desktop: IsolatedDesktop);
         window = host;
         host.MessageHandler = OnMessage;
         host.InvokeAsync(() =>
@@ -295,6 +313,7 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
             KillTimer(host.Handle, WatchdogTimerId);
             KillTimer(host.Handle, RetryTimerId);
             RemoveClipboardFormatListener(host.Handle);
+            ReleaseProducer();
         });
         host.Dispose();
     }
@@ -329,14 +348,9 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
             Interlocked.Increment(ref notificationCount);
             pendingNotifications++;
 
-            // Attribute now, while the producer's owner window (and process) still exist; the latest
-            // notification wins. GetClipboardOwner does not need the clipboard open.
-            pendingSource = ResolveSource();
-
             // A newer change makes a pending retry moot: read the newest state right now.
             KillTimer(host.Handle, RetryTimerId);
-            openAttempts = 0;
-            CaptureNow(host.Handle);
+            CaptureNow(host.Handle, announced: true);
             return 0;
         }
 
@@ -358,7 +372,8 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
 
     /// <summary>Reads the clipboard if it changed since the last capture and raises <see cref="Captured"/>.</summary>
     /// <param name="hwnd">Listener window (clipboard opener).</param>
-    private void CaptureNow(nint hwnd)
+    /// <param name="announced">A real notification, as opposed to a timer looking at the same publication.</param>
+    private void CaptureNow(nint hwnd, bool announced = false)
     {
         // Cheap pre-check without opening the clipboard.
         uint sequence = GetClipboardSequenceNumber();
@@ -378,7 +393,8 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
         // is still ours. File Explorer's rename box does that at every paste into it (one more sequence number, the same
         // owner and formats; measured 2026-11-20, CLAUDE.md §2.59): read as a copy, the item just pasted came back as a
         // copy "by BetterClipboard", counted twice. GetClipboardOwner needs no clipboard access.
-        if (sequence == selfWriteSequence || GetClipboardOwner() == hwnd)
+        nint owner = GetClipboardOwner();
+        if (sequence == selfWriteSequence || owner == hwnd)
         {
             lastHandledSequence = sequence;
             pendingSource = null;
@@ -386,11 +402,32 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
             return;
         }
 
-        // Prefer the attribution taken at notification time; resolving here (before opening, so the
-        // clipboard is never held while we query processes) is only the fallback.
-        var source = pendingSource ?? ResolveSource();
+        var options = optionsProvider();
+        if (options.Rules.IsPaused || sequence == Volatile.Read(ref excludedSequence))
+        {
+            Skip(sequence);
+            return;
+        }
 
-        if (!OpenClipboard(hwnd))
+        // Attribute before opening, retaining the identity if a short-lived producer exits during a retry.
+        if (pendingSequence != sequence)
+        {
+            pendingSequence = sequence;
+            pendingSource = null;
+            openAttempts = 0;
+        }
+
+        var source = pendingSource ??= ResolveSource(owner);
+        if (options.Rules.IsIgnored(source))
+        {
+            Skip(sequence);
+            return;
+        }
+
+        // OLE publishes delayed formats before flushing them. A reader holding the clipboard while asking
+        // the producer to render can deadlock its flush. Wait for that STA to pump, without holding anything.
+        bool waitingForOwner = WaitForOlePublication(owner, sequence, announced);
+        if (waitingForOwner || !TryOpenForRead(hwnd, openAttempts == 0))
         {
             // The first failure starts the clock. The holder is noted at every failure for the log; asking needs no
             // clipboard access.
@@ -399,7 +436,7 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
                 lockWaitStarted = time.GetTimestamp();
             }
 
-            lastHolder = GetOpenClipboardWindow();
+            lastHolder = waitingForOwner ? owner : GetOpenClipboardWindow();
             var waited = time.GetElapsedTime(lockWaitStarted);
             if (waited < MaxLockWait)
             {
@@ -429,8 +466,14 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
             // Authoritative number: nobody can change the clipboard while we hold it open (delayed renders
             // do not bump it), so this is exactly the state being read even if another change slipped in
             // after the pre-check.
-            sequence = GetClipboardSequenceNumber();
-            result = ClipboardReader.Read(optionsProvider());
+            if (sequence != GetClipboardSequenceNumber())
+            {
+                // The next copy needs its own privacy and OLE checks. Its notification normally wins this timer.
+                SetTimer(hwnd, RetryTimerId, RetryMilliseconds, 0);
+                return;
+            }
+
+            result = ClipboardReader.Read(options);
         }
         finally
         {
@@ -459,6 +502,13 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
             return;
         }
 
+        if (source is not null && ReferenceEquals(source, producer.Source) && producer.NeedsLabel)
+        {
+            source = resolver.WithDisplayName(source);
+            producer.Source = source;
+            producer.NeedsLabel = false;
+        }
+
         Interlocked.Increment(ref capturedCount);
         Captured?.Invoke(this, new ClipCapture
         {
@@ -476,6 +526,7 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
     /// <param name="outcome">Counter for what happened to the state just handled.</param>
     private void Settle(ref long outcome)
     {
+        olePublication = default;
         Interlocked.Increment(ref outcome);
         if (pendingNotifications > 1)
         {
@@ -520,7 +571,6 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
             AppLog.Warn($"Re-registering the clipboard listener failed (error {Marshal.GetLastPInvokeError()}).");
         }
 
-        pendingSource = ResolveSource();
         openAttempts = 0;
         CaptureNow(hwnd);
     }
@@ -530,11 +580,137 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
     /// owner window — the foreground window's, unless that is BetterClipboard's own (see
     /// <see cref="SourceAppResolver.ResolveForegroundGuess"/>).
     /// </summary>
+    /// <param name="owner">Clipboard owner, or zero for an ownerless copy.</param>
     /// <returns>The source app, or <see langword="null"/> when it cannot be told (recorded as "Unknown app").</returns>
-    private SourceAppInfo? ResolveSource()
+    private SourceAppInfo? ResolveSource(nint owner)
     {
-        nint owner = GetClipboardOwner();
-        return owner != 0 ? resolver.Resolve(owner) : resolver.ResolveForegroundGuess(GetForegroundWindow());
+        GetWindowThreadProcessId(owner != 0 ? owner : GetForegroundWindow(), out uint pid);
+        if (pid == 0 || (owner == 0 && pid == (uint)Environment.ProcessId))
+        {
+            return null;
+        }
+
+        if (producer.Pid == pid && producer.Handle != 0 && WaitForSingleObject(producer.Handle, 0) == WAIT_TIMEOUT)
+        {
+            return producer.Source;
+        }
+
+        ReleaseProducer();
+        // Pin this process before resolving its name. Reusing a PID must never reuse an ignore decision.
+        producer = (pid, OpenProcess(SYNCHRONIZE, false, pid), null, true);
+        producer.Source = SourceAppResolver.IdentifyProcess(pid);
+        return producer.Source;
+    }
+
+    /// <summary>Release the one lifetime handle on producer change or monitor shutdown.</summary>
+    private void ReleaseProducer()
+    {
+        if (producer.Handle != 0)
+        {
+            CloseHandle(producer.Handle);
+        }
+
+        producer = default;
+    }
+
+    /// <summary>Consume a private sequence without requesting any of the producer's formats.</summary>
+    /// <param name="sequence">State excluded from both live history and watchdog catch-up.</param>
+    private void Skip(uint sequence)
+    {
+        lastHandledSequence = sequence;
+        pendingSource = null;
+        openAttempts = 0;
+        Settle(ref readCount);
+    }
+
+    /// <summary>Only OLE's delayed producer window needs a chance to finish its flush.</summary>
+    /// <param name="owner">Window returned by GetClipboardOwner.</param>
+    /// <returns>Whether to use the OLE handoff instead of an immediate read.</returns>
+    private static unsafe bool IsOleOwner(nint owner)
+    {
+        if (owner == 0)
+        {
+            return false;
+        }
+
+        char* name = stackalloc char[32];
+        return new ReadOnlySpan<char>(name, GetClassName(owner, name, 32)).Equals("CLIPBRDWNDCLASS", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// A flush leaves the same OLE window, formats and owner in place. A pair of notifications can have
+    /// the same sequence (both already queued), or the second can reflect the flush's two sequence changes.
+    /// A different copy must start its own wait. A producer that never flushes gets a normal delayed read
+    /// after a short grace period, once it is pumping. Non-OLE copies never use this timer.
+    /// </summary>
+    /// <param name="owner">Current clipboard owner.</param>
+    /// <param name="sequence">Sequence being considered.</param>
+    /// <param name="announced">Only a new notification can complete the pair.</param>
+    /// <returns>Whether to yield to the producer without opening the clipboard.</returns>
+    private bool WaitForOlePublication(nint owner, uint sequence, bool announced)
+    {
+        if (!IsOleOwner(owner))
+        {
+            olePublication = default;
+            return false;
+        }
+
+        if (announced && CompletesOlePublication(olePublication.Owner, olePublication.Sequence, owner, sequence))
+        {
+            olePublication = default;
+            return false;
+        }
+
+        if (openAttempts == 0)
+        {
+            olePublication = (owner, sequence);
+            return true;
+        }
+
+        // Once the flush was seen, any remaining retry is ordinary clipboard lock contention.
+        return olePublication.Owner != 0 && (time.GetElapsedTime(lockWaitStarted) < OleRenderGrace || !OwnerPumping(owner));
+    }
+
+    /// <summary>Recognize the two notification orderings measured for OleSetClipboard followed by OleFlushClipboard.</summary>
+    /// <param name="previousOwner">OLE owner with an outstanding publication.</param>
+    /// <param name="previousSequence">First notification's sequence.</param>
+    /// <param name="owner">Window owning the new state.</param>
+    /// <param name="sequence">Sequence observed on the next notification.</param>
+    /// <returns>Whether to try a read without waiting for the delayed-render grace period.</returns>
+    internal static bool CompletesOlePublication(nint previousOwner, uint previousSequence, nint owner, uint sequence) =>
+        previousOwner != 0 && previousOwner == owner && unchecked(sequence - previousSequence) is 0 or 2;
+
+    /// <summary>A pending flush must never wait behind our own GetClipboardData.</summary>
+    /// <param name="owner">The OLE clipboard owner.</param>
+    /// <returns>Whether the owner can service a render request now.</returns>
+    private static bool OwnerPumping(nint owner) =>
+        SendMessageTimeout(owner, WM_NULL, 0, (nint)0, SMTO_ABORTIFHUNG | 1 /* SMTO_BLOCK */, 2, out _) != 0;
+
+    /// <summary>Retry very short reader collisions before yielding to the much coarser timer.</summary>
+    /// <param name="hwnd">Listener window.</param>
+    /// <param name="first">Only the initial attempt gets a short retry budget.</param>
+    /// <returns>True if the caller now owns the open clipboard and must close it.</returns>
+    private static bool TryOpenForRead(nint hwnd, bool first)
+    {
+        if (OpenClipboard(hwnd))
+        {
+            return true;
+        }
+
+        if (first)
+        {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            while (System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds < 0.35)
+            {
+                Thread.SpinWait(32);
+                if (OpenClipboard(hwnd))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

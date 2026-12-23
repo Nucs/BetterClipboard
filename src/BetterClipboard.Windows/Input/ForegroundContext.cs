@@ -66,6 +66,9 @@ public readonly record struct AccessibleCaretQuery(nint Window, ScreenRect Withi
 /// <param name="Cursor">Mouse cursor position.</param>
 public sealed record ForegroundContext(nint TargetWindow, uint TargetProcessId, ScreenRect? Caret, ScreenPoint Cursor)
 {
+    /// <summary>Input for this specific shortcut while the panel was being prepared. Absent on a mouse summon.</summary>
+    public PanelTypeAhead? TypeAhead { get; internal init; }
+
     /// <summary>
     /// The accessibility (MSAA) caret lookup a summon may still make: set by <see cref="Capture"/> when the window in front
     /// has no Win32 caret; <see langword="null"/> otherwise, and once <see cref="WithAccessibleCaret"/> made it.

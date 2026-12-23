@@ -127,7 +127,9 @@ public sealed class SettingsStore
         {
             lock (gate)
             {
-                var defaults = new AppSettings().Normalize();
+                // We know neither Pause nor the user's additional ignored apps. Never let unread preferences
+                // authorize recording. Use the same paused snapshot as the merge base so that it is temporary.
+                var defaults = new AppSettings { IsCapturePaused = true }.Normalize();
                 Volatile.Write(ref current, defaults);
                 Volatile.Write(ref unreadDefaults, defaults);
             }
@@ -284,6 +286,11 @@ public sealed class SettingsStore
             // No event of its own for the user's settings coming back here: the one below carries them with the change.
             AdoptUnreadFile(out _);
             next = mutate(Current).Normalize();
+            if (unreadDefaults is not null)
+            {
+                next = next with { IsCapturePaused = true };
+            }
+
             Volatile.Write(ref current, next);
             failure = Write(next);
         }
