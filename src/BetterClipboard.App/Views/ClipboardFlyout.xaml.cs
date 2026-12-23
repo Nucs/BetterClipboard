@@ -405,7 +405,7 @@ public sealed partial class ClipboardFlyout : Window
     /// The window is shown at the size the next summon will most likely use (the remembered size on the monitor under the
     /// pointer), so that summon only moves it, and it stays shown — cloaked — from then on. Where DWM refuses to cloak it,
     /// it is shown off every screen instead and hidden again at the end, as before. A summon while this waits wins: it
-    /// positions and uncloaks the window, and the end of the warm-up leaves it alone.
+    /// positions the window, uncloaks it as soon as its first picture is drawn, and the end of the warm-up leaves it alone.
     /// </para>
     /// </remarks>
     public async void WarmUp()
@@ -462,6 +462,7 @@ public sealed partial class ClipboardFlyout : Window
 
             // A couple of frames more, so the first render (backdrop, swap chain, glyph atlas, the cards) is paid now too.
             await Task.Delay(100);
+            pictureDrawn = true;
             if (!presented && !cloaking)
             {
                 AppWindow.Hide();
