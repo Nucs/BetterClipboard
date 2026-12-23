@@ -154,7 +154,7 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
     private uint pendingSequence;
 
     /// <summary>OLE first advertises delayed formats, then normally publishes a second notification for the flush.</summary>
-    private (nint Owner, uint Sequence) olePublication;
+    private (nint Owner, uint? Sequence) olePublication;
 
     /// <summary>Allow a producer that flushes after pumping messages to finish without competing for the clipboard.</summary>
     private static readonly TimeSpan OleRenderGrace = TimeSpan.FromMilliseconds(300);
@@ -655,30 +655,45 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
             return false;
         }
 
-        if (announced && CompletesOlePublication(olePublication.Owner, olePublication.Sequence, owner, sequence))
+        if (openAttempts == 0 || (announced && olePublication.Owner != 0))
         {
-            olePublication = default;
-            return false;
-        }
-
-        if (openAttempts == 0)
-        {
-            olePublication = (owner, sequence);
-            return true;
+            olePublication = ObserveOlePublication(olePublication, owner, sequence, announced);
+            return olePublication.Owner != 0;
         }
 
         // Once the flush was seen, any remaining retry is ordinary clipboard lock contention.
         return olePublication.Owner != 0 && (time.GetElapsedTime(lockWaitStarted) < OleRenderGrace || !OwnerPumping(owner));
     }
 
-    /// <summary>Recognize the two notification orderings measured for OleSetClipboard followed by OleFlushClipboard.</summary>
-    /// <param name="previousOwner">OLE owner with an outstanding publication.</param>
-    /// <param name="previousSequence">First notification's sequence.</param>
-    /// <param name="owner">Window owning the new state.</param>
-    /// <param name="sequence">Sequence observed on the next notification.</param>
-    /// <returns>Whether to try a read without waiting for the delayed-render grace period.</returns>
-    internal static bool CompletesOlePublication(nint previousOwner, uint previousSequence, nint owner, uint sequence) =>
-        previousOwner != 0 && previousOwner == owner && unchecked(sequence - previousSequence) is 0 or 2;
+    /// <summary>Track the notification pair for one OleSetClipboard and OleFlushClipboard.</summary>
+    /// <param name="pending">Owner and first announced sequence, if any.</param>
+    /// <param name="owner">Current OLE owner.</param>
+    /// <param name="sequence">Sequence observed by this notification or retry.</param>
+    /// <param name="announced">Whether Windows sent a clipboard update.</param>
+    /// <returns>The publication to wait for, or the default value when a flush was confirmed.</returns>
+    internal static (nint Owner, uint? Sequence) ObserveOlePublication(
+        (nint Owner, uint? Sequence) pending, nint owner, uint sequence, bool announced)
+    {
+        if (pending.Owner == owner && pending.Sequence is uint first)
+        {
+            uint delta = unchecked(sequence - first);
+            if (announced && delta is 0 or 2)
+            {
+                return default;
+            }
+
+            // A retry can see the middle of the flush: update N, timer N+1, update N+2.
+            // Replacing N here would make the final update look like a new copy.
+            if (!announced && delta <= 2)
+            {
+                return pending;
+            }
+        }
+
+        // A timer that first sees a different publication must give it time to flush,
+        // but cannot serve as its first notification.
+        return (owner, announced ? sequence : null);
+    }
 
     /// <summary>A pending flush must never wait behind our own GetClipboardData.</summary>
     /// <param name="owner">The OLE clipboard owner.</param>

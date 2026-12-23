@@ -37,7 +37,39 @@ public sealed class ClipboardCaptureTests : IDisposable
     [InlineData(1, 12u, 1, 20u, false)]
     [InlineData(1, uint.MaxValue, 1, 1u, true)]
     public void FlushHasToBelongToThePendingOleCopy(int before, uint first, int after, uint second, bool flush) =>
-        Assert.Equal(flush, ClipboardMonitor.CompletesOlePublication(before, first, after, second));
+        Assert.Equal(flush, ClipboardMonitor.ObserveOlePublication((before, first), after, second, announced: true).Owner == 0);
+
+    /// <summary>A timer can see the middle of a flush before the final update arrives on the same thread.</summary>
+    /// <param name="first">Initial sequence, including the wraparound case.</param>
+    [Theory]
+    [InlineData(58033u)]
+    [InlineData(uint.MaxValue)]
+    public void RetryDuringOleFlush_PreservesFirstNotification(uint first)
+    {
+        var pending = ClipboardMonitor.ObserveOlePublication(default, 1, first, announced: true);
+        var retry = ClipboardMonitor.ObserveOlePublication(pending, 1, unchecked(first + 1), announced: false);
+        Assert.Equal(pending, retry);
+        var complete = ClipboardMonitor.ObserveOlePublication(retry, 1, unchecked(first + 2), announced: true);
+        Assert.Equal(0, complete.Owner);
+    }
+
+    /// <summary>A retry that sees another publication cannot count as either of its notifications.</summary>
+    /// <param name="nextOwner">Same or different producer.</param>
+    /// <param name="nextSequence">Sequence seen while the next copy is being written.</param>
+    [Theory]
+    [InlineData(2, 14u)]
+    [InlineData(1, 21u)]
+    public void RetrySeeingAnotherOleCopy_StillRequiresTwoNotifications(int nextOwner, uint nextSequence)
+    {
+        var pending = ClipboardMonitor.ObserveOlePublication(default, 1, 12, announced: true);
+        var retry = ClipboardMonitor.ObserveOlePublication(pending, nextOwner, nextSequence, announced: false);
+        Assert.Equal(nextOwner, retry.Owner);
+        Assert.Null(retry.Sequence);
+        var first = ClipboardMonitor.ObserveOlePublication(retry, nextOwner, nextSequence, announced: true);
+        Assert.Equal(nextOwner, first.Owner);
+        var complete = ClipboardMonitor.ObserveOlePublication(first, nextOwner, nextSequence + 2, announced: true);
+        Assert.Equal(0, complete.Owner);
+    }
 
     /// <summary>Pause and app exclusions must prevent even a request for delayed data. A later copy is eligible again.</summary>
     /// <param name="pause">Use Pause or the producer's ignored process name.</param>
