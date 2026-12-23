@@ -638,8 +638,8 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
     }
 
     /// <summary>
-    /// A flush leaves the same OLE window, formats and owner in place. A pair of notifications can have
-    /// the same sequence (both already queued), or the second can reflect the flush's two sequence changes.
+    /// A flush leaves the same OLE window, formats and owner in place. Its two sequence changes can
+    /// happen before, around or after the first update is handled. The second update can be 0, 1 or 2 ahead.
     /// A different copy must start its own wait. A producer that never flushes gets a normal delayed read
     /// after a short grace period, once it is pumping. Non-OLE copies never use this timer.
     /// </summary>
@@ -674,20 +674,11 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
     internal static (nint Owner, uint? Sequence) ObserveOlePublication(
         (nint Owner, uint? Sequence) pending, nint owner, uint sequence, bool announced)
     {
-        if (pending.Owner == owner && pending.Sequence is uint first)
+        if (pending.Owner == owner && pending.Sequence is uint first && unchecked(sequence - first) <= 2)
         {
-            uint delta = unchecked(sequence - first);
-            if (announced && delta is 0 or 2)
-            {
-                return default;
-            }
-
-            // A retry can see the middle of the flush: update N, timer N+1, update N+2.
-            // Replacing N here would make the final update look like a new copy.
-            if (!announced && delta <= 2)
-            {
-                return pending;
-            }
+            // The first update can already see N+1. A timer can see it too, but only a second
+            // real update confirms the flush. Keep the original announcement across retries.
+            return announced ? default : pending;
         }
 
         // A timer that first sees a different publication must give it time to flush,

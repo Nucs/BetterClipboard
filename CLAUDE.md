@@ -92,9 +92,9 @@ same code as an MSIX package).
 ## Features
 
 ### Capture
-- The listener reads ordinary copies immediately. A pending OLE producer gets time to flush. A retry can see the sequence
-  halfway through the flush. Only real notifications form the pair that allows an early read. Intermediate copies
-  a burst overwrites before the reader runs are counted, and the last eligible copy is retried (§2.3).
+- The listener reads ordinary copies immediately. A pending OLE producer gets time to flush. The first update or a retry
+  can see the sequence halfway through the flush. Only real notifications form the pair that allows an early read.
+  Intermediate copies overwritten before the reader runs are counted. The last eligible copy is retried (§2.3).
 - The source app is the clipboard owner's window, else the window in front, never BetterClipboard's own ("Unknown app") (§2.3).
 - Own writes are skipped by sequence number, and so is a change that leaves BetterClipboard's window the owner (Explorer's rename
   box rewrites the clipboard at every paste) (§2.3, §2.59).

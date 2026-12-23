@@ -34,6 +34,10 @@ public sealed class ClipboardCaptureTests : IDisposable
     [InlineData(1, 12u, 2, 14u, false)]
     [InlineData(1, 12u, 1, 12u, true)]
     [InlineData(1, 12u, 1, 14u, true)]
+    [InlineData(1, 189694u, 1, 189695u, true)]
+    [InlineData(1, uint.MaxValue, 1, 0u, true)]
+    [InlineData(1, 12u, 2, 13u, false)]
+    [InlineData(1, 12u, 1, 15u, false)]
     [InlineData(1, 12u, 1, 20u, false)]
     [InlineData(1, uint.MaxValue, 1, 1u, true)]
     public void FlushHasToBelongToThePendingOleCopy(int before, uint first, int after, uint second, bool flush) =>
@@ -50,6 +54,17 @@ public sealed class ClipboardCaptureTests : IDisposable
         var retry = ClipboardMonitor.ObserveOlePublication(pending, 1, unchecked(first + 1), announced: false);
         Assert.Equal(pending, retry);
         var complete = ClipboardMonitor.ObserveOlePublication(retry, 1, unchecked(first + 2), announced: true);
+        Assert.Equal(0, complete.Owner);
+    }
+
+    /// <summary>The first update can be processed after the first of the flush's two sequence changes.</summary>
+    [Fact]
+    public void FirstUpdateDuringOleFlush_OnlyTheSecondUpdateAllowsARead()
+    {
+        var pending = ClipboardMonitor.ObserveOlePublication(default, 1, 189694, announced: true);
+        var retry = ClipboardMonitor.ObserveOlePublication(pending, 1, 189695, announced: false);
+        Assert.Equal(pending, retry);
+        var complete = ClipboardMonitor.ObserveOlePublication(retry, 1, 189695, announced: true);
         Assert.Equal(0, complete.Owner);
     }
 
