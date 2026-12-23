@@ -60,11 +60,19 @@
                     VerticalAlignment="Top"
                     FontSize="20"
                     Glyph="&#xEBE8;" />
+                <!--
+                  Every step starts with the keyboard here, on its question, never on an answer: keys typed into another
+                  program as this window comes in front must not answer it (StartAtTheQuestion in the code-behind). A stop of
+                  the Tab key like any other, so it shows a frame then, a little outside its letters.
+                -->
                 <TextBlock
                     x:Name="Heading"
                     Grid.Column="1"
+                    FocusVisualMargin="-6,-2,-6,-3"
+                    IsTabStop="True"
                     Style="{StaticResource SubtitleTextBlockStyle}"
-                    TextWrapping="Wrap" />
+                    TextWrapping="Wrap"
+                    UseSystemFocusVisuals="True" />
             </Grid>
             <!--  Read out by a screen reader when it changes to what became of a report (the code-behind raises it).  -->
             <TextBlock

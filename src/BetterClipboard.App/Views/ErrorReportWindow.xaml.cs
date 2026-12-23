@@ -40,6 +40,9 @@ namespace BetterClipboard.App.Views;
 /// say that the report goes later (<see cref="ShowOutcomeAsync"/>).
 /// </para>
 /// <para>
+/// <b>No key answers by accident</b>: a step starts with the keyboard on its question (<see cref="StartAtTheQuestion"/>).
+/// </para>
+/// <para>
 /// <b>Closing is an answer, the safe one</b> (<see cref="ErrorReportChoice.SafeAnswer"/>): what the second button says, "Not
 /// now" or "Don't send" at the first step, "Ask each time" at the second. Esc does the same; "Don't ask again" is never
 /// meant by a close. A close from outside (Windows ending the app or the session, Task Manager's <em>End task</em>) is no
@@ -278,13 +281,30 @@ public sealed partial class ErrorReportWindow : Window
         Finish(new ErrorReportAnswer(Consent: null, SendShown: sentShown, typedNote));
     }
 
-    /// <summary>Shows the window in front, the keyboard on its first answer.</summary>
+    /// <summary>Shows the window in front, the keyboard on its question.</summary>
     public void Present()
     {
         AppWindow.Show(true);
         Activate();
         ForegroundHelper.Activate(hwnd);
-        DispatcherQueue.TryEnqueueGuarded(() => PrimaryButton.Focus(FocusState.Programmatic));
+        DispatcherQueue.TryEnqueueGuarded(StartAtTheQuestion);
+    }
+
+    /// <summary>
+    /// Puts the keyboard on the step's question, never on one of its answers: a space or an Enter does nothing there, Tab goes
+    /// to the answers, Esc closes as always, and a screen reader begins with the question.
+    /// </summary>
+    /// <remarks>
+    /// The window comes in front by itself, at the first start after an update, while its user goes on typing in another
+    /// program. With the keyboard on "Send reports", the spaces of their sentence pressed it, and then "Automatically": reports
+    /// went by themselves from then on, and nobody had said so (live, 2026-12-23: 4 times out of 4, within 2.8 s). A key held
+    /// down, or pressed twice, at the first step must not answer the second one either.
+    /// </remarks>
+    private void StartAtTheQuestion()
+    {
+        // As a click would, which draws no frame: a frame round a heading nobody went to looks like something to press. The
+        // Tab key still shows one.
+        Heading.Focus(FocusState.Pointer);
     }
 
     /// <summary>Brings the window back in front (its notification was clicked again, or the tray icon while it waits).</summary>
@@ -382,7 +402,7 @@ public sealed partial class ErrorReportWindow : Window
         SecondaryButton.Content = UiText.Translate("Ask each time");
         PrimaryButton.IsEnabled = true;
         SecondaryButton.IsEnabled = true;
-        PrimaryButton.Focus(FocusState.Programmatic);
+        StartAtTheQuestion();
     }
 
     /// <summary>
@@ -478,6 +498,10 @@ public sealed partial class ErrorReportWindow : Window
         // A failure's "Send": every answer waits while the report goes, so a second press sends nothing twice. An async void
         // XAML handler reaches Application.UnhandledException (CLAUDE.md §2.84); the callback reports its own failures.
         sending = true;
+
+        // Off the button that is about to go gray: WinUI would move the keyboard on to the note box, underlined as if there
+        // were something to type.
+        StartAtTheQuestion();
         PrimaryButton.IsEnabled = false;
         SecondaryButton.IsEnabled = false;
         NeverButton.IsEnabled = false;

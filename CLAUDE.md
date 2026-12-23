@@ -154,6 +154,8 @@ same code as an MSIX package).
 - Asked once: *Not now* on the question asks from the next failure on, *Don't ask again* (there and after every failure) is
   Settings' *Don't send*; "automatically, or ask each time?" comes once; a report sent or turned down is never offered again;
   the history keeps a copy of the answer for a stay on a version that drops it from the settings (§2.86).
+- A report window's steps start with the keyboard on the question, never on an answer: it comes in front by itself, and a space
+  of a sentence typed into another program must not agree to anything (§2.86).
 
 ### Win+V and shortcuts
 - Win+V is taken with `RegisterHotKey` when free, else a low-level hook that swallows the chord and taps an unassigned key so Start
