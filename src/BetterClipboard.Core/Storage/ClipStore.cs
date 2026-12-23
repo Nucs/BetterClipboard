@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using BetterClipboard.Core.Content;
@@ -183,6 +184,29 @@ public sealed partial class ClipStore
 {
     /// <summary>Current schema version, stored in <c>PRAGMA user_version</c>.</summary>
     public const int SchemaVersion = 1;
+
+    /// <summary>
+    /// {0}: the file's schema version, {1}: <see cref="SchemaVersion"/>. Why a history is refused that a newer version changed
+    /// in a way this one cannot read. Whoever goes back to an older version meets it in the box of the failed start, so it
+    /// says what to do, in the interface language there (<see cref="MessageTemplates"/>).
+    /// </summary>
+    public const string NewerSchema = "This clipboard history was last used by a newer version of BetterClipboard, and this version cannot read it (format {0}, this version reads up to {1}). Install the newest version.";
+
+    /// <summary>
+    /// {0}: what SQLite found. Why a repaired history did not take the damaged one's place; it ends the start, so the user
+    /// reads it in the same box (<see cref="MessageTemplates"/>).
+    /// </summary>
+    public const string RepairNotSound = "The repaired history did not pass its check ({0}).";
+
+    /// <summary>
+    /// This class's own reasons that can end a start, as templates for showing them in the interface language
+    /// (<see cref="Presentation.HistorySafetyText.StartFailed"/>). The exceptions and the log keep the English.
+    /// </summary>
+    /// <remarks>
+    /// A new reason that ends a start joins the list and every catalog, or the box shows an English sentence between a
+    /// translated title and a translated last line, as <see cref="NewerSchema"/>'s did until 2026-12-23.
+    /// </remarks>
+    public static IReadOnlyList<string> MessageTemplates { get; } = [NewerSchema, RepairNotSound];
 
     /// <summary>Required encryption key length in bytes (256-bit).</summary>
     public const int KeyLength = 32;
@@ -487,8 +511,7 @@ public sealed partial class ClipStore
         var version = Convert.ToInt32(Scalar(connection, "PRAGMA user_version;"));
         if (version > SchemaVersion)
         {
-            throw new InvalidOperationException(
-                $"History database schema v{version} is newer than this build supports (v{SchemaVersion}). Update BetterClipboard.");
+            throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, NewerSchema, version, SchemaVersion));
         }
 
         if (version < 1)

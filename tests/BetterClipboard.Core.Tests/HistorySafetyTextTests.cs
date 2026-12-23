@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Globalization;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.Services;
@@ -98,6 +100,91 @@ public sealed class HistorySafetyTextTests
 
         // Cards that lost their app or date would look like a fault of their own.
         Assert.Equal("Part of its file was damaged. Every item was saved, some without details such as their app.", HistorySafetyText.Repaired(Repairs[2]).Text);
+    }
+
+    /// <summary>
+    /// The box of a failed start speaks the interface language: a history a newer version wrote is refused in
+    /// BetterClipboard's own words, which must not stand in English between a translated title and a translated last line.
+    /// </summary>
+    [Fact]
+    public void StartFailed_ANewerVersionsHistory_SpeaksEveryLanguage()
+    {
+        using var temp = TestData.NewTempDirectory();
+        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={temp.DatabasePath}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA user_version = 99;";
+            command.ExecuteNonQuery();
+        }
+
+        var refusal = Assert.Throws<InvalidOperationException>(() => new ClipStore(temp.DatabasePath).Initialize());
+        string before = UiText.Language;
+        try
+        {
+            foreach (var language in UiText.Languages.Where(language => language.Tag != UiText.EnglishTag))
+            {
+                UiText.Language = language.Tag;
+
+                // Wrapped, as the start's wait hands it over: the box shows the innermost reason.
+                string text = HistorySafetyText.StartFailed(new InvalidOperationException("The history could not be opened.", refusal), @"C:\BC-TEST").Text;
+                Assert.False(text.Contains(refusal.Message, StringComparison.Ordinal), $"{language.Tag}: {text}");
+                Assert.Contains("99", text, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            UiText.Language = before;
+        }
+    }
+
+    /// <summary>
+    /// Every reason BetterClipboard words itself for a failed start reads in every language, its values carried over: a new one
+    /// that is missing from a catalog fails here, not in front of a user whose app does not start.
+    /// </summary>
+    [Fact]
+    public void StartFailed_EveryOwnReason_SpeaksEveryLanguage()
+    {
+        Assert.NotEmpty(HistorySafetyText.StartFailureTemplates);
+        string before = UiText.Language;
+        try
+        {
+            foreach (string template in HistorySafetyText.StartFailureTemplates)
+            {
+                string reason = string.Format(CultureInfo.InvariantCulture, template, "BC-1", "BC-2");
+                UiText.Language = UiText.EnglishTag;
+                Assert.Equal($"{reason}\n\nThe log has the details: x", HistorySafetyText.StartFailed(new InvalidOperationException(reason), "x").Text);
+                foreach (var language in UiText.Languages.Where(language => language.Tag != UiText.EnglishTag))
+                {
+                    UiText.Language = language.Tag;
+                    string text = HistorySafetyText.StartFailed(new InvalidOperationException(reason), "x").Text;
+                    Assert.False(text.Contains(reason, StringComparison.Ordinal), $"{language.Tag}: {text}");
+                    Assert.Equal(template.Contains("{0}", StringComparison.Ordinal), text.Contains("BC-1", StringComparison.Ordinal));
+                    Assert.Equal(template.Contains("{1}", StringComparison.Ordinal), text.Contains("BC-2", StringComparison.Ordinal));
+                }
+            }
+        }
+        finally
+        {
+            UiText.Language = before;
+        }
+    }
+
+    /// <summary>
+    /// An error of a Windows call reads in Windows' words, in Windows' language, however deep it is wrapped: BetterClipboard's
+    /// message for it names the call, for the log. Without an error number only its own words say anything, and .NET's reason
+    /// comes as it is.
+    /// </summary>
+    [Fact]
+    public void StartFailed_AWindowsError_SpeaksWindowsWords()
+    {
+        const int AccessDenied = 5;
+        var failed = new InvalidOperationException("The start failed.", new Win32Exception(AccessDenied, "BC-TEST CreateWindowEx failed."));
+        Assert.Equal($"{new Win32Exception(AccessDenied).Message}\n\nThe log has the details: x", HistorySafetyText.StartFailed(failed, "x").Text);
+        Assert.StartsWith("BC-TEST no number\n\n", HistorySafetyText.StartFailed(new Win32Exception(0, "BC-TEST no number"), "x").Text, StringComparison.Ordinal);
+        Assert.StartsWith("BC-TEST reason\n\n", HistorySafetyText.StartFailed(new IOException("BC-TEST reason"), "x").Text, StringComparison.Ordinal);
+        Assert.Throws<ArgumentNullException>(() => HistorySafetyText.StartFailed(null!, "x"));
+        Assert.Throws<ArgumentNullException>(() => HistorySafetyText.StartFailed(failed, null!));
     }
 
     /// <summary>A repair shows whole per cent, never more than 100.</summary>

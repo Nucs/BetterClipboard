@@ -250,7 +250,8 @@ public sealed class TranslationCoverageTests
     /// <summary>
     /// Core's lists of texts that are worded in English and translated when shown: update failures, the source names
     /// BetterClipboard makes up, the group icons' names, search words and picker sections, the third-party rows' uses and
-    /// license names, and the reasons the temporary pictures and the Microsoft Store edition's history move word themselves.
+    /// license names, and the reasons the temporary pictures, the Microsoft Store edition's history move and a failed start
+    /// word themselves.
     /// </summary>
     [Fact]
     public void CoreTemplateLists_HaveEntries()
@@ -258,6 +259,7 @@ public sealed class TranslationCoverageTests
         var texts = UpdateMessages.Templates
             .Concat(TempImageFiles.MessageTemplates)
             .Concat(EditionDataMigrator.MessageTemplates)
+            .Concat(HistorySafetyText.StartFailureTemplates)
             .Concat(SourceNames.Templates)
             .Concat(GroupIconCatalog.All.Select(icon => icon.Name))
             .Concat(GroupIconCatalog.All.Select(icon => icon.Keywords))

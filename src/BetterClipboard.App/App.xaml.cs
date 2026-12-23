@@ -121,8 +121,7 @@ public partial class App : Application
         StartupFailed = true;
         if (!options.Background)
         {
-            // The innermost reason: what wraps it says only that the start failed, which the title says already.
-            var (title, text) = HistorySafetyText.StartFailed(ex.GetBaseException().Message, controller?.Paths.LogDirectory ?? string.Empty);
+            var (title, text) = HistorySafetyText.StartFailed(ex, controller?.Paths.LogDirectory ?? string.Empty);
             NativeMessageBox.ShowError(title, text);
         }
 

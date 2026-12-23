@@ -566,6 +566,8 @@ same code as an MSIX package).
 - A new string gets its Chinese, Russian, Spanish and Hebrew too; update failures are `UpdateMessages` constants; before a release
   run the check for text that bypasses the catalogs (`docs/localization.md`).
 - Logs and `bclip` stay English; never pass `UiText` output to `AppLog`.
+- A reason BetterClipboard words itself and that can end a start joins `HistorySafetyText.StartFailureTemplates`: the box of a
+  failed start shows it in the interface language, and a Windows error in Windows' words (§2.88).
 - The owner decides when a feature reaches the README: name the would-be lines in the reply, write them only when asked; a README
   change goes into its four translations in the same commit and passes `tools/readme/check-translations.py`.
 - Keep README anchors other files and released notes link (`#privacy`, `#use`, `#updates`, …); a section that leaves the README

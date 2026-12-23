@@ -374,7 +374,7 @@ public sealed partial class ClipStore
         string check = Scalar(target, "PRAGMA integrity_check(1);") as string ?? "no answer";
         if (check != "ok" || Scalar(target, "PRAGMA foreign_key_check;") is not null)
         {
-            throw new InvalidOperationException($"The repaired history did not pass its check ({check}).");
+            throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, RepairNotSound, check));
         }
 
         Execute(target, "PRAGMA journal_mode = WAL;");

@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using BetterClipboard.Core.Localization;
+using BetterClipboard.Core.Security;
 using BetterClipboard.Core.Services;
 using BetterClipboard.Core.Startup;
 using BetterClipboard.Core.Storage;
@@ -140,15 +142,33 @@ public static class HistorySafetyText
             });
     }
 
+    /// <summary>
+    /// The reasons BetterClipboard words itself when a start fails for good, which the box shows in the interface language
+    /// (<see cref="StartFailed"/>).
+    /// </summary>
+    public static IReadOnlyList<string> StartFailureTemplates { get; } = [.. ClipStore.MessageTemplates, .. MachineBinding.MessageTemplates];
+
     /// <summary>The message box of a start by hand that failed for good: the reason, and where the details are.</summary>
-    /// <param name="reason">What failed, as the error says it (Windows' and .NET's own words, in their language).</param>
+    /// <remarks>
+    /// The reason is the innermost error's, since what wraps it says only that the start failed, which the title says already.
+    /// BetterClipboard's own reasons are shown in the interface language (<see cref="StartFailureTemplates"/>), .NET's as they
+    /// come. An error of a Windows call gets Windows' words for it: the message BetterClipboard gives such an error names the
+    /// call ("AddClipboardFormatListener failed."), which only helps in the log.
+    /// </remarks>
+    /// <param name="failure">What ended the start.</param>
     /// <param name="logDirectory">The folder of the log.</param>
     /// <returns>The title and the text.</returns>
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
-    public static (string Title, string Text) StartFailed(string reason, string logDirectory)
+    public static (string Title, string Text) StartFailed(Exception failure, string logDirectory)
     {
-        ArgumentNullException.ThrowIfNull(reason);
+        ArgumentNullException.ThrowIfNull(failure);
         ArgumentNullException.ThrowIfNull(logDirectory);
+        var innermost = failure.GetBaseException();
+
+        // Error 0 is "The operation completed successfully.", which would explain nothing: then the error's own words stay.
+        string reason = innermost is Win32Exception { NativeErrorCode: not 0 } windows
+            ? new Win32Exception(windows.NativeErrorCode).Message
+            : UiText.TranslateFormatted(innermost.Message, StartFailureTemplates);
         return (
             UiText.Translate("BetterClipboard could not start"),
             UiText.Format($"{reason}\n\nThe log has the details: {logDirectory}"));

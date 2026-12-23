@@ -181,7 +181,8 @@ choice, confirmed 2026-11-09 ("Keep left-to-right"). The text carries its direct
   English, by code that also logs them or prints them for the installer: why a shortcut cannot be used
   (`HotkeyGesture.ProblemTemplates`), a shortcut's state, why Everything was not trusted or how it and ShareX were found,
   why an update failed (`UpdateMessages`), why a Win+R command did not run, why the Microsoft Store edition could not
-  uninstall another copy (`EditionUninstaller.DetailTemplates`). The interface translates the finished
+  uninstall another copy (`EditionUninstaller.DetailTemplates`), why a start failed for good
+  (`HistorySafetyText.StartFailureTemplates`). The interface translates the finished
   English back through its template list: `UiText.TranslateFormatted(text, templates)` finds the template whose shape
   matches, translates it, and carries the matched parts over unchanged (a part is translated only when it is itself in
   the list, like "the release list"). Each list is the component's contract with the catalogs.
