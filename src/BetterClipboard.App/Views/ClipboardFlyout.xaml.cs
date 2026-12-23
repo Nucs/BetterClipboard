@@ -604,7 +604,8 @@ public sealed partial class ClipboardFlyout : Window
             await presentation;
             if (!presented)
             {
-                return; // dismissed again (the shortcut pressed twice) while it waited for a frame
+                context.TypeAhead?.Cancel();
+                return; // dismissed during activation or while waiting for a frame
             }
 
             // A pinned panel follows the window the user is in from now on, for its pastes (ClipboardFlyout.KeepOpen.cs);
@@ -994,7 +995,16 @@ public sealed partial class ClipboardFlyout : Window
 
             if (openPopups == 0 && IsOpen && !StaysOpen)
             {
-                Conceal();
+                if (activatingForSummon)
+                {
+                    // The old foreground window can briefly win during Activate. Verify the settled
+                    // foreground just as we do for a popup, without delaying ordinary click-away.
+                    ConcealIfUserLeft("the panel was taking focus");
+                }
+                else
+                {
+                    Conceal();
+                }
             }
             else if (IsOpen && openPopups > 0)
             {

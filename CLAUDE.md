@@ -194,7 +194,8 @@ same code as an MSIX package).
 - Tooltips, the rating banner and every popup keep the search box's keyboard; only popups may take it (§2.66).
 
 - The shortcut holds early panel input until the hook or focused search can take it. Ctrl+F keeps taking search keys through
-  activation. Opening Settings from any entry point puts the panel away and keeps its pin for next time (§2.27, §2.59).
+  activation. A deactivation during a summon is checked after the foreground switch. Opening Settings from any entry
+  point puts the panel away and keeps its pin for next time (§2.27, §2.59).
 
 ### Getting around
 - Tabs: All, Pinned, Text, Images, Links, Files, then each integration's tab while it is on and has something; Left/Right go round

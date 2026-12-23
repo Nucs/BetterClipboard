@@ -109,7 +109,8 @@ public sealed partial class ClipboardFlyout
     /// <remarks>
     /// <para>
     /// Called from <see cref="OnActivated"/> when the panel is deactivated while a popup of its own is counted (a
-    /// deactivation with none conceals the panel at once, as it always did), and from <see cref="Popup_Closed"/> when the
+    /// deactivation with none conceals the panel at once unless activation for a summon is still running), or during
+    /// <see cref="ActivateForSummon"/> while the foreground is changing, and from <see cref="Popup_Closed"/> when the
     /// last counted popup closed: a deactivation can come while Windows names no foreground window yet, and a look then
     /// cannot tell; the popup closing (a menu closes by itself when its window is left) asks again.
     /// </para>

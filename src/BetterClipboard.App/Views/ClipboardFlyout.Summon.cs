@@ -85,6 +85,9 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     private bool presented;
 
+    /// <summary>Windows can report a temporary deactivation inside a synchronous request for the foreground.</summary>
+    private bool activatingForSummon;
+
     /// <summary>
     /// Whether DWM cloaks the window (decided once, in <see cref="ConfigureChrome"/>). When it does not, the panel hides and
     /// shows like any window: slower, but correct.
@@ -405,6 +408,31 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
+    /// Take focus for a summon. While WinUI and the old target exchange activation, a reentrant deactivation
+    /// must be checked after the switch. Concealing here would discard the search before we even uncloak.
+    /// </summary>
+    /// <param name="show">Show a hidden window before activating it.</param>
+    /// <returns>Whether the panel took the foreground.</returns>
+    private bool ActivateForSummon(bool show = false)
+    {
+        activatingForSummon = true;
+        try
+        {
+            if (show)
+            {
+                AppWindow.Show(true);
+            }
+
+            Activate();
+            return presented && ForegroundHelper.Activate(hwnd);
+        }
+        finally
+        {
+            activatingForSummon = false;
+        }
+    }
+
+    /// <summary>
     /// Puts the panel on screen at <paramref name="rect"/> and gives it the keyboard: moves the window (cloaked, so nobody
     /// sees it move), activates it, uncloaks it. Without the keyboard (ClipboardFlyout.Focusless.cs, decided by
     /// <see cref="BeginSummonMode"/>) the window is never activated: shown and uncloaked only, the app keeps the focus.
@@ -488,12 +516,14 @@ public sealed partial class ClipboardFlyout
 
         if (!cloaking)
         {
-            AppWindow.Show(takeKeyboard);
             if (takeKeyboard)
             {
-                Activate();
-                ForegroundHelper.Activate(hwnd);
+                ActivateForSummon(show: true);
                 timeline?.Mark("activated");
+            }
+            else
+            {
+                AppWindow.Show(false);
             }
 
             return;
@@ -503,8 +533,7 @@ public sealed partial class ClipboardFlyout
         bool active = true;
         if (takeKeyboard)
         {
-            Activate();
-            active = ForegroundHelper.Activate(hwnd);
+            active = ActivateForSummon();
             timeline?.Mark("activated");
         }
         bool sizeChanged = sizeBefore.Width != rect.Width || sizeBefore.Height != rect.Height;
@@ -530,20 +559,30 @@ public sealed partial class ClipboardFlyout
             timeline?.Mark("drawn");
         }
 
+        // Activation itself can run window callbacks, even on a warm summon with no frame wait.
+        if (!presented)
+        {
+            return;
+        }
+
         WindowInterop.SetCloaked(hwnd, false);
-        if (WindowInterop.IsCloaked(hwnd))
+        if (presented && WindowInterop.IsCloaked(hwnd))
         {
             // Still cloaked by someone else: the shell cloaks a window that belongs to another virtual desktop. Hiding and
             // showing it once moves it to the current desktop (the way every summon worked before cloaking).
             AppWindow.Hide();
-            AppWindow.Show(takeKeyboard);
-            active = !takeKeyboard;
+            if (!takeKeyboard)
+            {
+                AppWindow.Show(false);
+            }
+            else if (presented)
+            {
+                ActivateForSummon(show: true);
+            }
         }
-
-        if (!active)
+        else if (!active && presented)
         {
-            Activate();
-            ForegroundHelper.Activate(hwnd);
+            ActivateForSummon();
         }
     }
 

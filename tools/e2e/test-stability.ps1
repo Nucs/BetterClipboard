@@ -4,23 +4,24 @@
     Fails on policy bypass, OLE errors, misdirected input, missed final copies or Settings behind a panel.
 .DESCRIPTION
     Run under Windows PowerShell 5.1 with -STA, once per case in a new shell. The app directory needs the
-    unpackaged Windows release and bclip.exe. Paste, Summon and CtrlF need the separate published tools/e2e/PasteTarget.cs.
+    unpackaged Windows release and bclip.exe. Paste, Activation, Summon and CtrlF need the separate published tools/e2e/PasteTarget.cs.
     Every run creates a fresh BC-TEST profile. The VM clipboard is replaced with synthetic text. The script
     does not stop an existing instance. Dispose of the test VM after collecting the results.
 .PARAMETER Case
     Pause and Ignore each hold settings.json for slightly over five minutes. Ole checks delayed rendering with and without
     a message pump. Burst counts distinct cards in the CLI. Paste tests which of two similar cards reaches
-    the target. Summon reopens after a held shortcut repeats. CtrlF checks search after activation. Settings checks secondary activation.
+    the target. Activation repeats the 5 ms focus-taking race and checks dismissal on an app switch.
+    Summon reopens after a held shortcut repeats. CtrlF checks search after activation. Settings checks secondary activation.
 .PARAMETER TakeFocus
     Repeat the Paste case with native foreground activation, instead of leaving the target focused.
 .PARAMETER AppDir
     Directory containing the two unpackaged executables.
 .PARAMETER PasteTarget
-    Absolute path of the test-only PasteTarget executable. Used for Paste, Summon and CtrlF.
+    Absolute path of the test-only PasteTarget executable. Used for Paste, Activation, Summon and CtrlF.
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Pause','Ignore','Ole','Burst','Paste','Summon','CtrlF','Settings')][string]$Case,
+    [Parameter(Mandatory)][ValidateSet('Pause','Ignore','Ole','Burst','Paste','Activation','Summon','CtrlF','Settings')][string]$Case,
     [string]$AppDir='C:\QA\rc',
     [switch]$TakeFocus,
     [string]$PasteTarget='C:\QA\probes\PasteTarget.exe'
@@ -46,7 +47,7 @@ $file=Join-Path $data 'settings.json'
 $s=Get-Content -LiteralPath $file -Raw|ConvertFrom-Json
 $s.LanguageChosen=$true
 if($TakeFocus -and $Case -ne 'Paste'){throw 'TakeFocus applies only to Paste'}
-$s.LeaveFocusInApp=!$TakeFocus
+$s.LeaveFocusInApp=(!$TakeFocus -and $Case -ne 'Activation')
 $s.EnableCommandLine=$true
 $s.ImportWindowsHistoryOnStartup=$false
 $s.IsCapturePaused=($Case -eq 'Pause')
@@ -364,8 +365,12 @@ function Invoke-PasteCheck {
     [BCKeys]::Copy("BC-TEST pine decoy")
     Wait-Card decoy
     $bad=0
-    foreach($delay in 100,0,2,5,15,50){
-        foreach($i in 1..4){
+    # The first letter can arrive during Activate. Windows may briefly return focus to the
+    # target, deactivating the panel before it finishes showing. Exercise that interval repeatedly.
+    $delays=if($Case -eq 'Activation'){5}else{100,0,2,5,15,50}
+    $rounds=if($Case -eq 'Activation'){96}else{4}
+    foreach($delay in $delays){
+        foreach($i in 1..$rounds){
             Wait-Panel $false;Clear-Target
             $limit=(Get-Date).AddSeconds(3)
             do{Start-Sleep -Milliseconds 45;$empty=Read-Target}until(!$empty -or (Get-Date) -gt $limit)
@@ -376,6 +381,9 @@ function Invoke-PasteCheck {
             Start-Sleep -Milliseconds 200;Confirm-Target
             $ms=[BCKeys]::Fire($delay);Wait-Panel $true
             Start-Sleep -Milliseconds 85
+            if($Case -eq 'Activation' -and [BCKeys]::Visible($primary.Id) -notcontains [BCKeys]::GetForegroundWindow()){
+                throw "Activation lost before typing the rest of the query at round $i"
+            }
             foreach($k in 80,73,78,69,13){[BCKeys]::Tap($k,0); Start-Sleep -Milliseconds 24}
             Wait-Panel $false
             $limit=(Get-Date).AddSeconds(3)
@@ -385,6 +393,16 @@ function Invoke-PasteCheck {
         }
     }
     if($bad){throw "Incorrect pastes $bad"}
+    if($Case -eq 'Activation'){
+        Confirm-Target
+        [BCKeys]::Tap(86,91)
+        Wait-Panel $true
+        Start-Sleep -Milliseconds 250
+        if([BCKeys]::Visible($primary.Id) -notcontains [BCKeys]::GetForegroundWindow()){throw 'Panel never took focus'}
+        [BCKeys]::Tap(9,18) # A real Alt+Tab away must still dismiss the panel.
+        Wait-Panel $false
+        "Panel dismissed on app switch"
+    }
 }
 
 function Invoke-CtrlFCheck {
@@ -470,7 +488,8 @@ try{
             [BCKeys]::Copy('BC-TEST initial card')
             Start-Sleep -Seconds 4
             $mirror=Join-Path $data 'pasted.txt'
-            $target=Start-Process -FilePath $PasteTarget -ArgumentList ('"'+$mirror+'" 240') -PassThru
+            $lifetime=if($Case -eq 'Activation'){600}else{240}
+            $target=Start-Process -FilePath $PasteTarget -ArgumentList ('"'+$mirror+'" '+$lifetime) -PassThru
             $limit=(Get-Date).AddSeconds(20)
             do{
                 Start-Sleep -Milliseconds 200
@@ -478,7 +497,7 @@ try{
             }until(((Test-Path $mirror) -and $target.MainWindowHandle -ne 0 -and [BCKeys]::GetForegroundWindow() -eq $target.MainWindowHandle) -or (Get-Date) -gt $limit)
             if($target.MainWindowHandle -eq 0){throw 'No target window'}
             Confirm-Target
-            if($Case -eq 'Paste'){Invoke-PasteCheck}
+            if($Case -in 'Paste','Activation'){Invoke-PasteCheck}
             elseif($Case -eq 'Summon'){Invoke-SummonCheck}
             else{Invoke-CtrlFCheck}
         }
