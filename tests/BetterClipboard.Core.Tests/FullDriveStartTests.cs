@@ -37,7 +37,7 @@ public sealed class FullDriveStartTests : IDisposable
             ids.Add(Add(store, $"C:\\BC-TEST\\a{i}.txt\nC:\\BC-TEST\\b{i}.txt", i));
         }
 
-        Raw("DROP INDEX ix_clips_size; DROP INDEX ix_clips_tabs; DELETE FROM meta WHERE key LIKE 'fixup.%'; UPDATE clips SET path_count = NULL;"
+        Raw(string.Concat(ClipStore.CountIndexes.Select(index => $"DROP INDEX {index.Name};")) + "DELETE FROM meta WHERE key LIKE 'fixup.%'; UPDATE clips SET path_count = NULL;"
             + $"UPDATE clips SET preview = substr(preview, 1, 1000) || '…' WHERE id = {ids[0]};");
 
         // Every page packed full, so that whatever grows needs a new one.
@@ -58,7 +58,7 @@ public sealed class FullDriveStartTests : IDisposable
         var full = Store(() => limit);
         full.Initialize();
 
-        Assert.Equal(0, Number("SELECT count(*) FROM sqlite_master WHERE name IN ('ix_clips_size', 'ix_clips_tabs');"));
+        Assert.Empty(IndexesMade());
         Assert.Equal(Entries, full.GetStats([ClipFilter.Images]).Count);
         Assert.Equal(Entries, full.Query(new ClipQuery { Limit = 1_000 }, TestContext.Current.CancellationToken).Count);
         Assert.Equal([ids[7]], full.Query(new ClipQuery { SearchText = "a7.txt" }, TestContext.Current.CancellationToken).Select(entry => entry.Id));
@@ -72,7 +72,7 @@ public sealed class FullDriveStartTests : IDisposable
         limit = 1_000_000;
         var roomy = Store(() => limit);
         roomy.Initialize();
-        Assert.Equal(2, Number("SELECT count(*) FROM sqlite_master WHERE name IN ('ix_clips_size', 'ix_clips_tabs');"));
+        Assert.Equal(ClipStore.CountIndexes.Select(index => index.Name).Order(), IndexesMade());
         Assert.Equal(1, roomy.RebuiltPreviews);
         Assert.Equal(ContentClassifier.BuildTextPreview(longText), roomy.GetEntry(ids[0])!.Preview);
         Assert.Equal(0, Number("SELECT count(*) FROM clips WHERE path_count IS NULL;"));
@@ -80,14 +80,30 @@ public sealed class FullDriveStartTests : IDisposable
         Assert.Equal(Entries, roomy.GetStats([ClipFilter.Images]).Count);
     }
 
-    /// <summary>What there is room for is made: the small index of the totals, when only the large one of the tabs does not fit.</summary>
+    /// <summary>
+    /// What there is room for is made and stays, a page more at a time: every start gets a little further, none fails, and
+    /// the history is the same all along.
+    /// </summary>
     [Fact]
     public void WhatFitsIsMade()
     {
-        long limit = Number("PRAGMA page_count;") + 6;
-        Store(() => limit).Initialize();
-        Assert.Equal(1, Number("SELECT count(*) FROM sqlite_master WHERE name = 'ix_clips_size';"));
-        Assert.Equal(0, Number("SELECT count(*) FROM sqlite_master WHERE name = 'ix_clips_tabs';"));
+        long limit = Number("PRAGMA page_count;");
+        var made = new List<int>();
+        for (; made.Count == 0 || made[^1] < ClipStore.CountIndexes.Count; limit++)
+        {
+            var store = Store(() => limit);
+            store.Initialize();
+            made.Add(IndexesMade().Count);
+            Assert.Equal(Entries, store.GetStats([ClipFilter.Files]).Count);
+            Assert.Equal(Entries - 1, store.Query(new ClipQuery { Filter = ClipFilter.Files, Limit = 1_000 }, TestContext.Current.CancellationToken).Count + Undecided());
+            Assert.True(made.Count < 200, "There is room, and they are not made.");
+        }
+
+        Assert.Equal(made.Order(), made);
+        Assert.True(made.Distinct().Count() > 2, $"All at once: {string.Join(' ', made)}");
+
+        // Undecided entries are in no Files tab yet; the text itself is no path and is decided too.
+        int Undecided() => (int)Number($"SELECT count(*) FROM clips WHERE path_count IS NULL AND id <> {ids[0]};");
     }
 
     /// <summary>
@@ -117,6 +133,10 @@ public sealed class FullDriveStartTests : IDisposable
         var failure = Assert.Throws<SqliteException>(store.Initialize);
         Assert.Equal(HistoryFailureKind.DriveFull, HistoryFailure.KindOf(failure));
     }
+
+    /// <summary>Which of the store's indexes are there.</summary>
+    /// <returns>Their names, in order.</returns>
+    private List<string> IndexesMade() => ClipStore.CountIndexes.Select(index => index.Name).Where(name => Number($"SELECT count(*) FROM sqlite_master WHERE name = '{name}';") == 1).Order().ToList();
 
     /// <summary>A store over the test's history whose file may not grow beyond a number of pages, as on a full drive.</summary>
     /// <param name="pages">The most pages, asked for at every connection.</param>

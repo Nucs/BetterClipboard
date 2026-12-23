@@ -519,7 +519,9 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
 
     /// <summary>
     /// Reads aggregate statistics on the thread pool, counting the entries the panel leaves out for the tabs hidden with
-    /// their rows (<see cref="StoreStats.HiddenCount"/>, for the footer's "· N hidden").
+    /// their rows (<see cref="StoreStats.HiddenCount"/>, for the footer's "· N hidden"), without the sizes
+    /// (<see cref="StoreStats.TotalBytes"/> is 0): those are the one number that takes longer the more there is, and the
+    /// panel asks after every copy.
     /// </summary>
     /// <param name="hiddenRows">The tabs hidden with their rows; copied here, so the caller may change its list afterwards.</param>
     /// <returns>The statistics.</returns>
@@ -527,7 +529,7 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     {
         // Copied on the caller's thread: the pool runs the read later, and the caller's list may change meanwhile.
         var tabs = hiddenRows?.ToArray();
-        return ReadAsync(() => store.GetStats(tabs));
+        return ReadAsync(() => store.GetStats(tabs, withBytes: false));
     }
 
     /// <summary>

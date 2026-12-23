@@ -321,7 +321,7 @@ public sealed class GroupStoreTests : IDisposable
     public void Initialize_AddsGroupsToAnOlderDatabase()
     {
         var entry = Add(TestData.Text("BC-TEST from before groups"));
-        ExecuteRaw("DROP TABLE clip_groups; DROP TABLE groups; ALTER TABLE clips DROP COLUMN retain_from_utc;");
+        ExecuteRaw("DROP TABLE clip_groups; DROP TABLE groups; DROP INDEX ix_clips_retention; ALTER TABLE clips DROP COLUMN retain_from_utc;");
 
         var reopened = new ClipStore(temp.DatabasePath);
         reopened.Initialize();

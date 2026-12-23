@@ -148,7 +148,8 @@ public sealed class HiddenTabRowsTests : IDisposable
     /// <summary>
     /// The footer is counted again after every copy, also in the background, so the count must not read the entries: with
     /// 10,000 longer texts it kept several cores busy while copies came in (seen on a test desktop, 2026-12-22). Every step
-    /// is answered from an index alone, whichever tabs are hidden.
+    /// goes through an index, and each hidden tab through the one that lists its entries and few others. What it comes to in
+    /// pages is counted in <see cref="CopyCostTests"/>.
     /// </summary>
     /// <param name="hiddenRows">The tabs hidden with their rows.</param>
     [Theory]
@@ -157,26 +158,29 @@ public sealed class HiddenTabRowsTests : IDisposable
     {
         using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={temp.DatabasePath}");
         connection.Open();
-        using var plan = connection.CreateCommand();
-        plan.CommandText = "EXPLAIN QUERY PLAN " + ClipStore.StatsSql(hiddenRows);
-        var steps = new List<string>();
-        using (var reader = plan.ExecuteReader())
+        foreach (bool withBytes in (bool[])[true, false])
         {
-            while (reader.Read())
+            using var plan = connection.CreateCommand();
+            plan.CommandText = "EXPLAIN QUERY PLAN " + ClipStore.StatsSql(hiddenRows, withBytes);
+            var steps = new List<string>();
+            using (var reader = plan.ExecuteReader())
             {
-                steps.Add(reader.GetString(3));
+                while (reader.Read())
+                {
+                    steps.Add(reader.GetString(3));
+                }
             }
+
+            var entries = steps.Where(step => step.StartsWith("SCAN c", StringComparison.Ordinal) || step.StartsWith("SEARCH c", StringComparison.Ordinal)).Where(step => !step.Contains("clip_groups", StringComparison.Ordinal)).ToList();
+            var tabs = hiddenRows.Where(tab => tab != ClipFilter.All).Distinct().ToList();
+            Assert.Equal((withBytes ? 2 : 3) + tabs.Count, entries.Count);
+            Assert.All(entries, step => Assert.Matches("USING (COVERING )?INDEX ix_clips_", step));
+            Assert.Equal(withBytes, entries.Any(step => step.StartsWith("SCAN clips USING COVERING INDEX ix_clips_size", StringComparison.Ordinal)));
+            Assert.Equal(tabs.Contains(ClipFilter.Files) ? 1 : 0, entries.Count(step => step.Contains("ix_clips_files", StringComparison.Ordinal)));
+            Assert.Equal(
+                tabs.Count(tab => tab is not (ClipFilter.Pinned or ClipFilter.Text or ClipFilter.Images or ClipFilter.Links or ClipFilter.Files or ClipFilter.Run)),
+                entries.Count(step => step.Contains("ix_clips_apps", StringComparison.Ordinal)));
         }
-
-        var entries = steps.Where(step => step.StartsWith("SCAN c", StringComparison.Ordinal) || step.StartsWith("SEARCH c", StringComparison.Ordinal)).Where(step => !step.Contains("clip_groups", StringComparison.Ordinal)).ToList();
-        Assert.NotEmpty(entries);
-
-        // The runs through their own small index, which leads to the runs alone (short commands). Everything else is read from
-        // an index and nowhere else, the totals from the smallest one.
-        var runs = Assert.Single(entries, step => step.Contains("ix_clips_run", StringComparison.Ordinal));
-        Assert.All(entries.Where(step => step != runs), step => Assert.Contains("USING COVERING INDEX", step, StringComparison.Ordinal));
-        Assert.Contains(entries, step => step.Contains("ix_clips_size", StringComparison.Ordinal));
-        Assert.Equal(hiddenRows.Any(tab => tab != ClipFilter.All) ? 3 : 2, entries.Count);
     }
 
     /// <summary>The tabs a test hides: none, one by its kind, by where a copy came from, by a file's or a program's name, and all of them.</summary>
@@ -244,7 +248,7 @@ public sealed class HiddenTabRowsTests : IDisposable
         {
             connection.Open();
             using var older = connection.CreateCommand();
-            older.CommandText = "UPDATE clips SET size_bytes = size_bytes + 1, source_app_name = 'ShareX' WHERE id % 7 = 0; DROP INDEX IF EXISTS ix_clips_size; DROP INDEX IF EXISTS ix_clips_tabs; DELETE FROM clips WHERE id % 11 = 0;";
+            older.CommandText = "UPDATE clips SET size_bytes = size_bytes + 1, source_app_name = 'ShareX' WHERE id % 7 = 0; " + string.Concat(ClipStore.CountIndexes.Select(index => $"DROP INDEX {index.Name};")) + "DELETE FROM clips WHERE id % 11 = 0;";
             older.ExecuteNonQuery();
         }
 
@@ -258,6 +262,7 @@ public sealed class HiddenTabRowsTests : IDisposable
             foreach (var row in HiddenSets())
             {
                 var stats = store.GetStats(row.Data);
+                Assert.Equal(stats with { TotalBytes = 0 }, store.GetStats(row.Data, withBytes: false));
                 Assert.Equal(all.Count, stats.Count);
                 Assert.Equal(all.Count(entry => entry.IsPinned), stats.PinnedCount);
                 Assert.Equal(all.Sum(entry => entry.SizeBytes), stats.TotalBytes);

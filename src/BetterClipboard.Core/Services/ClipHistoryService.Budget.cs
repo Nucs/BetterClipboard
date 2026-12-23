@@ -113,10 +113,13 @@ public sealed partial class ClipHistoryService
     /// <param name="budgetBytes">The budget it applied; 0 for none (nothing is measured then).</param>
     private void WatchBudget(PruneResult result, long budgetBytes)
     {
-        if (result.CountedBytes is not { } used || budgetBytes <= 0)
+        if (budgetBytes <= 0 || (result.CountedBytes is null && !result.IsFarFromBudget))
         {
             return;
         }
+
+        // Far from the budget nobody added it up: it is below everything the rules look at, and that is all they need.
+        long used = result.CountedBytes ?? 0;
 
         try
         {
