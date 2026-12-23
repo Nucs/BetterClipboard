@@ -103,6 +103,33 @@ public sealed class HistorySafetyTextTests
     }
 
     /// <summary>
+    /// "Capture stays paused" uses the word of the tray menu's <em>Pause capturing</em> in every language, or the user cannot
+    /// tell what is paused: Chinese had another word for it, and Hebrew the one for recording sound.
+    /// </summary>
+    /// <param name="tag">The language.</param>
+    /// <param name="word">The part of its word for capture that no ending changes.</param>
+    [Theory]
+    [InlineData("zh-Hans", "采集")]
+    [InlineData("ru", "запис")]
+    [InlineData("es", "captura")]
+    [InlineData("he", "קליטה")]
+    public void DefaultSettingsInUse_NamesCaptureAsTheMenuDoes(string tag, string word)
+    {
+        string before = UiText.Language;
+        try
+        {
+            UiText.Language = tag;
+            Assert.All(
+                [UiText.Translate("Pause capturing"), UiText.Translate("Resume capturing"), HistorySafetyText.DefaultSettingsInUse().Text],
+                text => Assert.Contains(word, text, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            UiText.Language = before;
+        }
+    }
+
+    /// <summary>
     /// The box of a failed start speaks the interface language: a history a newer version wrote is refused in
     /// BetterClipboard's own words, which must not stand in English between a translated title and a translated last line.
     /// </summary>

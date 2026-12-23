@@ -101,6 +101,14 @@ public sealed class RightToLeftTextTests
     /// <summary>The shipped Hebrew catalog.</summary>
     private static UiLanguage Hebrew => UiText.AllShipped.Single(language => language.Tag == "he");
 
+    /// <summary>
+    /// A Hebrew prefix joins a name with a hyphen ("ב-Notepad++"), never with a maqaf (U+05BE), as docs/localization.md asks:
+    /// some 190 strings do, and the one that did not (a notification of 0.2.16) read as if somebody else had written it.
+    /// </summary>
+    [Fact]
+    public void Hebrew_JoinsPrefixesWithAHyphen() =>
+        Assert.Empty(Hebrew.Strings.Values.Where(value => value.Contains('\u05BE', StringComparison.Ordinal)));
+
     /// <summary>Hebrew is written right to left; every other shipped language, English first, is not.</summary>
     [Fact]
     public void Hebrew_IsTheOnlyRightToLeftLanguage()
