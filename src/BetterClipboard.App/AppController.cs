@@ -1,5 +1,6 @@
 using BetterClipboard.Core.Localization;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -80,6 +81,12 @@ public sealed partial class AppController
     private HotkeyService? hotkeys;
     private TrayIcon? tray;
     private ClipboardFlyout? flyout;
+
+    /// <summary>
+    /// Builds <see cref="flyout"/> (<see cref="TryGetPanel"/>): a Win+V pressed while the panel is being built runs inside its
+    /// constructor, and waits for that panel instead of building a second one. UI thread only.
+    /// </summary>
+    private readonly WindowBuild panelBuild = new();
     private SettingsWindow? settingsWindow;
 
     /// <summary>
@@ -88,6 +95,17 @@ public sealed partial class AppController
     /// windows would read their labels before the language is chosen. UI thread only.
     /// </summary>
     private LanguageWindow? languageWindow;
+
+    /// <summary>
+    /// Whether this start asks for the language and has no answer yet: set at the start's very beginning, before the shortcuts
+    /// work, and cleared when the picker is done, also after it failed. UI thread only.
+    /// </summary>
+    /// <remarks>
+    /// Why the open picker (<see cref="languageWindow"/>) is not enough: a Win+V pressed at once runs in the middle of the
+    /// start, inside any wait of it, before the picker exists. The panel it opened stood beside the picker and kept its labels
+    /// in Windows' language after another one was chosen.
+    /// </remarks>
+    private bool languagePickerDue;
     private volatile CaptureRules rules = new();
 
     /// <summary>
@@ -441,6 +459,10 @@ public sealed partial class AppController
     {
         // Loaded here, or a moment ago by the Store edition's setup, which needed them for its welcome.
         settings ??= LoadSettings();
+
+        // Whether the picker comes at the end of this start (below), known before a shortcut can open the panel. Never while
+        // the user's settings could not be read: they most likely chose long ago.
+        languagePickerDue = !settings.HasUnreadFile && LanguageChoice.ShouldAsk(settings.Current.LanguageChosen, settings.Current.InterfaceLanguage);
         rules = RulesOf(settings.Current);
 
         // The lists on disk were written under these limits (or under the larger caps of older versions): a later change is
@@ -579,9 +601,8 @@ public sealed partial class AppController
         // A start whose user never chose a language asks for it before any other window is built: a first start, and the
         // first start after an update from a version that never asked. The panel and Settings read their labels when they
         // are built, so waiting for the choice spares a restart. Capture, shortcuts and the tray already run meanwhile;
-        // a Win+V or a tray click brings the picker to the front. Never while the user's settings could not be read: they
-        // most likely chose long ago.
-        if (!settings.HasUnreadFile && LanguageChoice.ShouldAsk(settings.Current.LanguageChosen, settings.Current.InterfaceLanguage))
+        // a Win+V or a tray click brings the picker to the front.
+        if (languagePickerDue)
         {
             _ = AskForLanguageAsync(showSettingsAfter: !options.Background, afterUpdate: historyExisted);
             return;
@@ -737,11 +758,17 @@ public sealed partial class AppController
             AppLog.Error("The language picker failed; the interface follows Windows' language.", ex);
             return true;
         }
+        finally
+        {
+            // However it ended: from here on Win+V opens the panel, after a failure in Windows' language.
+            languagePickerDue = false;
+        }
     }
 
     /// <summary>
     /// Prepares the panel <see cref="FlyoutWarmUpDelay"/> after startup, at low UI priority, so the first summon is as fast
-    /// as later ones (see <see cref="ClipboardFlyout.WarmUp"/>). Skipped when the panel was opened already or the app exits.
+    /// as later ones (see <see cref="ClipboardFlyout.WarmUp"/>). Skipped when the panel was opened already or the app exits, and
+    /// when a Win+V came while the panel was being built: that press has opened it by then (<see cref="TryGetPanel"/>).
     /// </summary>
     /// <returns>A task completing once the warm-up is queued; failures are logged, never thrown.</returns>
     private async Task WarmUpFlyoutAsync()
@@ -751,9 +778,9 @@ public sealed partial class AppController
             await Task.Delay(FlyoutWarmUpDelay).ConfigureAwait(false);
             ui.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
             {
-                if (!ClosingDown && flyout is null)
+                if (!ClosingDown && flyout is null && TryGetPanel(request: null, out var window))
                 {
-                    EnsureFlyout().WarmUp();
+                    window.WarmUp();
                 }
             });
         }
@@ -764,7 +791,9 @@ public sealed partial class AppController
     }
 
     /// <summary>
-    /// Shows the flyout at <paramref name="context"/> (no paste target when opened from the tray).
+    /// Shows the flyout at <paramref name="context"/> (no paste target when opened from the tray). Called while the panel is
+    /// being built (a Win+V runs inside its constructor), it shows that panel a moment later, once it is ready; the newest such
+    /// call counts.
     /// </summary>
     /// <param name="context">Where the user was.</param>
     public void ShowFlyout(ForegroundContext context)
@@ -782,10 +811,11 @@ public sealed partial class AppController
         }
 
         // The first start's language picker is still open: the panel would be built with its labels in a language not
-        // chosen yet. Bring the picker forward instead.
-        if (languageWindow is not null)
+        // chosen yet. Bring the picker forward instead. Before it opened (a Win+V pressed at once runs in the middle of the
+        // start) there is nothing to bring forward: it shows by itself in a moment.
+        if (languageWindow is not null || languagePickerDue)
         {
-            languageWindow.Present();
+            languageWindow?.Present();
             return;
         }
 
@@ -805,11 +835,18 @@ public sealed partial class AppController
             return;
         }
 
+        // Never a second panel: a summon that runs while the panel is being built waits here and is carried out once it is
+        // ready, and one that builds it leaves the opening to a newer summon that came meanwhile.
+        if (!TryGetPanel(() => ShowFlyout(context), out var window))
+        {
+            return;
+        }
+
         // Start, Search, Quick settings, the notification center and Task View live in a layer of Windows above every app
         // window, where the panel can never go (CLAUDE.md §2.61). Beside Start or Search, when there is room, the panel opens
         // there and pastes into the search box; otherwise the surface is closed first, the way Esc closes it, and the panel
         // opens over the window that has the keyboard then.
-        if (MustCloseShellSurface(context, bringForward: false))
+        if (MustCloseShellSurface(window, context, bringForward: false))
         {
             CloseShellSurfaceThenSummon(context);
             return;
@@ -828,7 +865,7 @@ public sealed partial class AppController
         }
 
         pasteTarget = context;
-        EnsureFlyout().ShowAt(context, settings.Placement, settings.CenterOnMainScreen);
+        window.ShowAt(context, settings.Placement, settings.CenterOnMainScreen);
 
         // The looks that may show or hide a tab come after the panel, never before it: the tabs follow when they land, as
         // they always did. Before the panel, these four lookups (two of them queries of the prompt archive) cost a summon
@@ -1564,7 +1601,14 @@ public sealed partial class AppController
             return;
         }
 
-        var window = EnsureFlyout();
+        // No panel yet: the press came before the warm-up, or while the panel is being built. Nothing is open, so it opens the
+        // panel. Not built here, but in ShowFlyout, which looks first whether another window comes before it: a panel built
+        // while the language picker still asks would keep its labels in a language the user did not choose.
+        if (flyout is not { } window)
+        {
+            ShowFlyout(context);
+            return;
+        }
 
         // In front: its window, or — shown without the keyboard (ClipboardFlyout.Focusless.cs) — taking the keys while the
         // app keeps the focus. Pressed again then, the shortcut closes the panel, as it does with the keyboard.
@@ -1598,7 +1642,7 @@ public sealed partial class AppController
     {
         // Start or Search over the pinned panel, or another shell surface in front: closed first, unless the panel stands
         // beside Start or Search already, where it takes the keys and pastes into the search box (CLAUDE.md §2.61).
-        if (MustCloseShellSurface(context, bringForward: true))
+        if (MustCloseShellSurface(window, context, bringForward: true))
         {
             CloseShellSurfaceThenSummon(context);
             return;
@@ -1626,11 +1670,12 @@ public sealed partial class AppController
     /// Search, the panel would take the keyboard (the setting is off), or there is no room beside it
     /// (<see cref="ClipboardFlyout.CanOpenBeside"/>).
     /// </summary>
+    /// <param name="window">The panel, which knows the room it needs and whether it may stand there.</param>
     /// <param name="context">Where the user was when asking.</param>
     /// <param name="bringForward">The pinned panel on screen is brought forward where it stands (not placed anew).</param>
     /// <returns><see langword="true"/> to close the surface before the panel shows.</returns>
-    private bool MustCloseShellSurface(ForegroundContext context, bool bringForward) =>
-        context.Surface.Kind != ShellSurfaceKind.None && !EnsureFlyout().CanOpenBeside(context, bringForward);
+    private static bool MustCloseShellSurface(ClipboardFlyout window, ForegroundContext context, bool bringForward) =>
+        context.Surface.Kind != ShellSurfaceKind.None && !window.CanOpenBeside(context, bringForward);
 
     /// <summary>
     /// Closes the shell surface in front, then summons the panel over the window in front afterwards, as if the shortcut had
@@ -1730,9 +1775,41 @@ public sealed partial class AppController
         pasteTarget = ForegroundContext.ForWindow(window);
     }
 
-    /// <summary>Creates the flyout on first use.</summary>
-    /// <returns>The flyout.</returns>
-    private ClipboardFlyout EnsureFlyout() => flyout ??= new ClipboardFlyout(this);
+    /// <summary>
+    /// Gets the panel, building it on first use: normally in the warm-up, a few seconds after the start. The only way to it, so
+    /// that there is never a second one (<see cref="WindowBuild"/>, which has the report and the reproduction).
+    /// </summary>
+    /// <param name="request">
+    /// The caller's own work from its start, run later when the panel is being built right now (the caller then runs inside its
+    /// constructor, as a Win+V does); <see langword="null"/> when nothing is to be done then.
+    /// </param>
+    /// <param name="window">The panel, or <see langword="null"/> when this returns <see langword="false"/>.</param>
+    /// <returns>
+    /// <see langword="true"/> to go on with the panel; <see langword="false"/> when the caller has nothing left to do: its
+    /// request waits, a newer one was carried out in its place, or the app is closing.
+    /// </returns>
+    private bool TryGetPanel(Action? request, [NotNullWhen(true)] out ClipboardFlyout? window)
+    {
+        if (request is not null && panelBuild.IsRunning)
+        {
+            AppLog.Info("The panel was asked for while it was being built; it opens as soon as it is ready.");
+        }
+
+        if (!panelBuild.TryGet(ref flyout, () => new ClipboardFlyout(this), request, out window))
+        {
+            return false;
+        }
+
+        // A close request from Windows runs inside the constructor too: nothing is shown or warmed up for an app that is on its
+        // way out, and its exit closes the panel it finds in the field now.
+        if (ClosingDown)
+        {
+            window = null;
+            return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Records an opened history store as the one this app runs on: keeps what <see cref="StorageInfo"/> shows and writes

@@ -472,7 +472,19 @@ public sealed partial class AppController
             return;
         }
 
-        var window = EnsureFlyout();
+        // The first start's language picker comes before the panel, whose labels would be in a language not chosen yet: brought
+        // forward instead, as for Win+V (ShowFlyout).
+        if (languageWindow is not null)
+        {
+            languageWindow.Present();
+            return;
+        }
+
+        if (!TryGetPanel(ShowUpdate, out var window))
+        {
+            return;
+        }
+
         if (window.IsOpen)
         {
             // A pinned panel may wait behind another app (CLAUDE.md §2.55): it takes the keyboard first, so its dialog opens
