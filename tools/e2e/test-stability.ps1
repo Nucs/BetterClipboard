@@ -4,24 +4,25 @@
     Fails on policy bypass, OLE errors, misdirected input, missed final copies or Settings behind a panel.
 .DESCRIPTION
     Run under Windows PowerShell 5.1 with -STA, once per case in a new shell. The app directory needs the
-    unpackaged Windows release and bclip.exe. Paste, Activation, Summon and CtrlF need the separate published tools/e2e/PasteTarget.cs.
+    unpackaged Windows release and bclip.exe. Paste, Activation, Mirror, Summon and CtrlF need the separate published tools/e2e/PasteTarget.cs.
     Every run creates a fresh BC-TEST profile. The VM clipboard is replaced with synthetic text. The script
     does not stop an existing instance. Dispose of the test VM after collecting the results.
 .PARAMETER Case
     Pause and Ignore each hold settings.json for slightly over five minutes. Ole checks delayed rendering with and without
     a message pump. Burst counts distinct cards in the CLI. Paste tests which of two similar cards reaches
-    the target. Activation repeats the 5 ms focus-taking race and checks dismissal on an app switch.
+    the target. Mirror checks the editor while a reader holds its output file open.
+    Activation repeats the 5 ms focus-taking race and checks dismissal on an app switch.
     Summon reopens after a held shortcut repeats. CtrlF checks search after activation. Settings checks secondary activation.
 .PARAMETER TakeFocus
     Repeat the Paste case with native foreground activation, instead of leaving the target focused.
 .PARAMETER AppDir
     Directory containing the two unpackaged executables.
 .PARAMETER PasteTarget
-    Absolute path of the test-only PasteTarget executable. Used for Paste, Activation, Summon and CtrlF.
+    Absolute path of the test-only PasteTarget executable. Used for Paste, Activation, Mirror, Summon and CtrlF.
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Pause','Ignore','Ole','Burst','Paste','Activation','Summon','CtrlF','Settings')][string]$Case,
+    [Parameter(Mandatory)][ValidateSet('Pause','Ignore','Ole','Burst','Paste','Activation','Mirror','Summon','CtrlF','Settings')][string]$Case,
     [string]$AppDir='C:\QA\rc',
     [switch]$TakeFocus,
     [string]$PasteTarget='C:\QA\probes\PasteTarget.exe'
@@ -449,6 +450,31 @@ try{
         'Pause' { Invoke-PauseCheck }
         'Ignore' { Invoke-PauseCheck }
         'Ole' { Invoke-OleCheck }
+        'Mirror' {
+            # The polling reader sometimes overlapped the editor's 300 ms timer and killed PasteTarget.
+            # Hold that state across several ticks. Its initially empty document must appear on release.
+            $mirror=Join-Path $data 'pasted.txt'
+            [IO.File]::WriteAllText($mirror,'BC-TEST waiting')
+            $reader=[IO.File]::OpenRead($mirror)
+            try {
+                $target=Start-Process -FilePath $PasteTarget -ArgumentList ('"'+$mirror+'" 30') -PassThru
+                $limit=(Get-Date).AddSeconds(10)
+                do {
+                    Start-Sleep -Milliseconds 100
+                    $target.Refresh()
+                }until($target.HasExited -or $target.MainWindowHandle -ne 0 -or (Get-Date) -gt $limit)
+                if($target.HasExited -or $target.MainWindowHandle -eq 0){throw 'Test editor did not open'}
+                if($target.WaitForExit(1200)){throw 'Test editor crashed while its mirror was being read'}
+                if((Read-Target) -cne 'BC-TEST waiting'){throw 'Reader did not block mirror writes'}
+            }finally{$reader.Dispose()}
+            $limit=(Get-Date).AddSeconds(4)
+            do {
+                Start-Sleep -Milliseconds 100
+                $value=Read-Target
+            }until($value.Length -eq 0 -or (Get-Date) -gt $limit)
+            if($target.HasExited -or $value.Length -ne 0){throw 'Test editor did not resume mirroring'}
+            "Editor stayed open and resumed writing after the reader closed"
+        }
         'Settings' {
             Start-TestInstance
             Wait-TestInstance
