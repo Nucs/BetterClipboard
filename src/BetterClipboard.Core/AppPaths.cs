@@ -200,6 +200,12 @@ public sealed class AppPaths
     /// <summary>User settings JSON.</summary>
     public string SettingsPath => Path.Combine(DataDirectory, "settings.json");
 
+    /// <summary>
+    /// A copy of the interface language alone (<see cref="Settings.InterfaceLanguageCopy"/>), for a start that cannot read
+    /// <see cref="SettingsPath"/>. Deleting it costs nothing: the next start or change of a setting writes it again.
+    /// </summary>
+    public string InterfaceLanguagePath => Path.Combine(DataDirectory, "interface-language.txt");
+
     /// <summary>Daily rolling log files.</summary>
     public string LogDirectory => Path.Combine(DataDirectory, "logs");
 

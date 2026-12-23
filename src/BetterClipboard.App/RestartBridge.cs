@@ -82,7 +82,8 @@ public sealed class RestartBridge : IDisposable
         AppSettings settings;
         try
         {
-            settings = SettingsStore.TryReadSnapshot(paths.SettingsPath) ?? new AppSettings();
+            settings = SettingsStore.TryReadSnapshot(paths.SettingsPath)
+                ?? new AppSettings { InterfaceLanguage = InterfaceLanguageCopy.Read(paths.InterfaceLanguagePath) ?? UiText.SystemSelection };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {

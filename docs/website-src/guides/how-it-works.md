@@ -66,8 +66,9 @@ after: command-line-for-scripts-and-ai-agents
   page, without which nothing else can be decrypted, is kept a second time in `history.db.first-page`.
 - **Files another program holds.** A backup or a virus scanner can keep `settings.json` or the history from being opened for
   a moment. A start waits for them, and says so on its tray icon: as long as it takes for the history, up to 5 minutes for
-  the settings. After that it records by the default settings, but deletes and imports nothing, reads no other app and
-  leaves your file untouched; your settings apply as soon as the file can be read, with whatever you changed meanwhile.
+  the settings. After that it runs on the default settings with capturing paused: it deletes and imports nothing, reads
+  no other app and leaves your file untouched. It speaks your language all the while, from a copy in
+  `interface-language.txt`. Your settings apply as soon as the file can be read, with whatever you changed meanwhile.
 - **Updates.** The check reads GitHub's release list and keeps a copy with its entity tag, so an unchanged list
   costs one "not modified" answer a day. A failed check is tried again after 1, 2, 4 … hours, and never before a
   rate limit ends. An approved update is downloaded only from this repository's release downloads, and its
@@ -91,9 +92,9 @@ Limits you change in *Settings › History* apply when you close Settings; until
 items the new number deletes.
 
 Data lives in `%LOCALAPPDATA%\BetterClipboard` (`stores\<id>\history.db` + `history.key`, `settings.json`,
-`logs\`, `updates\`), for every kind of install, the Microsoft Store edition included (where Windows does not let it
-write that folder for real, it uses `%LOCALAPPDATA%\Packages\<its package>\LocalState\BetterClipboard`). Logs never
-contain clipboard content.
+`interface-language.txt`, `logs\`, `updates\`), for every kind of install, the Microsoft Store edition included (where
+Windows does not let it write that folder for real, it uses
+`%LOCALAPPDATA%\Packages\<its package>\LocalState\BetterClipboard`). Logs never contain clipboard content.
 
 The research behind all this — how Win+V is built (service `cbdhsvc`, the `TextInputHost` panel,
 Explorer's hotkey), why it forgets, its on-disk format for pins, and the measurements quoted above — is

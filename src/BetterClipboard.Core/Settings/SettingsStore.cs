@@ -120,8 +120,13 @@ public sealed class SettingsStore
     /// Reads the settings file (see class remarks for failure behavior), and runs on the defaults when it cannot be read.
     /// Where there is time, wait for the file first (<see cref="TryLoad()"/>).
     /// </summary>
+    /// <param name="rememberedLanguage">
+    /// Asked only when the file cannot be read: the interface language as it was last seen
+    /// (<see cref="InterfaceLanguageCopy.Read"/>), or <see langword="null"/> when nobody knows it. The defaults then speak
+    /// it, so the user's language is not one of the things a held file takes away.
+    /// </param>
     /// <returns>The loaded, normalized settings (also available as <see cref="Current"/>).</returns>
-    public AppSettings Load()
+    public AppSettings Load(Func<string?>? rememberedLanguage = null)
     {
         if (!TryLoad())
         {
@@ -129,7 +134,15 @@ public sealed class SettingsStore
             {
                 // We know neither Pause nor the user's additional ignored apps. Never let unread preferences
                 // authorize recording. Use the same paused snapshot as the merge base so that it is temporary.
-                var defaults = new AppSettings { IsCapturePaused = true }.Normalize();
+                var defaults = new AppSettings { IsCapturePaused = true };
+                if (rememberedLanguage?.Invoke() is { } language)
+                {
+                    // Part of what later changes are compared with, so it is no change of its own: the file's language
+                    // comes back with the file, unless the user picks another one meanwhile.
+                    defaults = defaults with { InterfaceLanguage = language };
+                }
+
+                defaults = defaults.Normalize();
                 Volatile.Write(ref current, defaults);
                 Volatile.Write(ref unreadDefaults, defaults);
             }

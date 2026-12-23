@@ -349,7 +349,8 @@ public sealed partial class AppController
     /// <summary>
     /// The language and the theme of the setup's windows before this edition's settings are loaded: its own saved
     /// choices when there are some, else those of the copy that is being replaced (its settings are about to become
-    /// this edition's), else Windows' language and theme.
+    /// this edition's), else the language that was kept beside settings nobody can read now
+    /// (<see cref="InterfaceLanguageCopy"/>), else Windows' language and theme.
     /// </summary>
     private void ApplySetupLook()
     {
@@ -360,7 +361,7 @@ public sealed partial class AppController
         var own = File.Exists(paths.SettingsPath) ? SettingsStore.TryReadSnapshot(paths.SettingsPath) : null;
         var other = own is null && File.Exists(otherPath) ? SettingsStore.TryReadSnapshot(otherPath) : null;
         var known = own ?? other;
-        UiText.Language = known?.InterfaceLanguage ?? UiText.SystemSelection;
+        UiText.Language = known?.InterfaceLanguage ?? InterfaceLanguageCopy.Read(paths.InterfaceLanguagePath) ?? UiText.SystemSelection;
         ApplyLanguageToWindowsText(UiText.Current);
         setupTheme = known?.Theme ?? AppTheme.System;
     }

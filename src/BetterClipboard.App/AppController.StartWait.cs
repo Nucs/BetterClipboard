@@ -111,6 +111,10 @@ public sealed partial class AppController
         try
         {
             AppLog.Warn($"Another program keeps settings.json from being read; the start waits for it, for up to {HeldFile.StartWait.TotalSeconds:0} s.");
+
+            // The chosen language is in the file that cannot be read: its copy words the wait. The settings themselves decide
+            // once they are loaded (LoadSettings).
+            UiText.Language = InterfaceLanguageCopy.Read(paths.InterfaceLanguagePath) ?? UiText.SystemSelection;
             var waited = Stopwatch.StartNew();
             while (SettingsStore.IsHeld(paths.SettingsPath) && waited.Elapsed < HeldFile.StartWait)
             {
@@ -538,8 +542,9 @@ public sealed partial class AppController
 
         sender.Stop();
 
-        // Everything else followed the settings as they came back; the language is read once, at a start. A restart at a quiet
-        // moment brings the user's.
+        // Everything else followed the settings as they came back; the language is read once, at a start. The defaults spoke
+        // the user's, from its copy (InterfaceLanguageCopy): only without one, or with an older one, does a restart at a quiet
+        // moment have to bring it.
         if (UiText.Resolve(store.Current.InterfaceLanguage, CultureInfo.CurrentUICulture.Name).Tag != UiText.Current.Tag)
         {
             AppLog.Info("The user's settings name another interface language: BetterClipboard restarts at a quiet moment.");

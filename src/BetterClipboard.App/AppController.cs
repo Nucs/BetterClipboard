@@ -438,7 +438,7 @@ public sealed partial class AppController
 
         // From the first change on, which may be the language picker's or the Store edition's welcome.
         settingsSaveRetry = new SettingsSaveRetry(loaded, failure => ui.TryEnqueueGuarded(() => TellSettingsNotSaved(failure)));
-        loaded.Load();
+        loaded.Load(() => InterfaceLanguageCopy.Read(paths.InterfaceLanguagePath));
 
         // Read the persisted selection before any view model or XAML markup resolves its labels.
         Core.Localization.UiText.Language = loaded.Current.InterfaceLanguage;
@@ -478,6 +478,9 @@ public sealed partial class AppController
         prunedFor = captureOptions.Rules.Retention;
         settingsFollowers = CreateSettingsFollowers();
         settings.Changed += OnSettingsChanged;
+
+        // At every start too, not only at a change: whoever updated from a version without the copy has none yet.
+        _ = KeepLanguageCopyAsync(settings.Current);
 
         // The fonts copied text is drawn in (Settings › Panel › Text font): resolved at once, then checked against the fonts
         // Windows has, read on the pool and again at every font change Windows broadcasts (AppController.Fonts.cs).
@@ -1988,6 +1991,9 @@ public sealed partial class AppController
     /// <returns>The steps, in the order they begin.</returns>
     private SettingsFollowers CreateSettingsFollowers() => new SettingsFollowers(() => Settings.Current, () => exiting)
         .Add("the tray icon's tooltip", s => tray?.SetTooltip(TrayTooltip(s)))
+
+        // The interface language once more, in a file of its own, for a start that cannot read settings.json.
+        .Add("the copy of the interface language", s => KeepLanguageCopyAsync(s))
         .Add("the shortcuts", async s =>
         {
             // Only re-register when the shortcut inputs changed: re-registering drops and re-installs the
@@ -2091,6 +2097,15 @@ public sealed partial class AppController
             flyout?.ApplyHoverPeekSettings();
             ApplyTextFonts();
         });
+
+    /// <summary>
+    /// Keeps the interface language in its file of its own (<see cref="InterfaceLanguageCopy"/>), on the pool. Nothing while the
+    /// user's settings could not be read: what applies then may be Windows' language, and must not replace the user's.
+    /// </summary>
+    /// <param name="current">The settings to follow.</param>
+    /// <returns>A task completing once the copy is in line, or could not be written; never faults.</returns>
+    private Task KeepLanguageCopyAsync(AppSettings current) =>
+        Settings.HasUnreadFile ? Task.CompletedTask : Task.Run(() => InterfaceLanguageCopy.Keep(paths.InterfaceLanguagePath, current.InterfaceLanguage));
 
     /// <summary>
     /// Starts or stops the Everything integration (UI thread). Off disposes it, so BetterClipboard stops talking to

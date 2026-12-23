@@ -174,6 +174,10 @@ choice, confirmed 2026-11-09 ("Keep left-to-right"). The text carries its direct
 - **The language:** an explicit choice in the settings (`InterfaceLanguage`), else the offered catalog that fits Windows'
   display language: its own tag, a name in `alsoFor`, or the nearest parent culture with a catalog (`zh-SG` →
   `zh-Hans`, `en-GB` → `en`). Traditional Chinese (`zh-TW`, `zh-HK`) gets English, not Simplified Chinese.
+- **While the settings cannot be read** (another program holds `settings.json` at a start) the choice comes from its
+  copy, `interface-language.txt` beside it (`InterfaceLanguageCopy`): the tray icon and the notification of the wait, and
+  the whole interface when the app goes on with the defaults. The app writes the copy at every start and change;
+  `settings.json` decides whenever it can be read.
 - **Fallback:** a string, or a plural form, a catalog lacks shows in English.
 - **Whole phrases, not pieces.** A count is a plural string (`UiText.Plural(n, $"{n:N0} file", $"{n:N0} files")`), and a
   sentence that differs for one and for several is a plural string too. Never put a translated template around an

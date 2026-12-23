@@ -54,9 +54,9 @@ same code as an MSIX package).
 - Nothing heavy on a hook thread (Windows silently drops slow low-level hooks); the clipboard thread copies bytes and closes.
 
 ### Data and overrides
-- `%LOCALAPPDATA%\BetterClipboard\`: `stores\{id}\history.db` + `history.key`, `settings.json`, `logs\betterclipboard-*.log`
-  (14 days), `installer.json`, `updates\`, `dev-builds\`, `error-reports\` (20 at most, 30 days). Every edition uses this
-  folder; it stays after an uninstall.
+- `%LOCALAPPDATA%\BetterClipboard\`: `stores\{id}\history.db` + `history.key`, `settings.json`, `interface-language.txt` (the
+  language once more, §2.88), `logs\betterclipboard-*.log` (14 days), `installer.json`, `updates\`, `dev-builds\`,
+  `error-reports\` (20 at most, 30 days). Every edition uses this folder; it stays after an uninstall.
 - The Store edition's update switch leaves `logs\betterclipboard-store-update.log` (its helper's, logged again and deleted by
   the next start) and, when File Explorer started the new version, `store-update.start` (its arguments, taken once within
   2 minutes) (§2.47).
@@ -391,6 +391,8 @@ same code as an MSIX package).
   icon says what it waits for; a start by hand that fails for good says why in a message box (§2.88).
 - While the settings are unread, capture stays paused, no limit deletes, nothing is imported and GitHub is not asked. The user's
   settings take over when readable. Other changes made meanwhile follow them, and language changes restart quietly (§2.88).
+- The wait and the defaults after it speak the chosen language, from its copy (`InterfaceLanguageCopy`, kept at every start and
+  change); only without a copy do they speak Windows' (§2.88, §2.37).
 - A changed setting applies at once, saved or not: one that cannot be written is tried again every 5 s for 5 minutes, then a
   notification says so (at most half-hourly); the next change and the exit try again (§2.90).
 - What follows a changed setting runs in steps of their own (`CreateSettingsFollowers`), each on the settings as they are when

@@ -15,6 +15,7 @@ all of it except your history (and the temporary pictures), unless you ask for t
 | `%LOCALAPPDATA%\BetterClipboard\stores\<id>\history.db.first-page` | A second copy of the database's first page (4 KB, encrypted like the rest), for repairing a damaged one. |
 | `%LOCALAPPDATA%\BetterClipboard\stores\<id>\history.db.damaged-<time>` | Only after a repair: the damaged database as it was. *Settings › Privacy* names it with its size; delete it when you miss nothing. |
 | `%LOCALAPPDATA%\BetterClipboard\settings.json` | Your settings. |
+| `%LOCALAPPDATA%\BetterClipboard\interface-language.txt` | The interface language once more (`en`, `he`), for a start during which another program holds `settings.json`. |
 | `%LOCALAPPDATA%\BetterClipboard\logs\` | What happened (counts, versions, errors; never what you copied), kept for 14 days. |
 | `%LOCALAPPDATA%\BetterClipboard\updates\` | The update check's cached release list and, during an update, its download. |
 | `%LOCALAPPDATA%\BetterClipboard\installer.json` | What the PowerShell installer set up, so running it again and uninstalling know. |
