@@ -1097,6 +1097,7 @@
   "This edition's folder can be written": "אפשר לכתוב לתיקייה של המהדורה הזו",
   "This edition's own folder: Windows deletes it when the app is uninstalled.": "התיקייה של המהדורה הזו: Windows מוחק אותה כשמסירים את האפליקציה.",
   "This image could not be loaded.": "לא ניתן היה לטעון את התמונה הזו.",
+  "This is an example. A real report has the error's own message here.": "זו דוגמה. בדוח אמיתי מופיעה כאן ההודעה של השגיאה עצמה.",
   "This package has no installer script, so it cannot uninstall the other copy.": "בחבילה הזו אין סקריפט התקנה, ולכן היא לא יכולה להסיר את העותק האחר.",
   "This regular expression is too slow": "הביטוי הרגולרי הזה איטי מדי",
   "This release has no notes.": "לגרסה הזו אין הערות.",

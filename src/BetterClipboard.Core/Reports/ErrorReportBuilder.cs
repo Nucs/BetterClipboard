@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using BetterClipboard.Core.Localization;
 
 namespace BetterClipboard.Core.Reports;
 
@@ -12,7 +13,7 @@ namespace BetterClipboard.Core.Reports;
 /// <remarks>
 /// The words a report carries (its message for a freeze or a native fault) are English on purpose, like the log (CLAUDE.md §4,
 /// "Logs and bclip stay English"): they are read by the developer in a GitHub issue, not by the user, and a translated text
-/// would split one failure into one issue per language.
+/// would split one failure into one issue per language. The one exception is never sent: <see cref="Example"/>.
 /// </remarks>
 public static class ErrorReportBuilder
 {
@@ -103,6 +104,31 @@ public static class ErrorReportBuilder
         string message = string.Create(CultureInfo.InvariantCulture,
             $"BetterClipboard ended with exit code 0x{exitCode:X8} ({words}) before .NET could report an error; its crash watcher saw the end.");
         return new ErrorReport(ErrorReportKind.Crash, occurred.ToUniversalTime(), stamp, ExitCodeName(exitCode), message, string.Empty);
+    }
+
+    /// <summary>
+    /// The example the question about error reports shows while no failure happened yet: this copy's real values and a made-up
+    /// error, so the user sees what a report would hold before agreeing to any.
+    /// </summary>
+    /// <remarks>
+    /// Its message speaks to the user, not to the developer, and the example is never sent: it is the one report text in the
+    /// interface language. A person who reads no English could otherwise take the made-up error for a real one.
+    /// </remarks>
+    /// <param name="stamp">This copy.</param>
+    /// <param name="now">The time now; the example's failure is the start of this second, since a report has no fractions.</param>
+    /// <returns>The example.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stamp"/> is <see langword="null"/>.</exception>
+    public static ErrorReport Example(ErrorReportStamp stamp, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(stamp);
+        var utc = now.ToUniversalTime();
+        return new ErrorReport(
+            ErrorReportKind.Crash,
+            utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerSecond)),
+            stamp,
+            "System.InvalidOperationException",
+            UiText.Translate("This is an example. A real report has the error's own message here."),
+            "   at BetterClipboard.Example.Run()");
     }
 
     /// <summary>

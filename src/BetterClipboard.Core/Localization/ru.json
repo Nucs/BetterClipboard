@@ -1118,6 +1118,7 @@
   "This edition's folder can be written": "В папку этой редакции можно записывать",
   "This edition's own folder: Windows deletes it when the app is uninstalled.": "Собственная папка этой редакции: Windows удалит её при удалении приложения.",
   "This image could not be loaded.": "Не удалось загрузить это изображение.",
+  "This is an example. A real report has the error's own message here.": "Это пример. В настоящем отчёте здесь стоит сообщение самой ошибки.",
   "This package has no installer script, so it cannot uninstall the other copy.": "В этом пакете нет сценария установки, поэтому он не может удалить другую копию.",
   "This regular expression is too slow": "Это регулярное выражение работает слишком медленно",
   "This release has no notes.": "У этого выпуска нет заметок.",

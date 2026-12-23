@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Reports;
 using BetterClipboard.Core.Settings;
 
@@ -27,6 +28,41 @@ public sealed class ErrorReportTests
 
     /// <summary>A copy's stamp as an installer copy writes it (no package version).</summary>
     internal static readonly ErrorReportStamp InstallerStamp = new("0.2.16-dev.3", null, ErrorReportStamp.Installer, "10.0.26100", "arm64");
+
+    /// <summary>
+    /// The example under the question speaks the reader's language: it is the one report text that is never sent, and its
+    /// sentence is for the user, who saw it in English in every language before. The rest is a report like any other, and the
+    /// box shows the sentence as it is written, without <c>\u</c> escapes, Hebrew's direction marks included.
+    /// </summary>
+    [Fact]
+    public void Example_SpeaksTheInterfaceLanguage()
+    {
+        var now = new DateTimeOffset(2026, 12, 23, 16, 5, 3, 123, TimeSpan.FromHours(2));
+        string before = UiText.Language;
+        try
+        {
+            UiText.Language = UiText.EnglishTag;
+            var english = ErrorReportBuilder.Example(StoreStamp, now);
+            Assert.Equal("This is an example. A real report has the error's own message here.", english.Message);
+            Assert.Contains("\"occurred\": \"2026-12-23T14:05:03Z\"", english.ToBodyText("0123456789abcdef", ErrorReportSending.Manual), StringComparison.Ordinal);
+            foreach (var language in UiText.Languages.Where(language => language.Tag != UiText.EnglishTag))
+            {
+                UiText.Language = language.Tag;
+                var example = ErrorReportBuilder.Example(StoreStamp, now);
+                Assert.True(example.Message != english.Message, $"{language.Tag}: the example is in English");
+                Assert.Equal(english with { Message = example.Message }, example);
+                string shown = example.ToBodyText("0123456789abcdef", ErrorReportSending.Manual);
+                Assert.Contains(example.Message, shown, StringComparison.Ordinal);
+                Assert.DoesNotContain("\\u", shown, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            UiText.Language = before;
+        }
+
+        Assert.Throws<ArgumentNullException>(() => ErrorReportBuilder.Example(null!, now));
+    }
 
     /// <summary>
     /// The body has the Worker's fields, in the order the window shows them, with the time in UTC to the second and the error

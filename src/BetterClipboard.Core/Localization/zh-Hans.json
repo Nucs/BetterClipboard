@@ -1055,6 +1055,7 @@
   "This edition's folder can be written": "可以写入此版本的文件夹",
   "This edition's own folder: Windows deletes it when the app is uninstalled.": "这是此版本自己的文件夹：卸载应用时，Windows 会将其删除。",
   "This image could not be loaded.": "无法加载此图片。",
+  "This is an example. A real report has the error's own message here.": "这是一个示例。真实的报告在此处显示错误自身的消息。",
   "This package has no installer script, so it cannot uninstall the other copy.": "此程序包不含安装脚本，因此无法卸载另一个副本。",
   "This regular expression is too slow": "此正则表达式执行过慢",
   "This release has no notes.": "此版本没有更新说明。",

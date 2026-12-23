@@ -1096,6 +1096,7 @@
   "This edition's folder can be written": "Se puede escribir en la carpeta de esta edición",
   "This edition's own folder: Windows deletes it when the app is uninstalled.": "Carpeta propia de esta edición: Windows la elimina al desinstalar la aplicación.",
   "This image could not be loaded.": "No se pudo cargar esta imagen.",
+  "This is an example. A real report has the error's own message here.": "Esto es un ejemplo. En un informe real, aquí está el mensaje del propio error.",
   "This package has no installer script, so it cannot uninstall the other copy.": "Este paquete no tiene el script de instalación, así que no puede desinstalar la otra copia.",
   "This regular expression is too slow": "Esta expresión regular es demasiado lenta",
   "This release has no notes.": "Esta versión no tiene notas.",

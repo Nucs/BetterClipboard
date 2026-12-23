@@ -541,7 +541,7 @@ public sealed partial class AppController
             }
 
             string install = EnsureErrorReportInstallId();
-            var example = ExampleErrorReport();
+            var example = ErrorReportBuilder.Example(ErrorReportStamps.ForThisCopy(errorReportEdition ?? ErrorReportStamp.Portable), DateTimeOffset.UtcNow);
             Func<string, string> render = kept.Count > 0
                 ? note => ErrorReportsText(WithNote(kept, note), install, ErrorReportSending.Manual)
                 : note => (example with { Note = ErrorReport.NoteAsSent(note) }).ToBodyText(install, ErrorReportSending.Manual);
@@ -754,23 +754,6 @@ public sealed partial class AppController
     {
         string sent = ErrorReport.NoteAsSent(note);
         return [.. reports.Select(report => report with { Report = report.Report with { Note = sent } })];
-    }
-
-    /// <summary>
-    /// The example the question shows when no failure happened yet: this PC's real values (version, edition, Windows) and a
-    /// made-up error, worded in English like every report, so the user sees what a real one would hold.
-    /// </summary>
-    /// <returns>The example.</returns>
-    private ErrorReport ExampleErrorReport()
-    {
-        var now = DateTimeOffset.UtcNow;
-        return new ErrorReport(
-            ErrorReportKind.Crash,
-            new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second, TimeSpan.Zero),
-            ErrorReportStamps.ForThisCopy(errorReportEdition ?? ErrorReportStamp.Portable),
-            "System.InvalidOperationException",
-            "This is an example. A real report has the error's own message here.",
-            "   at BetterClipboard.Example.Run()");
     }
 
     /// <summary>How this copy was installed, as its reports name it (see <see cref="ErrorReportStamp.Editions"/>).</summary>
