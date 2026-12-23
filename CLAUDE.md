@@ -165,7 +165,8 @@ same code as an MSIX package).
 
 ### The panel
 - Always ready: the window is cloaked, never hidden, kept drawn and current, so a summon only moves and uncloaks it; a warm-up
-  builds it after start; lists are patched in place, never cleared, and play no animations (§2.27).
+  builds it after start, and a Win+V meanwhile opens that one panel once it is built and drawn; lists are patched in place, never
+  cleared, and play no animations (§2.27).
 - It leaves the keyboard with the app by default (*Leave the keyboard with your app*): the app keeps its focus and its open
   rename; a hook gives the panel its keys, typing searches, the caret is drawn, Ctrl+A selects the search (§2.59, §2.74).
 - *Panel position*: next to the text cursor (Win32 caret, or the accessibility caret of Chromium, Firefox and consoles), next to
@@ -524,6 +525,9 @@ same code as an MSIX package).
 ### WinUI and the panel
 - The panel is concealed, never hidden: every way out is `PutAway` then `FinishPuttingAway`; "is it up" is `IsOpen`; never
   `Items.Clear()` (patch with `ApplyEntries`/`ReplaceItems`); lists get an empty `TransitionCollection`.
+- A WinUI window's constructor runs what is queued at high priority (the shortcut, a close request, the panel's keys): the panel
+  comes only from `TryGetPanel`, which keeps a request made meanwhile and never builds a second one (`WindowBuild`,
+  `WindowBuildSourceTests`); any other window such work could ask for goes through a `WindowBuild` too.
 - A popup of the panel counts in `openPopups` from its opening to its close and must be closable by `ConcealIfUserLeft`; keys
   typed into popups pass `Root_PreviewKeyDown` and must be skipped there.
 - The panel may run without the keyboard: a new key goes into `HandleKeyWithoutFocus` and `Root_PreviewKeyDown` (and

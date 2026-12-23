@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.16) / **简体中文**
 
-<!-- source sha256:62df511022cdf3a22f4d2832eee92c358f1ea325650a587cae771704b7d9c66a -->
+<!-- source sha256:8a4bc5af0f6ef3178059c2820b1a166114eab8349948780ba897c1c75593f88f -->
 
 BetterClipboard 0.2.16
 
@@ -31,7 +31,9 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 - 电脑睡眠时到达的 Microsoft Store 更新，可能会把 BetterClipboard 当作停止响应而结束。现在，在 Windows 11 24H2 及更高版本上，更新会在 BetterClipboard 运行期间等待，待键盘和鼠标闲置一分钟后，BetterClipboard 会重启到新版本。
 - 你从 Notepad++ 标签页复制的文本，可能会在该标签页再次改动时从历史记录中消失，一个标签页的卡片也可能显示另一个标签页的文本。现在你的副本会保持原样，标签页的改动会成为一张新卡片。
 - 在面板仍在打开时再次按下 Win+V，可能会让 BetterClipboard 在几秒钟后崩溃。现在它会继续运行。
+- 在启动或更新后的几秒内按下 Win+V，可能会打开两个面板，或打开一个空白面板。现在始终只打开一个面板，并且会显示内容。
 - 当任务管理器或其他程序关闭“选择语言”窗口时，当时高亮的语言会被保存为你的选择。现在，BetterClipboard 会在下次启动时再次询问。
+- 在 BetterClipboard 询问你的语言时按下 Win+V，面板会一直使用 Windows 的语言，直到下次启动。现在面板始终使用你选择的语言。
 - 当 Microsoft Store 版的首次启动窗口正在从另一份副本迁移你的历史记录时，Windows 和其他程序无法关闭它。现在它会关闭，下次启动时会从原始历史记录重新开始迁移。
 - 属于两个或更多分组的卡片，其分组图标之间会显示小方框。现在不再显示。
 - 某个卡住的步骤可能会让 BetterClipboard 无法退出。现在每次退出都会在 15 秒内结束。
