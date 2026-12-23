@@ -66,6 +66,7 @@ public sealed class ShareXIntegration : IAsyncDisposable
     private readonly ClipHistoryService history;
     private readonly Func<long> maxItemBytes;
     private readonly Func<ShareXInstallation> locate;
+    private readonly TimeProvider time;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly LedgerKeeper keeper;
     private readonly CancellationTokenSource shutdown = new();
@@ -95,7 +96,8 @@ public sealed class ShareXIntegration : IAsyncDisposable
         this.history = history ?? throw new ArgumentNullException(nameof(history));
         this.maxItemBytes = maxItemBytes ?? throw new ArgumentNullException(nameof(maxItemBytes));
         this.locate = locate ?? ShareXLocator.Locate;
-        keeper = new LedgerKeeper(history, "ShareX catch-up marker", LastSeenStateName, DealtWithStateName, time ?? TimeProvider.System);
+        this.time = time ?? TimeProvider.System;
+        keeper = new LedgerKeeper(history, "ShareX catch-up marker", LastSeenStateName, DealtWithStateName, this.time);
     }
 
     /// <summary>
@@ -331,7 +333,7 @@ public sealed class ShareXIntegration : IAsyncDisposable
         // First activation: from now on, never the archive of screenshots taken before; the marker is stored when this
         // returns.
         var ledger = await keeper.OpenAsync().ConfigureAwait(false);
-        var created = new ShareXScreenshotWatcher(current, DeliverAsync, maxItemBytes, ledger) { CatchUpLimit = CatchUpLimit };
+        var created = new ShareXScreenshotWatcher(current, DeliverAsync, maxItemBytes, ledger) { CatchUpLimit = CatchUpLimit, Time = time };
 
         // A folder may have come or gone, which Settings shows.
         created.EventsLost += (_, _) => RaiseStatusChanged();

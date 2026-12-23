@@ -56,11 +56,12 @@ internal static class PromptFileAccess
     /// <typeparam name="T">The read's result.</typeparam>
     /// <param name="read">The read (opens and closes the file itself; repeated from scratch on a retry).</param>
     /// <param name="cancellationToken">Stops waiting between retries.</param>
+    /// <param name="attempts">How often it is tried at most, <see cref="LockRetryDelay"/> apart.</param>
     /// <returns>The read's result.</returns>
-    /// <exception cref="IOException">Still blocked after <see cref="LockRetries"/> attempts, or another I/O failure.</exception>
+    /// <exception cref="IOException">Still blocked after that many attempts, or another I/O failure.</exception>
     /// <exception cref="UnauthorizedAccessException">Access was denied.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
-    public static T WithLockRetries<T>(Func<T> read, CancellationToken cancellationToken)
+    public static T WithLockRetries<T>(Func<T> read, CancellationToken cancellationToken, int attempts = LockRetries)
     {
         for (int attempt = 1; ; attempt++)
         {
@@ -68,7 +69,7 @@ internal static class PromptFileAccess
             {
                 return read();
             }
-            catch (IOException ex) when (IsLockConflict(ex) && attempt < LockRetries)
+            catch (IOException ex) when (IsLockConflict(ex) && attempt < attempts)
             {
                 // Codex's history write holds its lock for microseconds; anything longer is someone else, still harmless.
                 cancellationToken.WaitHandle.WaitOne(LockRetryDelay);

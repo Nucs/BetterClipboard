@@ -225,7 +225,7 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
                 await periodicRefresh.DisposeAsync().ConfigureAwait(false);
             }
 
-            StopTabs();
+            await StopTabsAsync().ConfigureAwait(false);
             StopFiles();
         }
         finally
@@ -238,7 +238,7 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
     }
 
     /// <inheritdoc/>
-    async Task INotepadPlusPlusTabTarget.RecordAsync(IReadOnlyList<NotepadPlusPlusTabVersion> versions, bool isImport)
+    async Task<IReadOnlyCollection<string>> INotepadPlusPlusTabTarget.RecordAsync(IReadOnlyList<NotepadPlusPlusTabVersion> versions, bool isImport)
     {
         var executable = location.ExecutablePath;
         var documents = versions
@@ -259,6 +259,8 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
             AppLog.Info($"Notepad++ tabs: {created} new, {updated} updated in place, {copies} kept as a new copy{(isImport ? " (first import)" : string.Empty)}.");
             RaiseStatusChanged();
         }
+
+        return [.. versions.Where((_, i) => outcomes[i].Kind == TrackedDocumentOutcomeKind.Failed).Select(v => v.Key)];
     }
 
     /// <inheritdoc/>
@@ -268,6 +270,9 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
     /// <inheritdoc/>
     Task INotepadPlusPlusTabTarget.ForgetAsync(IReadOnlyCollection<string> keys) =>
         history.RemoveDocumentsAsync(NotepadPlusPlusSources.DocumentScope, keys);
+
+    /// <inheritdoc/>
+    Task INotepadPlusPlusTabTarget.ImportedAsync() => history.SetStateValueAsync(ImportedStateName, "1");
 
     /// <summary>Brings both halves in line with the settings and the latest facts (under the gate).</summary>
     /// <param name="relocate">Run the locator first (off the calling thread: registry, processes, a small file).</param>
@@ -301,7 +306,7 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
         {
             if (tabWatcher is null || !current.WatchesSameAs(previous))
             {
-                StopTabs();
+                await StopTabsAsync().ConfigureAwait(false);
                 await StartTabsAsync(current).ConfigureAwait(false);
                 changed = true;
             }
@@ -312,7 +317,7 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
         }
         else
         {
-            changed |= StopTabs();
+            changed |= await StopTabsAsync().ConfigureAwait(false);
         }
 
         if (filesEnabled && fileWatcher is null)
@@ -359,7 +364,7 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
 
     /// <summary>Starts following the tabs: the first activation imports them, later starts catch up.</summary>
     /// <param name="current">The location.</param>
-    /// <returns>A task completing once the tabs were read once.</returns>
+    /// <returns>A task completing once the tabs were read once (what the history could not store comes by itself later).</returns>
     private async Task StartTabsAsync(NotepadPlusPlusLocation current)
     {
         if (shutdown.IsCancellationRequested)
@@ -372,7 +377,7 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
         Interlocked.Exchange(ref tabWatcher, created);
         if (disposed)
         {
-            StopTabs(); // the exit came in between, and found no watcher yet
+            await StopTabsAsync().ConfigureAwait(false); // the exit came in between, and found no watcher yet
             return;
         }
 
@@ -381,21 +386,19 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
         try
         {
             await created.StartAsync(isImport: !imported).ConfigureAwait(false);
-            if (!imported)
-            {
-                await history.SetStateValueAsync(ImportedStateName, "1").ConfigureAwait(false);
-            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (ObjectDisposedException)
         {
-            // The watch keeps running; a failed first read is caught up by the next start.
-            AppLog.Warn($"Reading Notepad++'s tabs failed ({ex.GetType().Name}: {ex.Message}).");
+            // The exit came in between: the next start reads the tabs.
         }
     }
 
-    /// <summary>Stops following the tabs (the mappings stay: exit is not "off").</summary>
+    /// <summary>
+    /// Stops following the tabs (the mappings stay: exit is not "off"), and waits a moment for the look that is under way:
+    /// what it has in hand must not be stored after the tabs were forgotten, or after a newer watcher's text.
+    /// </summary>
     /// <returns>Whether a watcher was running.</returns>
-    private bool StopTabs()
+    private async Task<bool> StopTabsAsync()
     {
         var running = Interlocked.Exchange(ref tabWatcher, null);
         if (running is null)
@@ -403,7 +406,7 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
             return false;
         }
 
-        running.Dispose();
+        await running.StopAsync(ShareXIntegration.ExitPatience).ConfigureAwait(false);
         AppLog.Info("Stopped following Notepad++'s unsaved tabs.");
         return true;
     }

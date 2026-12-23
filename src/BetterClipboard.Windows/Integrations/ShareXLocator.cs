@@ -152,6 +152,13 @@ public static class ShareXLocator
     /// <summary>ShareX's default <c>SaveImageSubFolderPattern</c> (year-month folders).</summary>
     public const string DefaultSubFolderPattern = "%y-%mo";
 
+    /// <summary>
+    /// How often a settings file that another program holds is tried: a second in all. A scanner that looks at what ShareX
+    /// just wrote is done long before that; taken for unreadable, the file would have ShareX's default folders watched, and not
+    /// the one it saves in, until the next look (<see cref="ShareXIntegration.RefreshInterval"/>).
+    /// </summary>
+    private const int HeldAttempts = 40;
+
     private const string AppName = "ShareX";
     private const string UninstallPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 
@@ -520,6 +527,14 @@ public static class ShareXLocator
         return null;
     }
 
+    /// <summary>Opens a settings file without being in ShareX's way, and waits a moment for one that somebody holds (<see cref="HeldAttempts"/>).</summary>
+    /// <param name="path">File.</param>
+    /// <returns>The stream (the caller disposes it).</returns>
+    /// <exception cref="IOException">It is held for longer, or cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access was denied.</exception>
+    private static FileStream OpenShared(string path) => PromptFileAccess.WithLockRetries(
+        () => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), CancellationToken.None, HeldAttempts);
+
     /// <summary>Reads a small text file without blocking ShareX's writes.</summary>
     /// <param name="path">File.</param>
     /// <returns>The trimmed text, or <see langword="null"/> when missing or unreadable.</returns>
@@ -532,7 +547,7 @@ public static class ShareXLocator
                 return null;
             }
 
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = OpenShared(path);
             using var reader = new StreamReader(stream);
             return reader.ReadToEnd().Trim();
         }
@@ -554,7 +569,7 @@ public static class ShareXLocator
                 return null;
             }
 
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = OpenShared(path);
             return JsonDocument.Parse(stream, JsonOptions);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

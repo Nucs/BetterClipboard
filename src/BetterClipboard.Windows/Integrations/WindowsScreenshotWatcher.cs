@@ -61,6 +61,12 @@ public sealed class WindowsScreenshotWatcher : IDisposable
     private ScreenshotIntake? intake;
     private volatile bool disposed;
 
+    /// <summary>
+    /// When the folder was last known to be the one that is watched. Only touched by <see cref="Start"/> and
+    /// <see cref="Update"/>, which are for one caller at a time.
+    /// </summary>
+    private DateTimeOffset knownUntil;
+
     /// <summary>Creates a watcher (nothing is watched until <see cref="Start"/>).</summary>
     /// <param name="location">Where screenshots go (from <see cref="WindowsScreenshotsLocator"/>).</param>
     /// <param name="deliver">
@@ -157,6 +163,7 @@ public sealed class WindowsScreenshotWatcher : IDisposable
     public void Start()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        knownUntil = time.GetUtcNow();
         if (Volatile.Read(ref watch) is not null || location.Folder is not { } folder)
         {
             return;
@@ -189,7 +196,7 @@ public sealed class WindowsScreenshotWatcher : IDisposable
     /// <summary>
     /// Switches to a new snapshot of the facts (the folder moved, Snipping Tool was installed). The same folder stays watched
     /// and is looked at (<see cref="FolderWatch.Check"/>); another one is watched from now on, and what was saved in it since
-    /// the last screenshot is looked for.
+    /// the folder was last looked up is looked for.
     /// </summary>
     /// <param name="updated">The new facts.</param>
     /// <returns>Whether it is another folder now.</returns>
@@ -197,6 +204,10 @@ public sealed class WindowsScreenshotWatcher : IDisposable
     public bool Update(WindowsScreenshotsLocation updated)
     {
         ArgumentNullException.ThrowIfNull(updated);
+
+        // Not from the newest screenshot on: that one may have been saved in the old folder, after one in the new.
+        var since = knownUntil;
+        knownUntil = time.GetUtcNow();
 
         // Swap first: a file processed from now on is attributed with the new Snipping Tool path.
         var previous = location;
@@ -214,7 +225,7 @@ public sealed class WindowsScreenshotWatcher : IDisposable
 
         StopWatching();
         Start();
-        LookFrom(ledger.MissedSince(DateTimeOffset.UtcNow));
+        LookFrom(ledger.MissedSince(since));
         return !updated.WatchesSameAs(previous) || WatchedFolder is not null;
     }
 

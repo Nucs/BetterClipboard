@@ -573,6 +573,34 @@ public sealed class TrackedDocumentStoreTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// One tab of several cannot be stored (the drive is full): the batch says which one, apart from those a rule refused,
+    /// and stores the others; offered again it is stored too. It used to look like one a rule refused, which nobody offers
+    /// again.
+    /// </summary>
+    /// <returns>A task completing after the checks.</returns>
+    [Fact]
+    public async Task Service_ABatchTellsWhatItCouldNotStore()
+    {
+        var history = Start();
+        ExecuteRaw("CREATE TRIGGER bc_test_no BEFORE INSERT ON tracked_documents WHEN new.doc_key LIKE '%refused' BEGIN SELECT RAISE(ABORT, 'BC-TEST: no room'); END;");
+        TrackedDocument[] batch =
+        [
+            Document("BC-TEST one", TestData.Now, key: Key + "1"),
+            Document("BC-TEST two", TestData.Now, key: Key + "refused"),
+            Document(" ", TestData.Now, key: Key + "3"),
+            Document("BC-TEST four", TestData.Now, key: Key + "4"),
+        ];
+        var outcomes = await history.RecordDocumentsAsync(batch, isImport: true);
+        Assert.Equal(
+            [TrackedDocumentOutcomeKind.Created, TrackedDocumentOutcomeKind.Failed, TrackedDocumentOutcomeKind.Skipped, TrackedDocumentOutcomeKind.Created],
+            outcomes.Select(outcome => outcome.Kind));
+        Assert.Equal(["BC-TEST four", "BC-TEST one"], (await history.QueryAsync(new ClipQuery(), TestContext.Current.CancellationToken)).Select(entry => entry.Preview).Order());
+
+        ExecuteRaw("DROP TRIGGER bc_test_no;");
+        Assert.Equal(TrackedDocumentOutcomeKind.Created, (await history.RecordDocumentsAsync([batch[1]], isImport: true)).Single().Kind);
+    }
+
+    /// <summary>
     /// Through the service: a new entry raises Added, an update in place raises Updated, a batch raises one Reset — and the
     /// Notepad++ tab's witness follows (the tab shows with its first entry).
     /// </summary>

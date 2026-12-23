@@ -379,6 +379,351 @@ public sealed class PromptArchiveTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// The history cannot store while the prompts are read for the first time (a full drive), whatever it is that fails: they
+    /// come by themselves within seconds of the end of that, the import is noted as done only then, and prompts sent after it
+    /// are followed. The reader used to end for good when the note failed, and to leave the rest to the look at every file
+    /// five minutes later.
+    /// </summary>
+    /// <param name="table">What cannot be written: the note that the import is over, how far a file was read, the prompts.</param>
+    /// <returns>A task.</returns>
+    /// <exception cref="TimeoutException">Something never came.</exception>
+    [Theory]
+    [InlineData("meta")]
+    [InlineData("prompt_files")]
+    [InlineData("prompts")]
+    public async Task AHistoryThatRefuses_GetsEveryPromptLater(string table)
+    {
+        var path = Path.Combine(ClaudeRoot, "history.jsonl");
+        AppendLines(path, ClaudeLine("BC-TEST first", 1_000, "s"));
+        await using var reader = new AgentPromptsIntegration(history, new ClaudeCodePromptSource(ClaudeRoot));
+        using (new HistoryRefusal(store.DatabasePath, table))
+        {
+            await reader.SetEnabledAsync(true);
+            await Task.Delay(1_500, TestContext.Current.CancellationToken);
+            Assert.True(reader.IsImporting);
+            Assert.Null(store.GetStateValue(PromptArchiveState.ImportedStateName(PromptAgent.ClaudeCode)));
+        }
+
+        await WaitFor(() => store.GetStateValue(PromptArchiveState.ImportedStateName(PromptAgent.ClaudeCode)) is not null);
+        Assert.Equal(["BC-TEST first"], Texts(PromptAgent.ClaudeCode));
+        AppendLines(path, ClaudeLine("BC-TEST live", 2_000, "s"));
+        await WaitFor(() => Texts(PromptAgent.ClaudeCode).Contains("BC-TEST live"));
+        if (table != "prompts")
+        {
+            return; // the same for all of them from here on
+        }
+
+        // And in the middle of the work: no new prompt is needed to get what was refused.
+        using (new HistoryRefusal(store.DatabasePath, table))
+        {
+            AppendLines(path, ClaudeLine("BC-TEST refused", 3_000, "s"));
+            await Task.Delay(1_000, TestContext.Current.CancellationToken);
+        }
+
+        await WaitFor(() => Texts(PromptAgent.ClaudeCode).Contains("BC-TEST refused"));
+        Assert.Equal(3, store.GetPromptStats(PromptAgent.ClaudeCode).Sends);
+        await WaitFor(() => reader.AddedThisSession == 3);
+    }
+
+    /// <summary>
+    /// The capture is paused, and one session file of many cannot be stored while they are read for the first time: it is
+    /// still part of the import when it comes, so its prompts are kept. It used to come after the import was called done, and
+    /// the pause threw its prompts away for good.
+    /// </summary>
+    /// <returns>A task.</returns>
+    /// <exception cref="TimeoutException">A prompt never came.</exception>
+    [Fact]
+    public async Task WhatTheFirstImportCouldNotStore_IsStillAnImport()
+    {
+        rules = rules with { IsPaused = true };
+        for (int i = 0; i < 8; i++)
+        {
+            AddSession(i, $"BC-TEST {i}");
+        }
+
+        await using var reader = new AgentPromptsIntegration(history, new CodexPromptSource(CodexRoot));
+        using (new HistoryRefusal(store.DatabasePath, "prompts"))
+        {
+            await reader.SetEnabledAsync(true);
+            await Task.Delay(1_500, TestContext.Current.CancellationToken);
+            Assert.Empty(Texts(PromptAgent.Codex));
+        }
+
+        await WaitFor(() => store.GetStateValue(PromptArchiveState.ImportedStateName(PromptAgent.Codex)) is not null);
+        Assert.Equal(Enumerable.Range(0, 8).Select(i => $"BC-TEST {i}"), Texts(PromptAgent.Codex).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// The history refuses some session files for a reason of their own, three of ten, and goes on refusing them: the others
+    /// are stored all the same, also those after them. And when it refuses everything, not every file is read for nothing.
+    /// </summary>
+    /// <param name="everything">Whether it refuses everything.</param>
+    /// <returns>A task.</returns>
+    /// <exception cref="TimeoutException">A prompt never came.</exception>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FilesTheHistoryRefuses_CostTheOthersNothing(bool everything)
+    {
+        var refused = new HashSet<int> { 1, 4, 7 };
+        for (int i = 0; i < 10; i++)
+        {
+            AddSession(i, refused.Contains(i) ? $"BC-TEST no {i}" : $"BC-TEST {i}");
+        }
+
+        var source = new CountingCodexSource(CodexRoot);
+        await using var reader = new AgentPromptsIntegration(history, source);
+        using (everything ? new HistoryRefusal(store.DatabasePath, "prompts") : HistoryRefusal.OfSome(store.DatabasePath, "prompts", "new.text LIKE 'BC-TEST no %'"))
+        {
+            await reader.SetEnabledAsync(true);
+            if (everything)
+            {
+                await WaitFor(() => source.Read.Count == 3);
+                await Task.Delay(700, TestContext.Current.CancellationToken);
+                Assert.Equal(3, source.Read.Count);
+            }
+            else
+            {
+                await WaitFor(() => Texts(PromptAgent.Codex).Count == 7);
+                Assert.True(reader.IsImporting);
+            }
+        }
+
+        await WaitFor(() => Texts(PromptAgent.Codex).Count == 10);
+        await WaitFor(() => store.GetStateValue(PromptArchiveState.ImportedStateName(PromptAgent.Codex)) is not null);
+    }
+
+    /// <summary>
+    /// The history refuses the prompt of a new session, and stores that of another one right after it: the first is still
+    /// missing and comes as soon as the history takes it. Only the look at every file finds it, because nothing about its
+    /// file was noted yet.
+    /// </summary>
+    /// <returns>A task.</returns>
+    /// <exception cref="TimeoutException">A prompt never came.</exception>
+    [Fact]
+    public async Task ARefusedSession_IsNotForgottenForAnotherOne()
+    {
+        AddSession(0, "BC-TEST 0");
+
+        // On a clock that stands still, so that the second one comes while the history rests, and is all that is looked at.
+        await using var reader = new AgentPromptsIntegration(history, new CodexPromptSource(CodexRoot), new ManualClock(DateTimeOffset.UtcNow));
+        await reader.SetEnabledAsync(true);
+        await WaitFor(() => store.GetStateValue(PromptArchiveState.ImportedStateName(PromptAgent.Codex)) is not null);
+        using (HistoryRefusal.OfSome(store.DatabasePath, "prompts", "new.text LIKE 'BC-TEST no %'"))
+        {
+            AddSession(1, "BC-TEST no 1");
+            await Task.Delay(500, TestContext.Current.CancellationToken);
+            AddSession(2, "BC-TEST 2");
+            await WaitFor(() => Texts(PromptAgent.Codex).Contains("BC-TEST 2"));
+        }
+
+        await WaitFor(() => Texts(PromptAgent.Codex).Contains("BC-TEST no 1"));
+    }
+
+    /// <summary>
+    /// While the history is left alone after a refusal, the poll of the files every few seconds does not read the same lines
+    /// again and again; a new prompt is worth a try, and what was refused comes with it.
+    /// </summary>
+    /// <returns>A task.</returns>
+    /// <exception cref="TimeoutException">A prompt never came.</exception>
+    [Fact]
+    public async Task WhileTheHistoryRests_OnlyANewPromptIsWorthATry()
+    {
+        var path = Path.Combine(ClaudeRoot, "history.jsonl");
+        AppendLines(path, ClaudeLine("BC-TEST one", 1_000, "s"));
+
+        // The rest is counted on a clock that stands still: it does not end by itself.
+        await using var reader = new AgentPromptsIntegration(history, new ClaudeCodePromptSource(ClaudeRoot), new ManualClock(DateTimeOffset.UtcNow));
+        await reader.SetEnabledAsync(true);
+        await WaitFor(() => store.GetStateValue(PromptArchiveState.ImportedStateName(PromptAgent.ClaudeCode)) is not null);
+        using (new HistoryRefusal(store.DatabasePath, "prompts"))
+        {
+            AppendLines(path, ClaudeLine("BC-TEST two", 2_000, "s"));
+            await Task.Delay(1_000, TestContext.Current.CancellationToken);
+        }
+
+        await Task.Delay(AgentPromptsIntegration.HotPollInterval + TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+        Assert.Equal(["BC-TEST one"], Texts(PromptAgent.ClaudeCode));
+        AppendLines(path, ClaudeLine("BC-TEST three", 3_000, "s"));
+        await WaitFor(() => Texts(PromptAgent.ClaudeCode).Count == 3);
+    }
+
+    /// <summary>
+    /// The history cannot even be read when the reading begins (its file is held, or being repaired): the reader goes on, and
+    /// imports the prompts once it can. That used to end it for good.
+    /// </summary>
+    /// <returns>A task.</returns>
+    /// <exception cref="TimeoutException">The import never came to its end.</exception>
+    [Fact]
+    public async Task AHistoryThatCannotBeRead_OnlyDelaysTheReader()
+    {
+        AppendLines(Path.Combine(ClaudeRoot, "history.jsonl"), ClaudeLine("BC-TEST one", 1_000, "s"));
+        Rename("prompt_files", "bc_test_away");
+        await using var reader = new AgentPromptsIntegration(history, new ClaudeCodePromptSource(ClaudeRoot));
+        await reader.SetEnabledAsync(true);
+        await Task.Delay(700, TestContext.Current.CancellationToken);
+        Rename("bc_test_away", "prompt_files");
+        await WaitFor(() => store.GetStateValue(PromptArchiveState.ImportedStateName(PromptAgent.ClaudeCode)) is not null);
+        Assert.Equal(["BC-TEST one"], Texts(PromptAgent.ClaudeCode));
+
+        void Rename(string from, string to)
+        {
+            using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={store.DatabasePath};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"ALTER TABLE {from} RENAME TO {to};";
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>
+    /// One session file fails for a reason nobody thought of: the ones after it are read all the same, the import comes to its
+    /// end, and what is sent later is followed. The reader used to stop at it for good.
+    /// </summary>
+    /// <returns>A task.</returns>
+    /// <exception cref="TimeoutException">A prompt never came.</exception>
+    [Fact]
+    public async Task AFileNobodyCanRead_CostsTheOthersNothing()
+    {
+        AddSession(1, "BC-TEST 1");
+        await using var reader = new AgentPromptsIntegration(history, new BrokenCodexSource(CodexRoot));
+        await reader.SetEnabledAsync(true);
+        await WaitFor(() => store.GetStateValue(PromptArchiveState.ImportedStateName(PromptAgent.Codex)) is not null);
+        AddSession(2, "BC-TEST 2");
+        await WaitFor(() => Texts(PromptAgent.Codex).Order().SequenceEqual(["BC-TEST 1", "BC-TEST 2"]));
+    }
+
+    /// <summary>
+    /// The history refuses the prompt of a new session, and at the next look the agent's folder cannot be listed: that look
+    /// has not seen that nothing is missing, so the prompt still comes by itself.
+    /// </summary>
+    /// <returns>A task.</returns>
+    /// <exception cref="TimeoutException">The prompt never came.</exception>
+    [Fact]
+    public async Task ALookThatSawNothing_SettlesNothing()
+    {
+        AddSession(0, "BC-TEST 0");
+        var source = new BrokenCodexSource(CodexRoot);
+        await using var reader = new AgentPromptsIntegration(history, source);
+        await reader.SetEnabledAsync(true);
+        await WaitFor(() => store.GetStateValue(PromptArchiveState.ImportedStateName(PromptAgent.Codex)) is not null);
+        source.CannotList = true;
+        using (new HistoryRefusal(store.DatabasePath, "prompts"))
+        {
+            AddSession(1, "BC-TEST 1");
+            await Task.Delay(700, TestContext.Current.CancellationToken);
+        }
+
+        int before = source.Lists;
+        reader.RequestReconcile();
+        await WaitFor(() => source.Lists > before);
+        source.CannotList = false;
+        await WaitFor(() => Texts(PromptAgent.Codex).Contains("BC-TEST 1"));
+    }
+
+    /// <summary>Writes one of the user's Codex sessions, with one prompt.</summary>
+    /// <param name="number">Tells it from the others; they are read in this order.</param>
+    /// <param name="prompt">The prompt.</param>
+    private void AddSession(int number, string prompt)
+    {
+        var day = Directory.CreateDirectory(Path.Combine(CodexRoot, "sessions", "2026", "09", "30")).FullName;
+        var at = new DateTimeOffset(2026, 9, 30, 7, 0, 0, TimeSpan.Zero);
+        string id = $"01a0f082-0630-7d50-a1b2-c3d4e5f6a7{number:00}";
+        AppendLines(Path.Combine(day, RolloutName(id)), Meta(id, "\"vscode\"", "user", at), UserMessage($"u{number}", prompt, at.AddMinutes(number)));
+    }
+
+    /// <summary>
+    /// A folder's event, or Settings, asks for a look at the moment BetterClipboard ends, or after that: nobody minds. The
+    /// signal it rings was gone by then, which threw.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AfterTheEnd_ALateRequestIsNoMistake()
+    {
+        var reader = new AgentPromptsIntegration(history, new ClaudeCodePromptSource(ClaudeRoot));
+        await reader.SetEnabledAsync(true);
+        await reader.DisposeAsync();
+        reader.RequestReconcile();
+        await reader.CatchUpAsync(TimeSpan.FromSeconds(1));
+        await reader.SetEnabledAsync(true);
+        Assert.False(reader.IsRunning);
+        await reader.DisposeAsync();
+    }
+
+    /// <summary>
+    /// BetterClipboard is closed while the reading is being turned on, or off (its start is still under way, a click in
+    /// Settings): whoever comes first, no reader is left behind, which would go on with a history that is closed.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AnExitInTheMiddleOfASwitch_LeavesNoReader()
+    {
+        for (int round = 0; round < 150; round++)
+        {
+            var reader = new AgentPromptsIntegration(history, new ClaudeCodePromptSource(ClaudeRoot));
+            if (round % 3 == 2)
+            {
+                await reader.SetEnabledAsync(true);
+            }
+
+            using var together = new Barrier(2);
+            int moment = round * 15;
+            var turning = Task.Run(async () =>
+            {
+                together.SignalAndWait(TestContext.Current.CancellationToken);
+                await reader.SetEnabledAsync(round % 3 != 2);
+            }, TestContext.Current.CancellationToken);
+            var ending = Task.Run(async () =>
+            {
+                together.SignalAndWait(TestContext.Current.CancellationToken);
+                Thread.SpinWait(moment);
+                await reader.DisposeAsync();
+            }, TestContext.Current.CancellationToken);
+            await Task.WhenAll(turning, ending);
+            Assert.False(reader.IsRunning, $"round {round}");
+        }
+    }
+
+    /// <summary>
+    /// The tab is opened after the reading was turned off and on again: it waits for a look that began after that, as
+    /// always. From the first "off" on it used to be content with whatever look ended first, and showed the list without the
+    /// newest prompt.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AfterOffAndOn_TheTabStillWaitsForItsOwnLook()
+    {
+        var path = Path.Combine(ClaudeRoot, "history.jsonl");
+        AppendLines(path, ClaudeLine("BC-TEST one", 1_000, "s"));
+        using var source = new ToldSource(ClaudeRoot, "BC-TEST two");
+        await using var reader = new AgentPromptsIntegration(history, source);
+        await reader.SetEnabledAsync(true);
+        await WaitFor(() => store.GetStateValue(PromptArchiveState.ImportedStateName(PromptAgent.ClaudeCode)) is not null);
+        await reader.SetEnabledAsync(false);
+        await reader.SetEnabledAsync(true);
+        await reader.CatchUpAsync(Deadline);
+
+        // A look has read the second prompt and waits for the history; what is written now is the next look's.
+        using var busy = new ManualResetEventSlim();
+        var held = history.UpdateStateValueAsync("test.busy", _ =>
+        {
+            busy.Wait(Deadline);
+            return null;
+        });
+        AppendLines(path, ClaudeLine("BC-TEST two", 2_000, "s"));
+        Assert.True(source.Told.Wait(Deadline, TestContext.Current.CancellationToken));
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        AppendLines(path, ClaudeLine("BC-TEST three", 3_000, "s"));
+        var opening = reader.CatchUpAsync(Deadline);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(opening.IsCompleted);
+        busy.Set();
+        await held;
+        await opening;
+        Assert.Equal(["BC-TEST one", "BC-TEST three", "BC-TEST two"], Texts(PromptAgent.ClaudeCode).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
     /// Claude Code's retention prune writes a shorter history aside and renames it over the old one: nothing is stored twice,
     /// and prompts appended after the prune are stored.
     /// </summary>
@@ -748,6 +1093,114 @@ public sealed class PromptArchiveTests : IAsyncLifetime
     /// <param name="at">The time.</param>
     /// <returns>The text.</returns>
     private static string Iso(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Codex's files, with one in front of them that no file can be, and a folder that cannot always be listed.</summary>
+    /// <param name="root">The folder.</param>
+    private sealed class BrokenCodexSource(string root) : AgentPromptSource(root)
+    {
+        private readonly CodexPromptSource real = new(root);
+        private int lists;
+        private volatile bool cannotList;
+
+        /// <summary>Whether listing the folder fails.</summary>
+        public bool CannotList
+        {
+            get => cannotList;
+            set => cannotList = value;
+        }
+
+        /// <summary>How often it was listed, or tried to be.</summary>
+        public int Lists => Volatile.Read(ref lists);
+
+        /// <inheritdoc/>
+        public override PromptAgent Agent => real.Agent;
+
+        /// <inheritdoc/>
+        public override IReadOnlyList<AgentWatch> Watches => real.Watches;
+
+        /// <inheritdoc/>
+        /// <exception cref="IOException">The test says so.</exception>
+        public override IEnumerable<AgentFile> EnumerateFiles()
+        {
+            Interlocked.Increment(ref lists);
+            return CannotList
+                ? throw new IOException("BC-TEST")
+                : real.EnumerateFiles().Prepend(new AgentFile("BC-TEST\0", PromptSourceKind.CodexRollout, "bc-test-0", Compressed: false));
+        }
+
+        /// <inheritdoc/>
+        public override AgentFile? Classify(string path) => real.Classify(path);
+
+        /// <inheritdoc/>
+        public override AgentPrompt? ParseLine(AgentFile file, ReadOnlySpan<byte> line, CodexThread? thread) => real.ParseLine(file, line, thread);
+    }
+
+    /// <summary>Codex's files, with a note of which of them were read.</summary>
+    /// <param name="root">The folder.</param>
+    private sealed class CountingCodexSource(string root) : AgentPromptSource(root)
+    {
+        private readonly CodexPromptSource real = new(root);
+
+        /// <summary>The files a line was read of.</summary>
+        public System.Collections.Concurrent.ConcurrentDictionary<string, bool> Read { get; } = new();
+
+        /// <inheritdoc/>
+        public override PromptAgent Agent => real.Agent;
+
+        /// <inheritdoc/>
+        public override IReadOnlyList<AgentWatch> Watches => real.Watches;
+
+        /// <inheritdoc/>
+        public override IEnumerable<AgentFile> EnumerateFiles() => real.EnumerateFiles();
+
+        /// <inheritdoc/>
+        public override AgentFile? Classify(string path) => real.Classify(path);
+
+        /// <inheritdoc/>
+        public override AgentPrompt? ParseLine(AgentFile file, ReadOnlySpan<byte> line, CodexThread? thread)
+        {
+            Read[file.Key] = true;
+            return real.ParseLine(file, line, thread);
+        }
+    }
+
+    /// <summary>Claude Code's files, with a signal for the moment a certain prompt was read.</summary>
+    /// <param name="root">The folder.</param>
+    /// <param name="text">The prompt.</param>
+    private sealed class ToldSource(string root, string text) : AgentPromptSource(root), IDisposable
+    {
+        private readonly ClaudeCodePromptSource real = new(root);
+        private readonly byte[] bytes = Encoding.UTF8.GetBytes(text);
+
+        /// <summary>Set once the prompt was read.</summary>
+        public ManualResetEventSlim Told { get; } = new();
+
+        /// <inheritdoc/>
+        public override PromptAgent Agent => real.Agent;
+
+        /// <inheritdoc/>
+        public override IReadOnlyList<AgentWatch> Watches => real.Watches;
+
+        /// <inheritdoc/>
+        public override IEnumerable<AgentFile> EnumerateFiles() => real.EnumerateFiles();
+
+        /// <inheritdoc/>
+        public override AgentFile? Classify(string path) => real.Classify(path);
+
+        /// <inheritdoc/>
+        public override AgentPrompt? ParseLine(AgentFile file, ReadOnlySpan<byte> line, CodexThread? thread)
+        {
+            if (line.IndexOf(bytes) >= 0)
+            {
+                Told.Set();
+            }
+
+            return real.ParseLine(file, line, thread);
+        }
+
+        /// <summary>Gives the signal back.</summary>
+        public void Dispose() => Told.Dispose();
+    }
 
     /// <summary>Claude Code's files, read by a parser that fails for one of the lines.</summary>
     /// <param name="root">The folder.</param>

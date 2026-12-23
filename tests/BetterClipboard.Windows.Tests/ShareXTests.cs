@@ -333,6 +333,52 @@ public sealed class ShareXLocatorTests : IDisposable
     }
 
     /// <summary>
+    /// Another program holds one of ShareX's settings files for a moment (a scanner that looks at what ShareX just wrote):
+    /// the folders in it are found all the same. They used to be taken for ShareX's defaults, and for up to five minutes
+    /// nobody watched the folder in which ShareX really saves.
+    /// </summary>
+    /// <param name="file">The file that is held.</param>
+    /// <returns>A task.</returns>
+    [Theory]
+    [InlineData("ApplicationConfig.json")]
+    [InlineData("HotkeysConfig.json")]
+    [InlineData("PersonalPath.cfg")]
+    public async Task Resolve_SettingsHeldForAMoment_AreReadAllTheSame(string file)
+    {
+        // The settings may be elsewhere, which a file in the default folder says; that one is read first.
+        var home = Directory.CreateDirectory(Path.Combine(documents, "ShareX")).FullName;
+        var personal = Directory.CreateDirectory(Path.Combine(temp, "Personal")).FullName;
+        File.WriteAllText(Path.Combine(home, "PersonalPath.cfg"), personal);
+        var primary = Directory.CreateDirectory(Path.Combine(temp, "Primary")).FullName;
+        var hotkeyRoot = Path.Combine(temp, "Hotkey");
+        WriteJson(Path.Combine(personal, "ApplicationConfig.json"), $$"""{ "UseCustomScreenshotsPath": true, "CustomScreenshotsPath": {{Json(primary)}} }""");
+        WriteJson(Path.Combine(personal, "HotkeysConfig.json"), $$"""{ "Hotkeys": [ { "TaskSettings": { "OverrideScreenshotsFolder": true, "ScreenshotsFolder": {{Json(hotkeyRoot)}} } } ] }""");
+        string held = Path.Combine(file == "PersonalPath.cfg" ? home : personal, file);
+        var holder = new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.None);
+        var letsGo = Task.Run(async () =>
+        {
+            await Task.Delay(400);
+            await holder.DisposeAsync();
+        }, TestContext.Current.CancellationToken);
+        var found = ShareXLocator.Resolve(Inputs());
+        await letsGo;
+        Assert.Equal([primary, hotkeyRoot], found.WatchFolders);
+    }
+
+    /// <summary>A settings file that somebody holds for long is not waited for: ShareX's defaults have to do until it is free.</summary>
+    [Fact]
+    public void Resolve_SettingsHeldForLong_FallBackToDefaultsSoon()
+    {
+        var personal = Directory.CreateDirectory(Path.Combine(documents, "ShareX")).FullName;
+        var config = Path.Combine(personal, "ApplicationConfig.json");
+        WriteJson(config, $$"""{ "UseCustomScreenshotsPath": true, "CustomScreenshotsPath": {{Json(temp)}} }""");
+        using var holder = new FileStream(config, FileMode.Open, FileAccess.Read, FileShare.None);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(Path.Combine(personal, "Screenshots"), ShareXLocator.Resolve(Inputs()).Folders.Single().Root);
+        Assert.InRange(watch.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(3));
+    }
+
+    /// <summary>
     /// Special folders in a custom path expand (the folder need not exist without a fallback). Only the
     /// path is computed — nothing is created or watched in the real profile.
     /// </summary>
@@ -858,6 +904,49 @@ public sealed class ShareXScreenshotWatcherTests : IDisposable
     }
 
     /// <summary>
+    /// For some minutes BetterClipboard did not know one of ShareX's folders (its settings were read too late), and saw a newer
+    /// screenshot in another one meanwhile: what was saved in the unknown one is found once it is known, although it is older.
+    /// The look for it used to begin at the newest screenshot.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Update_FindsWhatWasSavedWhileAFolderWasUnknown()
+    {
+        var clock = new ManualClock(DateTimeOffset.UtcNow.AddMinutes(-20));
+        var other = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(root)!, "Other")).FullName;
+        using var watcher = CreateWatcher(ledger: new FileLedger(clock.GetUtcNow(), null, clock), time: clock);
+        watcher.Start();
+        clock.Advance(TimeSpan.FromMinutes(10));
+        var now = clock.GetUtcNow();
+        await SaveAsAsync(Path.Combine(other, "unknown.png"), 1, now.AddMinutes(-4));
+        await SaveAsAsync(Path.Combine(other, "from before.png"), 2, now.AddMinutes(-30));
+        await SaveAsAsync(Path.Combine(month, "known.png"), 3, now.AddSeconds(-10));
+        await WaitUntilAsync(() => delivered.Count == 1);
+
+        var both = installation with { Folders = [.. installation.Folders, new ShareXFolderRule(other, "")] };
+        Assert.True(watcher.Update(both));
+        await WaitUntilAsync(() => delivered.Count == 2);
+
+        // From here on the folder is known: an older file that is copied in is nobody's.
+        Assert.False(watcher.Update(both));
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.Equal(["known.png", "unknown.png"], delivered.Select(c => Path.GetFileName(c.File!.Path)).Order());
+    }
+
+    /// <summary>Puts a complete screenshot in its place at once, with the write time it would have.</summary>
+    /// <param name="path">The file.</param>
+    /// <param name="seed">Varies the pixels.</param>
+    /// <param name="written">When it was written.</param>
+    /// <returns>A task.</returns>
+    internal static async Task SaveAsAsync(string path, byte seed, DateTimeOffset written)
+    {
+        var aside = Path.Combine(Path.GetTempPath(), $"BC-TEST {Guid.NewGuid():N}.png");
+        await File.WriteAllBytesAsync(aside, await PngAsync(8, 8, seed), TestContext.Current.CancellationToken);
+        File.SetLastWriteTimeUtc(aside, written.UtcDateTime);
+        File.Move(aside, path);
+    }
+
+    /// <summary>
     /// ShareX's folder is deleted, renamed away or replaced while it is watched (see the Screenshots folder's test of the same
     /// name): the new one is watched by itself, and a second folder of ShareX's never stops being watched.
     /// </summary>
@@ -966,8 +1055,9 @@ public sealed class ShareXScreenshotWatcherTests : IDisposable
     /// <param name="ledger">Which files are dealt with (default: everything up to now).</param>
     /// <param name="limit">The catch-up limit (default: none).</param>
     /// <param name="readTimeout">How long an incomplete file is tried (default: 10 s).</param>
+    /// <param name="time">The clock (default: the system's).</param>
     /// <returns>The watcher (not started).</returns>
-    private ShareXScreenshotWatcher CreateWatcher(ShareXInstallation? target = null, bool accept = true, FileLedger? ledger = null, Func<int>? limit = null, TimeSpan? readTimeout = null)
+    private ShareXScreenshotWatcher CreateWatcher(ShareXInstallation? target = null, bool accept = true, FileLedger? ledger = null, Func<int>? limit = null, TimeSpan? readTimeout = null, TimeProvider? time = null)
     {
         var watcher = new ShareXScreenshotWatcher(
             target ?? installation,
@@ -986,6 +1076,7 @@ public sealed class ShareXScreenshotWatcherTests : IDisposable
             SettleDelay = TimeSpan.FromMilliseconds(50),
             ReadTimeout = readTimeout ?? TimeSpan.FromSeconds(10),
             CatchUpLimit = limit ?? (() => 0),
+            Time = time ?? TimeProvider.System,
         };
         watcher.Handled += (_, when) => handled.Enqueue(when);
         return watcher;

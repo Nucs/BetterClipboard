@@ -521,15 +521,45 @@ public sealed class WindowsScreenshotWatcherTests : IDisposable
     private static async Task SaveAsync(string target, byte seed) =>
         await File.WriteAllBytesAsync(Path.Combine(target, $"BC-TEST Screenshot ({100 + seed}).png"), await ShareXScreenshotWatcherTests.PngAsync(12, 12, (byte)(100 + seed)), TestContext.Current.CancellationToken);
 
+    /// <summary>
+    /// Windows saves its screenshots in another folder now, and BetterClipboard heard of it some minutes later, after a newer
+    /// one was saved in the old folder: the one saved in the new folder meanwhile is found, although it is older. The look for
+    /// it used to begin at the newest screenshot.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Update_FindsWhatWasSavedWhileTheFolderWasUnknown()
+    {
+        var clock = new ManualClock(DateTimeOffset.UtcNow.AddMinutes(-20));
+        var other = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "BetterClipboard.Tests", Guid.NewGuid().ToString("N"))).FullName;
+        using var watcher = CreateWatcher(ledger: new FileLedger(clock.GetUtcNow(), null, clock), time: clock);
+        watcher.Start();
+        clock.Advance(TimeSpan.FromMinutes(10));
+        var now = clock.GetUtcNow();
+        await ShareXScreenshotWatcherTests.SaveAsAsync(Path.Combine(other, "unknown.png"), 1, now.AddMinutes(-4));
+        await ShareXScreenshotWatcherTests.SaveAsAsync(Path.Combine(other, "from before.png"), 2, now.AddMinutes(-30));
+        await ShareXScreenshotWatcherTests.SaveAsAsync(Path.Combine(location.Folder!, "known.png"), 3, now.AddSeconds(-10));
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 1);
+
+        Assert.True(watcher.Update(location with { Folder = other }));
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 2);
+        Assert.False(watcher.Update(location with { Folder = other }));
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.Equal(["known.png", "unknown.png"], delivered.Select(c => Path.GetFileName(c.File!.Path)).Order());
+        watcher.Dispose();
+        ShareXScreenshotWatcherTests.DeleteFolder(other);
+    }
+
     /// <summary>Creates a watcher that records deliveries and handled times.</summary>
     /// <param name="target">Location (default: the test folder).</param>
     /// <param name="accept">What the fake history answers.</param>
     /// <param name="ledger">Which files are dealt with (default: everything up to now).</param>
     /// <param name="limit">The catch-up limit (default: none).</param>
     /// <param name="readTimeout">How long an incomplete file is tried (default: 10 s).</param>
+    /// <param name="time">The clock (default: the system's).</param>
     /// <returns>The watcher (not started).</returns>
     private WindowsScreenshotWatcher CreateWatcher(
-        WindowsScreenshotsLocation? target = null, bool accept = true, FileLedger? ledger = null, Func<int>? limit = null, TimeSpan? readTimeout = null)
+        WindowsScreenshotsLocation? target = null, bool accept = true, FileLedger? ledger = null, Func<int>? limit = null, TimeSpan? readTimeout = null, TimeProvider? time = null)
     {
         var watcher = new WindowsScreenshotWatcher(
             target ?? location,
@@ -543,7 +573,8 @@ public sealed class WindowsScreenshotWatcherTests : IDisposable
                 return Task.FromResult(accept);
             },
             () => 64L * 1024 * 1024,
-            ledger: ledger)
+            time,
+            ledger)
         {
             SettleDelay = TimeSpan.FromMilliseconds(50),
             ReadTimeout = readTimeout ?? TimeSpan.FromSeconds(10),

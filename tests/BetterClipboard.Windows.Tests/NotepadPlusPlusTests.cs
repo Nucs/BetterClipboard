@@ -271,14 +271,14 @@ public sealed class NotepadPlusPlusTabWatcherTests : IDisposable
         public ConcurrentQueue<string[]> Forgotten { get; } = new();
 
         /// <inheritdoc/>
-        public Task RecordAsync(IReadOnlyList<NotepadPlusPlusTabVersion> versions, bool isImport)
+        public Task<IReadOnlyCollection<string>> RecordAsync(IReadOnlyList<NotepadPlusPlusTabVersion> versions, bool isImport)
         {
             foreach (var version in versions)
             {
                 Recorded.Enqueue((version, isImport));
             }
 
-            return Task.CompletedTask;
+            return Task.FromResult<IReadOnlyCollection<string>>([]);
         }
 
         /// <inheritdoc/>
@@ -294,6 +294,9 @@ public sealed class NotepadPlusPlusTabWatcherTests : IDisposable
             Forgotten.Enqueue([.. keys]);
             return Task.CompletedTask;
         }
+
+        /// <inheritdoc/>
+        public Task ImportedAsync() => Task.CompletedTask;
     }
 }
 
@@ -727,6 +730,12 @@ internal sealed class ManualClock(DateTimeOffset start) : TimeProvider
 
     /// <inheritdoc/>
     public override DateTimeOffset GetUtcNow() => now;
+
+    /// <inheritdoc/>
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    /// <inheritdoc/>
+    public override long GetTimestamp() => now.UtcTicks;
 
     /// <inheritdoc/>
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => new NeverTimer();

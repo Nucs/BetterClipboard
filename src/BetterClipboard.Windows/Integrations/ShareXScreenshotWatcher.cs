@@ -57,6 +57,12 @@ public sealed class ShareXScreenshotWatcher : IDisposable
     private volatile bool disposed;
 
     /// <summary>
+    /// When ShareX's folders were last known to be the ones that are watched. Only touched by <see cref="Start"/> and
+    /// <see cref="Update"/>, which are for one caller at a time.
+    /// </summary>
+    private DateTimeOffset knownUntil;
+
+    /// <summary>
     /// Creates a watcher (nothing is watched until <see cref="Start"/>).
     /// </summary>
     /// <param name="installation">Where ShareX saves screenshots (from <see cref="ShareXLocator"/>).</param>
@@ -110,6 +116,9 @@ public sealed class ShareXScreenshotWatcher : IDisposable
     /// </summary>
     public Func<int> CatchUpLimit { get; init; } = static () => 0;
 
+    /// <summary>The clock; the tests have one they can move.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
     /// <summary>The installation currently watched.</summary>
     public ShareXInstallation Installation => installation;
 
@@ -133,7 +142,7 @@ public sealed class ShareXScreenshotWatcher : IDisposable
                     RenamedIsNew = true,
                     SettleDelay = SettleDelay,
                     ReadTimeout = ReadTimeout,
-                    Time = TimeProvider.System,
+                    Time = Time,
                 },
                 ledger));
             if (disposed)
@@ -153,6 +162,7 @@ public sealed class ShareXScreenshotWatcher : IDisposable
     public void Start()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        knownUntil = Time.GetUtcNow();
         if (Volatile.Read(ref watches).Length == 0)
         {
             WatchFolders(installation.WatchFolders);
@@ -161,8 +171,8 @@ public sealed class ShareXScreenshotWatcher : IDisposable
 
     /// <summary>
     /// Switches to a re-located installation (ShareX's settings changed). A folder that is still among ShareX's stays watched
-    /// without a gap, new ones are watched from now on, and what was saved in them since the last screenshot is looked for.
-    /// The folders that stay are looked at (<see cref="FolderWatch.Check"/>).
+    /// without a gap, new ones are watched from now on, and what was saved in them since ShareX's folders were last looked up
+    /// is looked for. The folders that stay are looked at (<see cref="FolderWatch.Check"/>).
     /// </summary>
     /// <param name="updated">The new location facts.</param>
     /// <returns>Whether ShareX's folders are other ones now.</returns>
@@ -170,6 +180,11 @@ public sealed class ShareXScreenshotWatcher : IDisposable
     public bool Update(ShareXInstallation updated)
     {
         ArgumentNullException.ThrowIfNull(updated);
+
+        // Not from the newest screenshot on: that one may have been saved in a folder that was known, after one in the folder
+        // that was not.
+        var since = knownUntil;
+        knownUntil = Time.GetUtcNow();
 
         // Swap first: matching (IsScreenshotFile) uses the new rules even when the roots stay the same.
         installation = updated;
@@ -190,7 +205,7 @@ public sealed class ShareXScreenshotWatcher : IDisposable
         }
 
         WatchFolders(updated.WatchFolders);
-        LookFrom(ledger.MissedSince(DateTimeOffset.UtcNow));
+        LookFrom(ledger.MissedSince(since));
         return true;
     }
 

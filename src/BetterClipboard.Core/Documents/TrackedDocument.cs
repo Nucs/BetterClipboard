@@ -47,6 +47,12 @@ public enum TrackedDocumentOutcomeKind
 
     /// <summary>The history's rules rejected the text (paused, ignored app, too large, not text, forgotten forever): nothing was written.</summary>
     Skipped,
+
+    /// <summary>
+    /// The history could not store it (a full drive, a damaged file): nothing was written, and nothing says that it never can.
+    /// Only a batch tells it this way; whoever follows the document offers it again later, or this version is lost.
+    /// </summary>
+    Failed,
 }
 
 /// <summary>The result of recording a version of a tracked document.</summary>
@@ -61,6 +67,9 @@ public sealed record TrackedDocumentOutcome(TrackedDocumentOutcomeKind Kind, Cli
 {
     /// <summary>An outcome without an entry (<see cref="TrackedDocumentOutcomeKind.Skipped"/>).</summary>
     public static TrackedDocumentOutcome Skipped { get; } = new(TrackedDocumentOutcomeKind.Skipped, null);
+
+    /// <summary>The outcome of a version that could not be stored (<see cref="TrackedDocumentOutcomeKind.Failed"/>).</summary>
+    public static TrackedDocumentOutcome Failed { get; } = new(TrackedDocumentOutcomeKind.Failed, null);
 }
 
 /// <summary>A document mapping as the store keeps it (for an integration's own bookkeeping, e.g. renames and status).</summary>
