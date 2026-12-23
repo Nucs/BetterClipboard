@@ -589,7 +589,7 @@ public sealed partial class AppController
 
         // Error reports (AppController.ErrorReports.cs, CLAUDE.md §2.86): before crash recovery, whose watcher learns where to
         // keep a freeze's report from here. The question itself waits for the end of the start, below.
-        StartErrorReports();
+        StartErrorReports(opened.Store);
 
         // Once everything a crash would take down runs (AppController.CrashRecovery.cs, CLAUDE.md §2.85), and before the
         // language question: a crash while the picker waits is recovered too.

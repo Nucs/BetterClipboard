@@ -5,8 +5,8 @@ namespace BetterClipboard.Core.Reports;
 
 /// <summary>
 /// The user's answer about error reports (Settings › Privacy › <em>Error reports</em>, CLAUDE.md §2.86). Nothing is ever
-/// sent without one of the two answers that send: the user said <see cref="Ask"/> and then pressed "Send" on a report, or
-/// said <see cref="Automatic"/>.
+/// sent without the user's word: they pressed "Send" on a report (under <see cref="Ask"/> or <see cref="Later"/>), or said
+/// <see cref="Automatic"/>.
 /// </summary>
 /// <remarks>
 /// Not stored as this enum: the settings file keeps a lowercase name (<see cref="ErrorReportChoice.NameOf"/>), read leniently,
@@ -21,8 +21,20 @@ public enum ErrorReportConsent
     /// </summary>
     NotAsked,
 
-    /// <summary>Don't send: nothing is kept, asked or sent; reports already kept are deleted.</summary>
+    /// <summary>
+    /// Never: nothing is kept, asked or sent; reports already kept are deleted. The window's "Don't ask again" (the owner,
+    /// 2026-12-23: "we are missing 'dont ask again'"), Settings' "Don't send" and the installer's <c>-NoErrorReports</c>.
+    /// </summary>
     Off,
+
+    /// <summary>
+    /// The question was put off: "Not now", or its window closed. Nothing was sent, and from then on everything goes as under
+    /// <see cref="Ask"/>: a failure's notification offers its report, which goes only with "Send". The one difference:
+    /// "Automatically, or ask each time?" was never answered, so the first "Send" after a failure asks it, once
+    /// (<see cref="ErrorReportChoice.AsksAboutAutomatic"/>).
+    /// </summary>
+    /// <remarks>Footgun: a rule that looks for <see cref="Ask"/> alone forgets this one; ask <see cref="ErrorReportChoice.AsksEachTime"/>.</remarks>
+    Later,
 
     /// <summary>
     /// Ask each time: after a failure, a notification offers the report, which is sent only after the user read it and
@@ -38,14 +50,15 @@ public enum ErrorReportConsent
 public enum ErrorReportWindowMode
 {
     /// <summary>
-    /// The question, asked once at the first start of the version that brings error reports: "Send reports" or "Don't send",
-    /// then "Automatically" or "Ask each time".
+    /// The question, asked once at the first start of the version that brings error reports: "Send reports", "Not now" or
+    /// "Don't ask again", and after the first, "Automatically" or "Ask each time".
     /// </summary>
     Question,
 
     /// <summary>
-    /// A failure's report, offered after its notification was clicked (the answer "Ask each time"): "Send" or "Don't send",
-    /// then, once sent, "Automatically from now on?".
+    /// A failure's report, offered after its notification was clicked (the answers <see cref="ErrorReportConsent.Ask"/> and
+    /// <see cref="ErrorReportConsent.Later"/>): "Send", "Don't send" or "Don't ask again", and after the first, only as long
+    /// as nobody ever answered it, "Automatically from now on?".
     /// </summary>
     Failure,
 }
@@ -72,6 +85,12 @@ public static partial class ErrorReportChoice
     /// <summary>The stored name of <see cref="ErrorReportConsent.Off"/>.</summary>
     public const string OffName = "off";
 
+    /// <summary>
+    /// The stored name of <see cref="ErrorReportConsent.Later"/>. Only the window's own answer: Settings and the installer
+    /// offer the three others, and Settings shows this one as "Ask each time", which it behaves like.
+    /// </summary>
+    public const string LaterName = "later";
+
     /// <summary>The stored name of <see cref="ErrorReportConsent.Ask"/>.</summary>
     public const string AskName = "ask";
 
@@ -93,6 +112,7 @@ public static partial class ErrorReportChoice
 
         return stored.Trim().ToLowerInvariant() switch
         {
+            LaterName => ErrorReportConsent.Later,
             AskName => ErrorReportConsent.Ask,
             AutomaticName => ErrorReportConsent.Automatic,
             _ => ErrorReportConsent.Off,
@@ -105,6 +125,7 @@ public static partial class ErrorReportChoice
     public static string? NameOf(ErrorReportConsent consent) => consent switch
     {
         ErrorReportConsent.Off => OffName,
+        ErrorReportConsent.Later => LaterName,
         ErrorReportConsent.Ask => AskName,
         ErrorReportConsent.Automatic => AutomaticName,
         _ => null,
@@ -117,6 +138,28 @@ public static partial class ErrorReportChoice
     /// <param name="stored">The value read from the file.</param>
     /// <returns>The value to keep.</returns>
     public static string? Normalize(string? stored) => NameOf(Parse(stored));
+
+    /// <summary>
+    /// Whether the user is asked about every single report under this answer: "Ask each time", and "Not now", which means the
+    /// same from the next failure on. Every rule and every place that offers a report asks here, never for
+    /// <see cref="ErrorReportConsent.Ask"/> alone, or someone who said "Not now" would never see a report offered.
+    /// </summary>
+    /// <param name="consent">The answer.</param>
+    /// <returns><see langword="true"/> when a report waits for the user's "Send".</returns>
+    public static bool AsksEachTime(ErrorReportConsent consent) => consent is ErrorReportConsent.Ask or ErrorReportConsent.Later;
+
+    /// <summary>
+    /// Whether the window's second step, "Automatically, or ask each time?", is still to be asked after a failure's "Send":
+    /// only while the question was put off ("Not now"). It is asked once: any answer to it, closing it included, is saved as
+    /// "Ask each time" or "Automatically", and it never comes again.
+    /// </summary>
+    /// <remarks>
+    /// It used to come after every report sent under "Ask each time", as if that had not been an answer (the owner,
+    /// 2026-12-23: "the 2nd dialog never shows again after answer").
+    /// </remarks>
+    /// <param name="consent">The answer in force when the report went, not the one the window opened under: Settings may have changed it.</param>
+    /// <returns><see langword="true"/> to ask it.</returns>
+    public static bool AsksAboutAutomatic(ErrorReportConsent consent) => consent == ErrorReportConsent.Later;
 
     /// <summary>
     /// Whether failures are written down as reports on this PC under this answer: every answer but "Don't send" (a failure
@@ -133,13 +176,13 @@ public static partial class ErrorReportChoice
     /// <param name="consent">The answer in force now.</param>
     /// <param name="sending">Whether the user pressed "Send" for the report, or it would go by itself.</param>
     /// <returns>
-    /// <see langword="true"/> under "Automatically"; under "Ask each time" only for a report the user sent;
+    /// <see langword="true"/> under "Automatically"; under "Ask each time" and "Not now" only for a report the user sent;
     /// <see langword="false"/> for "Don't send", and as long as the question was never answered.
     /// </returns>
     public static bool MaySend(ErrorReportConsent consent, ErrorReportSending sending) => consent switch
     {
         ErrorReportConsent.Automatic => true,
-        ErrorReportConsent.Ask => sending == ErrorReportSending.Manual,
+        ErrorReportConsent.Ask or ErrorReportConsent.Later => sending == ErrorReportSending.Manual,
         _ => false,
     };
 
@@ -158,8 +201,8 @@ public static partial class ErrorReportChoice
     /// Whether a launch by hand opens the error-report window instead of Settings (CLAUDE.md §2.86): the Start menu, a second
     /// launch while BetterClipboard runs, a plain start, and the Microsoft Store edition's failure notification, whose click
     /// Windows turns into such a launch of the packaged app (the review of 2026-12-21: it opened Settings, and the report
-    /// could not be reached). It does while reports wait for the user's answer under "Ask each time", and while the window is
-    /// open already (the question or a failure's: brought back to the front, never covered by Settings).
+    /// could not be reached). It does while reports wait for the user's answer under "Ask each time" or "Not now", and while the
+    /// window is open already (the question or a failure's: brought back to the front, never covered by Settings).
     /// </summary>
     /// <remarks>
     /// The window's every answer settles the reports it shows (sent, kept for a later start as approved, or deleted), so a
@@ -172,17 +215,25 @@ public static partial class ErrorReportChoice
     /// <param name="reportWindowOpen">Whether the error-report window shows now.</param>
     /// <returns><see langword="true"/> to open (or bring forward) the error-report window; <see langword="false"/> for Settings.</returns>
     public static bool LaunchOpensReports(ErrorReportConsent consent, int waitingForAnswer, bool reportWindowOpen) =>
-        reportWindowOpen || (consent == ErrorReportConsent.Ask && waitingForAnswer > 0);
+        reportWindowOpen || (AsksEachTime(consent) && waitingForAnswer > 0);
 
     /// <summary>
-    /// The safe answer of the step the error-report window is at: what closing it means, by its close button or Esc. At the
-    /// first step, "Don't send" (for the question, nothing is ever sent; for a failure, only these reports are not); at the
-    /// second, "Ask each time" (the question's answer; for a failure, the answer in force stays).
+    /// The safe answer of the step the error-report window is at: what closing it means, by its close button or Esc, which is
+    /// also what its second button says. At the first step nothing goes and nothing is decided for good: "Not now" for the
+    /// question, "Don't send" for a failure (only the reports shown). At the second, "Ask each time".
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Never "Don't ask again": that has a button of its own, so nobody is taken for having said it by closing a window.
+    /// </para>
+    /// <para>
+    /// Closing the second step answers it, for a failure too: the answer is saved, or the next report would ask it again.
+    /// </para>
+    /// <para>
     /// A failure's window closed while it says "Sending…" is past the first step's answer: the user pressed "Send", and the
     /// close does not take that back. It used to count as "Don't send", which deleted the report, so one that could not be
     /// sent just then was lost.
+    /// </para>
     /// </remarks>
     /// <param name="mode">Why the window is open.</param>
     /// <param name="secondStep">Whether it is at the second step.</param>
@@ -191,9 +242,9 @@ public static partial class ErrorReportChoice
     /// <returns>The answer.</returns>
     public static ErrorReportAnswer SafeAnswer(ErrorReportWindowMode mode, bool secondStep, bool sendPressed, string note) => mode switch
     {
-        ErrorReportWindowMode.Question => secondStep
-            ? new ErrorReportAnswer(ErrorReportConsent.Ask, SendShown: true, note)
-            : new ErrorReportAnswer(ErrorReportConsent.Off, SendShown: false, note),
+        // Past "Send reports" or "Send" either way, so the reports shown go, or went.
+        _ when secondStep => new ErrorReportAnswer(ErrorReportConsent.Ask, SendShown: true, note),
+        ErrorReportWindowMode.Question => new ErrorReportAnswer(ErrorReportConsent.Later, SendShown: false, note),
         _ => new ErrorReportAnswer(Consent: null, SendShown: sendPressed, note),
     };
 
@@ -202,16 +253,22 @@ public static partial class ErrorReportChoice
     /// (Settings › Privacy) while it was open.
     /// </summary>
     /// <param name="mode">Why the window is open.</param>
+    /// <param name="secondStep">Whether it is at its second step.</param>
     /// <param name="consent">The answer now in force.</param>
     /// <returns>
-    /// <see langword="true"/> for the question once there is any answer (it would replace the one just given), and for a
-    /// failure's report once the answer is "Don't send" (the report it shows is deleted, and its "Send" would send it after all).
+    /// <see langword="true"/> for the question once there is any answer (it would replace the one just given); for a
+    /// failure's report once the answer is "Don't send" (the report it shows is deleted, and its "Send" would send it after
+    /// all), and at its second step once that is answered (<see cref="AsksAboutAutomatic"/>): closing it later would save "Ask
+    /// each time" over the "Automatically" just chosen.
     /// </returns>
-    public static bool ClosesWindow(ErrorReportWindowMode mode, ErrorReportConsent consent) =>
-        mode == ErrorReportWindowMode.Question ? consent != ErrorReportConsent.NotAsked : consent == ErrorReportConsent.Off;
+    public static bool ClosesWindow(ErrorReportWindowMode mode, bool secondStep, ErrorReportConsent consent) => mode switch
+    {
+        ErrorReportWindowMode.Question => consent != ErrorReportConsent.NotAsked,
+        _ => consent == ErrorReportConsent.Off || (secondStep && !AsksAboutAutomatic(consent)),
+    };
 
     /// <summary>
-    /// How long the crash watcher's restart waits before it shows the failure's notification (under "Ask each time"): long
+    /// How long the crash watcher's restart waits before it shows the failure's notification (<see cref="AsksEachTime"/>): long
     /// enough that a copy failing again right after its start (a crash loop: the watcher restarts it about 2 s after each
     /// crash, up to the fifth within ten minutes) never shows one.
     /// </summary>

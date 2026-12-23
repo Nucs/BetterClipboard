@@ -1210,9 +1210,10 @@ public sealed record AppSettings
     public bool CheckForUpdates { get; init; } = true;
 
     /// <summary>
-    /// The user's answer about error reports (Settings › Privacy › Error reports, CLAUDE.md §2.86): <c>off</c>, <c>ask</c> or
-    /// <c>automatic</c> (<see cref="Reports.ErrorReportChoice"/>); <see langword="null"/> while the question was never answered,
-    /// which shows the question window at the next start that may show one.
+    /// The user's answer about error reports (Settings › Privacy › Error reports, CLAUDE.md §2.86): <c>off</c>, <c>ask</c>,
+    /// <c>automatic</c>, or <c>later</c> for the question's "Not now" (<see cref="Reports.ErrorReportChoice"/>);
+    /// <see langword="null"/> while the question was never answered, which shows the question window at the next start that may
+    /// show one.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -1223,8 +1224,12 @@ public sealed record AppSettings
     /// <para>
     /// A name, read leniently (<see cref="Reports.ErrorReportChoice.Parse"/>), never an enum written by name: an unknown name
     /// would make an older version set the whole file aside. <see cref="Normalize"/> turns an unknown name into <c>off</c>, the
-    /// answer that sends and asks nothing. Footgun: a version from before this member drops it when it saves the file, and
-    /// the next version that has it asks the question again.
+    /// answer that sends and asks nothing.
+    /// </para>
+    /// <para>
+    /// A version from before this member drops it when it saves the file. The history keeps a second copy, which the next
+    /// start that finds no answer here takes back (<see cref="Reports.ErrorReportAnswerCopy"/>). Footgun: removing the member
+    /// from the file by hand therefore does not bring the question back; Settings changes the answer.
     /// </para>
     /// </remarks>
     public string? ErrorReports { get; init; }

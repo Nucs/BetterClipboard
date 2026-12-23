@@ -72,14 +72,14 @@ public sealed class WindowBuildSourceTests
     /// <param name="sources">The sources (comments blanked).</param>
     /// <param name="pattern">The regular expression.</param>
     /// <returns>"File.cs:line" of each match.</returns>
-    private static List<string> Find(List<(string File, string Code)> sources, string pattern) =>
+    internal static List<string> Find(List<(string File, string Code)> sources, string pattern) =>
         [.. sources.SelectMany(source => Regex.Matches(source.Code, pattern).Select(match => $"{Path.GetFileName(source.File)}:{source.Code.AsSpan(0, match.Index).Count('\n') + 1}"))];
 
     /// <summary>The body of one method, from its signature to the brace that closes it at its own indentation.</summary>
     /// <param name="sources">The sources (comments blanked).</param>
     /// <param name="signature">The method's signature line, without its indentation.</param>
     /// <returns>The method's text.</returns>
-    private static string Method(List<(string File, string Code)> sources, string signature)
+    internal static string Method(List<(string File, string Code)> sources, string signature)
     {
         var (_, code) = Assert.Single(sources, source => source.Code.Contains(signature, StringComparison.Ordinal));
         int start = code.IndexOf(signature, StringComparison.Ordinal);
@@ -91,7 +91,7 @@ public sealed class WindowBuildSourceTests
     /// <summary>The App project's C# sources with comments blanked out, line breaks as <c>\n</c> (build output skipped).</summary>
     /// <returns>Each file's path and code.</returns>
     /// <exception cref="InvalidOperationException">No folder above the test binaries holds BetterClipboard.sln.</exception>
-    private static IEnumerable<(string File, string Code)> AppSources()
+    internal static IEnumerable<(string File, string Code)> AppSources()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "BetterClipboard.sln")))

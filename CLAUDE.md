@@ -151,6 +151,9 @@ same code as an MSIX package).
 - Every report window's first step has an optional "What were you doing?" box, sent as the report's `note` and shown in its
   preview; one written over the question's example waits for the next report. A launch by hand opens reports that wait for an
   answer instead of Settings: the Store edition's notification click is such a launch (§2.86).
+- Asked once: *Not now* on the question asks from the next failure on, *Don't ask again* (there and after every failure) is
+  Settings' *Don't send*; "automatically, or ask each time?" comes once; a report sent or turned down is never offered again;
+  the history keeps a copy of the answer for a stay on a version that drops it from the settings (§2.86).
 
 ### Win+V and shortcuts
 - Win+V is taken with `RegisterHotKey` when free, else a low-level hook that swallows the chord and taps an unassigned key so Start

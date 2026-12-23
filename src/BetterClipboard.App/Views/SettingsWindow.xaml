@@ -1087,7 +1087,8 @@
                 <!--
                   Error reports (AppSettings.ErrorReports, CLAUDE.md §2.86; since 2026-12-14): the answer to the question a start
                   asks once, which this list changes at any time. First in Privacy: it is the only card about what leaves the
-                  PC. Nothing selected (the placeholder) while the question was never answered. EBE8 = Bug, as on the
+                  PC. Nothing selected (the placeholder) while the question was never answered; the question's "Not now" shows
+                  as Ask each time, which it means from the next failure on. EBE8 = Bug, as on the
                   question's window. The description holds apostrophes, so it is quoted with &quot; (CLAUDE.md §4).
                 -->
                 <controls:SettingsCard

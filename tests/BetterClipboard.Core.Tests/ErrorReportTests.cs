@@ -345,6 +345,8 @@ public sealed class ErrorReportChoiceTests : IDisposable
     [InlineData("", ErrorReportConsent.NotAsked)]
     [InlineData("  ", ErrorReportConsent.NotAsked)]
     [InlineData("off", ErrorReportConsent.Off)]
+    [InlineData("later", ErrorReportConsent.Later)]
+    [InlineData(" LATER ", ErrorReportConsent.Later)]
     [InlineData("ask", ErrorReportConsent.Ask)]
     [InlineData(" Automatic ", ErrorReportConsent.Automatic)]
     [InlineData("weekly", ErrorReportConsent.Off)]
@@ -373,6 +375,9 @@ public sealed class ErrorReportChoiceTests : IDisposable
     /// <param name="changes">Whether keeping changes.</param>
     [Theory]
     [InlineData(ErrorReportConsent.NotAsked, ErrorReportConsent.Off, true)]
+    [InlineData(ErrorReportConsent.Later, ErrorReportConsent.Off, true)]
+    [InlineData(ErrorReportConsent.NotAsked, ErrorReportConsent.Later, false)]
+    [InlineData(ErrorReportConsent.Later, ErrorReportConsent.Ask, false)]
     [InlineData(ErrorReportConsent.Ask, ErrorReportConsent.Off, true)]
     [InlineData(ErrorReportConsent.Automatic, ErrorReportConsent.Off, true)]
     [InlineData(ErrorReportConsent.Off, ErrorReportConsent.Ask, true)]
@@ -388,8 +393,8 @@ public sealed class ErrorReportChoiceTests : IDisposable
     /// <summary>
     /// A launch by hand (the Start menu, a second launch, and the Microsoft Store edition's notification, whose click Windows
     /// turns into a launch) opens the error-report window instead of Settings while reports wait for the user's answer under
-    /// "Ask each time", or while that window is open already; Settings otherwise, as before. The review of 2026-12-21: the Store
-    /// edition's notification opened Settings, so its report could not be reached.
+    /// "Ask each time" or "Not now", or while that window is open already; Settings otherwise, as before. The review of
+    /// 2026-12-21: the Store edition's notification opened Settings, so its report could not be reached.
     /// </summary>
     /// <param name="consent">The answer in force.</param>
     /// <param name="waiting">How many kept reports wait for the user's answer.</param>
@@ -399,6 +404,8 @@ public sealed class ErrorReportChoiceTests : IDisposable
     [InlineData(ErrorReportConsent.Ask, 1, false, true)]
     [InlineData(ErrorReportConsent.Ask, 2, false, true)]
     [InlineData(ErrorReportConsent.Ask, 0, false, false)]
+    [InlineData(ErrorReportConsent.Later, 1, false, true)]
+    [InlineData(ErrorReportConsent.Later, 0, false, false)]
     [InlineData(ErrorReportConsent.Automatic, 2, false, false)]
     [InlineData(ErrorReportConsent.Off, 0, false, false)]
     [InlineData(ErrorReportConsent.NotAsked, 2, false, false)]
@@ -423,7 +430,7 @@ public sealed class ErrorReportChoiceTests : IDisposable
 
     /// <summary>
     /// What may leave this PC, by the answer in force: everything under "Automatically", only what the user sent under "Ask
-    /// each time", nothing otherwise, also while the question was never answered.
+    /// each time" and "Not now", nothing otherwise, also while the question was never answered.
     /// </summary>
     /// <param name="consent">The answer.</param>
     /// <param name="sending">How the report would go.</param>
@@ -435,14 +442,17 @@ public sealed class ErrorReportChoiceTests : IDisposable
     [InlineData(ErrorReportConsent.Off, ErrorReportSending.Manual, false)]
     [InlineData(ErrorReportConsent.Ask, ErrorReportSending.Automatic, false)]
     [InlineData(ErrorReportConsent.Ask, ErrorReportSending.Manual, true)]
+    [InlineData(ErrorReportConsent.Later, ErrorReportSending.Automatic, false)]
+    [InlineData(ErrorReportConsent.Later, ErrorReportSending.Manual, true)]
     [InlineData(ErrorReportConsent.Automatic, ErrorReportSending.Automatic, true)]
     [InlineData(ErrorReportConsent.Automatic, ErrorReportSending.Manual, true)]
     public void MaySend_FollowsTheAnswer(ErrorReportConsent consent, ErrorReportSending sending, bool may) =>
         Assert.Equal(may, ErrorReportChoice.MaySend(consent, sending));
 
     /// <summary>
-    /// Closing the window is the safe answer of its step: "Don't send", then "Ask each time". Closing a failure's window while
-    /// it sends does not take the "Send" back, so a report that could not go just then is not deleted.
+    /// Closing the window is the safe answer of its step: "Not now" for the question, "Don't send" for a failure, then "Ask
+    /// each time". Never "Don't ask again", which has a button of its own (the owner, 2026-12-23). Closing a failure's window
+    /// while it sends does not take the "Send" back, so a report that could not go just then is not deleted.
     /// </summary>
     /// <param name="mode">Why the window is open.</param>
     /// <param name="secondStep">Whether it is at its second step.</param>
@@ -450,31 +460,82 @@ public sealed class ErrorReportChoiceTests : IDisposable
     /// <param name="consent">The answer to save.</param>
     /// <param name="sent">Whether the reports shown count as sent.</param>
     [Theory]
-    [InlineData(ErrorReportWindowMode.Question, false, false, ErrorReportConsent.Off, false)]
+    [InlineData(ErrorReportWindowMode.Question, false, false, ErrorReportConsent.Later, false)]
     [InlineData(ErrorReportWindowMode.Question, true, false, ErrorReportConsent.Ask, true)]
     [InlineData(ErrorReportWindowMode.Failure, false, false, null, false)]
     [InlineData(ErrorReportWindowMode.Failure, false, true, null, true)]
-    [InlineData(ErrorReportWindowMode.Failure, true, true, null, true)]
+    [InlineData(ErrorReportWindowMode.Failure, true, true, ErrorReportConsent.Ask, true)]
     public void SafeAnswer_IsTheStepsOwn(ErrorReportWindowMode mode, bool secondStep, bool sendPressed, ErrorReportConsent? consent, bool sent) =>
         Assert.Equal(new ErrorReportAnswer(consent, sent, "BC-TEST"), ErrorReportChoice.SafeAnswer(mode, secondStep, sendPressed, "BC-TEST"));
 
     /// <summary>
     /// An open window goes when Settings answered for it: the question with any answer, a failure's report with "Don't send"
-    /// (which deleted what it shows).
+    /// (which deleted what it shows), and a failure's second step once "Automatically, or ask each time?" is answered: left
+    /// open, closing it would save "Ask each time" over the "Automatically" the user just chose.
     /// </summary>
     /// <param name="mode">Why the window is open.</param>
+    /// <param name="secondStep">Whether it is at its second step.</param>
     /// <param name="consent">The answer now.</param>
     /// <param name="closes">Whether it closes.</param>
     [Theory]
-    [InlineData(ErrorReportWindowMode.Question, ErrorReportConsent.NotAsked, false)]
-    [InlineData(ErrorReportWindowMode.Question, ErrorReportConsent.Off, true)]
-    [InlineData(ErrorReportWindowMode.Question, ErrorReportConsent.Ask, true)]
-    [InlineData(ErrorReportWindowMode.Question, ErrorReportConsent.Automatic, true)]
-    [InlineData(ErrorReportWindowMode.Failure, ErrorReportConsent.Off, true)]
-    [InlineData(ErrorReportWindowMode.Failure, ErrorReportConsent.Ask, false)]
-    [InlineData(ErrorReportWindowMode.Failure, ErrorReportConsent.Automatic, false)]
-    public void ClosesWindow_WhenSettingsAnswered(ErrorReportWindowMode mode, ErrorReportConsent consent, bool closes) =>
-        Assert.Equal(closes, ErrorReportChoice.ClosesWindow(mode, consent));
+    [InlineData(ErrorReportWindowMode.Question, false, ErrorReportConsent.NotAsked, false)]
+    [InlineData(ErrorReportWindowMode.Question, false, ErrorReportConsent.Off, true)]
+    [InlineData(ErrorReportWindowMode.Question, false, ErrorReportConsent.Ask, true)]
+    [InlineData(ErrorReportWindowMode.Question, false, ErrorReportConsent.Automatic, true)]
+    [InlineData(ErrorReportWindowMode.Question, true, ErrorReportConsent.NotAsked, false)]
+    [InlineData(ErrorReportWindowMode.Question, true, ErrorReportConsent.Ask, true)]
+    [InlineData(ErrorReportWindowMode.Failure, false, ErrorReportConsent.Off, true)]
+    [InlineData(ErrorReportWindowMode.Failure, false, ErrorReportConsent.Later, false)]
+    [InlineData(ErrorReportWindowMode.Failure, false, ErrorReportConsent.Ask, false)]
+    [InlineData(ErrorReportWindowMode.Failure, false, ErrorReportConsent.Automatic, false)]
+    [InlineData(ErrorReportWindowMode.Failure, true, ErrorReportConsent.Later, false)]
+    [InlineData(ErrorReportWindowMode.Failure, true, ErrorReportConsent.Off, true)]
+    [InlineData(ErrorReportWindowMode.Failure, true, ErrorReportConsent.Ask, true)]
+    [InlineData(ErrorReportWindowMode.Failure, true, ErrorReportConsent.Automatic, true)]
+    public void ClosesWindow_WhenSettingsAnswered(ErrorReportWindowMode mode, bool secondStep, ErrorReportConsent consent, bool closes) =>
+        Assert.Equal(closes, ErrorReportChoice.ClosesWindow(mode, secondStep, consent));
+
+    /// <summary>
+    /// "Not now" is "Ask each time" from the next failure on: every report waits for the user's "Send". The one difference is
+    /// that "Automatically, or ask each time?" is still open.
+    /// </summary>
+    /// <param name="consent">The answer in force.</param>
+    /// <param name="eachTime">Whether every report is asked about.</param>
+    /// <param name="aboutAutomatic">Whether the window's second step is still to be asked.</param>
+    [Theory]
+    [InlineData(ErrorReportConsent.NotAsked, false, false)]
+    [InlineData(ErrorReportConsent.Off, false, false)]
+    [InlineData(ErrorReportConsent.Later, true, true)]
+    [InlineData(ErrorReportConsent.Ask, true, false)]
+    [InlineData(ErrorReportConsent.Automatic, false, false)]
+    public void NotNow_AsksLikeAskEachTime_AndLeavesTheSecondStepOpen(ErrorReportConsent consent, bool eachTime, bool aboutAutomatic)
+    {
+        Assert.Equal(eachTime, ErrorReportChoice.AsksEachTime(consent));
+        Assert.Equal(aboutAutomatic, ErrorReportChoice.AsksAboutAutomatic(consent));
+    }
+
+    /// <summary>
+    /// The second step never comes again once it was answered (the owner, 2026-12-23: "the 2nd dialog never shows again after
+    /// answer"): whichever way it ended, closing it included, what is saved then does not ask it. It used to come after every
+    /// report sent under "Ask each time".
+    /// </summary>
+    /// <param name="mode">The window it was asked in.</param>
+    [Theory]
+    [InlineData(ErrorReportWindowMode.Question)]
+    [InlineData(ErrorReportWindowMode.Failure)]
+    public void SecondStep_IsAskedOnce(ErrorReportWindowMode mode)
+    {
+        // Put off first, so it is open.
+        Assert.True(ErrorReportChoice.AsksAboutAutomatic(ErrorReportChoice.Parse(ErrorReportChoice.LaterName)));
+
+        // "Ask each time", Esc and the close button are one answer; "Automatically" is the other. As the settings keep them.
+        var closed = Assert.NotNull(ErrorReportChoice.SafeAnswer(mode, secondStep: true, sendPressed: true, string.Empty).Consent);
+        foreach (var consent in new[] { closed, ErrorReportConsent.Automatic })
+        {
+            var saved = (new AppSettings() with { ErrorReports = ErrorReportChoice.NameOf(consent) }).Normalize();
+            Assert.False(ErrorReportChoice.AsksAboutAutomatic(ErrorReportChoice.Parse(saved.ErrorReports)));
+        }
+    }
 
     /// <summary>An install id is 16 lowercase hexadecimal digits, new each time; anything else is not one.</summary>
     [Fact]
@@ -495,6 +556,7 @@ public sealed class ErrorReportChoiceTests : IDisposable
     {
         Assert.Null(new AppSettings().Normalize().ErrorReports);
         Assert.Equal("automatic", (new AppSettings() with { ErrorReports = "Automatic" }).Normalize().ErrorReports);
+        Assert.Equal("later", (new AppSettings() with { ErrorReports = " Later" }).Normalize().ErrorReports);
         Assert.Equal("off", (new AppSettings() with { ErrorReports = "sometimes" }).Normalize().ErrorReports);
         Assert.Null((new AppSettings() with { ErrorReportsInstallId = "nope" }).Normalize().ErrorReportsInstallId);
         Assert.Equal("0123456789abcdef", (new AppSettings() with { ErrorReportsInstallId = "0123456789abcdef" }).Normalize().ErrorReportsInstallId);
@@ -535,8 +597,8 @@ public sealed class ErrorReportChoiceTests : IDisposable
     }
 
     /// <summary>
-    /// The command refuses what is not one of its words (never reading a typo as "off"), and saves nothing while the app
-    /// runs (it would overwrite the file).
+    /// The command refuses what is not one of its words (never reading a typo as "off"; "later" is the window's own answer,
+    /// not an installer's), and saves nothing while the app runs (it would overwrite the file).
     /// </summary>
     [Fact]
     public void SetupCommand_RefusesTyposAndARunningApp()
@@ -545,6 +607,7 @@ public sealed class ErrorReportChoiceTests : IDisposable
         var output = new StringWriter();
 
         Assert.Equal(ErrorReportSetupCommand.ExitInvalid, ErrorReportSetupCommand.Run(["--set-error-reports", "of"], output, path, () => false));
+        Assert.Equal(ErrorReportSetupCommand.ExitInvalid, ErrorReportSetupCommand.Run(["--set-error-reports", "later"], output, path, () => false));
         Assert.Equal(ErrorReportSetupCommand.ExitInvalid, ErrorReportSetupCommand.Run(["--set-error-reports"], output, path, () => false));
         Assert.Equal(ErrorReportSetupCommand.ExitAppRunning, ErrorReportSetupCommand.Run(["--set-error-reports", "off"], output, path, () => true));
         Assert.False(File.Exists(path));

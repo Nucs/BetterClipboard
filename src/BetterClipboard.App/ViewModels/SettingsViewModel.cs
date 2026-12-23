@@ -1434,10 +1434,13 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>The error-report list's entry for a stored answer (the inverse of <see cref="OnErrorReportsIndexChanged(int)"/>).</summary>
     /// <param name="stored">The settings' value (<see cref="AppSettings.ErrorReports"/>).</param>
-    /// <returns>0 ask each time, 1 automatically, 2 don't send, -1 never answered.</returns>
+    /// <returns>
+    /// 0 ask each time, also for "Not now", which asks the same way (<see cref="ErrorReportChoice.AsksEachTime"/>); 1
+    /// automatically; 2 don't send; -1 never answered.
+    /// </returns>
     private static int ErrorReportsIndexOf(string? stored) => ErrorReportChoice.Parse(stored) switch
     {
-        ErrorReportConsent.Ask => 0,
+        ErrorReportConsent.Ask or ErrorReportConsent.Later => 0,
         ErrorReportConsent.Automatic => 1,
         ErrorReportConsent.Off => 2,
         _ => -1,

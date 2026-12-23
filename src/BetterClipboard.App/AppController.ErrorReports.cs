@@ -3,6 +3,7 @@ using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Reports;
 using BetterClipboard.Core.Settings;
+using BetterClipboard.Core.Storage;
 using BetterClipboard.Core.Updates;
 using BetterClipboard.Windows.Diagnostics;
 using BetterClipboard.Windows.Updates;
@@ -24,9 +25,16 @@ namespace BetterClipboard.App;
 /// </para>
 /// <para>
 /// <b>What a start does with them</b> (<see cref="StartErrorReports"/>), by the answer: never answered, the question window
-/// shows them at the end of the start; "Don't send" deletes them; "Ask each time" shows a notification for a report of the
-/// last hour (the start right after the failure), and sends the ones the user already approved; "Automatically" sends them
-/// half a minute after the start. A report that could not be sent stays for a later start, at most 30 days.
+/// shows them at the end of the start; "Don't send" deletes them; "Ask each time" and "Not now" show a notification for a
+/// report of the last hour (the start right after the failure), and send the ones the user already approved; "Automatically"
+/// sends them half a minute after the start. A report that could not be sent stays for a later start, at most 30 days.
+/// </para>
+/// <para>
+/// <b>Asked once</b> (the owner, 2026-12-23: "we are missing 'dont ask again'", "the 2nd dialog never shows again after
+/// answer"): every window's first step has "Don't ask again", which is "Don't send" for good; "Automatically, or ask each
+/// time?" comes once (<see cref="ErrorReportChoice.AsksAboutAutomatic"/>); a report answered about is not offered again
+/// (<see cref="ErrorReportRounds.WaitingForAnswer"/>); and the answer has a second copy in the history, for the stay on an
+/// older version that drops it from the settings (<see cref="ErrorReportAnswerCopy"/>).
 /// </para>
 /// <para>
 /// <b>A new answer is followed at once</b>, whatever is under way (<see cref="ErrorReportRounds"/>): "Don't send" stops a
@@ -35,7 +43,7 @@ namespace BetterClipboard.App;
 /// </para>
 /// <para>
 /// <b>A launch by hand</b> (<see cref="ShowForLaunch"/>) opens the failure window instead of Settings while reports wait for
-/// the user's answer under "Ask each time" (<see cref="ErrorReportChoice.LaunchOpensReports"/>): the Microsoft Store
+/// the user's answer (<see cref="ErrorReportChoice.LaunchOpensReports"/>): the Microsoft Store
 /// edition's notification is a toast whose click Windows turns into a launch of the packaged app, which used to open
 /// Settings, so its report could not be reached (the review of 2026-12-21).
 /// </para>
@@ -68,7 +76,7 @@ public sealed partial class AppController
     private static readonly TimeSpan ErrorReportSendDelay = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// How recent a report must be for a start under "Ask each time" to show its notification: the start right after the
+    /// How recent a report must be for a start that asks each time to show its notification: the start right after the
     /// failure (the crash watcher's, two seconds later), not every start for a month. Older ones wait in Settings' answer.
     /// </summary>
     private static readonly TimeSpan ErrorReportNotifyWithin = TimeSpan.FromHours(1);
@@ -108,10 +116,12 @@ public sealed partial class AppController
 
     /// <summary>
     /// Starts error reports at the end of the start, before crash recovery (whose watcher learns the folder from here), UI
-    /// thread: decides whether this copy reports at all, sets up the crash capture, and handles the reports kept since the
-    /// last run on the thread pool (see the class remarks). Never throws: without reports, BetterClipboard works as before.
+    /// thread: decides whether this copy reports at all, takes a lost answer back, sets up the crash capture, and handles the
+    /// reports kept since the last run on the thread pool (see the class remarks). Never throws: without reports,
+    /// BetterClipboard works as before.
     /// </summary>
-    private void StartErrorReports()
+    /// <param name="store">The opened history, which holds the answer's second copy (<see cref="ErrorReportAnswerCopy"/>).</param>
+    private void StartErrorReports(ClipStore store)
     {
         try
         {
@@ -122,6 +132,8 @@ public sealed partial class AppController
                 return;
             }
 
+            // Before anything looks at the answer, the question at the end of this start included.
+            RestoreErrorReportAnswer(store);
             errorReportEdition = ErrorReportEditionOfThisCopy();
             errorReports = new ErrorReportFolder(paths.ErrorReportsDirectory);
             var origin = errorReportOrigin;
@@ -130,8 +142,10 @@ public sealed partial class AppController
             ApplyErrorReportCapture(consent);
             AppLog.Info($"Error reports: {DescribeErrorReportConsent(consent)} (this copy: {errorReportEdition}).");
 
+            _ = CopyErrorReportAnswerAsync(compareFirst: true);
+
             // An id is needed only by a start that may send; made here, on the UI thread, where settings are written.
-            string? install = consent is ErrorReportConsent.Automatic or ErrorReportConsent.Ask ? EnsureErrorReportInstallId() : null;
+            string? install = ErrorReportChoice.MaySend(consent, ErrorReportSending.Manual) ? EnsureErrorReportInstallId() : null;
             _ = Task.Run(() => HandleKeptErrorReportsAsync(consent, install));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -145,9 +159,67 @@ public sealed partial class AppController
     }
 
     /// <summary>
+    /// Takes the user's answer back from the history when the settings have none (<see cref="ErrorReportAnswerCopy"/>), UI
+    /// thread, at the start. Read on this thread, because the start decides right after it whether to ask; a start whose
+    /// settings have their answer reads nothing. Never throws.
+    /// </summary>
+    /// <param name="store">The opened history.</param>
+    private void RestoreErrorReportAnswer(ClipStore store)
+    {
+        if (ErrorReportConsentNow != ErrorReportConsent.NotAsked)
+        {
+            return;
+        }
+
+        try
+        {
+            if (ErrorReportAnswerCopy.ToRestore(Settings.Current.ErrorReports, Settings.HasUnreadFile, store.GetStateValue(ErrorReportAnswerCopy.StateName)) is not { } answer)
+            {
+                return;
+            }
+
+            Settings.Update(s => s with { ErrorReports = answer });
+            AppLog.Info("Error reports: the settings had no answer, as after a stay on a version that does not know it; the one given before is in force again.");
+        }
+        catch (Exception ex)
+        {
+            // Nothing the start may fail over: at worst the question comes once more.
+            AppLog.Warn($"Error reports: the history could not be asked for an earlier answer ({ex.GetType().Name}: {ex.Message}).");
+        }
+    }
+
+    /// <summary>
+    /// Brings the answer's second copy in the history in step with the settings (<see cref="ErrorReportAnswerCopy.ToKeep"/>).
+    /// UI thread. Never throws: without the copy, only a stay on an older version would bring the question back.
+    /// </summary>
+    /// <param name="compareFirst">
+    /// Whether to read the copy and write only what differs: for a start, whose copy nearly always says the same. A change of
+    /// the answer is written without a look: the history's queue takes two quick changes in their order, while a read between
+    /// them would still find the copy from before the first, and could leave that one standing.
+    /// </param>
+    /// <returns>A task completing once the copy is written, or found right.</returns>
+    private async Task CopyErrorReportAnswerAsync(bool compareFirst)
+    {
+        try
+        {
+            string? copy = compareFirst ? await History.GetStateValueAsync(ErrorReportAnswerCopy.StateName).ConfigureAwait(true) : null;
+
+            // Back on the UI thread, where every change of the answer is followed: this is the newest one, not the start's.
+            if (ErrorReportAnswerCopy.ToKeep(Settings.Current.ErrorReports, copy) is { } answer)
+            {
+                await History.SetStateValueAsync(ErrorReportAnswerCopy.StateName, answer).ConfigureAwait(true);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Error reports: the answer could not be copied into the history ({ex.GetType().Name}: {ex.Message}); the settings have it.");
+        }
+    }
+
+    /// <summary>
     /// Follows a change of Settings › Privacy › <em>Error reports</em> (UI thread; idempotent): the crash capture follows the
-    /// answer, what is being sent stops when the answer no longer allows it, "Don't send" deletes what was kept, and a
-    /// report window the answer settled closes.
+    /// answer, the history's copy too, what is being sent stops when the answer no longer allows it, "Don't send" deletes what
+    /// was kept, and a report window the answer settled closes.
     /// </summary>
     /// <param name="next">The settings now.</param>
     private void ApplyErrorReportSetting(AppSettings next)
@@ -166,6 +238,7 @@ public sealed partial class AppController
         var before = appliedErrorReportConsent;
         ApplyErrorReportCapture(consent);
         AppLog.Info($"Error reports: {DescribeErrorReportConsent(consent)} (was: {DescribeErrorReportConsent(before)}).");
+        _ = CopyErrorReportAnswerAsync(compareFirst: false);
 
         // The crash watcher got the folder (or none) on its command line for the answer it started under, and nothing tells
         // a running one otherwise: it is replaced when that changes. Otherwise a "Don't send" given in the question (the
@@ -180,7 +253,7 @@ public sealed partial class AppController
         _ = rounds.FollowAnswerAsync(consent);
 
         // The window's own answers arrive here after it closed, so one that is still open was answered over its head.
-        if (errorReportWindow is { } window && ErrorReportChoice.ClosesWindow(window.Mode, consent))
+        if (errorReportWindow is { } window && ErrorReportChoice.ClosesWindow(window.Mode, window.IsAtSecondStep, consent))
         {
             window.Withdraw();
         }
@@ -246,7 +319,7 @@ public sealed partial class AppController
                     }
 
                     break;
-                case ErrorReportConsent.Ask:
+                case ErrorReportConsent.Ask or ErrorReportConsent.Later:
                     // The ones the user pressed "Send" for, whose sending failed: they go without asking again, each with the
                     // note it was sent with (kept in its file).
                     var approved = kept.Where(report => report.Approved).ToList();
@@ -296,14 +369,14 @@ public sealed partial class AppController
                 await Task.Delay(delay, errorReportStop.Token).ConfigureAwait(false);
             }
 
-            if (errorReports is not { } folder || ClosingDown)
+            if (errorReportRounds is not { } rounds || ClosingDown)
             {
                 return;
             }
 
             // Read again: what still waits now, not what waited at the start.
             var now = DateTimeOffset.UtcNow;
-            var fresh = folder.List().Where(report => !report.Approved && now - report.Report.Occurred <= ErrorReportNotifyWithin).ToList();
+            var fresh = rounds.WaitingForAnswer().Where(report => now - report.Report.Occurred <= ErrorReportNotifyWithin).ToList();
             if (fresh.Count > 0)
             {
                 ui.TryEnqueueGuarded(() => NotifyErrorReports(fresh));
@@ -320,9 +393,10 @@ public sealed partial class AppController
     }
 
     /// <summary>
-    /// The notification after a failure under "Ask each time" (UI thread): it says what happened and that a click sends the
-    /// developer a report. Shown once, at the start right after the failure (<see cref="ErrorReportNotifyWithin"/>), and
-    /// not while the report window shows (the user has the reports in front of them already).
+    /// The notification after a failure under "Ask each time" and "Not now" (UI thread): it says what happened and that a
+    /// click sends the developer a report. Shown once, at the start right after the failure
+    /// (<see cref="ErrorReportNotifyWithin"/>), and not while the report window shows (the user has the reports in front of
+    /// them already).
     /// </summary>
     /// <param name="fresh">The failures' reports, oldest first.</param>
     private void NotifyErrorReports(IReadOnlyList<PendingErrorReport> fresh)
@@ -336,13 +410,14 @@ public sealed partial class AppController
             ? UiText.Translate("BetterClipboard stopped responding")
             : UiText.Translate("BetterClipboard closed because of an error");
         tray.ShowNotification(title, UiText.Translate("It started again. Click to send the developer a report."), ErrorReportNotificationTag);
-        AppLog.Info($"Error reports: a notification offers {fresh.Count} report(s) of the last hour (Ask each time).");
+        AppLog.Info($"Error reports: a notification offers {fresh.Count} report(s) of the last hour ({DescribeErrorReportConsent(ErrorReportConsentNow)}).");
     }
 
     /// <summary>
     /// A failure's notification was clicked, or a launch by hand found reports waiting (UI thread): the window opens with the
-    /// reports waiting, exactly as they would be sent, its note box holding a note that waited for them, and "Send" or "Don't
-    /// send" (see <see cref="ErrorReportWindow"/>). With the window open already, it only comes to the front.
+    /// reports waiting, exactly as they would be sent, its note box holding a note that waited for them, and "Send", "Don't
+    /// send" or "Don't ask again" (see <see cref="ErrorReportWindow"/>). With the window open already, it only comes to the
+    /// front.
     /// </summary>
     /// <returns>A task that completes once the window closed and its answer was carried out; never throws.</returns>
     private async Task OfferKeptErrorReportsAsync()
@@ -360,8 +435,7 @@ public sealed partial class AppController
 
         try
         {
-            var (kept, pendingNote) = await Task.Run(() => (folder.List(), folder.ReadNote()));
-            var waiting = kept.Where(report => !report.Approved).ToList();
+            var (waiting, pendingNote) = await Task.Run(() => (rounds.WaitingForAnswer(), folder.ReadNote()));
             if (waiting.Count == 0 || ClosingDown || errorReportWindow is not null)
             {
                 return;
@@ -380,7 +454,8 @@ public sealed partial class AppController
                 waiting.Count,
                 waiting.Count == 1 ? waiting[0].Report.Kind : null,
                 initialNote,
-                note => rounds.SendShownAsync(WithNote(waiting, note), install));
+                note => rounds.SendShownAsync(WithNote(waiting, note), install),
+                () => ErrorReportChoice.AsksAboutAutomatic(ErrorReportConsentNow));
             errorReportWindow = window;
             window.Present();
             var answer = await window.Answer;
@@ -400,9 +475,14 @@ public sealed partial class AppController
 
             if (window.Withdrawn)
             {
-                // "Don't send" was chosen in Settings meanwhile, which deleted the reports and the note: nothing is left to do.
-                AppLog.Info("The error report window closed: error reports were switched off in Settings.");
-                return;
+                AppLog.Info("The error report window closed: Settings answered it.");
+                if (!answer.SendShown)
+                {
+                    // "Don't send", which deleted the reports and the note: nothing is left to do.
+                    return;
+                }
+
+                // Past its "Send", so its reports went, and the note with them, as below. Settings' answer stands.
             }
 
             // The note that waited was in the box: it went with these reports, or the user turned them down with it in view.
@@ -414,14 +494,15 @@ public sealed partial class AppController
 
             if (!answer.SendShown)
             {
-                int deleted = 0;
-                await Task.Run(() => deleted = waiting.Count(folder.Delete));
+                int deleted = await rounds.TurnDownAsync(waiting);
                 AppLog.Info($"Error reports: the user chose not to send {deleted} report(s); they were deleted.");
             }
 
-            if (answer.Consent == ErrorReportConsent.Automatic)
+            // "Don't ask again", or the second step's answer: "Ask each time" is saved too, or the next report would ask it
+            // again. "Send" and "Don't send" alone leave the answer as it is.
+            if (answer.Consent is { } consent)
             {
-                Settings.Update(s => s with { ErrorReports = ErrorReportChoice.AutomaticName });
+                Settings.Update(s => s with { ErrorReports = ErrorReportChoice.NameOf(consent) });
             }
         }
         catch (Exception ex)
@@ -433,10 +514,11 @@ public sealed partial class AppController
     }
 
     /// <summary>
-    /// The question, at the end of a start that may show one (UI thread): the window with "Send reports" or "Don't send",
-    /// then "Automatically" or "Ask each time", over a report kept since the last run or an example with this PC's values.
-    /// Saves the answer, sends what the user saw (with their note) when they said yes, and deletes it when they said no. A
-    /// note written over the example waits for the next report (<see cref="ErrorReportFolder.SaveNote"/>).
+    /// The question, at the end of a start that may show one (UI thread): the window with "Send reports", "Not now" or "Don't
+    /// ask again", and after the first, "Automatically" or "Ask each time", over a report kept since the last run or an example
+    /// with this PC's values. Saves the answer, sends what the user saw (with their note) when they said yes, and deletes it
+    /// when they said no. A note written over the example waits for the next report, also after "Not now": that report's
+    /// window shows it before anything goes (<see cref="ErrorReportFolder.SaveNote"/>).
     /// </summary>
     /// <returns>
     /// A task giving whether the start goes on: <see langword="false"/> when the window closed through an exit (Windows or
@@ -470,7 +552,8 @@ public sealed partial class AppController
                 kept.Count,
                 kept.Count == 1 ? kept[0].Report.Kind : null,
                 initialNote: string.Empty,
-                send: null);
+                send: null,
+                asksAboutAutomatic: null);
             errorReportWindow = window;
             window.Present();
             var answer = await window.Answer;
@@ -508,9 +591,17 @@ public sealed partial class AppController
 
             if (answer.SendShown && kept.Count > 0)
             {
+                // Not awaited: the network may take its time, and the start goes on. A start by hand looks for reports that
+                // wait right after this, and these no longer do (ErrorReportRounds.WaitingForAnswer).
                 _ = rounds.SendShownAsync(WithNote(kept, answer.Note), install);
             }
-            else if (kept.Count == 0 && ErrorReport.NoteAsSent(answer.Note) is { Length: > 0 } note)
+            else if (kept.Count > 0)
+            {
+                // "Don't send", or the window closed: these reports and no others; the next failure asks again.
+                int deleted = await rounds.TurnDownAsync(kept);
+                AppLog.Info($"Error reports: the user chose not to send {deleted} report(s); they were deleted.");
+            }
+            else if (ErrorReport.NoteAsSent(answer.Note) is { Length: > 0 } note)
             {
                 // Over the example nothing failed yet: the words wait for the next report, as the hint under the box said
                 // (the owner's choice), on the thread pool like every write of the folder.
@@ -566,12 +657,12 @@ public sealed partial class AppController
     /// <summary>
     /// What a launch by hand opens (UI thread): a second launch while BetterClipboard runs (the Start menu, a double click,
     /// the Microsoft Store edition's failure notification, which Windows turns into a launch), and the end of a plain start.
-    /// The failure window while reports wait for the user's answer under "Ask each time", or the error-report window brought
-    /// back to the front while it shows; Settings otherwise (<see cref="ErrorReportChoice.LaunchOpensReports"/>).
+    /// The failure window while reports wait for the user's answer, or the error-report window brought back to the front while
+    /// it shows; Settings otherwise (<see cref="ErrorReportChoice.LaunchOpensReports"/>).
     /// </summary>
     /// <remarks>
-    /// Looking costs one listing of the reports' folder on the thread pool, and only under "Ask each time": under every other
-    /// answer Settings opens at once, as before.
+    /// Looking costs one listing of the reports' folder on the thread pool, and only under an answer that asks each time
+    /// (<see cref="ErrorReportChoice.AsksEachTime"/>): under every other one Settings opens at once, as before.
     /// </remarks>
     public void ShowForLaunch()
     {
@@ -596,11 +687,11 @@ public sealed partial class AppController
     {
         var consent = ErrorReportConsentNow;
         int waiting = 0;
-        if (errorReports is { } folder && consent == ErrorReportConsent.Ask && errorReportWindow is null)
+        if (errorReportRounds is { } rounds && ErrorReportChoice.AsksEachTime(consent) && errorReportWindow is null)
         {
             try
             {
-                waiting = await Task.Run(() => folder.List().Count(report => !report.Approved));
+                waiting = await Task.Run(() => rounds.WaitingForAnswer().Count);
             }
             catch (Exception ex)
             {
@@ -618,7 +709,7 @@ public sealed partial class AppController
         {
             AppLog.Info(errorReportWindow is not null
                 ? "A launch brings the error report window to the front."
-                : $"A launch opens the {waiting} error report(s) waiting for an answer (Ask each time), instead of Settings.");
+                : $"A launch opens the {waiting} error report(s) waiting for an answer ({DescribeErrorReportConsent(consent)}), instead of Settings.");
             await OfferKeptErrorReportsAsync();
             return;
         }
@@ -731,6 +822,7 @@ public sealed partial class AppController
     private static string DescribeErrorReportConsent(ErrorReportConsent consent) => consent switch
     {
         ErrorReportConsent.Off => "off (Don't send)",
+        ErrorReportConsent.Later => "not now, ask after a failure",
         ErrorReportConsent.Ask => "ask each time",
         ErrorReportConsent.Automatic => "sent automatically",
         _ => "not answered yet (the question shows at a start that may show it)",

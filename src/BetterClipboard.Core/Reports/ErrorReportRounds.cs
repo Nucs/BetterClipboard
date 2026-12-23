@@ -26,6 +26,12 @@ public sealed record ErrorReportSendSummary(int Sent, int Kept);
 /// <b>One round at a time:</b> a second one sends nothing and leaves its reports for a later start, so no report goes twice.
 /// </para>
 /// <para>
+/// <b>Asked once about each report:</b> what the user sent or turned down no longer waits for an answer
+/// (<see cref="WaitingForAnswer"/>) from the moment they pressed the button, not from the moment the network or the drive was
+/// done with it. A start by hand looks for waiting reports right after its question: it found the one just sent, still on
+/// its way, and opened the next window with it, where a second "Send" would have sent it twice (live, 2026-12-23).
+/// </para>
+/// <para>
 /// Thread-safe. Nothing here runs on the caller's thread beyond a look at the state, except <see cref="FollowAnswerAsync"/>'s
 /// and <see cref="Stop"/>'s own request to stop: files, requests and the log are the thread pool's work. Never throws for a
 /// file or the network.
@@ -37,8 +43,17 @@ public sealed class ErrorReportRounds
     private readonly Func<ErrorReportConsent> consentNow;
     private readonly Func<ErrorReportSender> newSender;
 
-    /// <summary>Guards <see cref="current"/> and <see cref="stopped"/>; nothing slow happens under it.</summary>
+    /// <summary>
+    /// Guards <see cref="current"/>, <see cref="stopped"/> and <see cref="answered"/>; nothing slow happens under it.
+    /// </summary>
     private readonly Lock gate = new();
+
+    /// <summary>
+    /// The files of the reports the user answered about in this app run, as the window showed them. Never emptied: a name is
+    /// unique (<see cref="ErrorReportFolder"/>), a run sees a handful, and a file that could not be deleted or renamed just
+    /// then stays under its name, which must not bring its question back.
+    /// </summary>
+    private readonly HashSet<string> answered = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The round that runs; <see langword="null"/> between rounds.</summary>
     private Round? current;
@@ -65,16 +80,82 @@ public sealed class ErrorReportRounds
     }
 
     /// <summary>
-    /// Sends the reports a window shows, at once, because the user pressed "Send" (<see cref="ErrorReportSending.Manual"/>).
-    /// What was shown goes, also when its file was deleted meanwhile; what cannot go now is marked as approved, so a later
-    /// start sends it without asking again.
+    /// The kept reports the user has not answered about: neither approved (sent, or waiting for a later start), nor sent or
+    /// turned down in this app run. Everything that offers reports asks here (a failure's notification, its window, a launch
+    /// by hand), never the folder's list alone.
     /// </summary>
+    /// <remarks>Reads the folder on the caller's thread: call it on the thread pool.</remarks>
+    /// <returns>The reports, oldest first; empty when none waits.</returns>
+    public IReadOnlyList<PendingErrorReport> WaitingForAnswer()
+    {
+        // Listed before the look at the answers: one given while the folder was read counts too.
+        var kept = folder.List();
+        lock (gate)
+        {
+            return [.. kept.Where(report => !report.Approved && !answered.Contains(report.Path))];
+        }
+    }
+
+    /// <summary>
+    /// Sends the reports a window shows, at once, because the user pressed "Send" (<see cref="ErrorReportSending.Manual"/>).
+    /// What was shown goes, also when its file was deleted meanwhile; what cannot go now stays approved, so a later start sends
+    /// it without asking again.
+    /// </summary>
+    /// <remarks>
+    /// Nothing offers them again from the moment this returns its task (<see cref="WaitingForAnswer"/>). They are approved on
+    /// disk before anything leaves, not only once a send failed: a copy that ends in the middle (a shutdown, a crash) sends
+    /// them at its next start instead of asking about them once more.
+    /// </remarks>
     /// <param name="reports">The reports, with the user's note, in the order to send them.</param>
     /// <param name="install">This copy's id (<see cref="ErrorReportChoice.NewInstallId"/>).</param>
     /// <returns>What became of them.</returns>
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
-    public Task<ErrorReportSendSummary> SendShownAsync(IReadOnlyList<PendingErrorReport> reports, string install) =>
-        RunAsync(reports, install, ErrorReportSending.Manual, TimeSpan.Zero, onlyKept: false);
+    public Task<ErrorReportSendSummary> SendShownAsync(IReadOnlyList<PendingErrorReport> reports, string install)
+    {
+        ArgumentNullException.ThrowIfNull(reports);
+        ArgumentNullException.ThrowIfNull(install);
+
+        // On the caller's thread, before the first wait: a start goes on, and looks for waiting reports, right after this.
+        NoteAnswered(reports);
+        return ApproveThenSendAsync(reports, install);
+    }
+
+    /// <summary>The work of <see cref="SendShownAsync"/>: the user's "Send" goes on disk, then the reports go.</summary>
+    /// <param name="reports">The reports, with the user's note.</param>
+    /// <param name="install">This copy's id.</param>
+    /// <returns>What became of them.</returns>
+    private async Task<ErrorReportSendSummary> ApproveThenSendAsync(IReadOnlyList<PendingErrorReport> reports, string install)
+    {
+        // Under an answer that lets nothing go, nothing is marked either (the round below sends nothing then).
+        var approved = await Task.Run(() => ErrorReportChoice.MaySend(consentNow(), ErrorReportSending.Manual)
+            ? [.. reports.Select(folder.Approve)]
+            : reports).ConfigureAwait(false);
+        return await RunAsync(approved, install, ErrorReportSending.Manual, TimeSpan.Zero, onlyKept: false).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The user turned down the reports a window shows ("Don't send"): they are deleted, and nothing offers them again from
+    /// the moment this returns its task, also one whose file cannot be deleted just now (a scanner holds it).
+    /// </summary>
+    /// <param name="reports">The reports.</param>
+    /// <returns>How many are gone.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="reports"/> is <see langword="null"/>.</exception>
+    public Task<int> TurnDownAsync(IReadOnlyList<PendingErrorReport> reports)
+    {
+        ArgumentNullException.ThrowIfNull(reports);
+        NoteAnswered(reports);
+        return Task.Run(() => reports.Count(folder.Delete));
+    }
+
+    /// <summary>Remembers that the user answered about reports (<see cref="answered"/>).</summary>
+    /// <param name="reports">The reports, under the files the window showed.</param>
+    private void NoteAnswered(IReadOnlyList<PendingErrorReport> reports)
+    {
+        lock (gate)
+        {
+            answered.UnionWith(reports.Select(report => report.Path));
+        }
+    }
 
     /// <summary>
     /// Sends reports a start found in the folder, after a wait: all of them under "Automatically"

@@ -238,6 +238,7 @@ public sealed class ErrorReportRoundsTests : IDisposable
     [InlineData(ErrorReportConsent.NotAsked, ErrorReportSending.Manual)]
     [InlineData(ErrorReportConsent.Off, ErrorReportSending.Automatic)]
     [InlineData(ErrorReportConsent.Off, ErrorReportSending.Manual)]
+    [InlineData(ErrorReportConsent.Later, ErrorReportSending.Automatic)]
     [InlineData(ErrorReportConsent.Ask, ErrorReportSending.Automatic)]
     public async Task ForbiddenRound_SendsNothing_AndMarksNothing(ErrorReportConsent now, ErrorReportSending sending)
     {
@@ -256,6 +257,7 @@ public sealed class ErrorReportRoundsTests : IDisposable
     [Theory]
     [InlineData(ErrorReportConsent.Automatic, ErrorReportSending.Automatic)]
     [InlineData(ErrorReportConsent.Automatic, ErrorReportSending.Manual)]
+    [InlineData(ErrorReportConsent.Later, ErrorReportSending.Manual)]
     [InlineData(ErrorReportConsent.Ask, ErrorReportSending.Manual)]
     public async Task Round_SendsAll_InOrder_AndDeletesThem(ErrorReportConsent now, ErrorReportSending sending)
     {
@@ -330,6 +332,88 @@ public sealed class ErrorReportRoundsTests : IDisposable
         Assert.Equal(new ErrorReportSendSummary(2, 1), await rounds.SendKeptAsync(kept, "id", ErrorReportSending.Automatic, TimeSpan.Zero));
 
         Assert.Equal(kept[0].Path, Assert.Single(folder.List()).Path);
+    }
+
+    /// <summary>
+    /// A report the user pressed "Send" for is not offered again while it is on its way, from the very moment they pressed it:
+    /// a start by hand looks for waiting reports 30 ms after its question is answered, found the one just sent and opened the
+    /// next window with it, where a second "Send" would have sent it twice (live, 2026-12-23). It is approved on disk before
+    /// it leaves, so a copy that ends in the middle does not ask about it at its next start either.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task Send_IsTheLastQuestionAboutThoseReports()
+    {
+        answer = ErrorReportConsent.Later;
+        var shown = WithNote(Save(2), "BC-TEST: note");
+        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        network.Respond = async (_, token) =>
+        {
+            arrived.TrySetResult();
+            await taken.Task.WaitAsync(token);
+            return Accepted();
+        };
+        Assert.Equal(2, rounds.WaitingForAnswer().Count);
+
+        var sending = rounds.SendShownAsync(shown, "id");
+        Assert.Empty(rounds.WaitingForAnswer());
+
+        await arrived.Task.WaitAsync(Soon, TestContext.Current.CancellationToken);
+        Assert.Empty(rounds.WaitingForAnswer());
+
+        // What the next start of a copy that ended here would find: sent already, with the user's words.
+        Assert.All(folder.List(), report => Assert.True(report.Approved));
+        Assert.All(folder.List(), report => Assert.Equal("BC-TEST: note", report.Report.Note));
+
+        taken.SetResult();
+        Assert.Equal(new ErrorReportSendSummary(2, 0), await sending.WaitAsync(Soon, TestContext.Current.CancellationToken));
+        Assert.Empty(Files());
+    }
+
+    /// <summary>
+    /// Reports turned down are deleted and not offered again, also one a scanner holds just then, whose file stays: only that
+    /// one is left for a later start, which asks anew. A later failure's report waits as always.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task TurnedDown_IsTheLastQuestionAboutThoseReports()
+    {
+        answer = ErrorReportConsent.Ask;
+        var shown = Save(2);
+        using (new FileStream(shown[0].Path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Equal(1, await rounds.TurnDownAsync(shown));
+            Assert.Single(Files());
+            Assert.Empty(rounds.WaitingForAnswer());
+        }
+
+        var next = folder.Save(shown[1].Report with { Occurred = TestData.Now.AddHours(1) }, processId: 300);
+        Assert.Equal(next.Path, Assert.Single(rounds.WaitingForAnswer()).Path);
+        Assert.Empty(network.Requests);
+
+        // The next app run knows nothing of this one's answers.
+        var later = new ErrorReportRounds(folder, () => answer, () => new ErrorReportSender(new Uri("https://reports.example"), "0.2.16", network));
+        Assert.Equal([shown[0].Path, next.Path], later.WaitingForAnswer().Select(report => report.Path));
+    }
+
+    /// <summary>
+    /// "Send" under an answer that lets nothing go (switched off in the same moment) marks nothing: an approved report would go
+    /// by itself at a later start, after the user turned reports on again.
+    /// </summary>
+    /// <param name="now">The answer.</param>
+    /// <returns>A task completing when done.</returns>
+    [Theory]
+    [InlineData(ErrorReportConsent.NotAsked)]
+    [InlineData(ErrorReportConsent.Off)]
+    public async Task Send_Forbidden_MarksNothing(ErrorReportConsent now)
+    {
+        answer = now;
+
+        Assert.Equal(new ErrorReportSendSummary(0, 0), await rounds.SendShownAsync(Save(1), "id"));
+
+        Assert.Empty(network.Requests);
+        Assert.False(Assert.Single(folder.List()).Approved);
     }
 
     /// <summary>
