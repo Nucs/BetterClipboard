@@ -45,6 +45,18 @@ public sealed record CliInvocation
 /// </remarks>
 public static class CliArguments
 {
+    /// <summary>Canonical names split at a line boundary shared by the CLI usage screens.</summary>
+    private const string HistoryFilters = "all | pinned | text | images | links | files | run | sharex";
+
+    /// <summary>The remaining sources, including the stored half of each live tab.</summary>
+    private const string SourceFilters = "snipping | notepad++ | everything | pwsh | cmd | claude | codex";
+
+    /// <summary>Give scripts and interactive callers the same accepted filter names.</summary>
+    /// <param name="filter">Unrecognized argument.</param>
+    /// <returns>The correction shown both locally and over the command pipe.</returns>
+    internal static string UnknownFilter(string? filter) =>
+        $"Unknown filter '{filter}' (use {HistoryFilters} | {SourceFilters}).";
+
     /// <summary>Command aliases (familiar Unix verbs) → canonical command.</summary>
     private static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -174,14 +186,14 @@ public static class CliArguments
     /// <returns>The text.</returns>
     private static string HelpBody(string? topic) => topic switch
     {
-        CliCommands.List => """
+        CliCommands.List => $"""
             bclip list [-n N] [--offset N] [-f FILTER] [-s SINCE] [--sort recent|size] [--full] [--json]
               Recent items, newest first: id (* = pinned, + = in a group), kind, age, source app, first line.
               --sort size lists the largest items first, with their sizes: where to start when the history size
               budget fills up (bclip status shows how full it is). Pinned items (*) and items in groups (+; JSON
               "groups": N) do not count toward the budget, so deleting them frees no room in it.
-              FILTER: all | pinned | text | images | links | files | run | sharex | snipping | notepad++ |
-                      everything | pwsh | cmd | claude | codex.
+              FILTER: {HistoryFilters} |
+                      {SourceFilters}.
               --full adds each item's whole text.
               files = copied files plus text that is nothing but paths (kind "path"; JSON: "paths": N).
               run = commands run with Win+R, kept beyond Windows' 26 (JSON: "lastRun").
@@ -198,10 +210,12 @@ public static class CliArguments
               claude / codex = prompts pasted or kept from the panel's Claude / Codex tab (origins "claude" /
               "codex"); every prompt you sent is in the prompt archive instead: bclip prompts.
             """,
-        CliCommands.Search => """
+        CliCommands.Search => $"""
             bclip search <words...> [-n N] [-f FILTER] [-s SINCE] [--sort recent|size] [--full] [--json]
               Items whose text contains every word (case-insensitive substring, any language).
               Exit code 1 when nothing matches. --sort size: the largest matches first.
+              FILTER: {HistoryFilters} |
+                      {SourceFilters}.
             """,
         CliCommands.Copy => """
             bclip copy [ID | -r N] [--plain]
@@ -245,11 +259,13 @@ public static class CliArguments
             bclip prompt <ID> [-o FILE] [--json]
               Prints one archived prompt's full text exactly (the id from bclip prompts).
             """,
-        CliCommands.Grep => """
+        CliCommands.Grep => $"""
             bclip grep <regex> [-i] [-n N] [-f FILTER] [-s SINCE] [--full] [--json]
               Lines of recent items matching a .NET regular expression, printed as id:line: text.
               Scans the 10,000 most recently used items; exit code 1 when nothing matches.
               Quote the pattern; use -- before patterns that start with '-'.
+              FILTER: {HistoryFilters} |
+                      {SourceFilters}.
             """,
         CliCommands.Get => """
             bclip get [ID | -r N] [--format F] [-o FILE] [--json]
@@ -266,7 +282,7 @@ public static class CliArguments
               Waits until something new is copied (default 60 s, max 3600) and prints it.
               Exit code 1 on timeout. Handy for "copy the error and I will read it".
             """,
-        _ => """
+        _ => $"""
             bclip — BetterClipboard's command line (turn it on in Settings › Command line)
 
             Usage: bclip <command> [arguments] [options]
@@ -291,8 +307,8 @@ public static class CliArguments
             Options:
               -n, --limit N         Maximum items (default 20)        --offset N  Skip N items
                   --sort S          list/search: recent (default) | size (largest first)
-              -f, --filter F        all | pinned | text | images | links | files | run | sharex | everything |
-                                    pwsh | cmd | claude | codex
+              -f, --filter F        {HistoryFilters} |
+                                    {SourceFilters}
               -s, --since T         Used within T (30s, 10m, 2h, 7d, 2w) or since a date/time
               -r, --recent N        Target the N-th most recent item (1 = latest) instead of an ID
               -i, --ignore-case     grep: ignore case
@@ -437,7 +453,7 @@ public static class CliArguments
                 case "--filter":
                     if (!CliCommandProcessor.TryParseFilter(value, out _))
                     {
-                        return Fail($"Unknown filter '{value}' (use all, pinned, text, images, links, files, run, sharex, everything, pwsh, cmd, claude or codex).");
+                        return Fail(UnknownFilter(value));
                     }
 
                     request = request with { Filter = value!.Trim().ToLowerInvariant() };
