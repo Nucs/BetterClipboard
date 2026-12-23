@@ -1,0 +1,16 @@
+Excerpt from startup exception stack, read from the log after process exit
+       at Microsoft.Data.Sqlite.SqliteConnectionInternal..ctor(SqliteConnectionStringBuilder connectionOptions, SqliteConnectionPool pool)
+       at Microsoft.Data.Sqlite.SqliteConnectionPool.GetConnection()
+       at Microsoft.Data.Sqlite.SqliteConnectionFactory.GetConnection(SqliteConnection outerConnection)
+       at Microsoft.Data.Sqlite.SqliteConnection.Open()
+       at BetterClipboard.Core.Storage.ClipStore.Open() in /_/src/BetterClipboard.Core/Storage/ClipStore.cs:line 2531
+       at BetterClipboard.Core.Storage.ClipStore.InitializeSchema() in /_/src/BetterClipboard.Core/Storage/ClipStore.cs:line 422
+       at BetterClipboard.Core.Storage.ClipStore.Initialize() in /_/src/BetterClipboard.Core/Storage/ClipStore.cs:line 334
+       at BetterClipboard.Core.Storage.MachineBoundHistory.OpenStore(String storeDirectory, IKeyProtector protector, Byte[] binding) in /_/src/BetterClipboard.Core/Storage/MachineBoundHistory.cs:line 113
+       at BetterClipboard.Core.Storage.MachineBoundHistory.Open(AppPaths paths, IKeyProtector protector, Byte[] binding, DateTimeOffset now) in /_/src/BetterClipboard.Core/Storage/MachineBoundHistory.cs:line 84
+       at BetterClipboard.App.AppController.OpenMachineBoundStore() in /_/src/BetterClipboard.App/AppController.cs:line 1681
+       at BetterClipboard.App.AppController.StartCore(Boolean historyExisted, MachineBoundHistoryResult preopened) in /_/src/BetterClipboard.App/AppController.cs:line 415
+       at BetterClipboard.App.AppController.Start() in /_/src/BetterClipboard.App/AppController.cs:line 367
+       at BetterClipboard.App.App.OnLaunched(LaunchActivatedEventArgs args) in /_/src/BetterClipboard.App/App.xaml.cs:line 77
+2026-12-23T09:39:34.834Z [INF] [  2] Fonts: 81 font families installed (read at the start).
+2026-12-23T09:39:34.836Z [INF] [  2] Copied text is drawn in every place in Cascadia Mono.

@@ -1,0 +1,22 @@
+before pid=2888 responding=True handles=1128 threads=47 privateMB=79.8
+burstSlow sent=80 stored=80 gapMs=12 minMs=12 elapsedMs=1014 last=1
+burstMid sent=250 stored=249 gapMs=5 minMs=5 elapsedMs=1266 last=1
+burstFast sent=250 stored=247 gapMs=2 minMs=2 elapsedMs=525 last=1
+burstFlood sent=600 stored=105 gapMs=0 minMs=0 elapsedMs=1624 last=1
+afterBursts pid=2888 responding=True handles=1135 threads=50 privateMB=93
+cycle-25 pid=2888 responding=True handles=1144 threads=50 privateMB=93.2
+cycle-50 pid=2888 responding=True handles=1143 threads=50 privateMB=93.4
+cycle-75 pid=2888 responding=True handles=1144 threads=50 privateMB=95.5
+cycle-100 pid=2888 responding=True handles=1143 threads=50 privateMB=98.2
+cycle-125 pid=2888 responding=True handles=1141 threads=50 privateMB=93.1
+cycle-150 pid=2888 responding=True handles=1141 threads=50 privateMB=94.5
+churn stored=150
+notifications : 1428
+read          : 895
+captured      : 890
+superseded    : 508
+selfWrites    : 25
+lockedOut     : 0
+recovered     : 0
+afterIdle pid=2888 responding=True handles=1128 threads=47 privateMB=79.4
+done

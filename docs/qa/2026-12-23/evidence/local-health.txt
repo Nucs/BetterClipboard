@@ -1,0 +1,18 @@
+application fault/hang/.NET/WER events=0
+logged errors=0
+synthetic marker lines=1
+  Id Handles PrivateMemorySize64 Responding
+  -- ------- ------------------- ----------
+3992    1082            77946880       True
+6172     243            12763136       True
+2026-12-23T09:44:10.835Z [INF] [  8] Command line: search (client bclip pid 5836).
+2026-12-23T09:44:11.172Z [INF] [ 26] Command line: search (client bclip pid 10720).
+2026-12-23T09:44:12.921Z [INF] [  8] Command line: search (client bclip pid 6872).
+2026-12-23T09:44:13.418Z [INF] [ 26] Command line: search (client bclip pid 4496).
+2026-12-23T09:44:16.120Z [INF] [  5] Command line: search (client bclip pid 10340).
+2026-12-23T09:44:16.478Z [INF] [ 26] Command line: search (client bclip pid 6944).
+2026-12-23T09:44:17.285Z [INF] [  2] The panel took the keyboard: Ctrl+F.
+2026-12-23T09:44:18.059Z [INF] [  2] The panel took the keyboard: Ctrl+F.
+2026-12-23T09:44:18.786Z [INF] [  2] The panel took the keyboard: Ctrl+F.
+2026-12-23T09:44:19.037Z [INF] [  2] Memory after the start: gave back 16 MB of private memory (93 → 77 MB); now private 77 MB, memory 55 MB (working set 189 MB), .NET heap 6.1 MB.
+2026-12-23T09:44:19.505Z [INF] [  2] The panel took the keyboard: Ctrl+F.

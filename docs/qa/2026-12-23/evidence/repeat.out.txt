@@ -1,0 +1,11 @@
+start pid=7180 responding=True handles=1070 threads=44 privateMB=75.4
+highFreq12_1 sent=150 stored=149 gapMs=12 minMs=12 elapsedMs=1860 last=1
+highFreq5_1 sent=250 stored=249 gapMs=5 minMs=5 elapsedMs=1268 last=1
+highFreq2_1 sent=250 stored=241 gapMs=2 minMs=2 elapsedMs=521 last=1
+highFreq0_1 sent=250 stored=23 gapMs=0 minMs=0.005 elapsedMs=347 last=1
+highFreq12_2 sent=150 stored=150 gapMs=12 minMs=12 elapsedMs=1806 last=1
+highFreq5_2 sent=250 stored=249 gapMs=5 minMs=5 elapsedMs=1287 last=1
+highFreq2_2 sent=250 stored=243 gapMs=2 minMs=2 elapsedMs=543 last=1
+highFreq0_2 sent=250 stored=36 gapMs=0 minMs=0.002 elapsedMs=507 last=1
+end pid=7180 responding=True handles=1077 threads=46 privateMB=93.4
+done

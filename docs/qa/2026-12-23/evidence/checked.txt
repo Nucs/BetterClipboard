@@ -1,0 +1,4 @@
+case=Pause version=0.2.16+3f0c225bad11eb9317d49a31b15c5b3ed518ae2a
+elapsed before locked copy in seconds=304 reported fallback=True
+paused=True heldHits=1 controlHits=0
+after restart paused=True heldHits=1 controlHits=0

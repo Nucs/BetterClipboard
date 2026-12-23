@@ -1,0 +1,26 @@
+xUnit.net v3 In-Process Runner v4.0.1+8ed8aa354c (64-bit .NET 10.0.1)
+  Discovering: BetterClipboard.Windows.Tests
+  Discovered:  BetterClipboard.Windows.Tests
+  Starting:    BetterClipboard.Windows.Tests
+  Finished:    BetterClipboard.Windows.Tests (ID = 'eb66eb05b980c96607b3a3da58798aabdcf7d19e0147bf80ad27e2d9a1900f6f')
+=== TEST EXECUTION SUMMARY ===
+   BetterClipboard.Windows.Tests  Total: 98, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 3.220s
+real hooks exit 0
+xUnit.net v3 In-Process Runner v4.0.1+8ed8aa354c (64-bit .NET 10.0.1)
+  Discovering: BetterClipboard.Windows.Tests
+  Discovered:  BetterClipboard.Windows.Tests
+  Starting:    BetterClipboard.Windows.Tests
+    BetterClipboard.Windows.Tests.ClipboardCaptureTests.CaptureRate_BySpeedOfCopying [OUTPUT] gap (ms) | captured of 100, per round | overwritten before read | locked out
+    BetterClipboard.Windows.Tests.ClipboardCaptureTests.CaptureRate_BySpeedOfCopying [OUTPUT]        0 | 1, 39, 98                  | 99, 61, 2              | 0, 0, 0
+    BetterClipboard.Windows.Tests.ClipboardCaptureTests.CaptureRate_BySpeedOfCopying [OUTPUT]     0.05 | 11, 8, 50                  | 89, 92, 50             | 0, 0, 0
+    BetterClipboard.Windows.Tests.ClipboardCaptureTests.CaptureRate_BySpeedOfCopying [OUTPUT]      0.1 | 96, 72, 6                  | 4, 28, 94              | 0, 0, 0
+    BetterClipboard.Windows.Tests.ClipboardCaptureTests.CaptureRate_BySpeedOfCopying [OUTPUT]     0.25 | 99, 17, 62                 | 1, 83, 38              | 0, 0, 0
+    BetterClipboard.Windows.Tests.ClipboardCaptureTests.CaptureRate_BySpeedOfCopying [OUTPUT]      0.5 | 100, 100, 100              | 0, 0, 0                | 0, 0, 0
+    BetterClipboard.Windows.Tests.ClipboardCaptureTests.CaptureRate_BySpeedOfCopying [OUTPUT]     0.75 | 100, 100, 100              | 0, 0, 0                | 0, 0, 0
+    BetterClipboard.Windows.Tests.ClipboardCaptureTests.CaptureRate_BySpeedOfCopying [OUTPUT]        1 | 100, 100, 100              | 0, 0, 0                | 0, 0, 0
+    BetterClipboard.Windows.Tests.ClipboardCaptureTests.CaptureRate_BySpeedOfCopying [OUTPUT]        2 | 100, 100, 100              | 0, 0, 0                | 0, 0, 0
+    BetterClipboard.Windows.Tests.ClipboardCaptureTests.CaptureRate_BySpeedOfCopying [OUTPUT]        5 | 100, 100, 100              | 0, 0, 0                | 0, 0, 0
+  Finished:    BetterClipboard.Windows.Tests (ID = 'eb66eb05b980c96607b3a3da58798aabdcf7d19e0147bf80ad27e2d9a1900f6f')
+=== TEST EXECUTION SUMMARY ===
+   BetterClipboard.Windows.Tests  Total: 12, Errors: 0, Failed: 0, Skipped: 0, Not Run: 11, Time: 3.983s
+explicit rate exit 0

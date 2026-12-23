@@ -1,0 +1,14 @@
+text ok=True hitsWithinFirstTen=3 origin=notepad++-tab,copied
+files ok=True hitsWithinFirstTen=0 origin=
+links ok=True hitsWithinFirstTen=0 origin=
+images ok=True hitsWithinFirstTen=0 origin=
+sharex ok=True hitsWithinFirstTen=0 origin=
+snipping ok=True hitsWithinFirstTen=0 origin=
+notepad++ ok=True hitsWithinFirstTen=1 origin=notepad++-tab
+claude ok=True hitsWithinFirstTen=0 origin=
+codex ok=True hitsWithinFirstTen=0 origin=
+pwsh ok=True hitsWithinFirstTen=0 origin=
+items     : 3
+prompts   : 2
+pinned    : 1
+forgotten : 1

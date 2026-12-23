@@ -1,0 +1,9 @@
+case=Burst version=0.2.16+3f0c225bad11eb9317d49a31b15c5b3ed518ae2a
+highFreq12_1 sent=150 stored=150 gapMs=12 minMs=12 elapsedMs=1845 last=1
+highFreq5_1 sent=250 stored=242 gapMs=5 minMs=5 elapsedMs=1270 last=1
+highFreq2_1 sent=250 stored=239 gapMs=2 minMs=2 elapsedMs=521 last=1
+highFreq0_1 sent=250 stored=36 gapMs=0 minMs=0.002 elapsedMs=548 last=1
+highFreq12_2 sent=150 stored=150 gapMs=12 minMs=12 elapsedMs=1804 last=1
+highFreq5_2 sent=250 stored=246 gapMs=5 minMs=5 elapsedMs=1284 last=1
+highFreq2_2 sent=250 stored=240 gapMs=2 minMs=2 elapsedMs=520 last=1
+highFreq0_2 sent=250 stored=31 gapMs=0 minMs=0.002 elapsedMs=454 last=1

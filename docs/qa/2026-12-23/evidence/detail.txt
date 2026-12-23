@@ -1,0 +1,41 @@
+class=WinUIDesktopWin32WindowClass visible=True id=1311112
+class=WinUIDesktopWin32WindowClass visible=True id=983570
+round=1 firstPid=6580 survivor=6580 main=1 watchers=1 firstPidPeak=2 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=452
+class=WinUIDesktopWin32WindowClass visible=True id=1311410
+class=WinUIDesktopWin32WindowClass visible=True id=1442364
+round=2 firstPid=1304 survivor=6080 main=1 watchers=1 firstPidPeak=0 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=470
+class=WinUIDesktopWin32WindowClass visible=True id=1376714
+class=WinUIDesktopWin32WindowClass visible=True id=1114292
+round=3 firstPid=476 survivor=476 main=1 watchers=1 firstPidPeak=2 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=521
+class=WinUIDesktopWin32WindowClass visible=True id=1966490
+class=WinUIDesktopWin32WindowClass visible=True id=1180178
+round=4 firstPid=4352 survivor=4352 main=1 watchers=1 firstPidPeak=2 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=520
+class=WinUIDesktopWin32WindowClass visible=True id=1376936
+class=WinUIDesktopWin32WindowClass visible=True id=2294062
+round=5 firstPid=4512 survivor=4512 main=1 watchers=1 firstPidPeak=2 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=489
+class=WinUIDesktopWin32WindowClass visible=True id=1311250
+class=WinUIDesktopWin32WindowClass visible=True id=1310900
+round=6 firstPid=3860 survivor=3860 main=1 watchers=1 firstPidPeak=2 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=453
+class=WinUIDesktopWin32WindowClass visible=True id=1310862
+class=WinUIDesktopWin32WindowClass visible=True id=1311406
+round=7 firstPid=6872 survivor=4976 main=1 watchers=1 firstPidPeak=0 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=469
+class=WinUIDesktopWin32WindowClass visible=True id=1245360
+class=WinUIDesktopWin32WindowClass visible=True id=2490670
+round=8 firstPid=4212 survivor=1196 main=1 watchers=1 firstPidPeak=0 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=458
+done

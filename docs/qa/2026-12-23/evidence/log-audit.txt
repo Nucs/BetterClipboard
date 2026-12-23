@@ -1,0 +1,6 @@
+2026-12-23T09:17:19.802Z [INF] [  2] Watching the Win+R history at HKCU\Software\[test marker]
+2026-12-23T09:21:01.775Z [INF] [  2] Watching the Win+R history at HKCU\Software\[test marker]
+2026-12-23T09:32:18.082Z [INF] [  2] Watching the Win+R history at HKCU\Software\[test marker]
+2026-12-23T09:33:46.195Z [INF] [  2] Watching the Win+R history at HKCU\Software\[test marker]
+2026-12-23T09:39:47.075Z [INF] [  2] Watching the Win+R history at HKCU\Software\[test marker]
+clipboard payload marker matches=0

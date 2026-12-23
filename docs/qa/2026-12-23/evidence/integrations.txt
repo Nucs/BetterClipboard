@@ -1,0 +1,26 @@
+text ok=True hitsWithinFirstTen=10 origin=copied
+files ok=True hitsWithinFirstTen=2 origin=copied
+links ok=True hitsWithinFirstTen=1 origin=copied
+images ok=True hitsWithinFirstTen=3 origin=sharex,screenshot,copied
+sharex ok=True hitsWithinFirstTen=1 origin=sharex
+snipping ok=True hitsWithinFirstTen=1 origin=screenshot
+notepad++ ok=True hitsWithinFirstTen=0 origin=
+claude ok=True hitsWithinFirstTen=0 origin=
+codex ok=True hitsWithinFirstTen=0 origin=
+pwsh ok=True hitsWithinFirstTen=0 origin=
+items     : 2188
+prompts   : 2
+pinned    : 1
+forgotten : 1
+2026-12-23T09:17:17.141Z [INF] [  2] Error reports set to "off" from the command line (the installer's answer).
+2026-12-23T09:17:19.866Z [INF] [  2] Error reports: this isolated instance has no stand-in Worker
+(BETTERCLIPBOARD_ERROR_REPORTS_URL), so it keeps, asks and sends nothing.
+2026-12-23T09:21:01.840Z [INF] [  2] Error reports: this isolated instance has no stand-in Worker
+(BETTERCLIPBOARD_ERROR_REPORTS_URL), so it keeps, asks and sends nothing.
+2026-12-23T09:25:37.292Z [INF] [ 10] Skipped a copy marked private by 'powershell'.
+2026-12-23T09:25:37.518Z [INF] [ 10] Skipped a copy marked private by 'powershell'.
+2026-12-23T09:25:37.756Z [INF] [ 10] Skipped a copy marked private by 'powershell'.
+2026-12-23T09:32:18.152Z [INF] [  2] Error reports: this isolated instance has no stand-in Worker
+(BETTERCLIPBOARD_ERROR_REPORTS_URL), so it keeps, asks and sends nothing.
+2026-12-23T09:33:46.258Z [INF] [  2] Error reports: this isolated instance has no stand-in Worker
+(BETTERCLIPBOARD_ERROR_REPORTS_URL), so it keeps, asks and sends nothing.

@@ -1,0 +1,80 @@
+{
+  "ok": false,
+  "error": "Nothing in history matches \u0027ExcludeA\u0027.",
+  "errorCode": "not_found",
+  "items": []
+}
+search exit 1
+{
+  "ok": true,
+  "status": {
+    "version": "0.2.16",
+    "protocolVersion": 1,
+    "items": 10,
+    "pinned": 1,
+    "totalBytes": 5451589,
+    "forgotten": 0,
+    "capturePaused": false,
+    "prompts": 0,
+    "capture": {
+      "notifications": 19,
+      "read": 10,
+      "captured": 6,
+      "superseded": 9,
+      "selfWrites": 0,
+      "lockedOut": 0,
+      "recovered": 0
+    },
+    "budget": {
+      "usedBytes": 5451481,
+      "budgetBytes": 17179869184,
+      "percentUsed": 0,
+      "countedItems": 8,
+      "protectedItems": 2,
+      "protectedBytes": 108,
+      "largestItemBytes": 2731023,
+      "databaseBytes": 5718016
+    }
+  }
+}
+ExcludeA matches=0 ok=False
+ExcludeB matches=0 ok=False
+ExcludeC matches=0 ok=False
+KeepControl matches=1 ok=True
+RichControl matches=1 ok=True
+text ok=True count=6
+files ok=True count=2
+links ok=True count=1
+images ok=True count=2
+sharex ok=True count=0
+snipping ok=True count=1
+id kind      pinned origin
+-- ----      ------ ------
+10 image      False screenshot
+ 9 image      False copied
+ 8 files      False copied
+ 7 text       False copied
+ 6 rich-text  False copied
+ 5 text       False copied
+ 1 text        True copied
+ 4 text       False copied
+ 3 link       False copied
+ 2 text       False copied
+2026-12-23T09:25:37.518Z [INF] [ 10] Skipped a copy marked private by 'powershell'.
+2026-12-23T09:25:37.756Z [INF] [ 10] Skipped a copy marked private by 'powershell'.
+2026-12-23T09:25:41.511Z [INF] [ 11] Command line: search (client bclip pid 1288).
+2026-12-23T09:26:03.624Z [INF] [  2] The panel took the keyboard: the image viewer.
+2026-12-23T09:26:11.754Z [INF] [  8] Command line: search (client bclip pid 10948).
+2026-12-23T09:26:12.149Z [INF] [  3] Command line: status (client bclip pid 1468).
+2026-12-23T09:26:12.743Z [INF] [ 25] Command line: search (client bclip pid 3992).
+2026-12-23T09:26:13.272Z [INF] [  3] Command line: search (client bclip pid 5244).
+2026-12-23T09:26:13.594Z [INF] [ 25] Command line: search (client bclip pid 5056).
+2026-12-23T09:26:13.904Z [INF] [  3] Command line: search (client bclip pid 7808).
+2026-12-23T09:26:14.260Z [INF] [  3] Command line: search (client bclip pid 1840).
+2026-12-23T09:26:14.580Z [INF] [ 25] Command line: list (client bclip pid 6964).
+2026-12-23T09:26:14.905Z [INF] [  9] Command line: list (client bclip pid 8164).
+2026-12-23T09:26:15.228Z [INF] [  3] Command line: list (client bclip pid 616).
+2026-12-23T09:26:15.543Z [INF] [  9] Command line: list (client bclip pid 2528).
+2026-12-23T09:26:15.863Z [INF] [ 25] Command line: list (client bclip pid 2180).
+2026-12-23T09:26:16.177Z [INF] [ 25] Command line: list (client bclip pid 7660).
+2026-12-23T09:26:16.517Z [INF] [  9] Command line: list (client bclip pid 2612).

@@ -1,0 +1,19 @@
+version       : 0.2.16
+items         : 4
+pinned        : 1
+forgotten     : 0
+capturePaused : False
+countedItems   : 2
+protectedItems : 2
+  Id Responding Handles PrivateMemorySize64
+  -- ---------- ------- -------------------
+1368       True     243            12861440
+7480       True    1816           205664256
+2026-12-23T09:19:38.338Z [INF] [ 25] Card 1 titled (Start).
+2026-12-23T09:19:42.356Z [INF] [  2] Groups column opened.
+2026-12-23T09:19:54.884Z [INF] [  2] The search box keeps the keyboard: a Button did not take it (Pointer; logged once a session).
+2026-12-23T09:20:18.344Z [INF] [  2] Card drag started (1 card(s)).
+2026-12-23T09:20:18.952Z [INF] [  2] Dropped 1 card(s) on group 1.
+2026-12-23T09:20:21.647Z [INF] [  2] Editing card 4.
+2026-12-23T09:20:40.127Z [INF] [  2] Kept an unsaved edit (1 kept).
+2026-12-23T09:20:44.620Z [INF] [ 25] Command line: status (client bclip pid 6104).

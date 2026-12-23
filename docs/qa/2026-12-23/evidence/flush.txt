@@ -1,0 +1,10 @@
+BCpid=0 pumpBefore=False n=20 opensByBC=0 failedFlush=0 retrySucceededAfterPumping=0
+pid=9512 version=0.2.16 paused=False
+first hr=800401D0 retry=00000000
+BCpid=9512 pumpBefore=False n=20 opensByBC=20 failedFlush=20 retrySucceededAfterPumping=20
+BCpid=9512 pumpBefore=True n=20 opensByBC=20 failedFlush=0 retrySucceededAfterPumping=0
+pid=5384 version=0.2.16 paused=True
+first hr=800401D0 retry=00000000
+BCpid=5384 pumpBefore=False n=20 opensByBC=20 failedFlush=20 retrySucceededAfterPumping=20
+BCpid=5384 pumpBefore=True n=20 opensByBC=20 failedFlush=0 retrySucceededAfterPumping=0
+done

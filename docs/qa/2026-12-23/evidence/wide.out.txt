@@ -1,0 +1,6 @@
+initial pid=7180 responding=True handles=1077 threads=46 privateMB=89.9
+overLimit=0
+control=1
+long=1 length=185019
+longCard pid=7180 responding=True handles=1072 threads=44 privateMB=78.1
+done

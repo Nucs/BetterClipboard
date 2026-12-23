@@ -1,0 +1,10 @@
+case=Ole version=0.2.16+3f0c225bad11eb9317d49a31b15c5b3ed518ae2a
+BCpid=0 pumpBefore=False n=20 opensByBC=0 failedFlush=0 retrySucceededAfterPumping=0
+pid=1868 paused=False
+first hr=800401D0 retry=00000000
+BCpid=1868 pumpBefore=False n=20 opensByBC=20 failedFlush=20 retrySucceededAfterPumping=20
+BCpid=1868 pumpBefore=True n=20 opensByBC=20 failedFlush=0 retrySucceededAfterPumping=0
+pid=10004 paused=True
+first hr=800401D0 retry=00000000
+BCpid=10004 pumpBefore=False n=20 opensByBC=20 failedFlush=20 retrySucceededAfterPumping=20
+BCpid=10004 pumpBefore=True n=20 opensByBC=20 failedFlush=0 retrySucceededAfterPumping=0

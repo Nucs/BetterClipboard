@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "status": {
+    "version": "0.2.16",
+    "protocolVersion": 1,
+    "items": 2,
+    "pinned": 1,
+    "totalBytes": 108,
+    "forgotten": 1,
+    "capturePaused": false,
+    "prompts": 2,
+    "capture": {
+      "notifications": 1806,
+      "read": 1343,
+      "captured": 1342,
+      "superseded": 460,
+      "selfWrites": 3,
+      "lockedOut": 0,
+      "recovered": 0
+    },
+    "budget": {
+      "usedBytes": 0,
+      "budgetBytes": 17179869184,
+      "percentUsed": 0,
+      "countedItems": 0,
+      "protectedItems": 2,
+      "protectedBytes": 108,
+      "largestItemBytes": 72,
+      "databaseBytes": 495616
+    }
+  }
+}
+id pinned groups kind
+-- ------ ------ ----
+ 1   True        text
+ 4  False 1      text
