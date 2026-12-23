@@ -9,8 +9,9 @@ namespace BetterClipboard.Windows.Tests;
 
 /// <summary>
 /// The watch that belongs to a path instead of a folder (<see cref="FolderWatch"/>): what it reports, what it leaves alone,
-/// and that neither a flood of files nor a failing callback ends it. How it follows a folder that is deleted, renamed or
-/// replaced is tested through its owners (<see cref="WindowsScreenshotWatcherTests"/>, <see cref="ShareXScreenshotWatcherTests"/>).
+/// that it follows the path whatever happens to the folders on it, and that neither a flood of files, nor a failing callback,
+/// nor many threads at once end it. What becomes of the files is tested through its owners
+/// (<see cref="WindowsScreenshotWatcherTests"/>, <see cref="ShareXScreenshotWatcherTests"/>, <see cref="ScreenshotFlowTests"/>).
 /// </summary>
 public sealed class FolderWatchTests : IDisposable
 {
@@ -90,11 +91,13 @@ public sealed class FolderWatchTests : IDisposable
             File.WriteAllText(Path.Combine(root, $"Watched{i}"), "BC-TEST");
         }
 
+        watch.Check();
         File.WriteAllText(Path.Combine(folder, "last.txt"), "BC-TEST");
         await ShareXScreenshotWatcherTests.WaitUntilAsync(() => !seen.IsEmpty);
-        Assert.Equal(0, interrupted);
         Assert.All(seen, s => Assert.EndsWith("last.txt", s, StringComparison.Ordinal));
-        Assert.False(watch.Check());
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Assert.Equal(0, Volatile.Read(ref interrupted));
+        Assert.True(watch.IsWatching);
     }
 
     /// <summary>
@@ -110,7 +113,7 @@ public sealed class FolderWatchTests : IDisposable
         {
             busy.Wait(TimeSpan.FromSeconds(30));
             seen.Enqueue(e.Name!);
-        }, () => Interlocked.Increment(ref interrupted));
+        }, _ => Interlocked.Increment(ref interrupted));
         watch.Start();
         for (int i = 0; i < 1_500; i++)
         {
@@ -137,7 +140,7 @@ public sealed class FolderWatchTests : IDisposable
         {
             seen.Enqueue(e.Name!);
             throw new InvalidOperationException("BC-TEST");
-        }, () =>
+        }, _ =>
         {
             Interlocked.Increment(ref interrupted);
             throw new InvalidOperationException("BC-TEST");
@@ -152,35 +155,304 @@ public sealed class FolderWatchTests : IDisposable
         await ShareXScreenshotWatcherTests.WaitUntilAsync(() => seen.Contains("two"));
     }
 
-    /// <summary>A path without a folder: nothing is watched, whatever else has the name; <see cref="FolderWatch.Check"/> says when that changes.</summary>
+    /// <summary>
+    /// A path without a folder: nothing is watched, whatever else has the name, until there is a folder. The root of a drive,
+    /// with nothing above it, is one like any other; a drive that is not there is waited for without a fuss.
+    /// </summary>
+    /// <returns>A task.</returns>
     [Fact]
-    public void NoFolder_IsNotWatched()
+    public async Task NoFolder_IsNotWatched()
     {
-        // The folder above is missing too, so nothing can tell: only the regular look finds it.
-        var deep = Path.Combine(root, "Not yet", "Folder");
-        using var missing = Create(target: deep);
-        missing.Start();
-        Assert.False(missing.IsWatching);
-        Assert.False(missing.Check());
-        Directory.CreateDirectory(deep);
-        Assert.True(missing.Check());
-        Assert.True(missing.IsWatching);
-        Assert.False(missing.Check());
-
-        // A file of that name is no folder.
+        // A file of that name is no folder; once it makes room for one, that is watched.
         var file = Path.Combine(root, "File");
         File.WriteAllText(file, "BC-TEST");
         using var notAFolder = Create(target: file);
         notAFolder.Start();
         Assert.False(notAFolder.IsWatching);
-        Assert.False(notAFolder.Check());
+        File.Delete(file);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(notAFolder.IsWatching);
+        Directory.CreateDirectory(file);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => notAFolder.IsWatching);
+        Assert.Equal(FolderWatch.LookInterval, notAFolder.NextLook);
 
-        // The root of a drive has no folder above it.
         using var drive = Create(target: Path.GetPathRoot(root)!);
         drive.Start();
         Assert.True(drive.IsWatching);
-        Assert.False(drive.Check());
+        Assert.Equal(FolderWatch.LookInterval, drive.NextLook);
+
+        var letters = Enumerable.Range('D', 23).Select(letter => $"{(char)letter}:\\").Except(DriveInfo.GetDrives().Select(d => d.Name), StringComparer.OrdinalIgnoreCase);
+        if (letters.LastOrDefault() is { } free)
+        {
+            using var nowhere = Create(target: Path.Combine(free, "BC-TEST", "Folder"));
+            nowhere.Start();
+            Assert.False(nowhere.IsWatching);
+
+            // Nothing tells when a drive comes: it is looked for soon, and then less and less often.
+            Assert.Equal(FolderWatch.PauseAfter(1), nowhere.NextLook);
+            nowhere.Check();
+            await ShareXScreenshotWatcherTests.WaitUntilAsync(() => nowhere.NextLook >= FolderWatch.PauseAfter(2));
+            using var noDrive = Create(target: free);
+            noDrive.Start();
+            Assert.False(noDrive.IsWatching);
+            Assert.Equal(FolderWatch.PauseAfter(1), noDrive.NextLook);
+        }
+
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Equal(1, Volatile.Read(ref interrupted));
     }
+
+    /// <summary>
+    /// The finding: the folder goes together with the ones above it (a whole ShareX folder deleted, a profile tidied up), or
+    /// was never there with several of them missing. Nothing was left to wait at, and it was found minutes later. Now the
+    /// path is followed down from the deepest folder that is there, however it comes back: all at once, one level after the
+    /// other, or moved in as a whole; and as often as it happens. At once, not with a look that comes seconds later: that
+    /// one would be the next, and the watch says it is minutes away.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AWholeBranch_ThatGoesAndComes_IsFollowed()
+    {
+        string top = Path.Combine(root, "One"), deep = Path.Combine(top, "Two", "Three", "Four");
+        using var watch = Create(target: deep);
+        watch.Start();
+        Assert.False(watch.IsWatching);
+        Assert.Equal(FolderWatch.LookInterval, watch.NextLook);
+
+        int round = 0;
+        foreach (Action make in (Action[])
+        [
+            () => Directory.CreateDirectory(deep),
+            () =>
+            {
+                foreach (var level in (string[])[top, Path.Combine(top, "Two"), Path.Combine(top, "Two", "Three"), deep])
+                {
+                    Directory.CreateDirectory(level);
+                    Thread.Sleep(60);
+                }
+            },
+            () =>
+            {
+                var made = Directory.CreateDirectory(Path.Combine(root, "Made")).FullName;
+                Directory.CreateDirectory(Path.Combine(made, "Two", "Three", "Four"));
+                Directory.Move(made, top);
+            },
+        ])
+        {
+            int told = Volatile.Read(ref interrupted);
+            make();
+            await ShareXScreenshotWatcherTests.WaitUntilAsync(() => watch.IsWatching && Volatile.Read(ref interrupted) > told);
+            var name = $"{++round}.txt";
+            File.WriteAllText(Path.Combine(deep, name), "BC-TEST");
+            await ShareXScreenshotWatcherTests.WaitUntilAsync(() => seen.Contains($"Created {name}"));
+            ShareXScreenshotWatcherTests.DeleteFolder(top);
+            await ShareXScreenshotWatcherTests.WaitUntilAsync(() => !watch.IsWatching && watch.NextLook == FolderWatch.LookInterval);
+        }
+    }
+
+    /// <summary>
+    /// While the folder is missing, the one that is waited at is renamed away, and another one takes its place with the folder
+    /// in it already. Windows' watch goes along with the renamed one and says nothing.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task TheFolderItWaitsAt_IsReplaced()
+    {
+        string above = Directory.CreateDirectory(Path.Combine(root, "Above")).FullName, target = Path.Combine(above, "Missing", "Folder");
+        using var watch = Create(target: target);
+        watch.Start();
+        Assert.False(watch.IsWatching);
+        Directory.Move(above, Path.Combine(root, "Old"));
+        Directory.CreateDirectory(target);
+
+        // Told a moment after the watch is up, and once.
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => watch.IsWatching && Volatile.Read(ref interrupted) == 1);
+
+        // What happens in the renamed one is none of its business any more.
+        Directory.CreateDirectory(Path.Combine(root, "Old", "Missing", "Folder"));
+        File.WriteAllText(Path.Combine(root, "Old", "Missing", "Folder", "old.txt"), "BC-TEST");
+        File.WriteAllText(Path.Combine(target, "new.txt"), "BC-TEST");
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => seen.Contains("Created new.txt"));
+        Assert.DoesNotContain("Created old.txt", seen);
+        Assert.Equal(1, Volatile.Read(ref interrupted));
+    }
+
+    /// <summary>
+    /// Whoever is told of an interruption is told since when to look: not before the last time all was well (or an old archive
+    /// would be looked through), and never after what was missed.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AnInterruption_SaysSinceWhen()
+    {
+        var times = new ConcurrentQueue<DateTimeOffset>();
+        using var watch = new FolderWatch(folder, new FolderWatchOptions("BC-TEST"), _ => { }, times.Enqueue);
+        var before = DateTimeOffset.UtcNow;
+        watch.Start();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        var broken = DateTimeOffset.UtcNow;
+        ShareXScreenshotWatcherTests.DeleteFolder(folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => times.Count == 1);
+        Assert.InRange(times.Last(), before, broken);
+
+        // Gone and waited for is well too: only what comes with the new folder is news.
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        broken = DateTimeOffset.UtcNow;
+        Directory.CreateDirectory(folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => times.Count == 2);
+        Assert.InRange(times.Last(), times.First(), broken);
+        Assert.NotEqual(times.First(), times.Last());
+
+        // A look in between that finds everything in place moves the time on.
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        var looked = DateTimeOffset.UtcNow;
+        watch.Check();
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        ShareXScreenshotWatcherTests.DeleteFolder(folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => times.Count == 3);
+        Assert.InRange(times.Last(), looked, looked.AddMilliseconds(250));
+    }
+
+    /// <summary>
+    /// A look that is stuck, as on a network drive that is away (here: in the owner's own callback, which is part of it), holds
+    /// up nobody: asking, reading the state and stopping return at once, and it is stopped for good.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AStuckLook_HoldsUpNobody()
+    {
+        using var stuck = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        int told = 0;
+        var watch = new FolderWatch(folder, new FolderWatchOptions("BC-TEST"), e => seen.Enqueue(e.Name!), _ =>
+        {
+            Interlocked.Increment(ref told);
+            stuck.Set();
+            go.Wait(TimeSpan.FromSeconds(20));
+        });
+        watch.Start();
+        ShareXScreenshotWatcherTests.DeleteFolder(folder);
+        Assert.True(stuck.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Directory.CreateDirectory(folder);
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 1_000; i++)
+        {
+            watch.Check();
+            _ = watch.IsWatching;
+        }
+
+        watch.Dispose();
+        Assert.False(watch.IsWatching);
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(2));
+        go.Set();
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        File.WriteAllText(Path.Combine(folder, "late"), "BC-TEST");
+        ShareXScreenshotWatcherTests.DeleteFolder(folder);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Assert.Equal(1, told);
+        Assert.Empty(seen);
+        Assert.False(watch.IsWatching);
+    }
+
+    /// <summary>
+    /// Everything at once, again and again: the folder and its branch come and go, are renamed and replaced, while other
+    /// threads ask for looks, and stop it at any moment. The owner never hears from two threads at once, a watch that was left
+    /// alone ends up on whatever is there, and one that was stopped lets go of the folder.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ManyThreads_AtOnce_AreNoTrouble()
+    {
+        string top = Path.Combine(root, "Branch"), target = Path.Combine(top, "Folder");
+        for (int round = 0; round < 12; round++)
+        {
+            int inside = 0, overlaps = 0;
+            Directory.CreateDirectory(target);
+            using var kept = new FolderWatch(target, new FolderWatchOptions("BC-TEST"), e => seen.Enqueue($"{e.ChangeType} {e.Name}"), _ =>
+            {
+                if (Interlocked.Increment(ref inside) != 1)
+                {
+                    Interlocked.Increment(ref overlaps);
+                }
+
+                Thread.SpinWait(5_000);
+                Interlocked.Decrement(ref inside);
+            });
+            var stopped = new FolderWatch(target, new FolderWatchOptions("BC-TEST"), _ => { }, _ => { });
+            kept.Start();
+            stopped.Start();
+            bool done = false;
+            var askers = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+            {
+                while (!Volatile.Read(ref done))
+                {
+                    kept.Check();
+                    Thread.SpinWait(2_000);
+                }
+            }, TestContext.Current.CancellationToken)).ToArray();
+            var stopper = Task.Run(async () =>
+            {
+                await Task.Delay(round * 7, TestContext.Current.CancellationToken);
+                stopped.Dispose();
+            }, TestContext.Current.CancellationToken);
+            for (int i = 0; i < 6; i++)
+            {
+                switch ((round + i) % 3)
+                {
+                    case 0:
+                        ShareXScreenshotWatcherTests.DeleteFolder(top);
+                        break;
+                    case 1:
+                        ShareXScreenshotWatcherTests.DeleteFolder(target);
+                        break;
+                    default:
+                        Directory.Move(target, Path.Combine(root, $"Old {round} {i}"));
+                        break;
+                }
+
+                Directory.CreateDirectory(target);
+            }
+
+            Volatile.Write(ref done, true);
+            await Task.WhenAll([.. askers, stopper]);
+            await ShareXScreenshotWatcherTests.WaitUntilAsync(() => kept.IsWatching);
+            var name = $"round {round}.txt";
+            await ShareXScreenshotWatcherTests.WaitUntilAsync(() =>
+            {
+                // Again until it is told: a look for the last swap may still be on its way.
+                File.WriteAllText(Path.Combine(target, name), "BC-TEST");
+                return seen.Any(s => s.EndsWith(name, StringComparison.Ordinal));
+            });
+            Assert.Equal(0, Volatile.Read(ref overlaps));
+            Assert.False(stopped.IsWatching);
+            kept.Dispose();
+            await ShareXScreenshotWatcherTests.WaitUntilAsync(() =>
+            {
+                // Nobody holds the branch any more: a folder with a watch below it cannot be renamed.
+                try
+                {
+                    Directory.Move(top, Path.Combine(root, $"Free {round}"));
+                    return true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return false;
+                }
+            });
+        }
+    }
+
+    /// <summary>What fails is tried again soon, then less and less often, and never less than the regular look.</summary>
+    /// <param name="failures">How often in a row it failed.</param>
+    /// <param name="seconds">The pause that follows.</param>
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(2, 4)]
+    [InlineData(5, 32)]
+    [InlineData(9, 300)]
+    [InlineData(100_000, 300)]
+    public void Pauses_GrowWithTheFailures(int failures, int seconds) => Assert.Equal(TimeSpan.FromSeconds(seconds), FolderWatch.PauseAfter(failures));
 
     /// <summary>
     /// A link to another folder (<c>mklink /J</c>, PowerShell's <c>New-Item</c>) is made as a plain folder that is turned
@@ -247,10 +519,11 @@ public sealed class FolderWatchTests : IDisposable
         watch.Dispose();
         watch.Start();
         Assert.False(watch.IsWatching);
-        Assert.False(watch.Check());
+        watch.Check();
         File.WriteAllText(Path.Combine(folder, "late"), "BC-TEST");
         await ShareXScreenshotWatcherTests.ChangeFolderAsync(folder, root, "deleted");
         await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.False(watch.IsWatching);
         Assert.Empty(seen);
         Assert.Equal(0, interrupted);
     }
@@ -279,9 +552,9 @@ public sealed class FolderWatchTests : IDisposable
     public void Arguments_AreChecked()
     {
         var options = new FolderWatchOptions("BC-TEST");
-        Assert.Throws<ArgumentException>(() => new FolderWatch(" ", options, _ => { }, () => { }));
-        Assert.Throws<ArgumentNullException>(() => new FolderWatch(folder, null!, _ => { }, () => { }));
-        Assert.Throws<ArgumentNullException>(() => new FolderWatch(folder, options, null!, () => { }));
+        Assert.Throws<ArgumentException>(() => new FolderWatch(" ", options, _ => { }, _ => { }));
+        Assert.Throws<ArgumentNullException>(() => new FolderWatch(folder, null!, _ => { }, _ => { }));
+        Assert.Throws<ArgumentNullException>(() => new FolderWatch(folder, options, null!, _ => { }));
         Assert.Throws<ArgumentNullException>(() => new FolderWatch(folder, options, _ => { }, null!));
     }
 
@@ -353,5 +626,5 @@ public sealed class FolderWatchTests : IDisposable
         target ?? folder,
         options ?? new FolderWatchOptions("BC-TEST"),
         e => seen.Enqueue($"{e.ChangeType} {e.Name}"),
-        () => Interlocked.Increment(ref interrupted));
+        _ => Interlocked.Increment(ref interrupted));
 }

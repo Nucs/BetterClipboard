@@ -23,10 +23,15 @@ namespace BetterClipboard.Windows.Integrations;
 /// entries stay, and switching on again imports the tabs again without duplicating anything.
 /// </para>
 /// <para>
-/// <b>Re-location</b> every <see cref="RefreshInterval"/> and when Settings or the panel ask (<see cref="RefreshAsync"/>): a
-/// Notepad++ installed, started portable from another folder, or given another settings folder is followed.
+/// <b>Re-location</b> when a Notepad++ was started (the opened files' half sees its window within seconds), when Settings or
+/// the panel ask (<see cref="RefreshAsync"/>), and every <see cref="RefreshInterval"/>: a Notepad++ installed, started portable
+/// from another folder, or given another settings folder is followed. The folder itself may be missing, go and come back:
+/// its watch follows it (<see cref="FolderWatch"/>).
 /// </para>
-/// <para><b>Threads.</b> Every public member may be called from any thread; state changes are serialized by one gate.</para>
+/// <para>
+/// <b>Threads.</b> Every public member may be called from any thread; state changes are serialized by one gate. Whoever has it
+/// may wait for a slow drive, so an exit does not wait for it for long (<see cref="DisposeAsync"/>).
+/// </para>
 /// </remarks>
 public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusPlusTabTarget
 {
@@ -52,8 +57,11 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
     private bool tabsEnabled;
     private bool filesEnabled;
     private bool started;
-    private bool disposed;
+    private volatile bool disposed;
     private int tabsRecordedThisSession;
+
+    /// <summary>The processes of Notepad++ that were running at the last news from the file watcher (<see cref="OnCopiesChanged"/>).</summary>
+    private IReadOnlySet<uint> copies = new HashSet<uint>();
 
     /// <summary>Creates the integration; nothing happens until <see cref="StartAsync"/>.</summary>
     /// <param name="history">Where versions and opened files are stored, and the import marker kept.</param>
@@ -192,12 +200,18 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
         }
     }
 
-    /// <summary>Stops both halves; the import marker and the tab mappings are kept (exit is not "off").</summary>
+    /// <summary>
+    /// Stops both halves; the import marker and the tab mappings are kept (exit is not "off"). Never waits long for a drive
+    /// (<see cref="ShareXIntegration.ExitPatience"/>).
+    /// </summary>
     /// <returns>A task completing once stopped.</returns>
     public async ValueTask DisposeAsync()
     {
         shutdown.Cancel();
-        await gate.WaitAsync().ConfigureAwait(false);
+
+        // Whoever has the gate may wait for a network drive that is away, for a minute. Without it everything below is safe
+        // too: each half is taken in one step, and whoever starts one meanwhile looks at the flag afterwards.
+        bool mine = await gate.WaitAsync(ShareXIntegration.ExitPatience).ConfigureAwait(false);
         try
         {
             if (disposed)
@@ -216,7 +230,10 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
         }
         finally
         {
-            gate.Release();
+            if (mine)
+            {
+                gate.Release();
+            }
         }
     }
 
@@ -301,11 +318,15 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
         if (filesEnabled && fileWatcher is null)
         {
             var created = new NotepadPlusPlusFileWatcher(RecordOpenedFileAsync, verify, windowClass, time);
-            created.StatusChanged += (_, _) => RaiseStatusChanged();
-            Volatile.Write(ref fileWatcher, created);
+            created.StatusChanged += (_, _) => OnCopiesChanged(created);
             created.Start();
+            Interlocked.Exchange(ref fileWatcher, created);
             AppLog.Info("Watching for files opened in Notepad++.");
             changed = true;
+            if (disposed)
+            {
+                StopFiles(); // the exit did not wait for a slow drive, and found no watcher yet
+            }
         }
         else if (!filesEnabled)
         {
@@ -318,14 +339,43 @@ public sealed class NotepadPlusPlusIntegration : IAsyncDisposable, INotepadPlusP
         }
     }
 
+    /// <summary>
+    /// The file watcher has news (its own thread, one at a time): for the status line, and when a Notepad++ was started that
+    /// was not running before, everything is located again. It may keep its settings, and with them its tabs, in a folder
+    /// nobody follows yet.
+    /// </summary>
+    /// <param name="watcher">The file watcher.</param>
+    private void OnCopiesChanged(NotepadPlusPlusFileWatcher watcher)
+    {
+        var running = watcher.Instances.Select(instance => instance.ProcessId).ToHashSet();
+        if (!running.IsSubsetOf(Interlocked.Exchange(ref copies, running)))
+        {
+            // Not awaited: it asks this very thread to look again at its end. It logs its own failures.
+            _ = RefreshAsync();
+        }
+
+        RaiseStatusChanged();
+    }
+
     /// <summary>Starts following the tabs: the first activation imports them, later starts catch up.</summary>
     /// <param name="current">The location.</param>
     /// <returns>A task completing once the tabs were read once.</returns>
     private async Task StartTabsAsync(NotepadPlusPlusLocation current)
     {
+        if (shutdown.IsCancellationRequested)
+        {
+            return; // finding Notepad++ took longer than the exit waited: the history may be closed by now
+        }
+
         var created = new NotepadPlusPlusTabWatcher(current.DataFolders, this, maxItemBytes, (int)GetACP(), time, timing.QuietTime, timing.MaxDelay, timing.Tick);
         created.Changed += (_, _) => RaiseStatusChanged();
-        Volatile.Write(ref tabWatcher, created);
+        Interlocked.Exchange(ref tabWatcher, created);
+        if (disposed)
+        {
+            StopTabs(); // the exit came in between, and found no watcher yet
+            return;
+        }
+
         bool imported = await IsImportedAsync().ConfigureAwait(false);
         AppLog.Info(imported ? "Following Notepad++'s unsaved tabs (catching up)." : "Following Notepad++'s unsaved tabs (first import).");
         try

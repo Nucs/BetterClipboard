@@ -222,18 +222,13 @@ public sealed partial class AppController
         PromptsStatusChanged?.Invoke(this, PromptAgent.Codex);
     }
 
-    /// <summary>Stops both readers on exit (their archives and checkpoints stay: exit is not "off").</summary>
+    /// <summary>
+    /// Stops both readers on exit, at the same time (their archives and checkpoints stay: exit is not "off"): each may wait a
+    /// moment for a drive that does not answer.
+    /// </summary>
     /// <returns>A task completing when stopped.</returns>
-    private async Task DisposePromptArchivesAsync()
-    {
-        foreach (var reader in new[] { claudePrompts, codexPrompts })
-        {
-            if (reader is not null)
-            {
-                await reader.DisposeAsync();
-            }
-        }
-    }
+    private Task DisposePromptArchivesAsync() =>
+        Task.WhenAll(new[] { claudePrompts, codexPrompts }.OfType<AgentPromptsIntegration>().Select(reader => reader.DisposeAsync().AsTask()));
 
     /// <summary>
     /// Looks on the pool for each agent's files and archived prompts (the folders may be redirected or slow) and tells the

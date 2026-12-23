@@ -130,6 +130,24 @@ public sealed class HiddenListTests : IAsyncLifetime
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpdateStateValueAsync(name, _ => throw new InvalidOperationException("BC-TEST")));
         Assert.Equal("200", store.GetStateValue(name));
         Assert.True(await service.UpdateStateValueAsync(name, _ => string.Empty));
+
+        // Several at once, as they are when it is their turn: whatever was asked first, the last word is the newest.
+        int value = 0;
+        var writes = Enumerable.Range(0, 200).Select(_ =>
+        {
+            Interlocked.Increment(ref value);
+            return service.UpdateStateValuesAsync(() =>
+            {
+                string now = $"{Volatile.Read(ref value)}";
+                return [("test.one", now), ("test.two", now)];
+            });
+        }).ToArray();
+        Assert.True((await Task.WhenAll(writes)).Sum() >= 2);
+        Assert.Equal(("200", "200"), (await service.GetStateValueAsync("test.one"), await service.GetStateValueAsync("test.two")));
+        Assert.Equal(0, await service.UpdateStateValuesAsync(() => [("test.one", "200"), ("test.two", "200")]));
+        Assert.Equal(1, await service.UpdateStateValuesAsync(() => [("test.one", "200"), ("test.two", string.Empty)]));
+        Assert.Equal(0, await service.UpdateStateValuesAsync(() => []));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => service.UpdateStateValuesAsync(null!));
         Assert.Equal(string.Empty, store.GetStateValue(name));
         await Assert.ThrowsAsync<ArgumentNullException>(() => service.UpdateStateValueAsync(name, null!));
         await Assert.ThrowsAnyAsync<ArgumentException>(() => service.HideCommandAsync(ShellKind.Cmd, " ", 1, 0));

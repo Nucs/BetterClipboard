@@ -14,9 +14,10 @@ namespace BetterClipboard.Windows.Integrations;
 /// <remarks>
 /// <para>
 /// <b>Never in the agents' way.</b> Files are opened for reading with <see cref="FileShare.ReadWrite"/> |
-/// <see cref="FileShare.Delete"/>: an agent can append, rewrite, rename over or delete the file while it is open, and the
-/// handle is closed as soon as the read ends. No lock is ever taken — neither Claude Code's lock folder nor Codex's file
-/// lock.
+/// <see cref="FileShare.Delete"/>: an agent can append, rewrite, rename or delete the file while it is open. The one thing it
+/// cannot do is rename another file over it: Windows refuses that while anybody has the file open, whatever is shared
+/// (measured 2026-12-23). So the handle is closed as soon as the read ends, before anything is stored. No lock is ever
+/// taken — neither Claude Code's lock folder nor Codex's file lock.
 /// </para>
 /// <para>
 /// <b>Codex's write lock.</b> Codex appends its CLI history under <c>File::try_lock</c>, which on Windows is a mandatory

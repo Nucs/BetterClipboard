@@ -48,6 +48,38 @@ public sealed partial class ClipHistoryService
     }
 
     /// <summary>
+    /// Writes several values of the store's state in one step of the worker, as they are at its turn: nothing comes between
+    /// them, and a write that waited behind others still writes what is true then. For state that lives in memory and is kept
+    /// as it changes (which screenshots are dealt with).
+    /// </summary>
+    /// <param name="make">
+    /// Says what to write, in this order; ended halfway (a power cut), the first ones are written and the rest are as before.
+    /// Runs on the worker, which everything waits for: quick, and without a call back into this service.
+    /// </param>
+    /// <returns>How many were written: one that is stored like that already is left alone.</returns>
+    /// <exception cref="ArgumentException">A name is not a valid state name.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="make"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The service is shutting down.</exception>
+    public Task<int> UpdateStateValuesAsync(Func<IReadOnlyList<(string Name, string Value)>> make)
+    {
+        ArgumentNullException.ThrowIfNull(make);
+        return EnqueueAsync(() =>
+        {
+            int written = 0;
+            foreach (var (name, value) in make())
+            {
+                if (!string.Equals(store.GetStateValue(name), value, StringComparison.Ordinal))
+                {
+                    store.SetStateValue(name, value);
+                    written++;
+                }
+            }
+
+            return Task.FromResult(written);
+        });
+    }
+
+    /// <summary>
     /// Hides a command from its shell tab until it is typed again (<see cref="ShellTab.Hide"/>). Its content hash is kept,
     /// never its text.
     /// </summary>

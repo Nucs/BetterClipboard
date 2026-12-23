@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.InteropServices.WindowsRuntime;
+using BetterClipboard.Core.Integrations;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Services;
 using BetterClipboard.Core.Storage;
@@ -169,6 +170,15 @@ public sealed class ShareXLocatorTests : IDisposable
         Assert.False(found.IsInstalled);
         Assert.Empty(found.Folders);
         Assert.Empty(found.WatchFolders);
+
+        // Where it would be, so that somebody can wait for it: the usual place, or the one the registry names. Nobody knows
+        // it when Windows does not say where the documents are.
+        Assert.Equal(Path.Combine(documents, "ShareX"), found.PersonalFolder);
+        Assert.Equal(ShareXInstallation.NotFoundReason, found.DetectedBy);
+        var elsewhere = Path.Combine(documents, "elsewhere");
+        Assert.Equal(elsewhere, ShareXLocator.Resolve(Inputs(registryPersonalPath: elsewhere)).PersonalFolder);
+        Assert.Equal(string.Empty, ShareXLocator.Resolve(new ShareXLocatorInputs(null, null, string.Empty, localAppData, "test")).PersonalFolder);
+        Assert.Equal(string.Empty, ShareXInstallation.NotFound.PersonalFolder);
     }
 
     /// <summary>A personal folder with no settings means ShareX's defaults: Screenshots\yyyy-MM.</summary>
@@ -461,6 +471,52 @@ public sealed class ShareXScreenshotWatcherTests : IDisposable
         Assert.NotNull(file.CreatedUtc);
     }
 
+    /// <summary>
+    /// A program that ShareX runs on a new screenshot (an "action", an optimizer) can open it for writing at any moment, also
+    /// while BetterClipboard reads it, and can rename and delete it. The reading used to keep it out: that program failed. And
+    /// nothing is imported before the file is whole.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Watch_NeverKeepsAnotherProgramOut_AndWaitsForTheEnd()
+    {
+        using var watcher = CreateWatcher();
+        watcher.Start();
+
+        // Large, so that reading it takes a while: whoever keeps others out meanwhile is caught.
+        var png = await PngAsync(1800, 1400, 4);
+        var path = Path.Combine(month, "optimized.png");
+        await using (var first = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+        {
+            first.Write(png, 0, png.Length / 2);
+        }
+
+        // Well past the settle delay, while the watcher tries the half file again and again: every open must succeed.
+        var start = DateTime.UtcNow;
+        int opened = 0;
+        while (DateTime.UtcNow - start < TimeSpan.FromMilliseconds(1_500) || opened <= 100)
+        {
+            Assert.True(DateTime.UtcNow - start < TimeSpan.FromSeconds(5), $"Only {opened} opens within 5 s.");
+            await using (new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.Read))
+            {
+                opened++;
+            }
+
+            // Room for the watcher, or it would only ever meet the writer.
+            Thread.SpinWait(20_000);
+        }
+
+        Assert.Empty(delivered);
+        await using (var rest = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read))
+        {
+            rest.Write(png, png.Length / 2, png.Length - (png.Length / 2));
+        }
+
+        await WaitUntilAsync(() => delivered.Count == 1);
+        await Task.Delay(400, TestContext.Current.CancellationToken);
+        Assert.Equal(png, Assert.Single(delivered).Formats[0].Data);
+    }
+
     /// <summary>While ShareX still holds the file open for writing, nothing is read; the complete file is imported once it closes.</summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -524,7 +580,10 @@ public sealed class ShareXScreenshotWatcherTests : IDisposable
         Assert.Equal(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero), Assert.Single(handled));
     }
 
-    /// <summary>Catch-up imports only files written after the marker, oldest first, capped to the newest N.</summary>
+    /// <summary>
+    /// A look for missed files imports only those written after the marker, oldest first, capped to the newest N; what the cap
+    /// left out stays out, and nothing comes twice, however often it looks.
+    /// </summary>
     /// <returns>A task.</returns>
     [Fact]
     public async Task CatchUp_NewerThanMarker_OldestFirst_Capped()
@@ -539,17 +598,232 @@ public sealed class ShareXScreenshotWatcherTests : IDisposable
 
         await File.WriteAllBytesAsync(Path.Combine(month, "shot-thumbnail.png"), await PngAsync(8, 8, 99), TestContext.Current.CancellationToken);
 
-        using var watcher = CreateWatcher();
-        int imported = await watcher.CatchUpAsync(new DateTimeOffset(now.AddHours(-3.5), TimeSpan.Zero), 2, TestContext.Current.CancellationToken);
-        Assert.Equal(2, imported);
+        int limit = 2;
+        var since = new DateTimeOffset(now.AddHours(-3.5), TimeSpan.Zero);
+        var ledger = new FileLedger(since);
+        using var watcher = CreateWatcher(ledger: ledger, limit: () => limit);
+        watcher.LookFrom(since);
+        await WaitUntilAsync(() => ledger.Read().Mark.UtcDateTime == now.AddHours(-1));
         Assert.Equal([now.AddHours(-2), now.AddHours(-1)], delivered.Select(c => c.CapturedAtUtc.UtcDateTime));
 
-        // Again with a larger cap: the two already handled are skipped; only the one the cap left out arrives.
-        Assert.Equal(1, await watcher.CatchUpAsync(new DateTimeOffset(now.AddHours(-3.5), TimeSpan.Zero), 10, TestContext.Current.CancellationToken));
-        Assert.Equal(now.AddHours(-3), delivered.Last().CapturedAtUtc.UtcDateTime);
+        // Again without a cap: the two are known, and so is the one the cap left out. Only the one that is new arrives.
+        limit = 0;
+        var path4 = Path.Combine(month, "shot0.png");
+        await File.WriteAllBytesAsync(path4, await PngAsync(8, 8, 20), TestContext.Current.CancellationToken);
+        File.SetLastWriteTimeUtc(path4, now.AddMinutes(-1));
+        watcher.LookFrom(since);
+        await WaitUntilAsync(() => ledger.Read().Mark.UtcDateTime == now.AddMinutes(-1));
+        Assert.Equal([now.AddHours(-2), now.AddHours(-1), now.AddMinutes(-1)], delivered.Select(c => c.CapturedAtUtc.UtcDateTime));
+        Assert.Equal(0, ledger.HoldCount);
     }
 
-    /// <summary>A folder that does not exist yet is not watched; once it exists, <see cref="ShareXScreenshotWatcher.Update"/> starts watching it.</summary>
+    /// <summary>
+    /// A file that another program holds costs the others nothing: the next one is in at once, where it used to wait for ten
+    /// seconds. The held one comes as soon as it is let go, though nothing tells of that, and is not reported before; also when
+    /// that takes longer than an incomplete file is tried, after which it used to be forgotten.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Watch_AHeldFile_HoldsUpNobody_AndComesOnceItIsFree()
+    {
+        var ledger = new FileLedger(DateTimeOffset.UtcNow.AddMinutes(-1));
+        var patience = TimeSpan.FromMilliseconds(500);
+        using var watcher = CreateWatcher(ledger: ledger, readTimeout: patience);
+        watcher.Start();
+        var path = Path.Combine(month, "held.png");
+        using (SaveHeld(path, await PngAsync(12, 12, 30)))
+        {
+            await Task.Delay(300, TestContext.Current.CancellationToken);
+            var saved = DateTime.UtcNow;
+            await File.WriteAllBytesAsync(Path.Combine(month, "next.png"), await PngAsync(12, 12, 31), TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => delivered.Count == 1);
+            Assert.InRange(DateTime.UtcNow - saved, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+            Assert.EndsWith("next.png", delivered.Single().File!.Path, StringComparison.Ordinal);
+            Assert.Single(handled);
+
+            // An end right now: the mark is still before the held one, and the next one is known.
+            var page = ledger.Read();
+            Assert.True(page.Mark < new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+            Assert.Single(page.Beyond);
+            await Task.Delay(patience * 3, TestContext.Current.CancellationToken);
+            Assert.Single(handled);
+        }
+
+        await WaitUntilAsync(() => delivered.Count == 2 && handled.Count == 2);
+        Assert.EndsWith("held.png", delivered.Last().File!.Path, StringComparison.Ordinal);
+        await WaitUntilAsync(() => ledger.HoldCount == 0);
+        Assert.Empty(ledger.Read().Beyond);
+    }
+
+    /// <summary>
+    /// A file that never becomes a picture is given up after its time and counts as dealt with, so it does not hold the mark
+    /// back for good; written once more, it is a new one.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Watch_AFileThatStaysBroken_IsGivenUp()
+    {
+        var ledger = new FileLedger(DateTimeOffset.UtcNow.AddMinutes(-1));
+        using var watcher = CreateWatcher(ledger: ledger, readTimeout: TimeSpan.FromMilliseconds(600));
+        watcher.Start();
+        var png = await PngAsync(12, 12, 32);
+        var path = Path.Combine(month, "broken.png");
+        await File.WriteAllBytesAsync(path, png[..20], TestContext.Current.CancellationToken);
+        await WaitUntilAsync(() => handled.Count == 1 && ledger.HoldCount == 0);
+        Assert.Empty(delivered);
+        Assert.Equal(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero), ledger.Read().Mark);
+        await File.WriteAllBytesAsync(path, png, TestContext.Current.CancellationToken);
+        await WaitUntilAsync(() => delivered.Count == 1);
+    }
+
+    /// <summary>
+    /// When the history cannot store anything, a hundred waiting files do not keep a processor busy: they pause together,
+    /// longer each time. A screenshot taken then is still tried at once, and with the first success all of them come in.
+    /// </summary>
+    /// <returns>A task.</returns>
+    /// <exception cref="IOException">Never out of the test: the history's failure.</exception>
+    [Fact]
+    public async Task Watch_WhenNothingCanBeStored_EveryFileWaits_AndNoneIsLost()
+    {
+        const int files = 40;
+        bool full = true;
+        int tries = 0;
+        var ledger = new FileLedger(DateTimeOffset.UtcNow.AddMinutes(-1));
+        var stored = new ConcurrentQueue<string>();
+        using var watcher = new ShareXScreenshotWatcher(installation, capture =>
+        {
+            Interlocked.Increment(ref tries);
+            if (Volatile.Read(ref full))
+            {
+                throw new IOException("BC-TEST");
+            }
+
+            stored.Enqueue(Path.GetFileName(capture.File!.Path));
+            return Task.FromResult(true);
+        }, () => long.MaxValue, ledger) { SettleDelay = TimeSpan.FromMilliseconds(50) };
+        for (int i = 0; i < files; i++)
+        {
+            await File.WriteAllBytesAsync(Path.Combine(month, $"{i:00}.png"), await PngAsync(10, 10, (byte)i), TestContext.Current.CancellationToken);
+        }
+
+        watcher.Start();
+        watcher.LookFrom(ledger.Since);
+        await WaitUntilAsync(() => Volatile.Read(ref tries) >= 4);
+        await Task.Delay(1_500, TestContext.Current.CancellationToken);
+        Assert.InRange(Volatile.Read(ref tries), 4, 8);
+        Assert.Empty(ledger.Read().Beyond);
+
+        // Each of these is tried at once, and with each the pause of all doubles: by the last it is minutes long.
+        const int live = 9;
+        for (int i = 0; i < live; i++)
+        {
+            int before = Volatile.Read(ref tries);
+            await File.WriteAllBytesAsync(Path.Combine(month, $"live{i}.png"), await PngAsync(10, 10, (byte)(90 + i)), TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => Volatile.Read(ref tries) > before);
+        }
+
+        Assert.True(ScreenshotIntake.RestAfter(Volatile.Read(ref tries)) > TimeSpan.FromMinutes(1));
+        Volatile.Write(ref full, false);
+        await File.WriteAllBytesAsync(Path.Combine(month, "last.png"), await PngAsync(10, 10, 80), TestContext.Current.CancellationToken);
+        for (var end = DateTime.UtcNow.AddSeconds(20); stored.Count < files + live + 1 || ledger.HoldCount > 0;)
+        {
+            Assert.True(DateTime.UtcNow < end, $"{stored.Count} stored, {ledger.HoldCount} held, {tries} tries.");
+            await Task.Delay(25, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(files + live + 1, stored.Distinct().Count());
+        Assert.Equal(files + live + 1, stored.Count);
+        Assert.Empty(ledger.Read().Beyond);
+    }
+
+    /// <summary>
+    /// What the ledger says is true at every single step, not only when somebody happens to look: at each of its changes, on
+    /// the very thread that makes it, whatever it counts as dealt with was stored before. Through a look for missed files, new
+    /// ones in between, and one that cannot be stored at first.
+    /// </summary>
+    /// <returns>A task.</returns>
+    /// <exception cref="IOException">Never out of the test: the history's failure.</exception>
+    [Fact]
+    public async Task EveryStepOfTheLedger_IsTrue()
+    {
+        var began = DateTime.UtcNow.AddMinutes(-10);
+        var ledger = new FileLedger(new DateTimeOffset(began, TimeSpan.Zero));
+        var times = new ConcurrentDictionary<string, DateTimeOffset>();
+        var stored = new ConcurrentDictionary<string, bool>();
+        var wrong = new ConcurrentQueue<string>();
+        int steps = 0, refused = 0;
+        ledger.Changed += () =>
+        {
+            Interlocked.Increment(ref steps);
+            var page = ledger.Read();
+            foreach (var (name, written) in times)
+            {
+                if ((written <= page.Mark || page.Beyond.Any(stamp => stamp.WrittenUtc == written)) && !stored.ContainsKey(name))
+                {
+                    wrong.Enqueue(name);
+                }
+            }
+        };
+        for (int i = 0; i < 25; i++)
+        {
+            await SaveAsync($"missed{i}.png", began.AddSeconds(1 + i), (byte)i);
+        }
+
+        using var watcher = new ShareXScreenshotWatcher(installation, capture =>
+        {
+            string name = Path.GetFileName(capture.File!.Path);
+            if (name == "missed7.png" && Interlocked.Increment(ref refused) < 3)
+            {
+                throw new IOException("BC-TEST");
+            }
+
+            stored[name] = true;
+            return Task.FromResult(true);
+        }, () => long.MaxValue, ledger) { SettleDelay = TimeSpan.FromMilliseconds(30) };
+        watcher.Start();
+        watcher.LookFrom(ledger.Since);
+        for (int i = 0; i < 6; i++)
+        {
+            await SaveAsync($"live{i}.png", began.AddMinutes(1).AddSeconds(i), (byte)(100 + i));
+            await Task.Delay(40, TestContext.Current.CancellationToken);
+        }
+
+        await WaitUntilAsync(() => stored.Count == 31 && ledger.HoldCount == 0);
+        Assert.Empty(wrong);
+        Assert.InRange(steps, 31 * 3, int.MaxValue);
+        Assert.Equal(new DateTimeOffset(began.AddMinutes(1).AddSeconds(5), TimeSpan.Zero), ledger.Read().Mark);
+
+        // Its time first, so that the ledger's word on it is judged from its first event on.
+        async Task SaveAsync(string name, DateTime written, byte seed)
+        {
+            var made = Path.Combine(month, name + ".being-made");
+            await File.WriteAllBytesAsync(made, await PngAsync(10 + (seed % 7), 10, seed), TestContext.Current.CancellationToken);
+            File.SetLastWriteTimeUtc(made, written);
+            times[name] = new DateTimeOffset(written, TimeSpan.Zero);
+            File.Move(made, Path.Combine(month, name));
+        }
+    }
+
+    /// <summary>
+    /// The rule for giving a held file up: one of today is tried all day, one from before only for a while, and nothing at once.
+    /// The pauses after the history failed: short at first, five minutes at most.
+    /// </summary>
+    [Fact]
+    public void Patience_AndPauses()
+    {
+        TimeSpan minute = TimeSpan.FromMinutes(1), day = TimeSpan.FromDays(1);
+        Assert.False(ScreenshotIntake.IsHopeless(9 * minute, 30 * day));
+        Assert.True(ScreenshotIntake.IsHopeless(10 * minute, 30 * day));
+        Assert.False(ScreenshotIntake.IsHopeless(23 * 60 * minute, 23 * 60 * minute));
+        Assert.True(ScreenshotIntake.IsHopeless(day, day));
+        Assert.True(ScreenshotIntake.IsHopeless(day, -day)); // written tomorrow, says its drive
+        Assert.Equal([100, 200, 400, 300_000, 300_000], ((int[])[1, 2, 3, 13, 1_000]).Select(n => ScreenshotIntake.RestAfter(n).TotalMilliseconds));
+    }
+
+    /// <summary>
+    /// A folder that does not exist yet is not watched; once it exists it is, by itself. <see cref="ShareXScreenshotWatcher.Update"/>
+    /// says whether ShareX's folders are other ones, and the ones that stay are watched on meanwhile.
+    /// </summary>
     /// <returns>A task.</returns>
     [Fact]
     public async Task Update_PicksUpAFolderCreatedLater()
@@ -561,14 +835,26 @@ public sealed class ShareXScreenshotWatcherTests : IDisposable
         Assert.Equal([root], watcher.WatchedFolders);
         Assert.False(watcher.Update(withLater));
 
-        // By itself, as soon as it is there (its parent folder is watched for it), or at the latest with the next Update.
+        // By itself, as soon as it is there (its parent folder is watched for it).
         Directory.CreateDirectory(later);
-        watcher.Update(withLater);
-        Assert.Equal([root, later], watcher.WatchedFolders);
+        await WaitUntilAsync(() => watcher.WatchedFolders.SequenceEqual([root, later]));
         Assert.False(watcher.Update(withLater));
 
         await File.WriteAllBytesAsync(Path.Combine(later, "direct.png"), await PngAsync(8, 8, 6), TestContext.Current.CancellationToken);
         await WaitUntilAsync(() => delivered.Count == 1);
+
+        // ShareX saves elsewhere from now on; what it saved there before anybody watched is found.
+        var other = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(root)!, "Other")).FullName;
+        await File.WriteAllBytesAsync(Path.Combine(other, "first.png"), await PngAsync(8, 8, 7), TestContext.Current.CancellationToken);
+        var withOther = installation with { Folders = [new ShareXFolderRule(other, ""), new ShareXFolderRule(later, "")] };
+        Assert.True(watcher.Update(withOther));
+        Assert.Equal([other, later], watcher.WatchedFolders);
+        await WaitUntilAsync(() => delivered.Count == 2);
+        await File.WriteAllBytesAsync(Path.Combine(later, "second.png"), await PngAsync(8, 8, 8), TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(month, "nobody's.png"), await PngAsync(8, 8, 9), TestContext.Current.CancellationToken);
+        await WaitUntilAsync(() => delivered.Count == 3);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.Equal(["direct.png", "first.png", "second.png"], delivered.Select(c => Path.GetFileName(c.File!.Path)).Order());
     }
 
     /// <summary>
@@ -652,11 +938,36 @@ public sealed class ShareXScreenshotWatcherTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Saves a file that another program holds from its first event on: it gets its name while it is held, so no watcher is
+    /// ever quick enough to read it before.
+    /// </summary>
+    /// <param name="path">The file.</param>
+    /// <param name="bytes">Its content.</param>
+    /// <param name="written">Its write time; <see langword="null"/> for now.</param>
+    /// <returns>What holds it: nobody can read it until this is disposed, which raises no event.</returns>
+    internal static FileStream SaveHeld(string path, byte[] bytes, DateTime? written = null)
+    {
+        var made = path + ".being-made";
+        File.WriteAllBytes(made, bytes);
+        if (written is { } time)
+        {
+            File.SetLastWriteTimeUtc(made, time);
+        }
+
+        var held = new FileStream(made, FileMode.Open, FileAccess.Read, FileShare.Delete);
+        File.Move(made, path);
+        return held;
+    }
+
     /// <summary>Creates a watcher that records deliveries and handled times.</summary>
     /// <param name="target">Installation (default: the test layout).</param>
     /// <param name="accept">What the fake history answers.</param>
+    /// <param name="ledger">Which files are dealt with (default: everything up to now).</param>
+    /// <param name="limit">The catch-up limit (default: none).</param>
+    /// <param name="readTimeout">How long an incomplete file is tried (default: 10 s).</param>
     /// <returns>The watcher (not started).</returns>
-    private ShareXScreenshotWatcher CreateWatcher(ShareXInstallation? target = null, bool accept = true)
+    private ShareXScreenshotWatcher CreateWatcher(ShareXInstallation? target = null, bool accept = true, FileLedger? ledger = null, Func<int>? limit = null, TimeSpan? readTimeout = null)
     {
         var watcher = new ShareXScreenshotWatcher(
             target ?? installation,
@@ -669,10 +980,12 @@ public sealed class ShareXScreenshotWatcherTests : IDisposable
 
                 return Task.FromResult(accept);
             },
-            () => 64L * 1024 * 1024)
+            () => 64L * 1024 * 1024,
+            ledger)
         {
             SettleDelay = TimeSpan.FromMilliseconds(50),
-            ReadTimeout = TimeSpan.FromSeconds(10),
+            ReadTimeout = readTimeout ?? TimeSpan.FromSeconds(10),
+            CatchUpLimit = limit ?? (() => 0),
         };
         watcher.Handled += (_, when) => handled.Enqueue(when);
         return watcher;
@@ -958,6 +1271,64 @@ public sealed class ShareXIntegrationTests : IAsyncLifetime
         Assert.False(integration.Installation.IsInstalled);
         Assert.False(integration.IsWatching);
         Assert.Empty(integration.WatchedFolders);
+    }
+
+    /// <summary>
+    /// A ShareX that only its own folder tells of (a portable one): when the folder goes, with all the folders above it, it is
+    /// not there any more, and when it comes back it is found again at once, with what was saved in it before anybody looked.
+    /// It used to be noticed by the look every five minutes.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ItsOwnFolder_GoesAndComesBack_AndIsFollowedAtOnce()
+    {
+        string documents = Path.Combine(temp, "Above", "Documents"), shots = Path.Combine(documents, "ShareX", "Screenshots", $"{DateTime.Now:yyyy-MM}");
+        Directory.CreateDirectory(shots);
+        await using var integration = new ShareXIntegration(history, () => long.MaxValue, () => ShareXLocator.Resolve(new ShareXLocatorInputs(null, null, documents, temp, "test")));
+        await integration.StartAsync(enable: true);
+        await SaveAsync(1);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => ShareXItemsAsync().Result.Count == 1);
+
+        for (int round = 0; round < 2; round++)
+        {
+            ShareXScreenshotWatcherTests.DeleteFolder(Path.Combine(temp, "Above"));
+            await ShareXScreenshotWatcherTests.WaitUntilAsync(() => !integration.Installation.IsInstalled && !integration.IsWatching);
+            Directory.CreateDirectory(shots);
+            await SaveAsync(2 + (round * 2));
+            await ShareXScreenshotWatcherTests.WaitUntilAsync(() => integration.IsWatching && ShareXItemsAsync().Result.Count == 2 + (round * 2));
+            await SaveAsync(3 + (round * 2));
+            await ShareXScreenshotWatcherTests.WaitUntilAsync(() => ShareXItemsAsync().Result.Count == 3 + (round * 2));
+        }
+
+        Assert.All(await ShareXItemsAsync(), entry => Assert.Equal(1, entry.UseCount));
+
+        async Task SaveAsync(int number) =>
+            await File.WriteAllBytesAsync(Path.Combine(shots, $"{number}.png"), await ShareXScreenshotWatcherTests.PngAsync(8, 8 + number, (byte)number), TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// ShareX is not there when BetterClipboard starts, and is started for the first time later: its folder tells of it at
+    /// once, and the screenshots from then on arrive. The tab shows as soon as it is there.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ANewShareX_IsFoundAtOnce()
+    {
+        string documents = Directory.CreateDirectory(Path.Combine(temp, "Documents")).FullName, personal = Path.Combine(documents, "ShareX");
+        await using var integration = new ShareXIntegration(history, () => long.MaxValue, () => ShareXLocator.Resolve(new ShareXLocatorInputs(null, null, documents, temp, "test")));
+        int told = 0;
+        integration.StatusChanged += (_, _) => Interlocked.Increment(ref told);
+        await integration.StartAsync(enable: true);
+        Assert.False(integration.Installation.IsInstalled);
+        Assert.False(integration.IsWatching);
+
+        // As it does at its first start: the folder, then its settings.
+        Directory.CreateDirectory(personal);
+        await File.WriteAllTextAsync(Path.Combine(personal, "ApplicationConfig.json"), "{ }", TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => integration.Installation.IsInstalled && integration.IsWatching && Volatile.Read(ref told) > 0);
+        string shots = Directory.CreateDirectory(Path.Combine(personal, "Screenshots", $"{DateTime.Now:yyyy-MM}")).FullName;
+        await File.WriteAllBytesAsync(Path.Combine(shots, "first.png"), await ShareXScreenshotWatcherTests.PngAsync(8, 8, 1), TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => ShareXItemsAsync().Result.Count == 1);
     }
 
     /// <summary>The ShareX tab's items.</summary>

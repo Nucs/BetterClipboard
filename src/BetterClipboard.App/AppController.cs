@@ -1494,18 +1494,21 @@ public sealed partial class AppController
         // Stop answering bclip before the history it reads from is drained and disposed.
         await SetCommandLineAsync(enabled: false);
 
-        // Stop the ShareX watch before the history closes: a screenshot delivered after that would fail,
-        // and the catch-up marker must only move for screenshots that were really stored.
-        if (shareX is not null)
-        {
-            await shareX.DisposeAsync();
-        }
+        // Everything that watches folders, at the same time: each may wait a moment for a file in hand, or for a drive that
+        // does not answer, and one after the other they could use up the time the history needs for its last copies.
+        await Task.WhenAll(
+            // The ShareX watch before the history closes: a screenshot delivered after that would fail, and the catch-up
+            // marker must only move for screenshots that were really stored.
+            shareX?.DisposeAsync().AsTask() ?? Task.CompletedTask,
 
-        // Same for the Screenshots folder watch (the Snipping tab).
-        await DisposeSnippingAsync();
+            // Same for the Screenshots folder watch (the Snipping tab).
+            DisposeSnippingAsync(),
 
-        // Same for Notepad++: a tab's version must only be recorded while the history runs (the next start catches up).
-        await DisposeNotepadPlusPlusAsync();
+            // Same for Notepad++: a tab's version must only be recorded while the history runs (the next start catches up).
+            DisposeNotepadPlusPlusAsync(),
+
+            // Same for the prompt archives: a file's checkpoint must only move with the prompts stored up to it.
+            DisposePromptArchivesAsync());
 
         // Same for the Win+R watch: its snapshot must only move past runs that were really stored, and a rescan
         // in flight is cancelled (the next start finds those runs again).
@@ -1516,9 +1519,6 @@ public sealed partial class AppController
 
         // The cmd reader writes its kept list through the history: stop it (a read in flight finishes) first.
         await DisposeShellHistoriesAsync();
-
-        // Same for the prompt archives: a file's checkpoint must only move with the prompts stored up to it.
-        await DisposePromptArchivesAsync();
 
         // Its reply window lives on its own thread; nothing it holds needs the history.
         everything?.Dispose();

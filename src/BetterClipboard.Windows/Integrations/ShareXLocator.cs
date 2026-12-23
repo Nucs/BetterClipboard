@@ -10,7 +10,10 @@ namespace BetterClipboard.Windows.Integrations;
 /// </summary>
 /// <param name="IsInstalled">Whether ShareX is installed (or at least has a personal folder) — decides whether the panel shows a ShareX tab.</param>
 /// <param name="ExecutablePath"><c>ShareX.exe</c> when known (source app of imported screenshots), else <see langword="null"/>.</param>
-/// <param name="PersonalFolder">ShareX's personal folder (settings, history, default screenshots), empty when not installed.</param>
+/// <param name="PersonalFolder">
+/// ShareX's personal folder (settings, history, default screenshots). When ShareX is not installed: where that folder would
+/// be, so that whoever waits for ShareX can wait there; empty when nobody can tell.
+/// </param>
 /// <param name="Folders">Where ShareX saves screenshots: roots plus subfolder patterns (see <see cref="ShareXFolderRule"/>).</param>
 /// <param name="ThumbnailSuffix">File-name suffix of the thumbnails ShareX can save next to screenshots (skipped).</param>
 /// <param name="DetectedBy">How ShareX was found, for the Settings status line and the log.</param>
@@ -32,7 +35,7 @@ public sealed record ShareXInstallation(
     /// <summary>The <see cref="DetectedBy"/> of <see cref="NotFound"/> (one of <see cref="ShareXLocator.DetectedByTemplates"/>).</summary>
     public const string NotFoundReason = "not found";
 
-    /// <summary>ShareX is not on this machine.</summary>
+    /// <summary>ShareX is not on this machine, or nobody has looked yet: no place to wait at either (<see cref="PersonalFolder"/>).</summary>
     public static ShareXInstallation NotFound { get; } = new(false, null, string.Empty, [], DefaultThumbnailSuffix, NotFoundReason);
 
     /// <summary>
@@ -182,7 +185,10 @@ public static class ShareXLocator
     /// Applies ShareX's folder rules to explicit inputs (see the class summary).
     /// </summary>
     /// <param name="inputs">Machine facts.</param>
-    /// <returns>The installation; <see cref="ShareXInstallation.NotFound"/> when there is neither an install nor a personal folder.</returns>
+    /// <returns>
+    /// The installation; <see cref="ShareXInstallation.NotFound"/> when there is neither an install nor a personal folder, with
+    /// the place where the latter would be.
+    /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="inputs"/> is <see langword="null"/>.</exception>
     public static ShareXInstallation Resolve(ShareXLocatorInputs inputs)
     {
@@ -194,7 +200,8 @@ public static class ShareXLocator
         bool hasPersonalFolder = Directory.Exists(personal);
         if (inputs.InstallDirectory is null && !hasPersonalFolder)
         {
-            return ShareXInstallation.NotFound;
+            // Not for a guess that depends on the folder BetterClipboard was started in (Windows names no documents folder).
+            return ShareXInstallation.NotFound with { PersonalFolder = Path.IsPathFullyQualified(personal) ? personal : string.Empty };
         }
 
         using var config = ReadJson(Path.Combine(personal, "ApplicationConfig.json"));

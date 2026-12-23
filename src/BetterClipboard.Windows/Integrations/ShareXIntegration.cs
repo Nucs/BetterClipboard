@@ -1,5 +1,5 @@
-using System.Globalization;
 using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Integrations;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Services;
 using BetterClipboard.Core.Storage;
@@ -13,28 +13,37 @@ namespace BetterClipboard.Windows.Integrations;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Catch-up marker.</b> <see cref="LastSeenStateName"/> (kept in the encrypted store) is the newest
-/// write time of a screenshot file already dealt with. At startup, files written after it are imported:
+/// <b>What is dealt with</b> is a <see cref="FileLedger"/>, kept in the encrypted store (<see cref="LedgerKeeper"/>):
+/// <see cref="LastSeenStateName"/> says up to which write time every screenshot was dealt with, and
+/// <see cref="DealtWithStateName"/> which later ones were too. At startup, whatever else was written after that time is imported:
 /// every one by default, or the newest <see cref="CatchUpLimit"/> when Settings sets one. The first activation sets it to
 /// "now", so turning the feature on never backfills a whole screenshot archive. Turning it off clears it, and turning it back
 /// on starts fresh. Screenshots taken while it was off are not imported afterwards; exiting the app does
 /// not count as off.
 /// </para>
 /// <para>
-/// <b>Re-location.</b> The locator runs again when ShareX's JSON settings in its personal folder change
-/// (debounced), when Settings opens (<see cref="RefreshAsync"/>), and every <see cref="RefreshInterval"/>.
-/// The periodic run notices a new install or a screenshots folder that did not exist yet. When the watched
-/// folders change, a catch-up from the marker picks up anything saved there meanwhile.
+/// <b>Re-location.</b> The locator runs again when ShareX's personal folder comes, goes or is replaced, or its JSON settings
+/// change (debounced), when Settings opens (<see cref="RefreshAsync"/>), and every <see cref="RefreshInterval"/>. The folder is
+/// waited for also while there is no ShareX: a portable one is known by nothing else, and an installed one makes it at its
+/// first start. The screenshot folders are followed by the watcher, which also looks for whatever was saved while nobody
+/// watched one (<see cref="ShareXScreenshotWatcher.EventsLost"/>).
 /// </para>
 /// <para>
-/// <b>Threads.</b> Every public member may be called from any thread; state changes are serialized by one
-/// gate. <see cref="StatusChanged"/> is raised on a pool thread.
+/// <b>Threads.</b> Every public member may be called from any thread. Turning it on or off and following ShareX happen one
+/// after the other (a queue of tasks, no thread waits); the screenshots need none of that and take their way without a lock
+/// (<see cref="ScreenshotIntake"/>). <see cref="StatusChanged"/> is raised on a pool thread.
 /// </para>
 /// </remarks>
 public sealed class ShareXIntegration : IAsyncDisposable
 {
-    /// <summary>Store state name of the catch-up marker (ISO 8601 round-trip UTC time; empty = none).</summary>
+    /// <summary>
+    /// Store state name of the catch-up marker: every screenshot written up to then is dealt with (ISO 8601 round-trip UTC
+    /// time; empty = none). An older BetterClipboard goes on from it too.
+    /// </summary>
     public const string LastSeenStateName = "sharex.last_seen_utc";
+
+    /// <summary>Store state name of the screenshots after the marker that are dealt with (<see cref="LedgerPage.FormatBeyond"/>; empty nearly always).</summary>
+    public const string DealtWithStateName = "sharex.dealt_with";
 
     /// <summary>
     /// Store state name that marks the one-time search for the files of ShareX screenshots stored before BetterClipboard kept
@@ -48,12 +57,17 @@ public sealed class ShareXIntegration : IAsyncDisposable
     /// <summary>Quiet time after a ShareX settings write before re-locating (ShareX writes several files in a row).</summary>
     private static readonly TimeSpan ConfigSettleDelay = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// How long an exit waits for each thing here that may take its time: a start that waits for a network drive, the
+    /// screenshot that is being stored. Whatever is not done by then is found at the next start.
+    /// </summary>
+    internal static readonly TimeSpan ExitPatience = TimeSpan.FromSeconds(2);
+
     private readonly ClipHistoryService history;
     private readonly Func<long> maxItemBytes;
     private readonly Func<ShareXInstallation> locate;
-    private readonly TimeProvider time;
     private readonly SemaphoreSlim gate = new(1, 1);
-    private readonly Lock markerGate = new();
+    private readonly LedgerKeeper keeper;
     private readonly CancellationTokenSource shutdown = new();
     private volatile ShareXInstallation installation = ShareXInstallation.NotFound;
     private ShareXScreenshotWatcher? watcher;
@@ -62,8 +76,7 @@ public sealed class ShareXIntegration : IAsyncDisposable
     private Timer? periodicRefresh;
     private bool enabled;
     private bool started;
-    private bool disposed;
-    private DateTimeOffset lastSeen;
+    private volatile bool disposed;
     private int importedThisSession;
 
     /// <summary>1 once this process started the one-time file search (<see cref="StartFileSearch"/>); it never starts twice.</summary>
@@ -82,7 +95,7 @@ public sealed class ShareXIntegration : IAsyncDisposable
         this.history = history ?? throw new ArgumentNullException(nameof(history));
         this.maxItemBytes = maxItemBytes ?? throw new ArgumentNullException(nameof(maxItemBytes));
         this.locate = locate ?? ShareXLocator.Locate;
-        this.time = time ?? TimeProvider.System;
+        keeper = new LedgerKeeper(history, "ShareX catch-up marker", LastSeenStateName, DealtWithStateName, time ?? TimeProvider.System);
     }
 
     /// <summary>
@@ -200,12 +213,18 @@ public sealed class ShareXIntegration : IAsyncDisposable
         }
     }
 
-    /// <summary>Stops watching and timers; the catch-up marker is kept (exit is not "off").</summary>
+    /// <summary>
+    /// Stops watching and timers; the catch-up marker is kept (exit is not "off"). Waits a moment for the screenshot that is
+    /// being stored and for the marker, never for a drive (<see cref="ExitPatience"/>).
+    /// </summary>
     /// <returns>A task completing once stopped.</returns>
     public async ValueTask DisposeAsync()
     {
         shutdown.Cancel();
-        await gate.WaitAsync().ConfigureAwait(false);
+
+        // Whoever has the gate may wait for a network drive that is away, for a minute. Without it everything below is safe
+        // too: each part is taken in one step, and whoever makes a new one meanwhile looks at the flag afterwards.
+        bool mine = await gate.WaitAsync(ExitPatience).ConfigureAwait(false);
         try
         {
             if (disposed)
@@ -220,13 +239,22 @@ public sealed class ShareXIntegration : IAsyncDisposable
             }
 
             configDebounce?.Dispose();
-            configWatch?.Dispose();
-            configWatch = null;
-            StopWatching();
+            Interlocked.Exchange(ref configWatch, null)?.Dispose();
+            if (Interlocked.Exchange(ref watcher, null) is { } running)
+            {
+                await running.StopAsync(ExitPatience).ConfigureAwait(false);
+                AppLog.Info("Stopped watching ShareX screenshot folders.");
+            }
+
+            // The last word on what is stored, while the history still takes it.
+            await keeper.SaveAsync().WaitAsync(ExitPatience).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
         finally
         {
-            gate.Release();
+            if (mine)
+            {
+                gate.Release();
+            }
         }
     }
 
@@ -270,9 +298,8 @@ public sealed class ShareXIntegration : IAsyncDisposable
             }
             else if (watcher.Update(current))
             {
-                // A folder appeared or moved: whatever ShareX saved there meanwhile is still unseen.
+                // Whatever ShareX saved there meanwhile is still unseen; the watcher looks for it.
                 AppLog.Info($"ShareX screenshot folders changed; watching {watcher.WatchedFolders.Count} folder(s).");
-                StartCatchUp(watcher, MarkerOrNow());
                 changed = true;
             }
         }
@@ -281,7 +308,7 @@ public sealed class ShareXIntegration : IAsyncDisposable
             changed |= StopWatching();
             if (!enabled)
             {
-                await ClearMarkerAsync().ConfigureAwait(false);
+                await keeper.ClearAsync().ConfigureAwait(false);
             }
         }
 
@@ -291,61 +318,36 @@ public sealed class ShareXIntegration : IAsyncDisposable
         }
     }
 
-    /// <summary>Creates the folder watcher, then imports what was missed since the marker (or sets the marker on first use).</summary>
+    /// <summary>Creates the folder watcher and has it look for what was missed since the marker (first use: since now).</summary>
     /// <param name="current">Location facts.</param>
     /// <returns>A task completing once watching (the catch-up runs on).</returns>
     private async Task StartWatchingAsync(ShareXInstallation current)
     {
-        var created = new ShareXScreenshotWatcher(current, DeliverAsync, maxItemBytes);
-        created.Handled += OnHandled;
-        created.EventsLost += (_, _) =>
+        if (shutdown.IsCancellationRequested)
         {
-            StartCatchUp(created, MarkerOrNow());
+            return; // finding the folder took longer than the exit waited: the history may be closed by now
+        }
 
-            // A folder may have come or gone, which Settings shows.
-            RaiseStatusChanged();
-        };
+        // First activation: from now on, never the archive of screenshots taken before; the marker is stored when this
+        // returns.
+        var ledger = await keeper.OpenAsync().ConfigureAwait(false);
+        var created = new ShareXScreenshotWatcher(current, DeliverAsync, maxItemBytes, ledger) { CatchUpLimit = CatchUpLimit };
+
+        // A folder may have come or gone, which Settings shows.
+        created.EventsLost += (_, _) => RaiseStatusChanged();
         created.Start();
-        Volatile.Write(ref watcher, created);
+        Interlocked.Exchange(ref watcher, created);
+        if (disposed)
+        {
+            StopWatching(); // the exit did not wait for a slow drive, and found no watcher yet
+            return;
+        }
+
         AppLog.Info($"Watching {created.WatchedFolders.Count} ShareX screenshot folder(s) for new screenshots.");
 
-        // Start watching BEFORE reading the marker: a screenshot saved in between is then seen live
-        // rather than falling into a gap between the scan and the watch (the dedupe drops doubles).
-        var marker = await ReadMarkerAsync().ConfigureAwait(false);
-        if (marker is { } since)
-        {
-            lock (markerGate)
-            {
-                lastSeen = since > lastSeen ? since : lastSeen;
-            }
-
-            StartCatchUp(created, since);
-        }
-        else
-        {
-            // First activation: from now on, never the archive of screenshots taken before. Awaited (outside
-            // the lock) so a caller of StartAsync/SetEnabledAsync finds the marker stored when it returns.
-            var now = time.GetUtcNow();
-            Task? written;
-            lock (markerGate)
-            {
-                lastSeen = now;
-                written = PersistMarker(now);
-            }
-
-            if (written is not null)
-            {
-                try
-                {
-                    await written.ConfigureAwait(false);
-                }
-                catch (Exception)
-                {
-                    // Already logged by PersistMarker's continuation; the in-memory marker still guards this session.
-                }
-            }
-        }
-
+        // Watch BEFORE looking: a screenshot saved in between is then seen live rather than falling into a gap between the
+        // two (the ledger drops doubles). Also at a first activation, for the moment between its marker and the watch.
+        created.LookFrom(ledger.Since);
         StartFileSearch(current);
     }
 
@@ -413,42 +415,15 @@ public sealed class ShareXIntegration : IAsyncDisposable
             return false;
         }
 
-        running.Handled -= OnHandled;
         running.Dispose();
         AppLog.Info("Stopped watching ShareX screenshot folders.");
         return true;
     }
 
-    /// <summary>Runs a catch-up in the background (logged, never thrown).</summary>
-    /// <param name="target">The watcher to run it on.</param>
-    /// <param name="since">Files written after this instant.</param>
-    private void StartCatchUp(ShareXScreenshotWatcher target, DateTimeOffset since)
-    {
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                int imported = await target.CatchUpAsync(since, Core.Settings.ListLimit.Effective(CatchUpLimit()), shutdown.Token).ConfigureAwait(false);
-                if (imported > 0)
-                {
-                    AppLog.Info($"Imported {imported} ShareX screenshot{(imported == 1 ? string.Empty : "s")} saved while BetterClipboard was not watching.");
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                // Shutting down; the marker still says where to resume.
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn($"Catching up on ShareX screenshots failed ({ex.GetType().Name}: {ex.Message}).");
-            }
-        });
-    }
-
     /// <summary>Stores one screenshot through the history worker.</summary>
     /// <param name="capture">The capture.</param>
     /// <returns>Whether it was stored (new or refreshed); <see langword="false"/> when the rules rejected it (paused, ignored, too large).</returns>
-    /// <exception cref="InvalidOperationException">The history is shutting down (the watcher then leaves the marker alone).</exception>
+    /// <exception cref="InvalidOperationException">The history is shutting down (the file is then left to the next start).</exception>
     private async Task<bool> DeliverAsync(ClipCapture capture)
     {
         var entry = await history.AddAsync(capture).ConfigureAwait(false);
@@ -462,119 +437,23 @@ public sealed class ShareXIntegration : IAsyncDisposable
         return true;
     }
 
-    /// <summary>Advances the catch-up marker (monotonic) after a file was dealt with.</summary>
-    /// <param name="sender">The watcher.</param>
-    /// <param name="writtenUtc">The file's write time.</param>
-    private void OnHandled(object? sender, DateTimeOffset writtenUtc)
-    {
-        lock (markerGate)
-        {
-            if (writtenUtc <= lastSeen)
-            {
-                return;
-            }
-
-            lastSeen = writtenUtc;
-
-            // Enqueued under the lock: the worker applies writes in queue order, so a later marker can
-            // never be overwritten by an earlier one racing it.
-            PersistMarker(writtenUtc);
-        }
-    }
-
-    /// <summary>The marker to catch up from after lost events or a folder change.</summary>
-    /// <returns>The in-memory marker, or now when none is set yet.</returns>
-    private DateTimeOffset MarkerOrNow()
-    {
-        lock (markerGate)
-        {
-            return lastSeen == default ? time.GetUtcNow() : lastSeen;
-        }
-    }
-
-    /// <summary>
-    /// Queues the marker write. The call itself never throws: failures are logged, and the returned task
-    /// only lets a caller wait for the write.
-    /// </summary>
-    /// <param name="value">The marker.</param>
-    /// <returns>The queued write (faults when it failed), or <see langword="null"/> when it could not even be queued.</returns>
-    private Task? PersistMarker(DateTimeOffset value)
-    {
-        try
-        {
-            var write = history.SetStateValueAsync(LastSeenStateName, value.UtcDateTime.ToString("o", CultureInfo.InvariantCulture));
-            _ = write.ContinueWith(
-                task => AppLog.Warn($"Saving the ShareX catch-up marker failed ({task.Exception?.GetBaseException().GetType().Name})."),
-                CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted,
-                TaskScheduler.Default);
-            return write;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
-        {
-            AppLog.Warn($"Saving the ShareX catch-up marker failed ({ex.GetType().Name}).");
-            return null;
-        }
-    }
-
-    /// <summary>Reads the stored marker.</summary>
-    /// <returns>The marker, or <see langword="null"/> when none is stored (first activation, or cleared).</returns>
-    private async Task<DateTimeOffset?> ReadMarkerAsync()
-    {
-        try
-        {
-            var raw = await history.GetStateValueAsync(LastSeenStateName).ConfigureAwait(false);
-            return DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)
-                ? parsed
-                : null;
-        }
-        catch (Exception ex)
-        {
-            // Unreadable = treat as first activation: better to miss old screenshots than to import an archive.
-            AppLog.Warn($"Reading the ShareX catch-up marker failed ({ex.GetType().Name}).");
-            return null;
-        }
-    }
-
-    /// <summary>Forgets the marker so the next activation starts fresh (only writes when one is stored).</summary>
-    /// <returns>A task completing once cleared.</returns>
-    private async Task ClearMarkerAsync()
-    {
-        lock (markerGate)
-        {
-            lastSeen = default;
-        }
-
-        try
-        {
-            if (!string.IsNullOrEmpty(await history.GetStateValueAsync(LastSeenStateName).ConfigureAwait(false)))
-            {
-                await history.SetStateValueAsync(LastSeenStateName, string.Empty).ConfigureAwait(false);
-            }
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"Clearing the ShareX catch-up marker failed ({ex.GetType().Name}).");
-        }
-    }
-
     /// <summary>
     /// Watches ShareX's personal folder for settings writes (<c>*.json</c>, not recursive — backups live in a
-    /// subfolder) and re-locates after they settle. Re-created when the personal folder moves.
+    /// subfolder) and re-locates after they settle. Re-created when the personal folder moves. Also without a ShareX, at the
+    /// place where the folder would be: until 2026-12-23 one that went and came back was only noticed by the look every five
+    /// minutes.
     /// </summary>
     /// <param name="current">Location facts.</param>
     private void WatchConfiguration(ShareXInstallation current)
     {
-        string? folder = current.IsInstalled ? current.PersonalFolder : null;
-        if (string.Equals(configWatch?.Folder, folder, StringComparison.OrdinalIgnoreCase))
+        string folder = current.PersonalFolder;
+        if (string.Equals(configWatch?.Folder ?? string.Empty, folder, StringComparison.OrdinalIgnoreCase))
         {
-            // The same path, but maybe another folder by now; whatever is in it was read a moment ago.
             configWatch?.Check();
             return;
         }
 
-        configWatch?.Dispose();
-        configWatch = null;
+        Interlocked.Exchange(ref configWatch, null)?.Dispose();
         if (string.IsNullOrWhiteSpace(folder))
         {
             return;
@@ -583,8 +462,13 @@ public sealed class ShareXIntegration : IAsyncDisposable
         try
         {
             configDebounce ??= new Timer(_ => _ = RefreshAsync(), null, Timeout.Infinite, Timeout.Infinite);
-            configWatch = new FolderWatch(folder, new FolderWatchOptions("ShareX's settings folder") { Filter = "*.json" }, _ => DebounceRefresh(), DebounceRefresh);
-            configWatch.Start();
+            var created = new FolderWatch(folder, new FolderWatchOptions("ShareX's settings folder") { Filter = "*.json" }, _ => DebounceRefresh(), _ => DebounceRefresh());
+            Interlocked.Exchange(ref configWatch, created);
+            created.Start();
+            if (disposed)
+            {
+                created.Dispose(); // the exit did not wait for a slow drive, and took what was there before
+            }
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
         {

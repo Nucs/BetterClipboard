@@ -10,7 +10,10 @@ namespace BetterClipboard.Windows.Integrations;
 /// </summary>
 /// <param name="ExecutablePath">Notepad++'s executable (a running one first, else the installed one), or <see langword="null"/>.</param>
 /// <param name="Version">Its file version ("8.9.1"), or <see langword="null"/>.</param>
-/// <param name="DataFolders">Settings folders that hold (or will hold) a <c>session.xml</c>; usually one.</param>
+/// <param name="DataFolders">
+/// Settings folders that hold (or will hold) a <c>session.xml</c>; usually one. One need not exist: Notepad++ makes it at its
+/// first start, and whoever watches it waits for it.
+/// </param>
 /// <param name="DetectedBy">How it was found, in English (for the log only: the status line names the version).</param>
 /// <param name="Config">Notepad++'s backup settings read from the first folder's <c>config.xml</c>.</param>
 public sealed record NotepadPlusPlusLocation(string? ExecutablePath, string? Version, IReadOnlyList<string> DataFolders, string DetectedBy, NotepadPlusPlusConfig Config)
@@ -63,34 +66,8 @@ public static class NotepadPlusPlusLocator
                 return Build(null, [Path.GetFullPath(overrideFolder)], $"{OverrideVariable}");
             }
 
-            var folders = new List<string>();
-            string? executable = null;
-            string detectedBy = "not found";
-            foreach (var (path, commandLine) in RunningCopies())
-            {
-                executable ??= path;
-                detectedBy = "running";
-                AddOnce(folders, SettingsFolderOf(path, commandLine));
-            }
-
-            if (executable is null && InstalledExecutable() is { } installed)
-            {
-                executable = installed;
-                detectedBy = "installed";
-                AddOnce(folders, SettingsFolderOf(installed, null));
-            }
-
-            var appData = AppDataFolder();
-            if (appData is not null && File.Exists(Path.Combine(appData, "session.xml")))
-            {
-                AddOnce(folders, appData);
-                if (detectedBy == "not found")
-                {
-                    detectedBy = "its settings folder";
-                }
-            }
-
-            return Build(executable, folders.Where(Directory.Exists).ToList(), detectedBy);
+            var running = RunningCopies().ToList();
+            return Resolve(running, running.Count == 0 ? InstalledExecutable() : null, AppDataFolder());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or InvalidOperationException)
         {
@@ -98,13 +75,54 @@ public static class NotepadPlusPlusLocator
         }
     }
 
+    /// <summary>Applies the rules (see the class remarks) to what is known about this PC.</summary>
+    /// <param name="running">The running copies: executable and command line (when readable).</param>
+    /// <param name="installed">The installed executable; only asked for when none is running.</param>
+    /// <param name="appData"><c>%APPDATA%\Notepad++</c>, or <see langword="null"/> when there is no roaming folder.</param>
+    /// <returns>The location; <see cref="NotepadPlusPlusLocation.None"/> when nothing is found.</returns>
+    internal static NotepadPlusPlusLocation Resolve(IReadOnlyList<(string Path, string? CommandLine)> running, string? installed, string? appData)
+    {
+        var folders = new List<string>();
+        string? executable = null;
+        string detectedBy = NotepadPlusPlusLocation.None.DetectedBy;
+        foreach (var (path, commandLine) in running)
+        {
+            executable ??= path;
+            detectedBy = "running";
+            AddOnce(folders, SettingsFolderOf(path, commandLine, appData));
+        }
+
+        if (executable is null && installed is not null)
+        {
+            executable = installed;
+            detectedBy = "installed";
+            AddOnce(folders, SettingsFolderOf(installed, null, appData));
+        }
+
+        if (appData is not null && File.Exists(Path.Combine(appData, "session.xml")))
+        {
+            AddOnce(folders, appData);
+            if (executable is null)
+            {
+                detectedBy = "its settings folder";
+            }
+        }
+
+        // Also a folder that is not there right now: left out, it was only noticed by the look every five minutes once it
+        // came. Not one that depends on the folder BetterClipboard was started in.
+        return executable is null && folders.Count == 0
+            ? NotepadPlusPlusLocation.None
+            : Build(executable, folders.Where(Path.IsPathFullyQualified).ToList(), detectedBy);
+    }
+
     /// <summary>
     /// The settings folder of one Notepad++ (see the class remarks).
     /// </summary>
     /// <param name="executablePath">Its executable.</param>
     /// <param name="commandLine">Its command line, when known (for <c>-settingsDir=</c>).</param>
+    /// <param name="appData"><c>%APPDATA%\Notepad++</c>, or <see langword="null"/> when there is no roaming folder.</param>
     /// <returns>The folder (it may not exist yet).</returns>
-    internal static string SettingsFolderOf(string executablePath, string? commandLine)
+    internal static string SettingsFolderOf(string executablePath, string? commandLine, string? appData)
     {
         if (SettingsDirArgument(commandLine) is { } fromCommandLine)
         {
@@ -117,7 +135,7 @@ public static class NotepadPlusPlusLocator
             return folder;
         }
 
-        return AppDataFolder() ?? folder ?? string.Empty;
+        return appData ?? folder ?? string.Empty;
     }
 
     /// <summary>The value of <c>-settingsDir=</c> on a command line (quoted or not), or <see langword="null"/>.</summary>

@@ -22,6 +22,63 @@ public sealed class PromptArchiveTests : IAsyncLifetime
     private ClipStore store = null!;
     private ClipHistoryService history = null!;
 
+    /// <summary>A source whose folder does not answer until it is told to.</summary>
+    /// <param name="root">The folder.</param>
+    private sealed class SlowSource(string root) : AgentPromptSource(root), IDisposable
+    {
+        /// <summary>Set once somebody waits for the folder.</summary>
+        public ManualResetEventSlim Asked { get; } = new();
+
+        /// <summary>Lets the folder answer.</summary>
+        public ManualResetEventSlim Answer { get; } = new();
+
+        /// <summary>How many threads wait for the folder right now, and the most that did at once.</summary>
+        private int waiting, together;
+
+        /// <summary>The most readers that waited for the folder at the same time.</summary>
+        public int Together => Volatile.Read(ref together);
+
+        /// <summary>How many wait for it now.</summary>
+        public int Waiting => Volatile.Read(ref waiting);
+
+        /// <inheritdoc />
+        public override PromptAgent Agent => PromptAgent.ClaudeCode;
+
+        /// <inheritdoc />
+        public override IReadOnlyList<AgentWatch> Watches
+        {
+            get
+            {
+                int now = Interlocked.Increment(ref waiting);
+                while (now > Volatile.Read(ref together))
+                {
+                    Interlocked.Exchange(ref together, now);
+                }
+
+                Asked.Set();
+                Answer.Wait(TimeSpan.FromSeconds(30));
+                Interlocked.Decrement(ref waiting);
+                return [];
+            }
+        }
+
+        /// <inheritdoc />
+        public override IEnumerable<AgentFile> EnumerateFiles() => [];
+
+        /// <inheritdoc />
+        public override AgentFile? Classify(string path) => null;
+
+        /// <inheritdoc />
+        public override AgentPrompt? ParseLine(AgentFile file, ReadOnlySpan<byte> line, CodexThread? thread) => null;
+
+        /// <summary>Gives the two events back.</summary>
+        public void Dispose()
+        {
+            Asked.Dispose();
+            Answer.Dispose();
+        }
+    }
+
     /// <summary>Folder of the fake Claude Code config.</summary>
     private string ClaudeRoot => Path.Combine(root, ".claude");
 
@@ -75,7 +132,9 @@ public sealed class PromptArchiveTests : IAsyncLifetime
         await reader.SetEnabledAsync(true);
         await WaitFor(() => store.GetPromptStats(PromptAgent.ClaudeCode).Sends == 2);
         await WaitFor(() => store.GetStateValue(PromptArchiveState.ImportedStateName(PromptAgent.ClaudeCode)) is not null);
-        Assert.False(reader.IsImporting);
+
+        // The mark is stored a moment before the reader's thread says that it is done.
+        await WaitFor(() => !reader.IsImporting);
         Assert.Contains(Texts(PromptAgent.ClaudeCode), t => t == "BC-TEST with BC-TEST pasted\nlines");
 
         // Claude Code opens, appends and closes: the watcher sees it without any poll or catch-up.
@@ -148,6 +207,175 @@ public sealed class PromptArchiveTests : IAsyncLifetime
         Directory.CreateDirectory(day);
         AppendLines(Path.Combine(day, RolloutName(second)), Meta(second, "\"vscode\"", "user", at), UserMessage("item-2", "BC-TEST after", at.AddSeconds(9)));
         await WaitFor(() => store.GetPromptStats(PromptAgent.Codex).Sends == 2);
+    }
+
+    /// <summary>
+    /// The agent's whole folder goes and comes back, sessions and all, one step after the other (a reset, a profile that is
+    /// restored): the prompt of the next session is stored within seconds, whichever of the folders comes first.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Codex_WholeFolderMadeAnew_IsFollowed()
+    {
+        var day = Path.Combine(CodexRoot, "sessions", "2026", "09", "30");
+        Directory.CreateDirectory(day);
+        var at = new DateTimeOffset(2026, 9, 30, 7, 0, 0, TimeSpan.Zero);
+        const string first = "01a0f082-0630-7d50-a1b2-c3d4e5f6a7b8", second = "01a0f082-0630-7d50-a1b2-c3d4e5f6a7b9";
+        AppendLines(Path.Combine(day, RolloutName(first)), Meta(first, "\"vscode\"", "user", at), UserMessage("item-1", "BC-TEST before", at.AddSeconds(5)));
+        await using var reader = new AgentPromptsIntegration(history, new CodexPromptSource(CodexRoot));
+        await reader.SetEnabledAsync(true);
+        await WaitFor(() => store.GetPromptStats(PromptAgent.Codex).Sends == 1);
+
+        ShareXScreenshotWatcherTests.DeleteFolder(CodexRoot);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Directory.CreateDirectory(CodexRoot);
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        Directory.CreateDirectory(day);
+        AppendLines(Path.Combine(day, RolloutName(second)), Meta(second, "\"vscode\"", "user", at), UserMessage("item-2", "BC-TEST after", at.AddSeconds(9)));
+        await WaitFor(() => store.GetPromptStats(PromptAgent.Codex).Sends == 2);
+    }
+
+    /// <summary>
+    /// The agent's folder is on a drive that takes its time (a network folder that is away): neither turning the reading on
+    /// nor opening the tab waits for it. Both ran into the lock that was held meanwhile, on the window's own thread.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ASlowFolder_HoldsUpNobody()
+    {
+        using var source = new SlowSource(ClaudeRoot);
+        var reader = new AgentPromptsIntegration(history, source);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var asked = Task.Run(async () =>
+        {
+            await reader.SetEnabledAsync(true);
+            Assert.True(source.Asked.Wait(Deadline));
+            await reader.CatchUpAsync(TimeSpan.FromMilliseconds(100));
+            reader.RequestReconcile();
+        }, TestContext.Current.CancellationToken);
+        await Task.WhenAny(asked, Task.Delay(5_000, TestContext.Current.CancellationToken));
+        var took = clock.Elapsed;
+        source.Answer.Set();
+        await asked;
+        await reader.DisposeAsync();
+        Assert.InRange(took, TimeSpan.Zero, TimeSpan.FromSeconds(4));
+    }
+
+    /// <summary>
+    /// BetterClipboard is closed while the reader waits for that drive: the exit goes on after a moment, because the history
+    /// has to store its last copies within the same few seconds. The reader ends by itself once the drive answers.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ASlowFolder_HoldsUpNoExit()
+    {
+        using var source = new SlowSource(ClaudeRoot);
+        var reader = new AgentPromptsIntegration(history, source);
+        await reader.SetEnabledAsync(true);
+        Assert.True(source.Asked.Wait(Deadline, TestContext.Current.CancellationToken));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await reader.DisposeAsync();
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+        Assert.Equal(1, source.Waiting);
+        source.Answer.Set();
+        await WaitFor(() => source.Waiting == 0);
+    }
+
+    /// <summary>
+    /// The reading is turned off and on again while the drive does not answer: the new reader waits for the old one to end.
+    /// Both work on the same notes about the agent's files, so there must never be two.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ASlowFolder_OffAndOnAgain_NeverHasTwoReaders()
+    {
+        using var source = new SlowSource(ClaudeRoot);
+        await using var reader = new AgentPromptsIntegration(history, source) { StopPatience = TimeSpan.FromMilliseconds(200) };
+        for (int round = 0; round < 3; round++)
+        {
+            await reader.SetEnabledAsync(true);
+            Assert.True(source.Asked.Wait(Deadline, TestContext.Current.CancellationToken));
+            await Task.Delay(700, TestContext.Current.CancellationToken);
+            await reader.SetEnabledAsync(false);
+            Assert.False(reader.IsRunning);
+        }
+
+        await reader.SetEnabledAsync(true);
+        await Task.Delay(700, TestContext.Current.CancellationToken);
+        source.Answer.Set();
+
+        // And the last one reads: its first pass comes to its end.
+        await reader.CatchUpAsync(Deadline);
+        await WaitFor(() => source.Waiting == 0 && store.GetStateValue(PromptArchiveState.ImportedStateName(PromptAgent.ClaudeCode)) is not null);
+        Assert.True(reader.IsRunning);
+        Assert.Equal(1, source.Together);
+    }
+
+    /// <summary>
+    /// While the history takes its time to store what was read, the agent's file is closed: Windows refuses to rename a file
+    /// over one that anybody has open, whatever the reader shares, so the agent's own prune would fail in that moment. Also
+    /// for a session that is only noted, not read (one of Codex's own threads).
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task WhileItIsStored_TheAgentsFileIsClosed()
+    {
+        using var busy = new ManualResetEventSlim();
+        var claude = Path.Combine(ClaudeRoot, "history.jsonl");
+        AppendLines(claude, ClaudeLine("BC-TEST 1", 1_000, "s"));
+        var day = Path.Combine(CodexRoot, "sessions", "2026", "09", "30");
+        Directory.CreateDirectory(day);
+        const string agents = "01a0f082-0630-7d50-a1b2-c3d4e5f6a7b9";
+        var rollout = Path.Combine(day, RolloutName(agents));
+        AppendLines(rollout, Meta(agents, "\"exec\"", "user", new DateTimeOffset(2026, 9, 30, 7, 0, 0, TimeSpan.Zero)));
+        await using var claudeReader = new AgentPromptsIntegration(history, new ClaudeCodePromptSource(ClaudeRoot));
+        await using var codexReader = new AgentPromptsIntegration(history, new CodexPromptSource(CodexRoot));
+        var held = history.UpdateStateValueAsync("test.busy", _ =>
+        {
+            busy.Wait(Deadline);
+            return null;
+        });
+        try
+        {
+            await claudeReader.SetEnabledAsync(true);
+            await codexReader.SetEnabledAsync(true);
+
+            // Before they read, while they read, and while they wait for the history: refused for a moment at most. (Seconds,
+            // because a virus scanner looks at the new file too; the history waits for as long as this takes.)
+            for (var end = DateTime.UtcNow.AddSeconds(2); DateTime.UtcNow < end; await Task.Delay(20, TestContext.Current.CancellationToken))
+            {
+                foreach (var file in (string[])[claude, rollout])
+                {
+                    File.Copy(file, file + ".staging", overwrite: true);
+                    var began = DateTime.UtcNow;
+                    while (!TryMoveOver(file + ".staging", file))
+                    {
+                        Assert.True(DateTime.UtcNow - began < TimeSpan.FromSeconds(5), $"{Path.GetFileName(file)} stays open.");
+                        await Task.Delay(5, TestContext.Current.CancellationToken);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            busy.Set();
+            await held;
+        }
+
+        await WaitFor(() => store.GetPromptStats(PromptAgent.ClaudeCode).Sends == 1 && codexReader.ExcludedFiles == 1);
+
+        static bool TryMoveOver(string from, string to)
+        {
+            try
+            {
+                File.Move(from, to, overwrite: true);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
     }
 
     /// <summary>

@@ -66,6 +66,8 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     private readonly Func<long> maxBytes;
     private readonly int ansiCodePage;
     private readonly TimeProvider time;
+
+    /// <summary>Guards the lists below. Held for moments only, never while a file or folder is asked: Settings takes it too, for its counts.</summary>
     private readonly Lock gate = new();
     private readonly SemaphoreSlim serial = new(1, 1);
     private readonly CancellationTokenSource shutdown = new();
@@ -75,7 +77,7 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     private readonly HashSet<string> watchedBackupFolders = new(StringComparer.OrdinalIgnoreCase);
     private ITimer? timer;
     private bool sessionDirty;
-    private bool disposed;
+    private volatile bool disposed;
 
     /// <summary>Creates the watcher; nothing is watched until <see cref="StartAsync"/>.</summary>
     /// <param name="dataFolders">Notepad++'s settings folders (each with its <c>session.xml</c>).</param>
@@ -145,12 +147,9 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     public async Task StartAsync(bool isImport)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        lock (gate)
+        foreach (var folder in dataFolders)
         {
-            foreach (var folder in dataFolders)
-            {
-                AddWatch(folder, "session.xml");
-            }
+            Watch(folder, "session.xml");
         }
 
         // Watch before reading: a change in between is then marked and read later rather than lost.
@@ -160,24 +159,21 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     }
 
     /// <summary>
-    /// Looks whether the watched folders are still the ones their paths lead to (<see cref="FolderWatch.Check"/>), and reads
-    /// everything again when one is not. Called with every new session, and to be called every few minutes; a folder that comes
-    /// or goes in view is followed at once.
+    /// Has the watched folders looked at: whether they are still the ones their paths lead to (<see cref="FolderWatch.Check"/>).
+    /// When one is not, everything is read again. For a moment when somebody wants to know now (Settings opened); a folder
+    /// that comes, goes or is replaced is followed by itself. Never waits.
     /// </summary>
     public void CheckFolders()
     {
-        bool changed = false;
+        FolderWatch[] running;
         lock (gate)
         {
-            foreach (var watcher in watchers)
-            {
-                changed |= watcher.Check();
-            }
+            running = [.. watchers];
         }
 
-        if (changed)
+        foreach (var watcher in running)
         {
-            MarkEverything();
+            watcher.Check();
         }
     }
 
@@ -269,14 +265,16 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
         disposed = true;
         shutdown.Cancel();
         timer?.Dispose();
+        FolderWatch[] running;
         lock (gate)
         {
-            foreach (var watcher in watchers)
-            {
-                watcher.Dispose();
-            }
-
+            running = [.. watchers];
             watchers.Clear();
+        }
+
+        foreach (var watcher in running)
+        {
+            watcher.Dispose();
         }
     }
 
@@ -335,9 +333,6 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     /// <returns>A task completing once the target heard about renames and closed tabs.</returns>
     private async Task ReloadSessionCoreAsync()
     {
-        // The backup folder lies in the settings folder: made anew together, only the outer one is noticed at once (the inner
-        // one's watch had nothing left to wait at), and its session file is what brought us here.
-        CheckFolders();
         var found = new Dictionary<string, TabInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in dataFolders)
         {
@@ -378,6 +373,7 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
         }
 
         List<(string Old, string New, string Name)> renames = [];
+        List<string> unwatched = [];
         List<string> gone;
         List<string> added;
         lock (gate)
@@ -410,11 +406,16 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
 
             foreach (var folder in found.Keys.Select(Path.GetDirectoryName).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                if (watchedBackupFolders.Add(folder) && !disposed)
+                if (watchedBackupFolders.Add(folder))
                 {
-                    AddWatch(folder, "*");
+                    unwatched.Add(folder);
                 }
             }
+        }
+
+        foreach (var folder in unwatched)
+        {
+            Watch(folder, "*");
         }
 
         foreach (var (oldKey, newKey, name) in renames)
@@ -472,16 +473,24 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     }
 
     /// <summary>
-    /// Watches one more folder by its path, whether or not it is there (pool-thread events). The caller holds
-    /// <see cref="gate"/>.
+    /// Watches one more folder by its path, whether or not it is there (pool-thread events). May wait for a slow drive, so
+    /// never under <see cref="gate"/>.
     /// </summary>
     /// <param name="folder">The folder.</param>
     /// <param name="filter">"session.xml" for a settings folder, "*" for a backup folder.</param>
-    private void AddWatch(string folder, string filter)
+    private void Watch(string folder, string filter)
     {
-        var watcher = new FolderWatch(folder, new FolderWatchOptions("A folder of Notepad++") { Filter = filter, Deletions = true }, OnFile, MarkEverything);
-        watchers.Add(watcher);
+        var watcher = new FolderWatch(folder, new FolderWatchOptions("A folder of Notepad++") { Filter = filter, Deletions = true }, OnFile, _ => MarkEverything());
+        lock (gate)
+        {
+            watchers.Add(watcher);
+        }
+
         watcher.Start();
+        if (disposed)
+        {
+            watcher.Dispose(); // Dispose came meanwhile, and may have taken the list before this one was in it
+        }
     }
 
     /// <summary>A file changed or was renamed (a folder watch's thread).</summary>
