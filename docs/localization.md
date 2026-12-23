@@ -353,11 +353,14 @@ Some words stay English in every language:
 
 ## Checking that nothing bypasses the catalogs
 
-The tests check that every text handed to `UiText` or `{loc:Tr …}` has an entry in every catalog. They cannot see a
-text that never reaches either: a label typed into the XAML, a word built in code, a unit or a date .NET formats by
-itself. Such a text shows in English in every language, and only a reader of that language notices. These checks find
-them; they ran twice before 0.2.12 (2026-11-16 and, after five days of new features, 2026-11-21) and once before 0.2.14
-(2026-12-06, when nothing needed translating; CLAUDE.md §2.37):
+The tests check that every text handed to `UiText` or `{loc:Tr …}` has an entry in every catalog, and that no sentence is
+assigned to a label past them. They cannot see the rest: a label typed into the XAML, a word built in code or passed
+through a variable, a unit or a date .NET formats by itself. Such a text shows in English in every language, and only a
+reader of that language notices. These checks find them; they ran twice before 0.2.12 (2026-11-16 and, after five days
+of new features, 2026-11-21), once before 0.2.14 (2026-12-06, when nothing needed translating) and once for 0.2.16
+(2026-12-23: the Files tab's empty state, English since October; the reason in the box of a failed start; the example of
+an error report; a wait for `settings.json`, which spoke Windows' language; the box's lines out of order in Hebrew;
+CLAUDE.md §2.37):
 
 - **A scan of the sources.** Every literal text attribute and element content in the XAML that is not a markup
   extension, and every C# string literal on its way to the screen that does not pass through `UiText`. Most findings
@@ -368,12 +371,19 @@ them; they ran twice before 0.2.12 (2026-11-16 and, after five days of new featu
 - **The catalogs' new strings.** A translation copied from the English counts as present, so list the strings added
   since the last check and compare each language's value with the English (none were copies on 2026-11-21; on
   2026-12-06 eleven values equaled the English, each the language's own word, such as Spanish *Terminal* and Russian
-  *Wi-Fi*).
+  *Wi-Fi*). Read them too, next to the older strings: one word for one thing in each language. On 2026-12-23 one
+  notification called capture by another word in Chinese, and by the one for recording sound in Hebrew.
 - **A pseudo-translated build.** Every value of one catalog (`es.json`) wrapped as `⟦English⟧`, the app packaged with
   it and run in a disposable Windows test desktop with that language chosen, and every window, menu, dialog and tab
-  read through UI Automation. A visible text without the brackets bypassed the catalogs, unless it is a name, a key,
-  a number, the user's own content, or WinUI's own text (which follows the language: "Elemento emergente"). Put the
-  real catalog back right after the build: the pseudo one must never be committed.
+  read through UI Automation, the tray icon, notifications and message boxes too. A visible text without the brackets
+  bypassed the catalogs, unless it is a name, a key, a number, the user's own content, or WinUI's own text (which
+  follows the language: "Elemento emergente"). Mark each value inside a template as well (`⟦Not run: ‹{0}›⟧`): an
+  English reason inside a translated sentence shows only that way. Leave Windows in another language than the chosen
+  one, or a text that follows Windows' looks right. Make the build in a scratch worktree: the pseudo catalog must never
+  be committed.
+- **The new windows, notifications and boxes in the real languages.** The pseudo build shows neither a text's direction
+  nor its real length: look at each new one in Hebrew (the order of the words in every line, where the full stops stand)
+  and in Russian or Spanish (cut labels).
 
 ## Known gaps
 
