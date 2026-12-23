@@ -235,6 +235,48 @@ public sealed class FocuslessPanelInputTests
         Assert.Equal(expected, FocuslessKeyRules.Printable(typed));
 
     /// <summary>
+    /// Recreate the two-hook Win+V handoff with F24 as a harmless stand-in for the held main key.
+    /// Its repeat after the modifiers are released must not type into search or strand its key-up.
+    /// </summary>
+    /// <returns>A task completing once both separate presses have fired.</returns>
+    [Fact]
+    public async Task HeldShortcut_RepeatThroughTheNewPanelHook_DoesNotSuppressNextSummon()
+    {
+        SkipUnlessHooksAllowed();
+        using var observer = await KeyObserver.StartAsync(F24);
+        Assert.SkipUnless(observer is not null, "No interactive keyboard hook.");
+        using var shortcuts = new HotkeyService();
+        var presses = new SemaphoreSlim(0);
+        shortcuts.Pressed += (_, _) => presses.Release();
+        await shortcuts.HoldWithHookAsync([new HotkeyGesture(HotkeyModifiers.None, F24)]);
+        var keys = new ConcurrentQueue<PanelKey>();
+        using var input = new FocuslessPanelInput(keys.Enqueue, (_, _) => { });
+        var cancellation = TestContext.Current.CancellationToken;
+        Type(F24, up: false);
+        try
+        {
+            Assert.True(await presses.WaitAsync(TimeSpan.FromSeconds(3), cancellation));
+            Assert.True(await input.EngageAsync(0, 0, shortcutService: shortcuts));
+            Type(F24, up: false);
+        }
+        finally
+        {
+            Type(F24, up: true);
+        }
+
+        Type(Sentinel, up: false);
+        Type(Sentinel, up: true);
+        Assert.True(observer.WaitFor(Sentinel, up: true, count: 1));
+        Assert.DoesNotContain(keys, key => key.VirtualKey == F24);
+        Assert.False(shortcuts.OwnsPress(F24));
+        await input.DisengageAsync();
+        Type(F24, up: false);
+        Type(F24, up: true);
+        Assert.True(await presses.WaitAsync(TimeSpan.FromSeconds(3), cancellation));
+        Assert.Equal(0, observer.Count(F24, up: true));
+    }
+
+    /// <summary>
     /// While engaged, the hook takes a key the panel acts on, with its key-up, and hands the key-down over once, numbered;
     /// stopped, it lets keys pass to the app again. Opt-in outside CI: it takes the session's keys for a moment.
     /// </summary>

@@ -188,7 +188,7 @@ public sealed partial class ClipboardFlyout
             // (ClipboardFlyout.SearchCaret.cs keeps it current from here on).
             input.SearchIsEmpty = string.IsNullOrEmpty(ViewModel.SearchText);
             int generation = ++focuslessGeneration;
-            bool engaged = await input.EngageAsync(hwnd, target, typeAhead);
+            bool engaged = await input.EngageAsync(hwnd, target, typeAhead, controller.PanelHotkeys);
             if (!engaged && generation == focuslessGeneration && focusless && presented)
             {
                 TakeKeyboard("the key hook could not be installed");

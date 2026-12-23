@@ -84,6 +84,26 @@ public sealed class HotkeyTakeoverTests : IDisposable
         Assert.Equal(InterceptDecision.PassThrough, set.OnKey(V, false, false, HotkeyModifiers.None, out _));
     }
 
+    /// <summary>Releasing Alt and then Win while V repeats leaves the entire press with the first shortcut.</summary>
+    [Fact]
+    public void HeldV_StaysWithItsOwnerUntilReleaseAndRearmsForTheNextWinV()
+    {
+        var winV = new HotkeyGesture(HotkeyModifiers.Win, V);
+        var other = new HotkeyGesture(HotkeyModifiers.Win | HotkeyModifiers.Alt, V);
+        var set = new HotkeyInterceptorSet([winV, other]);
+        Assert.Equal(InterceptDecision.SwallowAndFire, set.OnKey(V, true, false, other.Modifiers, out _));
+        Assert.Equal(other, set.OwnerOf(V)?.Gesture);
+        Assert.Null(set.OwnerOf(C));
+        Assert.Equal(InterceptDecision.Swallow, set.OnKey(V, true, false, HotkeyModifiers.Win, out _));
+        Assert.Equal(InterceptDecision.Swallow, set.OnKey(V, true, false, HotkeyModifiers.None, out _));
+        Assert.Equal(InterceptDecision.PassThrough, set.OnKey(V, false, true, HotkeyModifiers.None, out _));
+        Assert.Equal(other, set.OwnerOf(V)?.Gesture);
+        Assert.Equal(InterceptDecision.Swallow, set.OnKey(V, false, false, HotkeyModifiers.None, out _));
+        Assert.Null(set.OwnerOf(V));
+        Assert.Equal(InterceptDecision.SwallowAndFire, set.OnKey(V, true, false, HotkeyModifiers.Win, out var fired));
+        Assert.Equal(winV, fired);
+    }
+
     /// <summary>Our own injected keys pass every interceptor, and a gesture listed twice is intercepted once.</summary>
     [Fact]
     public void InterceptorSet_IgnoresOwnInjection_AndRepeats()

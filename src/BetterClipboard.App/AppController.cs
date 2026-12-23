@@ -107,7 +107,8 @@ public sealed partial class AppController
     /// in Windows' language after another one was chosen.
     /// </remarks>
     private bool languagePickerDue;
-    private volatile CaptureRules rules = new();
+    /// <summary>One immutable snapshot for the listener and history worker, refreshed when settings change.</summary>
+    private volatile CaptureOptions captureOptions = new();
 
     /// <summary>
     /// Everything that follows a changed setting, step by step (<see cref="CreateSettingsFollowers"/>); <see langword="null"/>
@@ -251,6 +252,9 @@ public sealed partial class AppController
     /// applied once. Invalid texts in the settings have no entry: they were skipped with a warning.
     /// </summary>
     public IReadOnlyList<HotkeyRegistration> HotkeyStatuses => hotkeys?.Registrations ?? [];
+
+    /// <summary>Lets the panel leave the rest of an intercepted keypress with its shortcut hook.</summary>
+    internal HotkeyService? PanelHotkeys => hotkeys;
 
     /// <summary>Whether the bclip pipe is being served right now.</summary>
     public bool IsCommandLineActive => commandLine is not null;
@@ -464,14 +468,14 @@ public sealed partial class AppController
         // Whether the picker comes at the end of this start (below), known before a shortcut can open the panel. Never while
         // the user's settings could not be read: they most likely chose long ago.
         languagePickerDue = !settings.HasUnreadFile && LanguageChoice.ShouldAsk(settings.Current.LanguageChosen, settings.Current.InterfaceLanguage);
-        rules = RulesOf(settings.Current);
+        captureOptions = CreateCaptureOptions(settings.Current);
 
         // The lists on disk were written under these limits (or under the larger caps of older versions): a later change is
         // compared with them (AppController.Limits.cs).
         appliedListLimits = ListLimitsOf(settings.Current);
 
         // The start prunes by itself, below.
-        prunedFor = rules.Retention;
+        prunedFor = captureOptions.Rules.Retention;
         settingsFollowers = CreateSettingsFollowers();
         settings.Changed += OnSettingsChanged;
 
@@ -479,7 +483,7 @@ public sealed partial class AppController
         // Windows has, read on the pool and again at every font change Windows broadcasts (AppController.Fonts.cs).
         StartFonts();
 
-        history = new ClipHistoryService(NoteStoreOpened(opened), new WinRtImageAnalyzer(), () => rules);
+        history = new ClipHistoryService(NoteStoreOpened(opened), new WinRtImageAnalyzer(), () => captureOptions.Rules);
         history.Changed += (_, e) => ui.TryEnqueueGuarded(() => HistoryChanged?.Invoke(this, e));
 
         // An unsaved edit of a card that left the history goes with it (AppController.Edit.cs).
@@ -518,7 +522,7 @@ public sealed partial class AppController
         // The edits left unsaved before this start (the editor's drafts, AppController.Edit.cs): a read on the pool.
         _ = LoadEditDraftsAsync();
 
-        monitor = new ClipboardMonitor(CreateCaptureOptions, new SourceAppResolver());
+        monitor = new ClipboardMonitor(() => captureOptions, new SourceAppResolver());
         monitor.Captured += (_, capture) => history.TryEnqueueCapture(capture);
 
         // A silent restart and the Store update switch hand over the old process's last clipboard state: a copy made while
@@ -1921,12 +1925,12 @@ public sealed partial class AppController
 
     /// <summary>Capture options for the clipboard thread, from the current settings snapshot.</summary>
     /// <returns>The options.</returns>
-    private CaptureOptions CreateCaptureOptions()
+    /// <param name="current">Settings snapshot for both the reader and history policy.</param>
+    private CaptureOptions CreateCaptureOptions(AppSettings current)
     {
-        var current = Settings.Current;
         return new CaptureOptions
         {
-            Rules = rules,
+            Rules = RulesOf(current),
             PreserveAllFormats = current.PreserveAllFormats,
             CaptureImages = current.CaptureImages,
             CaptureFiles = current.CaptureFiles,
@@ -1961,13 +1965,13 @@ public sealed partial class AppController
     private void OnSettingsChanged(object? sender, AppSettings changed)
     {
         // Not from the event's snapshot: of two changes made on two threads, the older one may be heard of last.
-        var updatedRules = RulesOf(Settings.Current);
-        if (rules.IsPaused && !updatedRules.IsPaused)
+        var updatedOptions = CreateCaptureOptions(Settings.Current);
+        if (captureOptions.Rules.IsPaused && !updatedOptions.Rules.IsPaused)
         {
             monitor?.SkipCurrentOnResume();
         }
 
-        rules = updatedRules;
+        captureOptions = updatedOptions;
 
         // Thread-safe and cheap (it announces a change only when the update settings themselves changed): the automatic
         // check follows its switch at once, and a skipped version stops highlighting the update button.

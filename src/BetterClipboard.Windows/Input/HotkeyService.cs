@@ -103,7 +103,12 @@ public sealed class HotkeyService : IDisposable
     private readonly List<int> registeredIds = [];
     private HookProc? hookProcedure;
     private nint hookHandle;
-    private HotkeyInterceptorSet? interceptors;
+    private volatile HotkeyInterceptorSet? interceptors;
+
+    /// <summary>The panel hook runs first. Let an intercepted shortcut finish on the hook that took its press.</summary>
+    /// <param name="virtualKey">Key being considered by the panel.</param>
+    /// <returns>Whether the shortcut hook still owns its repeats and release.</returns>
+    internal bool OwnsPress(uint virtualKey) => interceptors?.OwnerOf(virtualKey) is not null;
 
     /// <summary>Expires undelivered input even if the UI never answers the summon.</summary>
     private const nuint HandoffTimer = 0xBC;

@@ -97,7 +97,8 @@ same code as an MSIX package).
 - The source app is the clipboard owner's window, else the window in front, never BetterClipboard's own ("Unknown app") (§2.3).
 - Own writes are skipped by sequence number, and so is a change that leaves BetterClipboard's window the owner (Explorer's rename
   box rewrites the clipboard at every paste) (§2.3, §2.59).
-- A locked clipboard is retried for up to 10 s, a newer change winning; a late read logs who held it, content-free (§2.3).
+- A brief clipboard collision gets a bounded retry that yields to the holder before the timer takes over. The listener
+  retries for up to 10 s, a newer change winning. A late read logs the holder without content (§2.3).
 - Privacy markers are honored before any content is read: `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer
   Ignore`, `CanIncludeInClipboardHistory = 0` (an unreadable value excludes) (§2.3).
 - Kept formats: text, file lists with their drop effect, HTML, RTF, URL, PNG and the original DIB; app-private formats only with
@@ -158,8 +159,9 @@ same code as an MSIX package).
   of a sentence typed into another program must not agree to anything (§2.86).
 
 ### Win+V and shortcuts
-- Win+V is taken with `RegisterHotKey` when free, else a low-level hook that swallows the chord and taps an unassigned key so Start
-  stays closed; quitting gives Win+V back at once (§2.4).
+- Win+V uses `RegisterHotKey` when free, else a low-level hook that takes the chord and taps an unassigned key so Start stays
+  closed. Repeats and the key-up stay with the hook that took the press even if a modifier is released before V. Quitting
+  gives Win+V back at once (§2.4, §2.59).
 - *Release from Explorer* (the installer's default) writes Win+letter keys to `DisabledHotkeys` and restarts Explorer once:
   plain `RegisterHotKey`, also over elevated windows (§2.4, §2.25).
 - Up to 8 shortcuts; the shortcut box records any combination pressed (also ones other programs own), names every key, refuses

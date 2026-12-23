@@ -686,7 +686,11 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
     private static bool OwnerPumping(nint owner) =>
         SendMessageTimeout(owner, WM_NULL, 0, (nint)0, SMTO_ABORTIFHUNG | 1 /* SMTO_BLOCK */, 2, out _) != 0;
 
-    /// <summary>Retry very short reader collisions before yielding to the much coarser timer.</summary>
+    /// <summary>
+    /// A short competing read can outlast a few spins. Let the holder run before falling back to the
+    /// 10 ms timer, which can miss a whole burst. Only the first open of each publication has this budget.
+    /// Never open on this path while a delayed OLE publication is still waiting for its flush.
+    /// </summary>
     /// <param name="hwnd">Listener window.</param>
     /// <param name="first">Only the initial attempt gets a short retry budget.</param>
     /// <returns>True if the caller now owns the open clipboard and must close it.</returns>
@@ -700,9 +704,11 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
         if (first)
         {
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
-            while (System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds < 0.35)
+            while (System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds < 1.25)
             {
-                Thread.SpinWait(32);
+                // The owner may need our processor to finish its read. Yield without a full timer tick.
+                Thread.Yield();
+                Thread.SpinWait(64);
                 if (OpenClipboard(hwnd))
                 {
                     return true;

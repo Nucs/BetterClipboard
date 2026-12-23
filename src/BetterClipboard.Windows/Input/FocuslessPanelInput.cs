@@ -152,6 +152,9 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <summary>Bridges events already sent to the shortcut hook before this hook joined the chain.</summary>
     private PanelTypeAhead? handoff;
 
+    /// <summary>The shortcut hook that can own an in-progress press when this hook joins the chain.</summary>
+    private HotkeyService? shortcuts;
+
     /// <summary>
     /// Whether the panel's search is empty, as the panel last said (any thread: written from the panel's thread, read in the
     /// callback). Starts <see langword="false"/>, the safe answer: Ctrl+A is taken until the panel says otherwise.
@@ -283,12 +286,15 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <param name="targetWindow">The window the user types in (any of its windows: its root is used).</param>
     /// <returns><see langword="true"/> when the keys are taken now; <see langword="false"/> when the keyboard hook could not be installed (the panel then takes the keyboard instead).</returns>
     /// <param name="typeAhead">Early keys to dispatch before this thread starts taking the next keys.</param>
-    public async Task<bool> EngageAsync(nint panelWindow, nint targetWindow, PanelTypeAhead? typeAhead = null)
+    /// <param name="shortcutService">Service to leave the repeats and key-up of an intercepted shortcut with.</param>
+    public async Task<bool> EngageAsync(nint panelWindow, nint targetWindow, PanelTypeAhead? typeAhead = null,
+        HotkeyService? shortcutService = null)
     {
         try
         {
             return await thread.InvokeAsync(() =>
             {
+                shortcuts = shortcutService;
                 bool installed = Engage(panelWindow, targetWindow);
                 // This is the new hook's own thread. Drain before returning to its pump, so the second
                 // character cannot reach the dispatcher before the first one.
@@ -520,6 +526,7 @@ public sealed class FocuslessPanelInput : IDisposable
 
         down.Clear();
         taken.Clear();
+        shortcuts = null;
     }
 
     /// <summary>Starts the panel's answer clock anew (an engagement starts or resumes): nothing it was handed waits.</summary>
@@ -700,6 +707,19 @@ public sealed class FocuslessPanelInput : IDisposable
         if (handoff is not null)
         {
             Interlocked.Exchange(ref handoff, null)?.Cancel();
+        }
+
+        // Win may be released before V. Taking V's repeat as search input would also take its key-up,
+        // leaving the older shortcut hook waiting for that release and swallowing the next Win+V.
+        if (shortcuts?.OwnsPress(virtualKey) == true)
+        {
+            if (isUp)
+            {
+                down.Remove(virtualKey);
+                taken.Remove(virtualKey);
+            }
+
+            return false;
         }
 
         if (isUp)

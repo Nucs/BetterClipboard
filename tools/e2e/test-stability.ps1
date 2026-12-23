@@ -4,28 +4,29 @@
     Fails on policy bypass, OLE errors, misdirected input, missed final copies or Settings behind a panel.
 .DESCRIPTION
     Run under Windows PowerShell 5.1 with -STA, once per case in a new shell. The app directory needs the
-    unpackaged Windows release and bclip.exe. Paste and CtrlF need the separate published tools/e2e/PasteTarget.cs.
+    unpackaged Windows release and bclip.exe. Paste, Summon and CtrlF need the separate published tools/e2e/PasteTarget.cs.
     Every run creates a fresh BC-TEST profile. The VM clipboard is replaced with synthetic text. The script
     does not stop an existing instance. Dispose of the test VM after collecting the results.
 .PARAMETER Case
     Pause and Ignore each hold settings.json for slightly over five minutes. Ole checks delayed rendering with and without
     a message pump. Burst counts distinct cards in the CLI. Paste tests which of two similar cards reaches
-    the target. CtrlF checks search after activation. Settings checks secondary activation.
+    the target. Summon reopens after a held shortcut repeats. CtrlF checks search after activation. Settings checks secondary activation.
 .PARAMETER TakeFocus
     Repeat the Paste case with native foreground activation, instead of leaving the target focused.
 .PARAMETER AppDir
     Directory containing the two unpackaged executables.
 .PARAMETER PasteTarget
-    Absolute path of the test-only PasteTarget executable. Used for Paste and CtrlF.
+    Absolute path of the test-only PasteTarget executable. Used for Paste, Summon and CtrlF.
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Pause','Ignore','Ole','Burst','Paste','CtrlF','Settings')][string]$Case,
+    [Parameter(Mandatory)][ValidateSet('Pause','Ignore','Ole','Burst','Paste','Summon','CtrlF','Settings')][string]$Case,
     [string]$AppDir='C:\QA\rc',
     [switch]$TakeFocus,
     [string]$PasteTarget='C:\QA\probes\PasteTarget.exe'
 )
 $ErrorActionPreference='Stop'
+if ($Case -eq 'Summon' -and [IntPtr]::Size -ne 8){throw 'The SendInput probe requires x64 PowerShell.'}
 if (!(Test-Path -LiteralPath 'C:\ProgramData\claude-desktop') -or [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){
     throw 'Requires a disposable Windows Fleet VM and Windows PowerShell -STA.'
 }
@@ -128,6 +129,30 @@ public static class BCKeys {
    IntPtr mem=GlobalAlloc(2,(UIntPtr)b.Length);var p=GlobalLock(mem);Marshal.Copy(b,0,p,b.Length);GlobalUnlock(mem);
    int i=0;while(!OpenClipboard(IntPtr.Zero)){if(++i>200)throw new Exception("Clipboard held");Thread.Sleep(2);}
    try{if(!EmptyClipboard() || SetClipboardData(13,mem)==IntPtr.Zero)throw new Exception("Copy failed");}finally{CloseClipboard();}
+ }
+ public static void CompetingRead(){
+    // Reopen as a second reader without publishing a new clipboard state.
+    if(!OpenClipboard(IntPtr.Zero))return;
+    try{var sw=Stopwatch.StartNew();while(sw.Elapsed.TotalMilliseconds<0.8)Thread.SpinWait(25);}
+    finally{CloseClipboard();}
+ }
+ // A single SendInput call, as used by the Windows Fleet desktop agent. x64 QA guest.
+ [StructLayout(LayoutKind.Explicit,Size=40)]
+ struct Key {
+   [FieldOffset(0)] public int type;
+   [FieldOffset(8)] public ushort code;
+   [FieldOffset(10)] public ushort scan;
+   [FieldOffset(12)] public uint flags;
+ }
+ [DllImport("user32.dll")] static extern uint SendInput(uint count, Key[] keys, int size);
+ [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint vk, uint mode);
+ static Key Event(int code){
+   uint k=(uint)Math.Abs(code);
+   return new Key{type=1,code=(ushort)k,scan=(ushort)MapVirtualKeyW(k,0),flags=(k==91||k==92?1u:0u)|(code<0?2u:0u)};
+ }
+ public static void Events(params int[] codes) {
+   Key[] input=Array.ConvertAll(codes,Event);
+   if(SendInput((uint)input.Length,input,40)!=input.Length)throw new Exception("SendInput refused the test keys");
  }
  public static double Fire(int delay){
     var sw=Stopwatch.StartNew();Tap(86,91);
@@ -252,7 +277,7 @@ function Invoke-OleCheck {
 }
 
 # Count only unique text markers, using the last marker as a queue completion check.
-function Send-Batch([string]$tag,[int]$amount,[int]$gap){
+function Send-Batch([string]$tag,[int]$amount,[int]$gap,[switch]$competing){
     $t=[Diagnostics.Stopwatch]::StartNew()
     $min=100000
     $last=-1
@@ -262,6 +287,7 @@ function Send-Batch([string]$tag,[int]$amount,[int]$gap){
         $now=$t.Elapsed.TotalMilliseconds
         if($last -ge 0){$min=[Math]::Min([double]$min,[double]($now-$last))}
         [BCKeys]::Copy($text)
+        if($competing){[BCKeys]::CompetingRead()}
         $last=$t.Elapsed.TotalMilliseconds
     }
     $elapsed=$t.ElapsedMilliseconds
@@ -294,6 +320,44 @@ function Read-Target {
     }while((Get-Date) -lt $limit)
     throw 'No target read'
 }
+function Invoke-SummonCheck {
+    # Hold V through the first opening and release Win. A repeat now looks like a search key
+    # to the newly installed panel hook. The original shortcut hook still needs the release.
+    [BCKeys]::Copy('BC-TEST-RichControl')
+    Wait-Card RichControl
+    foreach($round in 1..6){
+        Wait-Panel $false;Clear-Target;Start-Sleep -Milliseconds 350;Confirm-Target
+        if((Read-Target).Length){throw 'Test target did not clear'}
+        [BCKeys]::Events(91,86,-91)
+        try{
+            Wait-Panel $true
+            Start-Sleep -Milliseconds 560
+            [BCKeys]::Events(86)
+        }finally{[BCKeys]::Events(-86)}
+        Start-Sleep -Milliseconds 200
+        [BCKeys]::Tap(27,0);Start-Sleep -Milliseconds 250
+        if([BCKeys]::Open($primary.Id)){[BCKeys]::Tap(27,0)}
+        Wait-Panel $false;Start-Sleep -Milliseconds 350;Confirm-Target
+
+        # On alternate trials an unassigned mask key suppresses Start, like a shortcut remapper.
+        # Without the mask a stranded shortcut can open Start. Do not send text to that window.
+        $masked=($round%2 -eq 1)
+        if($masked){[BCKeys]::Events(91,86,-86,232,-232,-91)}else{[BCKeys]::Events(91,86,-86,-91)}
+        Wait-Panel $true;Start-Sleep -Milliseconds 100;Confirm-Target
+        foreach($letter in 'RICHCONTROL'.ToCharArray()){
+            [BCKeys]::Tap([byte]$letter,0)
+            Start-Sleep -Milliseconds 25
+        }
+        Start-Sleep -Milliseconds 320
+        [BCKeys]::Tap(13,16)
+        Wait-Panel $false
+        $limit=(Get-Date).AddSeconds(3)
+        do{Start-Sleep -Milliseconds 70;$value=Read-Target}until($value -or (Get-Date) -gt $limit)
+        "round=$round masked=$masked correct=$($value -ceq 'BC-TEST-RichControl') targetLength=$($value.Length)"
+        if($value -cne 'BC-TEST-RichControl'){throw 'Incorrect text after a held shortcut'}
+    }
+}
+
 function Invoke-PasteCheck {
     [BCKeys]::Copy("BC-TEST qpine intended")
     Wait-Card qpine
@@ -391,7 +455,13 @@ try{
                 Send-Batch "highFreq5_$j" 250 5
                 Send-Batch "highFreq2_$j" 250 2
                 Send-Batch "highFreq0_$j" 250 0
+                Send-Batch "briefHold_$j" 100 4 -competing
             }
+            # A fixed timing guarantee is impossible. Compare the 200 contended writes with
+            # the same machine's 500 ordinary 5 ms writes. Catch a collapse to timer-only reads.
+            $ordinary=(Get-Hits highFreq5_1)+(Get-Hits highFreq5_2)
+            $contended=(Get-Hits briefHold_1)+(Get-Hits briefHold_2)
+            if($ordinary -eq 0 -or 5*$contended -lt $ordinary){throw 'Short competing reads lost over half the normal capture rate'}
         }
         default {
             if(Get-Process PasteTarget -ErrorAction SilentlyContinue){throw 'Close the previous test target first'}
@@ -408,7 +478,9 @@ try{
             }until(((Test-Path $mirror) -and $target.MainWindowHandle -ne 0 -and [BCKeys]::GetForegroundWindow() -eq $target.MainWindowHandle) -or (Get-Date) -gt $limit)
             if($target.MainWindowHandle -eq 0){throw 'No target window'}
             Confirm-Target
-            if($Case -eq 'Paste'){Invoke-PasteCheck}else{Invoke-CtrlFCheck}
+            if($Case -eq 'Paste'){Invoke-PasteCheck}
+            elseif($Case -eq 'Summon'){Invoke-SummonCheck}
+            else{Invoke-CtrlFCheck}
         }
     }
 }finally{
