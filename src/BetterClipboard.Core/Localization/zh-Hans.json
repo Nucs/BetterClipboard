@@ -271,6 +271,7 @@
   "Copies larger than this are not recorded. (Win+V caps at 4 MB.)": "超过此大小的复制内容不会被记录。（Win+V 上限为 4 MB。）",
   "Copy": "复制",
   "Copy command": "复制命令",
+  "Copy files in Explorer, or copy a path such as C:\\folder\\file.txt, /var/log/syslog or src/app.cs.": "在资源管理器中复制文件，或复制一个路径，例如 C:\\folder\\file.txt、/var/log/syslog 或 src/app.cs。",
   "Copy image as a file": "将图片复制为文件",
   "Copy install command": "复制安装命令",
   "Copy only": "仅复制",

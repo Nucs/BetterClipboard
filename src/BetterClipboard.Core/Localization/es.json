@@ -290,6 +290,7 @@
   "Copies larger than this are not recorded. (Win+V caps at 4 MB.)": "No se registran las copias de mayor tamaño. (Win+V tiene un límite de 4 MB).",
   "Copy": "Copiar",
   "Copy command": "Copiar comando",
+  "Copy files in Explorer, or copy a path such as C:\\folder\\file.txt, /var/log/syslog or src/app.cs.": "Copia archivos en el Explorador de archivos, o una ruta como C:\\folder\\file.txt, /var/log/syslog o src/app.cs.",
   "Copy image as a file": "Copiar imagen como archivo",
   "Copy install command": "Copiar comando de instalación",
   "Copy only": "Solo copiar",

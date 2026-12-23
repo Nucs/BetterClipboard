@@ -285,6 +285,9 @@ reviewer can see them.
   `Format`, and every `UiText.Plural` pair is in `en.json` as written, and every plain entry is still used.
 - `TranslationCoverageTests.EveryTextTheCodeTranslatesHasAnEntry`: also every constant handed to `Translate` /
   `Format`. Before these tests, 213 texts showed in English in the Chinese interface without anything failing.
+- `TranslationCoverageTests.NoSentenceIsShownPastTheCatalogs`: no property of the app's code takes a sentence that did not
+  go through `UiText`, and no call that shows or speaks text does (a tooltip, a notification, a menu item). It sees a
+  literal in place, not one that went through a variable.
 - `TranslationCoverageTests.EveryEntryIsStillUsed`, `CoreTemplateLists_HaveEntries` and `TranslationTemplateTests`
   (Windows): every entry is still used, every template list is in the catalogs, and every text those components make
   matches one of their templates.

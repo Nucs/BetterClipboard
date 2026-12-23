@@ -83,6 +83,132 @@ public sealed class TranslationCoverageTests
     }
 
     /// <summary>
+    /// No sentence of the app's code goes to the screen past the catalogs: neither a property (a label, an empty state, a
+    /// status line) nor a call that shows or speaks text takes a literal that did not go through <c>UiText</c>.
+    /// </summary>
+    /// <remarks>
+    /// The guard above only sees texts that are handed to <c>UiText</c>. The Files tab's empty state never was: it read
+    /// "Copy files in Explorer, or copy a path such as …" in every language from 2026-10-01 to 2026-12-23, through three
+    /// sweeps for exactly such texts. Two words make a sentence here; single words are names and keys ("BetterClipboard",
+    /// "Ctrl+P"). A text that goes through a variable first is not seen: the pseudo-translated build finds those
+    /// (docs/localization.md).
+    /// </remarks>
+    [Fact]
+    public void NoSentenceIsShownPastTheCatalogs()
+    {
+        var bare = new List<string>();
+        foreach (string file in SourceFiles().Where(file => file.Contains("BetterClipboard.App", StringComparison.Ordinal)))
+        {
+            bare.AddRange(SentencesPastTheCatalogs(CSharpSourceScanner.StripComments(File.ReadAllText(file))).Select(found => $"{Path.GetFileName(file)}:{found}"));
+        }
+
+        Assert.True(bare.Count == 0, "Shown without a catalog (use UiText):\n" + string.Join("\n", bare));
+    }
+
+    /// <summary>
+    /// The scan behind <see cref="NoSentenceIsShownPastTheCatalogs"/> finds what it is there for, and only that: a guard
+    /// that reads nothing would pass for ever.
+    /// </summary>
+    /// <param name="code">A line of code.</param>
+    /// <param name="found">How many sentences of it are shown past the catalogs.</param>
+    [Theory]
+    [InlineData("""EmptyMessage = @"Copy a path such as C:\folder.";""", 1)]
+    [InlineData("""box.Text = paused ? "Capture is paused" : UiText.Translate("Capture is on");""", 1)]
+    [InlineData("""var block = new TextBlock { Text = "Two words", Tag = name };""", 1)]
+    [InlineData("""ToolTipService.SetToolTip(button, "Two words");""", 1)]
+    [InlineData("""tray.ShowNotification(UiText.Translate("Two words"), $"{count} more words");""", 1)]
+    [InlineData("""EmptyMessage = UiText.Translate("Two words");""", 0)]
+    [InlineData("""EmptyMessage = UiText.Format($"Two words {UiText.Translate("and two more")}");""", 0)]
+    [InlineData("""Title = "BetterClipboard";""", 0)]
+    [InlineData("""worker.Name = "BetterClipboard.Commands";""", 0)]
+    [InlineData("""private const string MultiSelectHint = "Two words";""", 0)]
+    [InlineData("""if (Title == "Two words") { return; }""", 0)]
+    [InlineData("""string reason = "two words for the log";""", 0)]
+    [InlineData("""AppLog.Info("Two words");""", 0)]
+    public void SentencesPastTheCatalogs_FindsOnlyWhatIsShown(string code, int found) =>
+        Assert.Equal(found, SentencesPastTheCatalogs(CSharpSourceScanner.StripComments(code)).Count);
+
+    /// <summary>
+    /// The sentences of a source that go to the screen without <c>UiText</c>: literals of two words or more on the right of
+    /// an assignment to a property, or among the arguments of a call that shows or speaks text.
+    /// </summary>
+    /// <param name="code">C# source, comments blanked.</param>
+    /// <returns>The line number and the text of each.</returns>
+    private static List<string> SentencesPastTheCatalogs(string code)
+    {
+        var literals = CSharpSourceScanner.Literals(code);
+        var sentences = literals.Where(literal => Regex.IsMatch(Regex.Replace(literal.Text, @"\{\d[^}]*\}", " "), @"\p{L}{2,}[,.;:!?]*\s+\p{L}{2,}")).ToList();
+        if (sentences.Count == 0)
+        {
+            return [];
+        }
+
+        // Everything between the parentheses of a UiText call, values included: a name inside a translated sentence is a value.
+        var translated = Regex.Matches(code, @"\bUiText\.\w+\(")
+            .Select(call => (Start: call.Index, End: ClosingParenthesis(code, call.Index + call.Length, literals))).ToList();
+        var shown = new List<(int Start, int End)>();
+
+        // "Text = …" at the start of a statement, after a dot or in an initializer: what stands before the name of a
+        // declaration ("const string Hint = …") is its type.
+        foreach (Match assignment in Regex.Matches(code, @"(?:(?<=[;{}(,.?:)\]]\s*)|(?<==>\s*)|^\s*)\b[A-Z]\w*\s*=(?![=>])", RegexOptions.Multiline))
+        {
+            shown.Add((assignment.Index, EndOfExpression(code, assignment.Index + assignment.Length, literals)));
+        }
+
+        foreach (Match call in Regex.Matches(code, @"\b(?:SetName|SetHelpText|SetFullDescription|SetItemStatus|SetToolTip|SetTooltip|ShowNotification|TrayMenuItem|MenuItem|ShowError)\("))
+        {
+            shown.Add((call.Index, ClosingParenthesis(code, call.Index + call.Length, literals)));
+        }
+
+        return sentences
+            .Where(sentence => shown.Any(range => Within(sentence, range)) && !translated.Any(range => Within(sentence, range)))
+            .Select(sentence => $"{code.AsSpan(0, sentence.Start).Count('\n') + 1}: {sentence.Text}")
+            .ToList();
+
+        static bool Within(CSharpSourceScanner.Literal literal, (int Start, int End) range) => literal.Start > range.Start && literal.Start < range.End;
+    }
+
+    /// <summary>
+    /// The offset at which an expression ends: the semicolon of its statement, the comma or brace of its initializer, or the
+    /// parenthesis around it, whichever comes first outside nested brackets and literals.
+    /// </summary>
+    /// <param name="code">The source.</param>
+    /// <param name="start">The offset of the expression's first character.</param>
+    /// <param name="literals">The source's literals.</param>
+    /// <returns>The offset (the end of the source when nothing ends it).</returns>
+    private static int EndOfExpression(string code, int start, List<CSharpSourceScanner.Literal> literals)
+    {
+        var starts = literals.ToDictionary(l => l.Start, l => l.End);
+        int depth = 0;
+        for (int i = start; i < code.Length; i++)
+        {
+            if (starts.TryGetValue(i, out int end))
+            {
+                i = end - 1;
+                continue;
+            }
+
+            if (code[i] is '(' or '[' or '{')
+            {
+                depth++;
+            }
+            else if (code[i] is ')' or ']' or '}')
+            {
+                if (depth-- == 0)
+                {
+                    return i;
+                }
+            }
+            else if (depth == 0 && code[i] is ';' or ',')
+            {
+                return i;
+            }
+        }
+
+        return code.Length;
+    }
+
+    /// <summary>
     /// Every English entry is still used: XAML names it (its English text, or a hash key), or the text is a string literal
     /// somewhere in the sources (passed to UiText, a constant, a template list). A text the code no longer has is dead
     /// weight every translator would translate for nothing.

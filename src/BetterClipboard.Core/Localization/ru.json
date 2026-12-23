@@ -301,6 +301,7 @@
   "Copies larger than this are not recorded. (Win+V caps at 4 MB.)": "Копии большего размера не записываются. (Win+V ограничивает их 4 МБ.)",
   "Copy": "Копировать",
   "Copy command": "Копировать команду",
+  "Copy files in Explorer, or copy a path such as C:\\folder\\file.txt, /var/log/syslog or src/app.cs.": "Скопируйте файлы в Проводнике или путь, например C:\\folder\\file.txt, /var/log/syslog или src/app.cs.",
   "Copy image as a file": "Копировать изображение как файл",
   "Copy install command": "Копировать команду установки",
   "Copy only": "Только копировать",

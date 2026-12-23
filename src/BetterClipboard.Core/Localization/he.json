@@ -291,6 +291,7 @@
   "Copies larger than this are not recorded. (Win+V caps at 4 MB.)": "העתקות גדולות יותר לא נשמרות. (Win+V מוגבל ל-4 MB.)",
   "Copy": "העתק",
   "Copy command": "העתק פקודה",
+  "Copy files in Explorer, or copy a path such as C:\\folder\\file.txt, /var/log/syslog or src/app.cs.": "קבצים שמעתיקים בסייר הקבצים יופיעו כאן, וגם נתיב שמעתיקים, למשל C:\\folder\\file.txt, /var/log/syslog או src/app.cs.",
   "Copy image as a file": "העתק תמונה כקובץ",
   "Copy install command": "העתק פקודת התקנה",
   "Copy only": "העתק בלבד",

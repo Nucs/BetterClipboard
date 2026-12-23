@@ -1613,7 +1613,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
         else if (Filter == ClipFilter.Files)
         {
             EmptyTitle = UiText.Translate("No files or paths yet");
-            EmptyMessage = @"Copy files in Explorer, or copy a path such as C:\folder\file.txt, /var/log/syslog or src/app.cs.";
+            EmptyMessage = UiText.Translate(@"Copy files in Explorer, or copy a path such as C:\folder\file.txt, /var/log/syslog or src/app.cs.");
         }
         else if (Filter == ClipFilter.Run)
         {

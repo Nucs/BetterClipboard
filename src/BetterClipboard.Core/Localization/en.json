@@ -279,6 +279,7 @@
   "Copies larger than this are not recorded. (Win+V caps at 4 MB.)": "Copies larger than this are not recorded. (Win+V caps at 4 MB.)", // Settings › History › Largest item (MB): card description. MB = megabytes.
   "Copy": "Copy", // Text peek and text viewer: first item of the right-click menu over the text; copies the selected part of the text to the clipboard. Not the card menu's 'Copy only'.
   "Copy command": "Copy command", // Update dialog (copies installed by Chocolatey or for every user): button that copies the command which updates them.
+  "Copy files in Explorer, or copy a path such as C:\\folder\\file.txt, /var/log/syslog or src/app.cs.": "Copy files in Explorer, or copy a path such as C:\\folder\\file.txt, /var/log/syslog or src/app.cs.", // Files tab while it is empty: the sentence under "No files or paths yet". Keep the three example paths as they are; they stand for a Windows path, a Linux path and a path inside a project.
   "Copy image as a file": "Copy image as a file", // Menu item of a picture card (and of its Save to temp submenu): puts the picture's file on the clipboard as a file, like Copy in File Explorer, so it pastes into a folder, a chat or an e-mail as an attachment.
   "Copy install command": "Copy install command", // Update dialog (a copy that was extracted by hand): button that copies the PowerShell command that installs BetterClipboard properly.
   "Copy only": "Copy only", // Card menu item: puts the item on the clipboard without pasting it anywhere.
