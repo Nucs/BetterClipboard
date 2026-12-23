@@ -211,6 +211,7 @@ public sealed partial class ErrorReportWindow : Window
         SetTitleBar(TitleBar);
         SystemBackdrop = new MicaBackdrop();
         controller.ApplyTheme(Root);
+        controller.ApplyTitleBarTheme(AppWindow.TitleBar);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             // Resizable, so a long report can be read in a larger window; never minimized, so a question cannot seem lost.

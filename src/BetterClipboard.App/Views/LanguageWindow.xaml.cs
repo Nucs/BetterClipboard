@@ -132,6 +132,7 @@ public sealed partial class LanguageWindow : Window
         SetTitleBar(TitleBar);
         SystemBackdrop = new MicaBackdrop();
         controller.ApplyTheme(Root);
+        controller.ApplyTitleBarTheme(AppWindow.TitleBar);
 
         // A fixed little dialog: it cannot be resized, maximized or minimized (minimized, a first start would seem stuck).
         if (AppWindow.Presenter is OverlappedPresenter presenter)

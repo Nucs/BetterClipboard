@@ -26,6 +26,7 @@ using BetterClipboard.Windows.Packaging;
 using BetterClipboard.Windows.Security;
 using BetterClipboard.Windows.Shell;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 
 namespace BetterClipboard.App;
@@ -1309,6 +1310,37 @@ public sealed partial class AppController
             AppTheme.Dark => ElementTheme.Dark,
             _ => ElementTheme.Default,
         };
+    }
+
+    /// <summary>
+    /// Has the close button of a window whose content reaches into the title bar follow the theme <see cref="ApplyTheme"/> gave
+    /// that content. Windows colors the button by its own app mode: with BetterClipboard on Dark and Windows on Light it was
+    /// black on black, and with the two the other way round white on white.
+    /// </summary>
+    /// <remarks>
+    /// Nothing is set while BetterClipboard follows Windows: its own color is right then, also when its mode changes while the
+    /// window is open. Not for Settings and the Microsoft Store edition's setup, whose title bar Windows draws whole
+    /// (<see cref="Interop.WindowInterop.SetDarkTitleBar"/>). Never throws.
+    /// </remarks>
+    /// <param name="titleBar">The window's title bar, once its content was extended into it.</param>
+    public void ApplyTitleBarTheme(AppWindowTitleBar titleBar)
+    {
+        var theme = settings?.Current.Theme ?? setupTheme;
+        if (theme == AppTheme.System)
+        {
+            return;
+        }
+
+        try
+        {
+            titleBar.PreferredTheme = theme == AppTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        }
+        catch (Exception ex)
+        {
+            // Called while a window is built, on every version of Windows it runs on: a button in the wrong color costs less
+            // than a language picker that never opens.
+            AppLog.Warn($"A window's title bar did not take the theme ({ex.GetType().Name}: {ex.Message}); its close button keeps Windows' color.");
+        }
     }
 
     /// <summary>
