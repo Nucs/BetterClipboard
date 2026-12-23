@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.16) / **简体中文**
 
-<!-- source sha256:c0997143caa08bdfb32230fab952b95b1c1bac08f605e31e7943ef4b5921bd7e -->
+<!-- source sha256:05910690f329d96088a21927c9ccde39b931b6b960f65b25eb950f5f41da6f24 -->
 
 BetterClipboard 0.2.16
 
@@ -14,10 +14,14 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 
 **错误报告，先征得你的同意。** BetterClipboard 会询问一次：在它崩溃或停止响应时，能否向开发者发送报告——内容是错误以及它在代码中发生的位置，绝不包含你的剪贴板内容。你可以附上一句话，说明当时在做什么。报告会成为 GitHub 上的公开 issue，你可以在“设置 › 隐私”中更改选择。
 
+**连续复制更可靠。** 即使其他应用短暂占用剪贴板，BetterClipboard 现在也能在你快速连续复制时保留更多项目。不过，在 BetterClipboard 读取之前，新复制的内容仍可能覆盖上一次复制的内容。
+
 **修复**
 - 在“设置”中，鼠标滚轮在“项目数量上限”上滚动一格，就可能删除大部分历史。现在，更改后的上限在你关闭“设置”时才生效，输入框下方会说明将删除多少个项目。
 - 历史文件的一部分损坏时，BetterClipboard 会无法启动，或者虽然运行却不再保存新的复制内容。现在它会保存所有仍可读取的内容并告知你，损坏的文件也会保留。
-- 启动时如果另一个程序正在使用 `settings.json`，BetterClipboard 会以默认设置运行，之后还会用默认设置覆盖你的设置。现在它最多等待 5 分钟，并且绝不会覆盖未能读取的设置。
+- 如果启动时其他应用锁定了 `settings.json`，BetterClipboard 会等待最多 5 分钟。如果文件仍被锁定，采集会保持暂停，直到 BetterClipboard 能读取你的设置，包括要忽略哪些应用。它不再覆盖无法读取的设置。
+- 如果你在暂停采集期间复制了内容，恢复采集时可能会将其加入历史记录。现在这部分内容不会被收录。
+- BetterClipboard 过早读取剪贴板，可能导致某些应用在复制时卡住或复制失败。现在 BetterClipboard 会等待这些应用完成复制。
 - 使用 `-InstallDir` 安装到已有其他文件的文件夹时，那些文件会被删除。现在这样的文件夹会被拒绝，你放在 BetterClipboard 自己文件夹中的文件在更新和卸载后也会保留。
 - 当其他程序占用 `settings.json` 或驱动器已满时，在“设置”中所做的更改（包括“暂停采集”）不起作用。现在更改会立即生效，并在可以保存时尽快保存。
 - 当截图、提示词或 Notepad++ 标签页所在的文件夹被删除、重命名或替换后，新的内容不再出现，驱动器写满过之后，提示词和标签页也是如此；两块 4K 屏幕的截图会因过大而被跳过。现在这些都已修复。
@@ -31,7 +35,11 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 - 电脑睡眠时到达的 Microsoft Store 更新，可能会把 BetterClipboard 当作停止响应而结束。现在，在 Windows 11 24H2 及更高版本上，更新会在 BetterClipboard 运行期间等待，待键盘和鼠标闲置一分钟后，BetterClipboard 会重启到新版本。
 - 你从 Notepad++ 标签页复制的文本，可能会在该标签页再次改动时从历史记录中消失，一个标签页的卡片也可能显示另一个标签页的文本。现在你的副本会保持原样，标签页的改动会成为一张新卡片。
 - 在面板仍在打开时再次按下 Win+V，可能会让 BetterClipboard 在几秒钟后崩溃。现在它会继续运行。
-- 在启动或更新后的几秒内按下 Win+V，可能会打开两个面板，或打开一个空白面板。现在始终只打开一个面板，并且会显示内容。
+- 刚启动或更新完毕时按 Win+V，可能会打开两个面板或显示空白面板。
+- 如果先松开 Windows 键，继续按住 V 直到它开始重复输入，下次按 Win+V 时可能没有反应。
+- 按 Win+V 后立即输入搜索词，可能会漏掉第一个字母，导致粘贴了错误的卡片。关闭“将键盘留给你的应用”时，面板也可能在打开后未能获得键盘焦点。
+- 按 Win+V 或 Ctrl+F 后立即输入搜索词，文字可能会出现在面板后面的应用中。此时按 Esc 键也可能没有反应，直到再次按下并松开 Windows 键。
+- 面板打开时进入“设置”，“设置”窗口可能会被面板挡住。现在会先关闭面板。
 - 当任务管理器或其他程序关闭“选择语言”窗口时，当时高亮的语言会被保存为你的选择。现在，BetterClipboard 会在下次启动时再次询问。
 - 在 BetterClipboard 询问你的语言时按下 Win+V，面板会一直使用 Windows 的语言，直到下次启动。现在面板始终使用你选择的语言。
 - 无论你选择了哪种语言，空的“文件”标签页中的提示都是英文。现在它会以你选择的语言显示。
@@ -40,6 +48,7 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 - 当 BetterClipboard 设为深色而 Windows 为浅色（或相反）时，“选择语言”窗口的关闭按钮看不见。现在可以看见了。
 - 某个卡住的步骤可能会让 BetterClipboard 无法退出。现在每次退出都会在 15 秒内结束。
 - *将 bclip 添加到 PATH* 可能会让 BetterClipboard 卡住几秒钟，打开链接、文件夹和文件也可能会拖慢面板。现在它们都在后台运行。
+- `bclip` 的帮助和错误提示现在会列出所有历史记录筛选条件，包括 `snipping` 和 `notepad++`。
 
 | 下载 | 说明 |
 |---|---|
