@@ -258,9 +258,12 @@ same code as an MSIX package).
 
 ### Tabs for other apps
 - ShareX: every screenshot ShareX saves enters the history at once (its folders and name patterns reproduced, its own clipboard
-  copy merged by pixels); a catch-up at start; the ShareX tab while ShareX is installed; upload credentials never read (§2.10).
+  copy merged by pixels); a catch-up at start; the ShareX tab while ShareX is there, noticed as soon as its folder appears; upload
+  credentials never read (§2.10).
 - Snipping: every picture Windows saves into the Screenshots folder (Snipping Tool's auto-save, Win+PrtScn) once its file is
-  complete; never locks the writer out; the tab shows once it has a picture (§2.22, §2.36).
+  complete; the tab shows once it has a picture (§2.22, §2.36).
+- No screenshot is left behind or comes twice (`ScreenshotIntake`, both flows): one that is held, still being written or that the
+  history cannot store is tried again, across restarts, and holds up no other; reading never keeps its writer out (§2.10, §2.22).
 - Notepad++: its unsaved "new" tabs as cards updated in place while the tab alone holds the card (a new copy once a fifth of the
   text is lost, or once a copy, an import, an edit or another tab holds the card too), renamed with the tab; the files it opens
   as path cards; asked through plugin messages after an Authenticode owner check; nothing written to it (§2.41).
@@ -277,8 +280,9 @@ same code as an MSIX package).
   (§2.44).
 - Delete in a live tab hides the item until it comes again; every list of the user's own choices is unlimited unless a limit is
   set in its card (0 = unlimited) (§2.62).
-- The folders of all of them are watched by path (`FolderWatch`): one that is deleted, renamed away, replaced or missing at first
-  is followed as soon as the path has a folder again, and what was saved meanwhile is fetched (§2.10, §2.22, §2.41, §2.21).
+- The folders of all of them are watched by path (`FolderWatch`): one that is deleted, renamed away, replaced or missing at first,
+  also together with the folders above it, is followed as soon as the path has a folder again, and what was saved meanwhile is
+  fetched (§2.10, §2.22, §2.41, §2.21).
 - Every integration has a Settings card with a status line and *Delete stored…* (parts, counts, examples; source apps' files
   never touched) (§2.43).
 
@@ -424,10 +428,8 @@ same code as an MSIX package).
 - Cards dragged onto a group can keep a selection bar until a restart (§2.11).
 - DirectWrite breaks a line before the "+" of a shortcut name outside the Delete stored dialog (§2.43).
 - Failures of Settings' Allow again, Clear… and Delete everything… show only in the log (§2.12).
-- ShareX's watcher still opens files with `FileShare.Read` (§2.10).
-- Flaky tests: `QuickSuccessiveCopies_AreAllCaptured` (load), `PromptArchiveTests`' timing and rename-race tests, a real-DPAPI
-  store test meeting another class's pool clearing, `RescanRacingTheWatch_RecordsOnce` (fixed wait); on CI
-  `gh run rerun <id> --failed`, then make the test wait on a condition.
+- Flaky tests: `QuickSuccessiveCopies_AreAllCaptured` (load), a real-DPAPI store test meeting another class's pool clearing,
+  `RescanRacingTheWatch_RecordsOnce` (fixed wait); on CI `gh run rerun <id> --failed`, then make the test wait on a condition.
 - The README still states some old facts (item limit, "searches instantly", "up to the 100 newest", the current screen as the
   typing one, Settings' old sections): changed only on the owner's word (§4).
 
@@ -461,7 +463,8 @@ same code as an MSIX package).
 - No shell start (`Process.Start` with UseShellExecute) on the UI thread: run it on the pool; UI-access copies start themselves
   through `QuietProcess.StartThroughShell[Async]`; background starts use `QuietProcess` (no busy pointer, no inherited handles).
 - Every exit goes through `ExitAsync` (it stops the crash watcher first); the app's own exit codes stay below 0x80000000; nothing
-  may hold the UI thread for a minute; work that would begin during an exit checks `ClosingDown`.
+  may hold the UI thread for a minute; work that would begin during an exit checks `ClosingDown`. What may wait for a drive or a
+  file ends within `ExitPatience`, all of it at once: the history stores its last copies at the end of the same 15 s (§2.82).
 - A window never refuses a close from Windows or another program (`WindowCloseWatch`, `EndSessionWatch`; the panel's rule is
   `WindowCloseWatch.LetsGo`); test a new window with Task Manager's *End task*: both processes end, no Application Hang event.
 - A background start (`--background`, the silent restart) never shows anything; a question goes into `SilentRestartRules`.
@@ -478,8 +481,9 @@ same code as an MSIX package).
   member or a leniently read name. Settings members are additive; an older version drops unknown ones when it saves.
 - SQLite's own checks (`quick_check`, `integrity_check`) run on a connection of their own (`Open(pooled: false)`): on one that
   searched before another connection wrote, FTS5 reports damage that is not there.
-- What runs per copy or at every start must not read past the texts: an index covers it. A tab's condition (`FilterPredicate`)
-  that looks at another column needs that column in `ix_clips_tabs`, under a new index name (§2.60).
+- What runs after a copy or at every start costs the same however large the history is (`CopyCostTests` count the pages SQLite
+  reads; only the footer's hidden rows cost what there is of them). A new step joins that test, a new tab for an app joins
+  `ClipStore.AppTabs`; an index of `CountIndexes` is made anew when its definition changes, and no query names one (§2.60).
 - A list kept in the store's state changes in one step (`ClipHistoryService.UpdateStateValueAsync`), never read, changed and
   written back later: quick Deletes overlap, and the last one would undo the others (§2.62).
 - Store schema changes stay additive (`CREATE … IF NOT EXISTS`, columns after a check); the forget fingerprint, the prompt keys
@@ -492,7 +496,13 @@ same code as an MSIX package).
   network), asks `SettingsStore.HasUnreadFile` first; a new integration starts in `AppController.StartIntegrations`; small files
   that must survive go through `AtomicFile`; a limit that deletes joins `PendingLimits`.
 - Folders are watched with `FolderWatch`, never a bare `FileSystemWatcher`: Windows ends a watch without a word when its folder
-  goes. Its owner calls `Check` every few minutes. An exception that leaves a watch's or timer's callback ends the process.
+  goes. It looks after itself. An exception that leaves a watch's or timer's callback ends the process.
+- A file that is not dealt with yet holds back the mark up to which everything is known (`FileLedger`): place the hold before
+  anything else knows of the file, release it only once the file is stored or left out on purpose (§2.10, §2.22).
+- The folder watches, their files' turns and the ledger use no lock, and must not get one: one immutable state replaced by
+  compare-and-swap, or one run at a time (`CoalescedWork`). Never wait for a drive under a lock, on the UI thread or in an exit.
+- Another program's file is opened with every sharing mode, read and closed before anything else happens (storing it can take
+  long): Windows refuses to rename a file over one that anybody has open, whatever the reader shares (§2.21, §2.10).
 - Clipboard writes go through `ClipboardMonitor.WriteAsync`; nothing goes between a paste's Enter and its Ctrl+V, or between the
   shortcut and the panel (later work queues after them).
 - A modifier BetterClipboard injects stays down until the window took the key, with the user's keys held back meanwhile; never

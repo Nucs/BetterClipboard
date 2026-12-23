@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.16) / **简体中文**
 
-<!-- source sha256:86035fb3841bcd0d5d675ef4e8d562a0b431533ff3b6977091e3cd027e855223 -->
+<!-- source sha256:58d6fba6fe43d6d730cd9d1e0a7862a9e1b90bdefcaa922bb7164cbb848b46e4 -->
 
 BetterClipboard 0.2.16
 
@@ -21,10 +21,11 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 - 使用 `-InstallDir` 安装到已有其他文件的文件夹时，那些文件会被删除。现在这样的文件夹会被拒绝，你放在 BetterClipboard 自己文件夹中的文件在更新和卸载后也会保留。
 - 当其他程序占用 `settings.json` 或驱动器已满时，在“设置”中所做的更改（包括“暂停采集”）不起作用。现在更改会立即生效，并在可以保存时尽快保存。
 - 当截图、提示词或 Notepad++ 标签页所在的文件夹被删除、重命名或替换后，新的内容不再出现；两块 4K 屏幕的截图会因过大而被跳过。现在这些都已修复。
+- 如果另一个程序仍打开着截图文件、驱动器已满，或 BetterClipboard 在补取截图时退出，截图就会丢失。现在每张截图都会尽快出现，最迟在下次启动之后。
 - Claude Code 或 Codex 历史中的一行损坏，会让之后的所有提示词都无法出现。现在不会了。
 - 在 Pwsh、Cmd 和 Everything 标签页中连续删除多条命令或多个文件时，其中一些会重新出现。现在不会了。
 - “永久忘记”可能会留下含有表情符号的文本的其他副本；搜索一两个字母时，英语以外的字母会区分大小写：*ö* 找不到 *Öl*。现在这些都已修复。
-- 历史中的长文本越多，每次复制耗时越长。现在不会了。
+- 历史越大，每次复制耗时越长，限制了保留天数或条目数量时尤其明显。现在不会了。
 - 直接安装到驱动器根目录下的文件夹（例如 `D:\BetterClipboard`）会失败；文件夹名称使用的文字与 Windows 的语言不同时（例如英文 Windows 上的希伯来文用户名）也会失败。现在两者都可以安装，更新失败后 BetterClipboard 会重新启动，只有 PowerShell 7 的电脑也可以更新。
 - 便携版更新失败后，文件夹中可能混有两个版本的文件，旧文件却已不在。现在旧文件会放回原处，放不回的也会保留。
 - 电脑睡眠时到达的 Microsoft Store 更新，可能会把 BetterClipboard 当作停止响应而结束。现在，在 Windows 11 24H2 及更高版本上，更新会在 BetterClipboard 运行期间等待，待键盘和鼠标闲置一分钟后，BetterClipboard 会重启到新版本。
