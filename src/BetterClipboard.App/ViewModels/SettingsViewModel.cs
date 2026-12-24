@@ -480,6 +480,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     public partial string StatsText { get; set; } = "…";
 
     /// <summary>
+    /// The first two pieces of <see cref="StatsText"/> alone ("2,188 items · 1.2 GB"), for the foot of the side menu, which is too
+    /// narrow for the pins and groups.
+    /// </summary>
+    [ObservableProperty]
+    public partial string HistoryText { get; set; } = "…";
+
+    /// <summary>
     /// "Since start: 523 copies read · none missed …" — the listener's accounting, so a missed copy is
     /// visible instead of silent.
     /// </summary>
@@ -1068,6 +1075,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                             $"{stats.Count:N0} item · {FormatBytes(stats.TotalBytes)} · {stats.PinnedCount:N0} pinned · {stats.GroupedCount:N0} in groups",
                             $"{stats.Count:N0} items · {FormatBytes(stats.TotalBytes)} · {stats.PinnedCount:N0} pinned · {stats.GroupedCount:N0} in groups") +
                         (stats.ForgottenCount > 0 ? UiText.Format($" · {stats.ForgottenCount:N0} forgotten") : string.Empty);
+            HistoryText = UiText.JoinLine(" · ", [UiText.Plural(stats.Count, $"{stats.Count:N0} item", $"{stats.Count:N0} items"), FormatBytes(stats.TotalBytes)]);
         }
         catch (Exception ex)
         {

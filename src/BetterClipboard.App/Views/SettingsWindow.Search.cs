@@ -18,8 +18,8 @@ namespace BetterClipboard.App.Views;
 /// <summary>
 /// Settings' search box (CLAUDE.md §2.43; the owner's request, 2026-11-09: "search to settings which fuzzly match to
 /// anything of that setting", and the choice "Filter the page"): while there is text, the page keeps only the settings that
-/// match, in their usual order under their section titles, with the matched letters highlighted in titles and
-/// descriptions, and a count next to the box.
+/// match, in their usual order under their section titles, with the matched letters highlighted wherever the page shows them,
+/// and a count next to the box. The side menu keeps the same settings (<c>SettingsWindow.Menu.cs</c>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,6 +27,12 @@ namespace BetterClipboard.App.Views;
 /// else on its card — button and option texts, status lines, list rows (<see cref="ISearchableItem"/>), accessible names
 /// and placeholders — plus the English those were translated from (<see cref="UiText.EnglishOf"/>). Switches' On/Off are
 /// left out: "on" would find every card. The matching itself is Core's <see cref="SettingsSearch"/>.
+/// </para>
+/// <para>
+/// <b>What is marked:</b> every text the page shows (the owner, 2026-12-24: "we highlight matches in settings page everywhere";
+/// until then only titles and descriptions). A setting found by a text it does not show (a keyword, an option of a closed list,
+/// a tooltip) says so in a line of its own (<see cref="SettingsCard.ShowFoundAs"/>): each word of the query is either marked on
+/// the card or named there.
 /// </para>
 /// <para>
 /// <b>When the page follows the box:</b> 0.4 s after the text's last typed change, every change starting the wait again
@@ -116,6 +122,12 @@ public sealed partial class SettingsWindow
     private Brush? highlightBrush;
 
     /// <summary>
+    /// The text blocks that carry marks now, beyond the ones a card marks itself: what to clear before the next marks. A text
+    /// block of a list that was built again meanwhile is no longer on the page; clearing it does no harm.
+    /// </summary>
+    private readonly List<TextBlock> markedTexts = [];
+
+    /// <summary>
     /// Wires the search to the view model (created in the constructor): any change of a property or a list marks the
     /// settings' texts stale.
     /// </summary>
@@ -187,7 +199,16 @@ public sealed partial class SettingsWindow
         ViewModel.PropertyChanged -= OnViewModelChangedForSearch;
         ViewModel.Hotkeys.CollectionChanged -= OnListChangedForSearch;
         ViewModel.Forgotten.CollectionChanged -= OnListChangedForSearch;
+        markedTexts.Clear();
     }
+
+    /// <summary>
+    /// The fonts per place were unfolded or folded while a search shows: their texts can be marked now, or no longer explain why
+    /// the setting was found. Searches again soon, once the rows are there.
+    /// </summary>
+    /// <param name="sender">The expander.</param>
+    /// <param name="args">Unused.</param>
+    private void FontPlaces_Toggled(Expander sender, object args) => MarkSearchStale();
 
     /// <summary>
     /// The quarter second after the last change passed while a search shows: search again, keeping the position (nothing once
@@ -487,6 +508,8 @@ public sealed partial class SettingsWindow
         // written (SettingsSearch.Shown).
         var results = searchIndex.Select(entry => SettingsSearch.Match(query, entry.Document)).ToArray();
         var shown = SettingsSearch.Shown(results);
+        var found = new Dictionary<SettingsCard, SettingsSearchMatch>();
+        ClearMarks();
         for (int i = 0; i < searchIndex.Count; i++)
         {
             var entry = searchIndex[i];
@@ -496,6 +519,7 @@ public sealed partial class SettingsWindow
             if (match is not null)
             {
                 matches++;
+                found[entry.Card] = match;
                 if (entry.Section is { } section)
                 {
                     shownSections.Add(section);
@@ -517,9 +541,91 @@ public sealed partial class SettingsWindow
         Announce(matches == 0
             ? UiText.Translate("No matches")
             : UiText.Plural(matches, $"{matches:N0} setting matches", $"{matches:N0} settings match"));
+        FilterMenu(query, found);
+        MarkTexts(query, found, brush);
         if (scrollToTop)
         {
             Scroller.ChangeView(null, 0, null, disableAnimation: true);
+        }
+
+        // The page holds other sections now, also when it did not move: nothing else would say which one is in view.
+        FollowPage();
+    }
+
+    /// <summary>
+    /// Marks what was found in every text the page shows of the settings that stay, and has a setting name what it was found by
+    /// where it shows nothing of it.
+    /// </summary>
+    /// <param name="query">The query.</param>
+    /// <param name="found">The settings that stay, with how each was found.</param>
+    /// <param name="brush">The marks' background.</param>
+    private void MarkTexts(SettingsSearchQuery query, IReadOnlyDictionary<SettingsCard, SettingsSearchMatch> found, Brush brush)
+    {
+        // The cards that just came back have to be laid out: a list makes the texts of its rows only then.
+        Scroller.UpdateLayout();
+        foreach (var entry in searchIndex ?? [])
+        {
+            if (!found.TryGetValue(entry.Card, out var match))
+            {
+                continue;
+            }
+
+            var texts = SearchMarks.TextsOf(entry.Card);
+            foreach (var text in texts)
+            {
+                if (!entry.Card.MarksItself(text) && SearchMarks.Paint(text, SettingsSearch.Mark(match, text.Text), brush))
+                {
+                    markedTexts.Add(text);
+                }
+            }
+
+            // The section's title stands above the card, so it explains a match as well as the card's own texts do.
+            var visible = texts.Select(text => text.Text).ToList();
+            if (entry.Section is { } section)
+            {
+                visible.Add(section.Text);
+                if (!markedTexts.Contains(section) && SearchMarks.Paint(section, SettingsSearch.Mark(query, section.Text), brush))
+                {
+                    markedTexts.Add(section);
+                }
+            }
+
+            var (line, spans) = FoundAsLine(SettingsSearch.FoundAs(match, entry.Document, visible), match);
+            entry.Card.ShowFoundAs(line, spans, brush);
+        }
+    }
+
+    /// <summary>The line that names what a setting was found by, with that marked in it and not the line's own words.</summary>
+    /// <param name="phrases">What it was found by, not shown on it; empty for none.</param>
+    /// <param name="match">How it was found.</param>
+    /// <returns>The line in the interface language and what to mark in it; an empty line without phrases.</returns>
+    private static (string Line, IReadOnlyList<TextSpan> Spans) FoundAsLine(IReadOnlyList<string> phrases, SettingsSearchMatch match)
+    {
+        if (phrases.Count == 0)
+        {
+            return (string.Empty, []);
+        }
+
+        string names = string.Join(", ", phrases);
+        string line = UiText.Format($"Also found as: {names}");
+
+        // Where a language puts the names in its sentence is the language's affair; they stand there as they were given.
+        int at = line.IndexOf(names, StringComparison.Ordinal);
+        return at < 0 ? (line, []) : (line, [.. SettingsSearch.Mark(match, names).Select(span => span with { Start = span.Start + at })]);
+    }
+
+    /// <summary>Takes away the marks of the search before, and the lines that said what a setting was found by.</summary>
+    private void ClearMarks()
+    {
+        foreach (var text in markedTexts)
+        {
+            SearchMarks.Paint(text, null, null);
+        }
+
+        markedTexts.Clear();
+        foreach (var card in menuPlaces.Keys)
+        {
+            card.ShowFoundAs(string.Empty, [], null);
         }
     }
 
@@ -528,6 +634,7 @@ public sealed partial class SettingsWindow
     {
         searchRefresh?.Stop();
         searchTyping?.Stop();
+        ClearMarks();
         foreach (var child in SettingsPage.Children)
         {
             if (child is SettingsCard card)
@@ -552,6 +659,11 @@ public sealed partial class SettingsWindow
             Scroller.UpdateLayout();
             Scroller.ChangeView(null, offset, null, disableAnimation: true);
         }
+
+        FilterMenu(null, new Dictionary<SettingsCard, SettingsSearchMatch>());
+
+        // Where the page was at its top before and after the search, nothing scrolls and nothing else says what is in view.
+        FollowPage();
     }
 
     /// <summary>
@@ -569,6 +681,8 @@ public sealed partial class SettingsWindow
         // Width starts as NaN (auto), which no comparison catches; a half-pixel change is not worth another layout pass.
         if (width > 0 && (double.IsNaN(SettingsPage.Width) || Math.Abs(SettingsPage.Width - width) > 0.5))
         {
+            // First: the scroller reports what the new width does to its offset before the page even says that it has one.
+            BeginNewWidth();
             SettingsPage.Width = width;
         }
     }
