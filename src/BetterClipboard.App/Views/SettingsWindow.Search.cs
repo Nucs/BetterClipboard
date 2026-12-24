@@ -728,6 +728,8 @@ public sealed partial class SettingsWindow
     /// <returns>The settings in page order.</returns>
     private List<SearchEntry> BuildSearchIndex()
     {
+        // A text that is not made yet would not be found, and the texts are read only once.
+        MakeAllLooks();
         var entries = new List<SearchEntry>();
         TextBlock? section = null;
         foreach (var child in SettingsPage.Children)
@@ -871,6 +873,10 @@ public sealed partial class SettingsWindow
                     CollectTexts(item is ContentControl option ? option.Content : item, into, seen, depth + 1);
                 }
 
+                break;
+            case LateContent late:
+                // Its content is the view model; the texts are on what its template made (BuildSearchIndex had it made).
+                CollectTexts(late.ContentTemplateRoot, into, seen, depth + 1);
                 break;
             case ContentControl control:
                 CollectTexts(control.Content, into, seen, depth + 1);

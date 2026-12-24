@@ -103,6 +103,7 @@ public sealed partial class SettingsWindow : Window
         ViewModel.KeepInPlace = KeepInPlace;
         InitializeSearch();
         InitializeMenu();
+        InitializeLooks();
         InitializeStoredRefresh();
 
         // The update dialog opens under its button (over it when there is no room below), left edges aligned: the card's
@@ -260,6 +261,7 @@ public sealed partial class SettingsWindow : Window
         Activated -= OnActivated;
         CloseSearch();
         CloseMenu();
+        CloseLooks();
         CloseStoredRefresh();
 
         // A Background transparency level the slider showed but had not saved yet is saved now, and the view model lets go of

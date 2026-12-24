@@ -465,6 +465,8 @@ same code as an MSIX package).
 - Cards dragged onto a group can keep a selection bar until a restart (§2.11).
 - DirectWrite breaks a line before the "+" of a shortcut name outside the Delete stored dialog (§2.43).
 - Failures of Settings' Allow again, Clear… and Delete everything… show only in the log (§2.12).
+- Right after Settings opens, Page Down, End and the arrow keys do not move its page: they do once a control on it has the keyboard,
+  the digits always (§2.93).
 - Flaky tests: `QuickSuccessiveCopies_AreAllCaptured` (load), a real-DPAPI store test meeting another class's pool clearing,
   `RescanRacingTheWatch_RecordsOnce` (fixed wait); on CI `gh run rerun <id> --failed`, then make the test wait on a condition.
 - The README still states some old facts (item limit, "searches instantly", "up to the 100 newest", the current screen as the
@@ -588,13 +590,17 @@ same code as an MSIX package).
   (`SettingsSection.Glyph`), a card that warns of something binds `Mark` and `MarkText` (`SettingsPageSourceTests`).
 - Whatever stands in `SettingsCard`'s template is made some fifty times at every opening of Settings: what few cards need is deferred
   (`x:DeferLoadStrategy="Lazy"`) and made by the first `GetTemplateChild` that asks for it.
+- What costs much and stands far down the Settings page is a `LateContent`: its template is made after the window's first frames, in
+  the order of `SettingsWindow.LateLooks.cs`' list. Whoever needs a place or a text of the page calls `MakeAllLooks` first
+  (`LateLooksSourceTests`). `x:Load` is no way to do it in a `Window`: `FindName` never makes the part there.
 - What takes the Settings page to a place goes through `GoTo`, and a new width of the page starts with `BeginNewWidth`: the scroller
   reports every move without its cause, and only the user's and the search's may move the menu's mark (`SettingsPageMoves`).
 - x:Bind on a `Window` starts at its first activation (call `Bindings?.Initialize()` for a window shown without one); no x:Bind on
   a `Run` in a `DataTemplate`; no function as the argument of another in x:Bind (WMC9999: the real error is in the App project's
   `obj/…/output.json`); popup colors come from App.xaml styles, never `Application.Current.Resources` in code.
 - A `TextHighlighter` needs its `Foreground` too: the dark theme's own is black. In high contrast the accent brush is the window's
-  color: what points at something takes `PlaceMarkBrush`. `TabFocusNavigation="Once"` stands on every list down to the rows.
+  color, and so is a subtle ground: what points at something takes `PlaceMarkBrush`, and a ground under the mouse the edge of
+  `MenuRowHoverEdgeBrush` (`ExamplesInHighContrastTests`). `TabFocusNavigation="Once"` stands on every list down to the rows.
 - A closing window removes every handler on itself and its timers (`SettingsWindow.OnClosed`); no title-bar extension on a window
   that opens and closes often; `BitmapImage` to its `Image` before its source; no spell checker in search/shortcut/name boxes.
 - A WinUI template copied into App.xaml (`SearchBoxTextBoxStyle`) is diffed against the new `generic.xaml` after a WinUI upgrade;

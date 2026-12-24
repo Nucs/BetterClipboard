@@ -48,7 +48,7 @@
                 Height="32"
                 Padding="11,0,6,0"
                 Background="{ThemeResource ControlFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource PlaceMarkBrush}"
                 BorderThickness="0,0,0,2"
                 ColumnSpacing="8"
                 CornerRadius="4">
@@ -166,7 +166,7 @@
                                         <Rectangle
                                             Width="16"
                                             Height="3"
-                                            Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                                            Fill="{ThemeResource PlaceMarkBrush}"
                                             RadiusX="1.5"
                                             RadiusY="1.5" />
                                     </StackPanel>

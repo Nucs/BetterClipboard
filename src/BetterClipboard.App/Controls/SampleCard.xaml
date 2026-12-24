@@ -197,7 +197,8 @@
             A card's box, as ClipItemContainerStyle draws it in the panel's list, and the list's own ground of a card under the
             mouse. Both under the words: over them, the light theme's washed them out (seen in the live check, 2026-12-24). Not by
             the list's key for it (ListViewItemBackgroundPointerOver): in a high-contrast theme that is the color of a selection,
-            and the words here would not change theirs with it.
+            and the words here would not change theirs with it. There the ground is solid, too, and covers the box's edge: it
+            brings one of its own, in the color of what one is on, and in light and dark none.
         -->
         <Border
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -206,6 +207,8 @@
             CornerRadius="8" />
         <Border
             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+            BorderBrush="{ThemeResource MenuRowHoverEdgeBrush}"
+            BorderThickness="1"
             CornerRadius="8"
             Visibility="{x:Bind MouseVisibility, Mode=OneWay}" />
 

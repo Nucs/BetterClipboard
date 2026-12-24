@@ -22,9 +22,10 @@
               dark theme's own critical brush (#FF99A4, a pink) would not. High contrast uses the system's highlight colors.
 
               PlaceMarkBrush points at a place in Settings (CLAUDE.md §2.93): the bar beside the title in view in the side menu, and
-              the ring round a card one came to by it. In light and dark it is WinUI's AccentFillColorDefaultBrush, which in high
-              contrast is the window's own color, so that both could not be seen there. MenuRowHoverEdgeBrush is a menu row's edge
-              under the pointer: only high contrast has one, where the fill that shows it otherwise is the window's color too.
+              the ring round a card one came to by it; also the lines in the small panels that Settings draws (§2.92). In light and
+              dark it is WinUI's AccentFillColorDefaultBrush, which in high contrast is the window's own color, so that both could
+              not be seen there. MenuRowHoverEdgeBrush is a menu row's edge under the pointer, and that of the example card with the
+              mouse on it (§2.87): only high contrast has one, where the fill that shows it otherwise is the window's color too.
             -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">

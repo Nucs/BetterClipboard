@@ -137,6 +137,134 @@
                     </Button>
                 </controls:WrapRowPanel>
             </DataTemplate>
+            <!--
+              The areas of Settings › Panel's looks (CLAUDE.md §2.87, §2.73, §2.92), each with its choices on the left and its examples
+              right beside them. Not made with the page: they are a good part of what it draws and stand far below its first screen,
+              so each comes into its place (LateContent, below) after the window's first frames. A new one also joins the list in
+              SettingsWindow.LateLooks.cs, or its place stays empty. Their bindings start at the view model.
+            -->
+            <DataTemplate x:Key="CopyAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <controls:CircleTable Source="{x:Bind CopyTable}" />
+                    <StackPanel Spacing="8">
+                        <controls:CardExamples Examples="{x:Bind CopyLook.Examples}" />
+                        <ContentControl
+                            Content="{x:Bind CopyLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="AddedAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <controls:CircleTable Source="{x:Bind AddedTable}" />
+                    <StackPanel Spacing="8">
+                        <controls:CardExamples Examples="{x:Bind AddedLook.Examples}" />
+                        <ContentControl
+                            Content="{x:Bind AddedLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="ContentAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <controls:CircleTable Source="{x:Bind ContentTable}" />
+                    <StackPanel Spacing="8">
+                        <controls:CardExamples Examples="{x:Bind ContentLook.Examples}" />
+                        <ContentControl
+                            Content="{x:Bind ContentLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
+            <!--
+              The lines: the words' order as chips with an arrow to either side, and the side of each line. Split gives the time to
+              the right edge, where a column of times is easy to run down.
+            -->
+            <DataTemplate x:Key="LinesAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{loc:Tr Text='The lines'}" />
+                        <TextBlock
+                            Margin="0,4,0,6"
+                            Style="{StaticResource LookNoteStyle}"
+                            Text="{loc:Tr Text='Order of the words'}" />
+                        <controls:WordOrderChips Source="{x:Bind WordOrder}" />
+                        <TextBlock
+                            Margin="0,12,0,2"
+                            Style="{StaticResource LookNoteStyle}"
+                            Text="{loc:Tr Text='Where the words stand'}" />
+                        <controls:CircleTable Source="{x:Bind LineSides}" />
+                        <TextBlock
+                            Margin="0,4,0,0"
+                            Style="{StaticResource LookNoteStyle}"
+                            Text="{loc:Tr Text=&quot;Split puts the time at the card's right edge.&quot;}" />
+                    </StackPanel>
+                    <StackPanel Spacing="8">
+                        <controls:CardExamples Examples="{x:Bind LinesLook.Examples}" />
+                        <ContentControl
+                            Content="{x:Bind LinesLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="TitlesAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <StackPanel>
+                        <controls:CircleTable Margin="0,0,0,6" Source="{x:Bind TitlePlaces}" />
+                        <CheckBox Content="{loc:Tr Text='Bold titles'}" IsChecked="{x:Bind BoldCardTitles, Mode=TwoWay}" />
+                        <CheckBox AutomationProperties.Name="{loc:Tr Text='New titles show instead of the app'}" IsChecked="{x:Bind CardTitleHidesSource, Mode=TwoWay}">
+                            <TextBlock Text="{loc:Tr Text='New titles show instead of the app'}" TextWrapping="Wrap" />
+                        </CheckBox>
+                    </StackPanel>
+                    <StackPanel Spacing="8">
+                        <controls:CardExamples Examples="{x:Bind TitlesLook.Examples}" />
+                        <ContentControl
+                            Content="{x:Bind TitlesLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="SearchBoxAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <RadioButtons AutomationProperties.Name="{loc:Tr Text='Search box'}" SelectedIndex="{x:Bind SearchBoxPlaceIndex, Mode=TwoWay}">
+                        <RadioButton AutomationProperties.Name="{loc:Tr Text='Magnifying glass, opens in the header'}">
+                            <TextBlock Text="{loc:Tr Text='Magnifying glass, opens in the header'}" TextWrapping="Wrap" />
+                        </RadioButton>
+                        <RadioButton AutomationProperties.Name="{loc:Tr Text='Magnifying glass, opens under the header'}">
+                            <TextBlock Text="{loc:Tr Text='Magnifying glass, opens under the header'}" TextWrapping="Wrap" />
+                        </RadioButton>
+                        <RadioButton Content="{loc:Tr Text='Always shown'}" />
+                    </RadioButtons>
+                    <StackPanel Spacing="8">
+                        <controls:PanelPreviews Previews="{x:Bind SearchBoxPreviews, Mode=OneWay}" />
+                        <ContentControl
+                            Content="{x:Bind SearchBoxLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="BottomBarAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <ToggleSwitch
+                        AutomationProperties.Name="{loc:Tr Text='Bottom bar'}"
+                        IsOn="{x:Bind ShowBottomBar, Mode=TwoWay}"
+                        OffContent="{loc:Tr Text='Off'}"
+                        OnContent="{loc:Tr Text='On'}" />
+                    <StackPanel Spacing="8">
+                        <controls:PanelPreviews Previews="{x:Bind BottomBarPreviews, Mode=OneWay}" />
+                        <ContentControl
+                            Content="{x:Bind BottomBarLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
         </Grid.Resources>
         <!--
           No title bar of our own: Windows draws it (icon, title, buttons), in the app's theme (SettingsWindow.ApplyCaptionTheme).
@@ -538,69 +666,13 @@
                         IsTabStop="False" />
                     <controls:SettingsCard.Footer>
                         <StackPanel Spacing="14">
-                            <controls:LookAreaPanel>
-                                <controls:CircleTable Source="{x:Bind ViewModel.CopyTable}" />
-                                <StackPanel Spacing="8">
-                                    <controls:CardExamples Examples="{x:Bind ViewModel.CopyLook.Examples}" />
-                                    <ContentControl
-                                        Content="{x:Bind ViewModel.CopyLook}"
-                                        ContentTemplate="{StaticResource LookActionsTemplate}"
-                                        IsTabStop="False" />
-                                </StackPanel>
-                            </controls:LookAreaPanel>
+                            <controls:LateContent x:Name="CopyArea" Part="{StaticResource CopyAreaPart}" />
                             <Border Style="{StaticResource LookDividerStyle}" />
-                            <controls:LookAreaPanel>
-                                <controls:CircleTable Source="{x:Bind ViewModel.AddedTable}" />
-                                <StackPanel Spacing="8">
-                                    <controls:CardExamples Examples="{x:Bind ViewModel.AddedLook.Examples}" />
-                                    <ContentControl
-                                        Content="{x:Bind ViewModel.AddedLook}"
-                                        ContentTemplate="{StaticResource LookActionsTemplate}"
-                                        IsTabStop="False" />
-                                </StackPanel>
-                            </controls:LookAreaPanel>
+                            <controls:LateContent x:Name="AddedArea" Part="{StaticResource AddedAreaPart}" />
                             <Border Style="{StaticResource LookDividerStyle}" />
-                            <controls:LookAreaPanel>
-                                <controls:CircleTable Source="{x:Bind ViewModel.ContentTable}" />
-                                <StackPanel Spacing="8">
-                                    <controls:CardExamples Examples="{x:Bind ViewModel.ContentLook.Examples}" />
-                                    <ContentControl
-                                        Content="{x:Bind ViewModel.ContentLook}"
-                                        ContentTemplate="{StaticResource LookActionsTemplate}"
-                                        IsTabStop="False" />
-                                </StackPanel>
-                            </controls:LookAreaPanel>
+                            <controls:LateContent x:Name="ContentArea" Part="{StaticResource ContentAreaPart}" />
                             <Border Style="{StaticResource LookDividerStyle}" />
-                            <!--
-                              The lines: the words' order as chips with an arrow to either side, and the side of each line. Split
-                              gives the time to the right edge, where a column of times is easy to run down.
-                            -->
-                            <controls:LookAreaPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{loc:Tr Text='The lines'}" />
-                                    <TextBlock
-                                        Margin="0,4,0,6"
-                                        Style="{StaticResource LookNoteStyle}"
-                                        Text="{loc:Tr Text='Order of the words'}" />
-                                    <controls:WordOrderChips Source="{x:Bind ViewModel.WordOrder}" />
-                                    <TextBlock
-                                        Margin="0,12,0,2"
-                                        Style="{StaticResource LookNoteStyle}"
-                                        Text="{loc:Tr Text='Where the words stand'}" />
-                                    <controls:CircleTable Source="{x:Bind ViewModel.LineSides}" />
-                                    <TextBlock
-                                        Margin="0,4,0,0"
-                                        Style="{StaticResource LookNoteStyle}"
-                                        Text="{loc:Tr Text=&quot;Split puts the time at the card's right edge.&quot;}" />
-                                </StackPanel>
-                                <StackPanel Spacing="8">
-                                    <controls:CardExamples Examples="{x:Bind ViewModel.LinesLook.Examples}" />
-                                    <ContentControl
-                                        Content="{x:Bind ViewModel.LinesLook}"
-                                        ContentTemplate="{StaticResource LookActionsTemplate}"
-                                        IsTabStop="False" />
-                                </StackPanel>
-                            </controls:LookAreaPanel>
+                            <controls:LateContent x:Name="LinesArea" Part="{StaticResource LinesAreaPart}" />
                         </StackPanel>
                     </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
@@ -618,22 +690,7 @@
                     Header="{loc:Tr Text='Card titles'}"
                     Keywords="{loc:Tr Text='title, name, label, heading, bold, rename, caption'}">
                     <controls:SettingsCard.Footer>
-                        <controls:LookAreaPanel>
-                            <StackPanel>
-                                <controls:CircleTable Margin="0,0,0,6" Source="{x:Bind ViewModel.TitlePlaces}" />
-                                <CheckBox Content="{loc:Tr Text='Bold titles'}" IsChecked="{x:Bind ViewModel.BoldCardTitles, Mode=TwoWay}" />
-                                <CheckBox AutomationProperties.Name="{loc:Tr Text='New titles show instead of the app'}" IsChecked="{x:Bind ViewModel.CardTitleHidesSource, Mode=TwoWay}">
-                                    <TextBlock Text="{loc:Tr Text='New titles show instead of the app'}" TextWrapping="Wrap" />
-                                </CheckBox>
-                            </StackPanel>
-                            <StackPanel Spacing="8">
-                                <controls:CardExamples Examples="{x:Bind ViewModel.TitlesLook.Examples}" />
-                                <ContentControl
-                                    Content="{x:Bind ViewModel.TitlesLook}"
-                                    ContentTemplate="{StaticResource LookActionsTemplate}"
-                                    IsTabStop="False" />
-                            </StackPanel>
-                        </controls:LookAreaPanel>
+                        <controls:LateContent x:Name="TitlesArea" Part="{StaticResource TitlesAreaPart}" />
                     </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <!--
@@ -648,24 +705,7 @@
                     Header="{loc:Tr Text='Search box'}"
                     Keywords="{loc:Tr Text='search bar, find, magnifier, magnifying glass, hide the search, header, more room'}">
                     <controls:SettingsCard.Footer>
-                        <controls:LookAreaPanel>
-                            <RadioButtons AutomationProperties.Name="{loc:Tr Text='Search box'}" SelectedIndex="{x:Bind ViewModel.SearchBoxPlaceIndex, Mode=TwoWay}">
-                                <RadioButton AutomationProperties.Name="{loc:Tr Text='Magnifying glass, opens in the header'}">
-                                    <TextBlock Text="{loc:Tr Text='Magnifying glass, opens in the header'}" TextWrapping="Wrap" />
-                                </RadioButton>
-                                <RadioButton AutomationProperties.Name="{loc:Tr Text='Magnifying glass, opens under the header'}">
-                                    <TextBlock Text="{loc:Tr Text='Magnifying glass, opens under the header'}" TextWrapping="Wrap" />
-                                </RadioButton>
-                                <RadioButton Content="{loc:Tr Text='Always shown'}" />
-                            </RadioButtons>
-                            <StackPanel Spacing="8">
-                                <controls:PanelPreviews Previews="{x:Bind ViewModel.SearchBoxPreviews, Mode=OneWay}" />
-                                <ContentControl
-                                    Content="{x:Bind ViewModel.SearchBoxLook}"
-                                    ContentTemplate="{StaticResource LookActionsTemplate}"
-                                    IsTabStop="False" />
-                            </StackPanel>
-                        </controls:LookAreaPanel>
+                        <controls:LateContent x:Name="SearchBoxArea" Part="{StaticResource SearchBoxAreaPart}" />
                     </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <!--
@@ -679,20 +719,7 @@
                     Header="{loc:Tr Text='Bottom bar'}"
                     Keywords="{loc:Tr Text='footer, status bar, key hints, shortcuts, item count, hide, more room'}">
                     <controls:SettingsCard.Footer>
-                        <controls:LookAreaPanel>
-                            <ToggleSwitch
-                                AutomationProperties.Name="{loc:Tr Text='Bottom bar'}"
-                                IsOn="{x:Bind ViewModel.ShowBottomBar, Mode=TwoWay}"
-                                OffContent="{loc:Tr Text='Off'}"
-                                OnContent="{loc:Tr Text='On'}" />
-                            <StackPanel Spacing="8">
-                                <controls:PanelPreviews Previews="{x:Bind ViewModel.BottomBarPreviews, Mode=OneWay}" />
-                                <ContentControl
-                                    Content="{x:Bind ViewModel.BottomBarLook}"
-                                    ContentTemplate="{StaticResource LookActionsTemplate}"
-                                    IsTabStop="False" />
-                            </StackPanel>
-                        </controls:LookAreaPanel>
+                        <controls:LateContent x:Name="BottomBarArea" Part="{StaticResource BottomBarAreaPart}" />
                     </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <!--

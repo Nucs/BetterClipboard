@@ -111,6 +111,30 @@ public sealed class SettingsPageMovesTests
         Assert.True(moves.BeginNewWidth());
     }
 
+    /// <summary>
+    /// What the user did while a new width was laid out, when no report counts: a page that was at its top and is somewhere else once
+    /// that is over was scrolled, and the mark has to follow. Where there was a place to keep, the page goes back to it.
+    /// </summary>
+    /// <param name="offset">Where the page is once the new width is laid out.</param>
+    /// <param name="keepsPlace">Whether it had a place to keep.</param>
+    /// <param name="missed">Whether the user moved it.</param>
+    [Theory]
+    [InlineData(10808, false, true)]
+    [InlineData(1, false, true)]
+    [InlineData(0, false, false)]
+    [InlineData(0.67, false, false)]
+    [InlineData(10808, true, false)]
+    [InlineData(0, true, false)]
+    public void AScrollDuringANewWidth_IsNotLost(double offset, bool keepsPlace, bool missed)
+    {
+        var moves = new SettingsPageMoves();
+        Assert.True(moves.BeginNewWidth());
+        Assert.False(moves.IsByUser(offset, isMoving: false));
+        moves.EndNewWidth();
+
+        Assert.Equal(missed, SettingsPageMoves.MissedTheUsers(offset, keepsPlace));
+    }
+
     /// <summary>The scroller rounds to the screen's pixels, so an offset a fraction away is the same place.</summary>
     /// <param name="offset">Where the page is.</param>
     /// <param name="same">Whether that is where it was put (at 100).</param>
