@@ -151,7 +151,8 @@ Uninstall: Windows removes the package and its folders. The history folder stays
   card titles and the editor were added. The Store takes PNG of 1366 × 768 or larger, at most 50 MB each, up to ten;
   at least one per language, four or more recommended. All five listings show the same ten uploads. **Uploaded on
   2026-12-07** in Submission 5 (§4, "Replacing the pictures"), live since 08:39 UTC that day. **Waiting since
-  2026-12-22:** 09-settings and 10-welcome, retaken on 0.2.16, and every language's Description bullet and fifth
+  2026-12-22:** 09-settings and 10-welcome, retaken on 0.2.16 (09-settings once more on 2026-12-24, with Settings'
+  side menu), and every language's Description bullet and fifth
   feature ("Nothing leaves … without your OK"), for an import of their own after 0.2.16 is published (the owner's
   "Release first, listing after"); the listing then live still says the app makes no network requests.
 - **Headline frames**: the headline and the line of each picture are in the block below, in the pictures' order,
@@ -176,7 +177,8 @@ Uninstall: Windows removes the package and its folders. The history folder stays
 - **How they were made** (repeat it when the panel, Settings or the welcome change visibly; the plain screenshots
   were retaken on 0.2.11 on 2026-11-13, the frames' captures on 0.2.13 on 2026-12-02 and on 0.2.14 on 2026-12-07,
   all but the image viewer's, which had not changed; 09-settings and 10-welcome again on 0.2.16 on 2026-12-22, from
-  the release branch's package, for Settings' *Error reports* card and the welcome's "without your OK"): the
+  the release branch's package, for Settings' *Error reports* card and the welcome's "without your OK", and 09-settings
+  on 2026-12-24 for Settings' side menu: a window 2418 × 1219 with its frame, and the key 6 for *Privacy*): the
   released Store package, test-signed with a certificate made for the Store's own publisher (so it installs with the
   Store's identity), in a claude-desktops Windows desktop at 3840 × 2160, dark theme, never the owner's screen; at
   200 % for the panel,
