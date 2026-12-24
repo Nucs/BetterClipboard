@@ -20,9 +20,9 @@ public sealed record RowWrapLayout(IReadOnlyList<RowWrapSlot> Slots, double Widt
 /// <remarks>
 /// <para>
 /// <b>The rule.</b> An item starts a new row when its row already holds an item and the item would end past
-/// <c>width</c> (the spacing before it included). An item wider than the width gets a row of its own and keeps its width.
-/// A row is as tall as its tallest item; rows are <c>rowSpacing</c> apart, with no gap after the last one. A width that is
-/// not a finite number of at least 0 (an unconstrained measure) keeps every item on one row.
+/// <c>width</c> (the spacing before it included) by more than rounding explains. An item wider than the width gets a row of
+/// its own and keeps its width. A row is as tall as its tallest item; rows are <c>rowSpacing</c> apart, with no gap after the
+/// last one. A width that is not a finite number of at least 0 (an unconstrained measure) keeps every item on one row.
 /// </para>
 /// <para>
 /// <b>Values</b> that are negative or not finite (a size, a spacing) count as 0, so a layout never has a negative extent
@@ -32,6 +32,13 @@ public sealed record RowWrapLayout(IReadOnlyList<RowWrapSlot> Slots, double Widt
 /// </remarks>
 public static class RowWrap
 {
+    /// <summary>
+    /// How far past the width an item may end and still stay on its row, in DIPs: more than the rounding of a layout pass, which
+    /// hands sizes over as 32-bit numbers, and less than anyone can see. A row given exactly the width it asked for would
+    /// otherwise break anew at some screen scales, over whatever stands below it.
+    /// </summary>
+    private const double Tolerance = 0.01;
+
     /// <summary>Lays the items out in rows.</summary>
     /// <param name="items">Each item's width and height, in DIPs, in the order they are placed.</param>
     /// <param name="width">The width the rows break at (see the class remarks for what an unusable width means).</param>
@@ -62,7 +69,7 @@ public static class RowWrap
             double itemHeight = Clean(items[i].Height);
 
             // The row closes when this item would end past the width: the next row starts under it.
-            if (rowHasItem && limited && rowWidth + spacing + itemWidth > width)
+            if (rowHasItem && limited && rowWidth + spacing + itemWidth > width + Tolerance)
             {
                 rowHeights.Add(rowHeight);
                 widest = Math.Max(widest, rowWidth);
