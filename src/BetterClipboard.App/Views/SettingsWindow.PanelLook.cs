@@ -19,28 +19,36 @@ public sealed partial class SettingsWindow
     /// keyboard, which is the one the change was made with: it stays where it is.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Laid out and scrolled before this returns, so before the next frame is drawn: nothing on screen jumps there and back. At the
     /// very top or end of the page there may be no room left to scroll, and the control moves after all.
+    /// </para>
+    /// <para>
+    /// The scroll is the user's to the side menu (<see cref="menuMoves"/>): it comes from their click, and what is in view
+    /// after it is what they look at.
+    /// </para>
     /// </remarks>
     /// <param name="change">The change.</param>
     private void KeepInPlace(Action change)
     {
+        // Nobody uses a control on the page while a screen reader sends its own command, say: then there is none to hold.
         var used = Content?.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is UIElement element && IsOnPage(element) ? element : null;
         double before = used is null ? 0 : TopInScroller(used);
         change();
-        if (used is null)
-        {
-            return; // nobody used a control on the page: a screen reader's own command, say
-        }
-
         Scroller.UpdateLayout();
 
         // The change may have taken the control away (a button that has nothing more to do hands the keyboard on, but stays).
-        double moved = IsOnPage(used) ? TopInScroller(used) - before : 0;
+        double moved = used is not null && IsOnPage(used) ? TopInScroller(used) - before : 0;
+        double offset = Scroller.VerticalOffset;
         if (Math.Abs(moved) >= 0.5)
         {
-            Scroller.ChangeView(null, Scroller.VerticalOffset + moved, null, disableAnimation: true);
+            offset = Math.Clamp(offset + moved, 0, Scroller.ScrollableHeight);
+            Scroller.ChangeView(null, offset, null, disableAnimation: true);
         }
+
+        // By the height of the setting in view the page finds its place again at another width of the window, and the examples just
+        // gave it another one. Where nothing had to scroll, no report of the scroller would say so.
+        RememberSpot(PageStops(), offset);
     }
 
     /// <summary>Where an element on the page is in the scroller's window now.</summary>

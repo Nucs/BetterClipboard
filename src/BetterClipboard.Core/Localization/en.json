@@ -100,6 +100,7 @@
   "Allow all again": "Allow all again", // Settings › Privacy › Forgotten forever: the confirming button of the "Allow everything you forgot?" dialog.
   "Allow all again…": "Allow all again…", // Settings › Privacy › Forgotten forever: button that empties the whole list (asks for confirmation first, hence the ellipsis).
   "Allow everything you forgot?": "Allow everything you forgot?", // Settings › Privacy › Forgotten forever: title of the confirmation dialog of "Allow all again…".
+  "Also found as: {0}": "Also found as: {0}", // Settings' search: a line under a setting's description, only while a search shows and only when the setting was found by a word it does not show anywhere (a hidden search word, an option of a closed list, a tooltip). {0} = that word or text, sometimes several with commas, marked like the other matches. Short: it stands under every such setting.
   "Also keep app-specific formats (Office, IDEs, design tools) for pixel-perfect pastes. Uses much more disk space.": "Also keep app-specific formats (Office, IDEs, design tools) for pixel-perfect pastes. Uses much more disk space.", // Settings › Capture › Preserve app-specific formats: card description. IDEs are code editors; "pixel-perfect pastes" means pasting back exactly what the app copied.
   "Also turn off “{0}”": "Also turn off “{0}”", // Delete stored dialog: checkbox under the parts, shown while the card's switch is on. Ticked, the switch is turned off before the deletion, so nothing is recorded again. {0} = the card's title, already translated ("ShareX screenshots"); a title may hold quotes of its own (Russian «Ножницы» и Win+PrtScn), so where your quotes would nest around it, use a colon instead (Russian: "Также выключить: {0}").
   "Alt+F4 closes windows. Taking it would stop that. Pick another shortcut.": "Alt+F4 closes windows. Taking it would stop that. Pick another shortcut.", // Shortcut problem: Alt+F4.
@@ -925,6 +926,7 @@
   "Search settings": "Search settings", // Settings window: placeholder of the search box pinned above the page, and its accessible name. Typing filters the page to the settings that match. The box is wide (the page's column).
   "Search: just type, or press Ctrl+F": "Search: just type, or press Ctrl+F", // Clipboard panel, header: tooltip of the magnifying glass that opens the search box.
   "Search…": "Search…", // Clipboard panel: placeholder of the search box while it is open in the panel's header, in every view but a group's (there it is "Search in {0}…"). One word: the box shows about 190 pixels of text there.
+  "Sections": "Sections", // Settings: the side menu's name for screen readers, and the name and tooltip of the button with three lines that opens it in a narrow window. The menu lists the page's sections (Shortcut, Panel, Pasting…). One word.
   "Security": "Security", // Name of a group icon (a shield) in the new-group picker; also the group's name when the user types none. One short word; it must differ from every other icon name (a test checks).
   "Select all": "Select all", // Text peek and text viewer: second item of the right-click menu over the text; selects all of the text shown.
   "Send": "Send", // Error-report window after a failure: the button that sends the report shown below it. Short.
@@ -938,6 +940,7 @@
   "Sent. Send such reports automatically from now on?": "Sent. Send such reports automatically from now on?", // Error-report window after the user pressed Send and the report arrived: heading of the second step.
   "Serving bclip now.": "Serving bclip now.", // Settings › Privacy › Command line (bclip): status while the app answers bclip commands.
   "Settings": "Settings", // Clipboard panel header: name and tooltip of the gear button that opens the Settings window.
+  "Settings in {0}": "Settings in {0}", // Settings, side menu: screen-reader name of the arrow beside a section's title, which lists that section's settings under it or folds them; the screen reader adds expanded or collapsed by itself. {0} = the section's title (Panel, History…).
   "Settings…": "Settings…", // Menu of the notification-area icon: opens the Settings window.
   "ShareX found (via {0}).": "ShareX found (via {0}).", // Settings › Integrations › ShareX screenshots: first status line. {0} = how ShareX was found ("its install record", translated separately).
   "ShareX found: {0} (via {1}).": "ShareX found: {0} (via {1}).", // Settings › Integrations › ShareX screenshots: first status line. {0} = ShareX's program path; {1} = how it was found (translated separately).

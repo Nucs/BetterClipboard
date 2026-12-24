@@ -2,7 +2,9 @@
 <!--
   Main/settings window (Mica, under Windows' own title bar). Sections mirror the Windows 11 Settings app so it
   feels native: Shortcut, Panel, Pasting, Capture, History, Privacy, Windows clipboard, Integrations, App, Updates,
-  and Third party (credits and official links) at the bottom. Regrouped on 2026-11-21 (CLAUDE.md §2.65).
+  and Third party (credits and official links) at the bottom. Regrouped on 2026-11-21 (CLAUDE.md §2.65). Beside the page
+  the side menu, read from it (SettingsWindow.Menu.cs, CLAUDE.md §2.93): a new section title needs its icon
+  (SettingsSection.Glyph), a card that warns of something binds Mark and MarkText.
 -->
 <Window
     x:Class="BetterClipboard.App.Views.SettingsWindow"
@@ -145,6 +147,43 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <!--  The side menu's: its width follows the window's (SettingsWindow.PlaceMenu), this one is before the first layout.  -->
+            <ColumnDefinition x:Name="MenuColumn" Width="280" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!--
+          The side menu (CLAUDE.md §2.93; SettingsWindow.Menu.cs), first so that the Tab key meets it first, as the eye does.
+          In a window without room for it, it lies over the page (hence the ZIndex), with a shade behind it whose only use is to
+          take the click that puts it away, and the button beside the search box opens it.
+        -->
+        <controls:SettingsMenuView
+            x:Name="MenuView"
+            Grid.RowSpan="2"
+            Canvas.ZIndex="2"
+            HistoryText="{x:Bind ViewModel.HistoryText, Mode=OneWay}"
+            IsCapturePaused="{x:Bind ViewModel.IsCapturePaused, Mode=OneWay}" />
+        <Border
+            x:Name="MenuShade"
+            Grid.RowSpan="2"
+            Grid.ColumnSpan="2"
+            Background="Transparent"
+            Canvas.ZIndex="1"
+            Tapped="MenuShade_Tapped"
+            Visibility="Collapsed" />
+        <Button
+            x:Name="MenuButton"
+            Grid.Column="1"
+            Margin="14,10,0,10"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Center"
+            AutomationProperties.Name="{loc:Tr Text='Sections'}"
+            Click="MenuButton_Click"
+            Content="&#xE700;"
+            Style="{StaticResource IconButtonStyle}"
+            ToolTipService.ToolTip="{loc:Tr Text='Sections'}"
+            Visibility="Collapsed" />
 
         <!--
           The search (CLAUDE.md §2.43; SettingsWindow.Search.cs): pinned above the page, so it stays while the results scroll,
@@ -152,6 +191,8 @@
           count beside it is a polite live region for screen readers. No suggestion list: the page itself is the result.
         -->
         <Grid
+            x:Name="SearchRow"
+            Grid.Column="1"
             MaxWidth="880"
             Padding="32,10,32,10"
             ColumnSpacing="12">
@@ -178,12 +219,15 @@
         <ScrollViewer
             x:Name="Scroller"
             Grid.Row="1"
+            Grid.Column="1"
             Padding="0,0,0,24"
             IsTabStop="True"
-            SizeChanged="Scroller_SizeChanged">
+            SizeChanged="Scroller_SizeChanged"
+            ViewChanged="Scroller_ViewChanged">
             <!--
-              The page. Its children are what the search reads (SettingsWindow.Search.cs): the hero, section titles (the only
-              TextBlock children) and settings cards, each card belonging to the title before it.
+              The page. Its children are what the search and the side menu read (SettingsWindow.Search.cs, SettingsWindow.Menu.cs):
+              the hero, section titles (the only TextBlock children, each with its icon) and settings cards, each card belonging
+              to the title before it.
             -->
             <StackPanel
                 x:Name="SettingsPage"
@@ -260,11 +304,13 @@
                   Shortcut: the keys that open the panel, and how they are taken from Windows. The panel's own settings
                   were here until 2026-11-21 and have a section of their own since (Panel, below; CLAUDE.md §2.65).
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Shortcut'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE765;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Shortcut'}" />
                 <controls:SettingsCard
                     Description="{x:Bind ViewModel.HotkeyStatus, Mode=OneWay}"
                     Glyph="&#xE765;"
                     Header="{loc:Tr Text='Open BetterClipboard'}"
+                    Mark="{x:Bind CriticalUnless(ViewModel.IsHotkeyActive), Mode=OneWay}"
+                    MarkText="{x:Bind ViewModel.HotkeyStatus, Mode=OneWay}"
                     Keywords="{loc:Tr Text='hotkey, keyboard shortcut, key, Win+V, open the panel'}">
                     <StackPanel Spacing="4">
                         <!--
@@ -414,7 +460,7 @@
                   transparency). The theme also colors Settings and the other windows; it stands here with the panel's
                   other looks.
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Panel'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE737;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Panel'}" />
                 <!--
                   Where the shortcut opens the panel (AppSettings.Placement + CenterOnMainScreen, mapped by
                   SettingsViewModel.PlacementIndex). Under the shortcuts from 2026-11-08 (under Pasting it went
@@ -712,6 +758,8 @@
                                 HorizontalAlignment="Stretch"
                                 HorizontalContentAlignment="Stretch"
                                 AutomationProperties.Name="{loc:Tr Text='Font per place'}"
+                                Collapsed="FontPlaces_Toggled"
+                                Expanding="FontPlaces_Toggled"
                                 Header="{loc:Tr Text='Font per place'}">
                                 <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ViewModel.TextFontPlaceRows}">
                                     <ItemsControl.ItemTemplate>
@@ -974,7 +1022,7 @@
                 </controls:SettingsCard>
 
                 <!--  Pasting: what happens when an item is chosen.  -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Pasting'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE77F;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Pasting'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='After you pick an item, paste it into the app you came from (like Win+V). Off = only copy it.'}"
                     Glyph="&#xE77F;"
@@ -995,7 +1043,7 @@
                   capturing and Capture reliability came from Privacy, the three switches from History, which keeps only
                   its limits.
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Capture'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE7C8;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Capture'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Stop recording new copies until you resume. Password managers that mark their copies as private are always skipped.'}"
                     Glyph="&#xE769;"
@@ -1039,11 +1087,13 @@
                   caution color says what it will delete (SettingsViewModel.Limits.cs), and the mouse wheel scrolls the page
                   over its box instead of changing the number (PageWheel).
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='History'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE81C;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='History'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='The oldest items are removed beyond this count; pinned items and items in groups are kept and not counted. 0 = unlimited. (Win+V keeps 25.)'}"
                     Glyph="&#xE81C;"
                     Header="{loc:Tr Text='Maximum items'}"
+                    Mark="{x:Bind CautionWhen(ViewModel.IsMaxItemsPending), Mode=OneWay}"
+                    MarkText="{x:Bind ViewModel.MaxItemsPending, Mode=OneWay}"
                     Keywords="{loc:Tr Text='limit, count, retention, how many'}">
                     <NumberBox
                         MinWidth="140"
@@ -1072,6 +1122,8 @@
                     Description="{loc:Tr Text='Items not used for this many days are removed, except pinned items and items in groups. 0 = keep forever.'}"
                     Glyph="&#xE917;"
                     Header="{loc:Tr Text='Keep items for (days)'}"
+                    Mark="{x:Bind CautionWhen(ViewModel.IsRetentionDaysPending), Mode=OneWay}"
+                    MarkText="{x:Bind ViewModel.RetentionDaysPending, Mode=OneWay}"
                     Keywords="{loc:Tr Text='age, retention, expire, delete old items'}">
                     <NumberBox
                         MinWidth="140"
@@ -1123,6 +1175,8 @@
                     Description="{loc:Tr Text='Total size budget for history outside pins and groups. Once it is full, the least recently used items are removed to make room; from 90 % on, a notification says so. 0 = unlimited.'}"
                     Glyph="&#xE8B7;"
                     Header="{loc:Tr Text='History size budget (MB)'}"
+                    Mark="{x:Bind CautionWhenEither(ViewModel.IsMaxTotalSizePending, ViewModel.IsBudgetWarningShown), Mode=OneWay}"
+                    MarkText="{x:Bind FirstOf(ViewModel.MaxTotalSizePending, ViewModel.BudgetWarningTitle), Mode=OneWay}"
                     Keywords="{loc:Tr Text='disk space, storage, quota, total size'}">
                     <NumberBox
                         MinWidth="140"
@@ -1199,7 +1253,7 @@
                   line (bclip) is here since 2026-11-21 (it was in App): while it is on, any program running as the user
                   can read the history.
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Privacy'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xEA18;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Privacy'}" />
                 <!--
                   Error reports (AppSettings.ErrorReports, CLAUDE.md §2.86; since 2026-12-14): the answer to the question a start
                   asks once, which this list changes at any time. First in Privacy: it is the only card about what leaves the
@@ -1356,7 +1410,7 @@
                 </controls:SettingsCard>
 
                 <!--  Windows clipboard  -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Windows clipboard'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xF0E3;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Windows clipboard'}" />
                 <controls:SettingsCard
                     Description="{x:Bind ViewModel.WindowsHistoryStatus, Mode=OneWay}"
                     Glyph="&#xE77F;"
@@ -1402,7 +1456,7 @@
                 </controls:SettingsCard>
 
                 <!--  Integrations, in the order of the panel's tabs: Everything last, like its tab (since 2026-11-21).  -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Integrations'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xEA86;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Integrations'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Every screenshot ShareX saves shows up in your history the moment the file is written, and the panel gets a ShareX tab. Pause capturing, Ignored apps (add ShareX to skip it) and the size limit apply to screenshots too.'}"
                     Glyph="&#xE722;"
@@ -1561,6 +1615,8 @@
                     Description="{loc:Tr Text=&quot;The panel gets a Pwsh tab with every command you typed in PowerShell, newest first and searchable — also the ones older than the 4,096 PowerShell itself loads. It reads PowerShell's own history file (shared by Windows PowerShell and PowerShell 7) when the tab opens, and never changes it. A command is kept in your history only when you paste, copy or pin it there.&quot;}"
                     Glyph="&#xE756;"
                     Header="{loc:Tr Text='Pwsh tab (PowerShell history)'}"
+                    Mark="{x:Bind CautionWhen(ViewModel.IsMaxHiddenPowerShellPending), Mode=OneWay}"
+                    MarkText="{loc:Tr Text='Applies when you close Settings.'}"
                     Keywords="{loc:Tr Text='PowerShell, terminal, shell, commands, PSReadLine'}">
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.ShowPowerShellTab, Mode=TwoWay}" />
                     <controls:SettingsCard.Footer>
@@ -1605,6 +1661,8 @@
                     Description="{loc:Tr Text=&quot;Command Prompt keeps no history file: a window's commands vanish when it closes. With this on, BetterClipboard reads open Command Prompt windows every 30 seconds (through a short helper process, only windows you opened) and keeps their commands, encrypted, in a Cmd tab. Pause capturing stops the keeping; off deletes what was kept.&quot;}"
                     Glyph="&#xE756;"
                     Header="{loc:Tr Text='Cmd tab (Command Prompt history)'}"
+                    Mark="{x:Bind CautionWhenEither(ViewModel.IsMaxKeptCmdPending, ViewModel.IsMaxHiddenCmdPending), Mode=OneWay}"
+                    MarkText="{loc:Tr Text='Applies when you close Settings.'}"
                     Keywords="{loc:Tr Text='Command Prompt, cmd.exe, terminal, shell, commands'}">
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.ShowCmdTab, Mode=TwoWay}" />
                     <controls:SettingsCard.Footer>
@@ -1717,6 +1775,8 @@
                     Description="{loc:Tr Text='While voidtools Everything is installed or running, the panel gets an Everything tab: the files and folders you open from Everything, newest first, next to everything copied from it. BetterClipboard only reads from Everything. A file is kept in your history only when you paste, copy or pin it there.'}"
                     Glyph="&#xE721;"
                     Header="Everything"
+                    Mark="{x:Bind CautionWhen(ViewModel.IsMaxHiddenEverythingPending), Mode=OneWay}"
+                    MarkText="{loc:Tr Text='Applies when you close Settings.'}"
                     Keywords="{loc:Tr Text='voidtools, file search, files, folders'}">
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.ShowEverythingTab, Mode=TwoWay}" />
                     <controls:SettingsCard.Footer>
@@ -1759,7 +1819,7 @@
                 </controls:SettingsCard>
 
                 <!--  App: the language, starting with Windows, how long the panel stays in memory, the data folder and the version.  -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='App'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE713;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='App'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Restart BetterClipboard to apply the language. History and custom names are not translated.'}"
                     Glyph="&#xE774;"
@@ -1896,12 +1956,14 @@
                   the panel's update button (the decision buttons, and below them the release notes); it is the accent
                   button while an update waits. E895 = Sync, the update button's glyph (checked by rendering).
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Updates'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE895;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Updates'}" />
                 <controls:SettingsCard
                     x:Name="UpdatesCard"
                     Description="{loc:Tr Text=&quot;Once a day, BetterClipboard asks GitHub for the list of its releases and highlights the update button in the panel when a newer version exists. The request names only the app's version: nothing about you, your PC or your clipboard is sent. Nothing is downloaded or installed until you approve it. Off: it asks only when you press Check now.&quot;}"
                     Glyph="&#xE895;"
                     Header="{loc:Tr Text='Check for updates automatically'}"
+                    Mark="{x:Bind AttentionWhen(ViewModel.IsUpdateWaiting), Mode=OneWay}"
+                    MarkText="{x:Bind ViewModel.UpdateActionText, Mode=OneWay}"
                     Keywords="{loc:Tr Text='upgrade, new version, GitHub, releases'}">
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsEnabled="{x:Bind ViewModel.CanToggleUpdateCheck, Mode=OneWay}" IsOn="{x:Bind ViewModel.CheckForUpdates, Mode=TwoWay}" />
                     <controls:SettingsCard.Footer>
@@ -1947,7 +2009,7 @@
                   THIRD-PARTY-NOTICES.md and with the packages the app restores (CLAUDE.md, "Third party" section).
                   EA86 = Puzzle, E8F1 = Library (both checked by rendering).
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Third party'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE8F1;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Third party'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Apps by other makers that BetterClipboard reads from while their setting above is on. BetterClipboard is not affiliated with them; get them from their official sites.'}"
                     Glyph="&#xEA86;"

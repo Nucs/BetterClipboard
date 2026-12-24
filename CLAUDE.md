@@ -11,7 +11,7 @@ same code as an MSIX package).
 - Current state only: what exists and what is decided, as dash lines of one to three lines, in the present tense. No dates,
   versions, measurements, QA records or history: those belong in commit messages (extensive, per the global rules).
 - A feature line ends with its tag (§N.N); code comments cite it as `CLAUDE.md §N.N`. A new feature takes the next free number
-  (§2.94 on; §2.93 belongs to `feat/settings-menu`). A changed feature edits its line; a removed one deletes it.
+  (§2.94 on). A changed feature edits its line; a removed one deletes it.
 - The design notes, verified facts and history behind every tag, up to this rewrite: `git show a8393fb:CLAUDE.md`.
 - Longer write-ups live in `docs/`: `ditto.md`, `rich-previews.md`, `app-formats.md`, `microsoft-store.md`, `store-listing.md`
   (the Store listing kit), `chocolatey.md`, `code-signing.md`, `localization.md`, `release-notes-languages.md`,
@@ -323,8 +323,16 @@ same code as an MSIX package).
 ### Settings
 - Sections: Shortcut, Panel, Pasting, Capture, History, Privacy, Windows clipboard, Integrations, App, Updates, Third party (Works
   with, Built with: every shipped component and integrated app with its official link) (§2.65, §2.20).
-- A search box under the title bar filters the page (fuzzy fallback, translator keywords, the English of every text), Ctrl+F,
-  0.4-s wait (§2.43, §2.76).
+- A side menu lists the sections with their icons, and under the one in view its settings. A click glides the page there (a ring
+  points the card out); the digits 1–9 and 0 go to the first ten sections unless a text box, a list or a dialog wants them. The
+  menu follows the page as it scrolls; a section's arrow lists or folds its settings without moving the page (§2.93).
+- The menu marks what a card warns of (a shortcut that does not work, a limit that will delete, the size budget from 90 %, an
+  update that waits), and says at its foot whether copies are recorded, with a button that pauses it (§2.93).
+- Settings opens 280 DIPs wider for the menu. Below 1040 the menu is a strip of icons, below 640 a button beside the search box
+  opens it over the page; at another width the page keeps the place it shows (§2.93).
+- A search box over the page filters it and the side menu (fuzzy fallback, translator keywords, the English of every text), Ctrl+F,
+  0.4-s wait. The words found are marked in every text shown; a card found by a text it does not show names it ("Also found
+  as: …") (§2.43, §2.76, §2.93).
 - Windows' own title bar; Settings is never kept in memory after it closes, and the app restarts itself silently a few seconds
   later to give back what Settings loaded (§2.45, §2.46).
 - App section: Language, Start with Windows, Restart after a crash, Keep the panel in memory (never keep … for 1 s–7 days …
@@ -574,9 +582,19 @@ same code as an MSIX package).
 - The panel's search box is never collapsed, it holds WinUI's focus: closed it is invisible and lets clicks through
   (`LayOutSearchBox`). What must be seen in it calls `OpenSearchBox`; what nothing but the bar says goes through `ShowInBar`.
 - A new look setting joins an area of `PanelAreas` (Take, Same) and changes through `SettingsViewModel.ChangeLook`: that gives it
-  Reset, Undo and a control that stays in place (`SettingsWindow.KeepInPlace`).
+  Reset, Undo and a control that stays in place (`SettingsWindow.KeepInPlace`: to the side menu its scroll is the user's, and the
+  menu gets the card's new height, by which another width of the window finds the place again).
+- Settings' search and side menu read the page itself (`SettingsPage`'s children): a new section title needs its icon
+  (`SettingsSection.Glyph`), a card that warns of something binds `Mark` and `MarkText` (`SettingsPageSourceTests`).
+- Whatever stands in `SettingsCard`'s template is made some fifty times at every opening of Settings: what few cards need is deferred
+  (`x:DeferLoadStrategy="Lazy"`) and made by the first `GetTemplateChild` that asks for it.
+- What takes the Settings page to a place goes through `GoTo`, and a new width of the page starts with `BeginNewWidth`: the scroller
+  reports every move without its cause, and only the user's and the search's may move the menu's mark (`SettingsPageMoves`).
 - x:Bind on a `Window` starts at its first activation (call `Bindings?.Initialize()` for a window shown without one); no x:Bind on
-  a `Run` in a `DataTemplate`; popup colors come from App.xaml styles, never `Application.Current.Resources` in code.
+  a `Run` in a `DataTemplate`; no function as the argument of another in x:Bind (WMC9999: the real error is in the App project's
+  `obj/…/output.json`); popup colors come from App.xaml styles, never `Application.Current.Resources` in code.
+- A `TextHighlighter` needs its `Foreground` too: the dark theme's own is black. In high contrast the accent brush is the window's
+  color: what points at something takes `PlaceMarkBrush`. `TabFocusNavigation="Once"` stands on every list down to the rows.
 - A closing window removes every handler on itself and its timers (`SettingsWindow.OnClosed`); no title-bar extension on a window
   that opens and closes often; `BitmapImage` to its `Image` before its source; no spell checker in search/shortcut/name boxes.
 - A WinUI template copied into App.xaml (`SearchBoxTextBoxStyle`) is diffed against the new `generic.xaml` after a WinUI upgrade;

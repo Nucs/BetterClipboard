@@ -19,7 +19,12 @@ namespace BetterClipboard.App.Views;
 /// </summary>
 public sealed partial class SettingsWindow : Window
 {
-    private const double WidthDip = 940;
+    /// <summary>
+    /// The width the window opens with: the page's column with its margins, as before the side menu (940), and the menu beside
+    /// it (the owner's "Open wider", 2026-12-24), so that no card became narrower. A smaller screen gets what it has room for,
+    /// and the menu folds to icons there (<see cref="Core.Presentation.SettingsMenu.LayoutFor"/>).
+    /// </summary>
+    private const double WidthDip = 940 + Core.Presentation.SettingsMenu.FullWidth;
     private const double HeightDip = 880;
 
     private readonly AppController controller;
@@ -97,6 +102,7 @@ public sealed partial class SettingsWindow : Window
         BuildHotkeyPresetsMenu();
         ViewModel.KeepInPlace = KeepInPlace;
         InitializeSearch();
+        InitializeMenu();
         InitializeStoredRefresh();
 
         // The update dialog opens under its button (over it when there is no room below), left edges aligned: the card's
@@ -145,7 +151,8 @@ public sealed partial class SettingsWindow : Window
     /// <summary>
     /// Brings the size budget's card into view, with its bar, its "Now:" line and its warning: the budget warning's
     /// notification opens Settings here (CLAUDE.md §2.60, "Please visit settings and consider your next move"). A search that
-    /// hides the card is cleared first.
+    /// hides the card is cleared first. The card is shown as a click in the side menu shows it, marked there and with the ring that
+    /// points it out (CLAUDE.md §2.93), but without gliding past everything above it.
     /// </summary>
     /// <remarks>
     /// Queued at low priority: right after <see cref="Present"/> the page may not be laid out yet (a window opened just now),
@@ -159,8 +166,11 @@ public sealed partial class SettingsWindow : Window
 
         DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            Scroller.UpdateLayout();
-            HistoryBudgetCard.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.15, AnimationDesired = false });
+            if (!closed && menuPlaces.TryGetValue(HistoryBudgetCard, out var place))
+            {
+                Scroller.UpdateLayout();
+                GoTo(place, glides: false);
+            }
         });
     }
 
@@ -184,10 +194,17 @@ public sealed partial class SettingsWindow : Window
         WindowInterop.SetDarkTitleBar(hwnd, dark);
     }
 
-    /// <summary>The content's theme changed (the theme setting, or Windows' app mode): the title bar follows.</summary>
+    /// <summary>
+    /// The content's theme changed (the theme setting, or Windows' app mode): the title bar follows, and so do the marks of a
+    /// search that shows, which keep the color their text had when they were set.
+    /// </summary>
     /// <param name="sender">The window's root element.</param>
     /// <param name="args">Nothing.</param>
-    private void Root_ActualThemeChanged(FrameworkElement sender, object args) => ApplyCaptionTheme();
+    private void Root_ActualThemeChanged(FrameworkElement sender, object args)
+    {
+        ApplyCaptionTheme();
+        MarkSearchStale();
+    }
 
     /// <summary>Sizes the window for the current monitor's DPI and centers it in the work area.</summary>
     private void SizeAndCenter()
@@ -242,6 +259,7 @@ public sealed partial class SettingsWindow : Window
         controller.Settings.Changed -= OnSettingsChanged;
         Activated -= OnActivated;
         CloseSearch();
+        CloseMenu();
         CloseStoredRefresh();
 
         // A Background transparency level the slider showed but had not saved yet is saved now, and the view model lets go of
