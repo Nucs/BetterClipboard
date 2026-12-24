@@ -565,6 +565,8 @@ same code as an MSIX package).
   `CardSamplesView.xaml`; `CardLayoutTests` and `CardPartsTests` fail until all are there. Names of parts are stored: never rename.
 - Settings' search and side menu read the page itself (`SettingsPage`'s children): a new section title needs its icon
   (`SettingsSection.Glyph`), a card that warns of something binds `Mark` and `MarkText` (`SettingsPageSourceTests`).
+- Whatever stands in `SettingsCard`'s template is made some fifty times at every opening of Settings: what few cards need is deferred
+  (`x:DeferLoadStrategy="Lazy"`) and made by the first `GetTemplateChild` that asks for it.
 - What takes the Settings page to a place goes through `GoTo`, and a new width of the page starts with `BeginNewWidth`: the scroller
   reports every move without its cause, and only the user's and the search's may move the menu's mark (`SettingsPageMoves`).
 - x:Bind on a `Window` starts at its first activation (call `Bindings?.Initialize()` for a window shown without one); no x:Bind on

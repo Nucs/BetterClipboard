@@ -55,10 +55,16 @@ public sealed partial class SettingsCard : ContentControl
     private FrameworkElement? descriptionText;
     private FrameworkElement? footerPresenter;
 
-    /// <summary>The template's line for what a search found the setting by without it showing (<see cref="ShowFoundAs"/>).</summary>
+    /// <summary>
+    /// The template's line for what a search found the setting by without it showing (<see cref="ShowFoundAs"/>);
+    /// <see langword="null"/> until the card first needs it, since asking the template for it is what makes it.
+    /// </summary>
     private TextBlock? foundAsText;
 
-    /// <summary>The template's ring around the card, transparent but for the moment after a click in the menu (<see cref="ShowArrival"/>).</summary>
+    /// <summary>
+    /// The template's ring around the card, transparent but for the moment after a click in the menu (<see cref="ShowArrival"/>);
+    /// <see langword="null"/> until the first one, like <see cref="foundAsText"/>.
+    /// </summary>
     private UIElement? arrivalRing;
 
     /// <summary>The ring's animation while it runs, stopped when another click starts it again.</summary>
@@ -146,8 +152,10 @@ public sealed partial class SettingsCard : ContentControl
         descriptionText = GetTemplateChild("DescriptionText") as FrameworkElement;
         footerPresenter = GetTemplateChild("FooterPresenter") as FrameworkElement;
         headerText = GetTemplateChild("HeaderText") as TextBlock;
-        foundAsText = GetTemplateChild("FoundAsText") as TextBlock;
-        arrivalRing = GetTemplateChild("ArrivalRing") as UIElement;
+
+        // Those of the template before, if any; the new one makes its own when they are asked for.
+        foundAsText = null;
+        arrivalRing = null;
         UpdateParts();
         NameContent();
         PaintHighlights();
@@ -178,9 +186,10 @@ public sealed partial class SettingsCard : ContentControl
     /// </param>
     public void ShowArrival(bool fades)
     {
+        arrivalRing ??= GetTemplateChild("ArrivalRing") as UIElement;
         if (arrivalRing is null)
         {
-            return;
+            return; // no template yet: the card is not to be seen either
         }
 
         arrival?.Stop();
@@ -229,9 +238,14 @@ public sealed partial class SettingsCard : ContentControl
     /// <summary>Puts <see cref="foundAs"/> into the template's line, or folds the line away.</summary>
     private void PaintFoundAs()
     {
+        if (foundAs is not null)
+        {
+            foundAsText ??= GetTemplateChild("FoundAsText") as TextBlock;
+        }
+
         if (foundAsText is null)
         {
-            return;
+            return; // never needed so far, or no template yet
         }
 
         foundAsText.Text = foundAs?.Text ?? string.Empty;

@@ -1203,10 +1203,12 @@
                                         TextWrapping="Wrap" />
                                     <!--
                                       Only while a search shows, and only for a setting found by a word it does not show: that
-                                      word (SettingsCard.ShowFoundAs, CLAUDE.md §2.93).
+                                      word (SettingsCard.ShowFoundAs, CLAUDE.md §2.93). Made when a card first needs it, like the
+                                      ring below: the page has some fifty cards, and Settings opens anew every time.
                                     -->
                                     <TextBlock
                                         x:Name="FoundAsText"
+                                        x:DeferLoadStrategy="Lazy"
                                         Margin="0,5,0,0"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Style="{StaticResource CaptionTextBlockStyle}"
@@ -1235,6 +1237,7 @@
                                 -->
                                 <Border
                                     x:Name="ArrivalRing"
+                                    x:DeferLoadStrategy="Lazy"
                                     Grid.RowSpan="2"
                                     Grid.ColumnSpan="3"
                                     Margin="-17,-13,-17,-13"

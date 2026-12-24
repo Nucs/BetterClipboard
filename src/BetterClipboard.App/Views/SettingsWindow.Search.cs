@@ -481,6 +481,9 @@ public sealed partial class SettingsWindow
     private void FocusSearch_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         args.Handled = true;
+
+        // In a narrow window the menu may lie over the box.
+        CloseMenuOver(FocusState.Programmatic);
         SearchBox.Focus(FocusState.Keyboard);
     }
 

@@ -253,6 +253,9 @@ public sealed partial class SettingsWindow
         MenuColumn.Width = new GridLength(SettingsMenu.WidthOf(menuLayout ?? SettingsMenuLayout.Full));
         MenuView.Visibility = !hidden || menuOver ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetColumnSpan(MenuView, menuOver ? 2 : 1);
+
+        // Over the page, the Tab key goes round in it: what comes after it lies behind it.
+        MenuView.TabFocusNavigation = menuOver ? KeyboardNavigationMode.Cycle : KeyboardNavigationMode.Local;
         MenuView.Width = menuOver ? SettingsMenu.FullWidth : double.NaN;
         MenuView.HorizontalAlignment = menuOver ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         MenuView.SetLook(menuOver ? SettingsMenuLook.Over : menuLayout == SettingsMenuLayout.Icons ? SettingsMenuLook.Strip : SettingsMenuLook.Beside);
@@ -294,14 +297,10 @@ public sealed partial class SettingsWindow
         MenuButton.Focus(how);
     }
 
-    /// <summary>A row was picked: the page goes there, and the menu goes away where it lies over the page.</summary>
+    /// <summary>A row was picked: the page goes there.</summary>
     /// <param name="sender">The menu.</param>
     /// <param name="place">The section or setting.</param>
-    private void Menu_Picked(object? sender, SettingsPlace place)
-    {
-        CloseMenuOver(FocusState.Programmatic);
-        GoTo(place);
-    }
+    private void Menu_Picked(object? sender, SettingsPlace place) => GoTo(place);
 
     /// <summary>The button at the menu's foot: the same switch as Settings › Capture › Pause capturing.</summary>
     /// <param name="sender">The menu.</param>
@@ -351,7 +350,6 @@ public sealed partial class SettingsWindow
         // A key held down repeats: one press is one jump.
         if (!e.KeyStatus.WasKeyDown && menu.SectionOf(digit) is { } section)
         {
-            CloseMenuOver(FocusState.Programmatic);
             GoTo(SettingsPlace.Of(section));
         }
     }
@@ -379,11 +377,15 @@ public sealed partial class SettingsWindow
             || VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is not ToolTip);
     }
 
-    /// <summary>Takes the page to a section or a setting and marks it; a setting's card also shows a ring for a moment.</summary>
+    /// <summary>
+    /// Takes the page to a section or a setting and marks it; a setting's card also shows a ring for a moment. A menu that lies over
+    /// the page goes away, whatever asked for the place (a row, a digit, the budget warning's notification): it would hide it.
+    /// </summary>
     /// <param name="place">Where to. Nothing happens when a search hides it.</param>
     /// <param name="glides">Whether the page glides there, where Windows' animations are on; else it is there at once.</param>
     private void GoTo(SettingsPlace place, bool glides = true)
     {
+        CloseMenuOver(FocusState.Programmatic);
         var stops = PageStops();
         int at = stops.FindIndex(stop => stop.Place == place);
         if (at < 0)

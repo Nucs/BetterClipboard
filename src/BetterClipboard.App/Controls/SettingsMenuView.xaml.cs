@@ -2,10 +2,12 @@ using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Presentation;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using CoreVirtualKeyStates = Windows.UI.Core.CoreVirtualKeyStates;
 using VirtualKey = Windows.System.VirtualKey;
 
 namespace BetterClipboard.App.Controls;
@@ -169,12 +171,17 @@ public sealed partial class SettingsMenuView : UserControl
     /// <param name="args">Where focus comes from and where it goes.</param>
     private void Rows_GettingFocus(UIElement sender, GettingFocusEventArgs args)
     {
-        // Not by the direction, which is only there within the window: from its last control the Tab key goes on at its first one,
-        // and that comes in as focus handed to the window anew, with none.
-        bool byKey = args.FocusState == FocusState.Keyboard;
-        if (byKey && !IsInRows(args.OldFocusedElement) && CurrentRow() is { } row && !ReferenceEquals(row, args.NewFocusedElement))
+        bool byTab = args.Direction is FocusNavigationDirection.Next or FocusNavigationDirection.Previous;
+        if (!byTab || IsInRows(args.OldFocusedElement) || CurrentRow() is not { } row || ReferenceEquals(row, args.NewFocusedElement))
         {
-            args.TrySetNewFocusedElement(row);
+            return;
+        }
+
+        if (!args.TrySetNewFocusedElement(row))
+        {
+            // From the window's last control the Tab key comes round as focus handed to the window anew. WinUI refuses to send that
+            // elsewhere while it is on its way, so the row takes it as soon as it is here.
+            DispatcherQueue.TryEnqueueGuarded(() => row.Focus(FocusState.Keyboard));
         }
     }
 
@@ -191,6 +198,13 @@ public sealed partial class SettingsMenuView : UserControl
         SettingsMenuEntryViewModel? next = null;
         switch (e.Key)
         {
+            case VirtualKey.Tab when InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down):
+                // Backwards out of the list with one press, as forwards. The settings are a list within the list, and from there
+                // WinUI stops at their section's title first. Before the first row there is nothing left to stop at: the key goes
+                // on from there by itself, hence not handled. In a low window that row scrolls the list to its top.
+                FirstRow()?.Focus(FocusState.Keyboard);
+                RevealCurrent();
+                return;
             case VirtualKey.Down:
                 next = Neighbor(entry, 1);
                 break;
