@@ -28,7 +28,7 @@ public sealed partial class ClipHistoryService
         if (entry is not null)
         {
             AppLog.Info(entry.Title is { } kept
-                ? $"Card {id} titled ({kept.Place}{(kept.HidesSource ? ", instead of its source" : string.Empty)})."
+                ? $"Card {id} titled ({kept.Place?.ToString() ?? "where Settings puts titles"}{(kept.HidesSource ? ", instead of its source" : string.Empty)})."
                 : $"Card {id}'s title was taken away.");
             Raise(new ClipChangedEventArgs(ClipChangeKind.Updated, entry));
         }

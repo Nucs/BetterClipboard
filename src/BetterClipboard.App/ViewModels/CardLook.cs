@@ -4,9 +4,9 @@ using Microsoft.UI.Xaml;
 namespace BetterClipboard.App.ViewModels;
 
 /// <summary>
-/// A <see cref="CardLayout"/> in XAML's own types: what the card template and Settings' sample cards bind for every element's
-/// visibility and grid cell (CLAUDE.md §2.87). It decides nothing: what shows and where is <see cref="CardLayout"/>'s, which
-/// is unit-tested.
+/// A <see cref="CardLayout"/> in XAML's own types: what the card template, Settings' examples and the title dialog's preview
+/// bind for every element's visibility, and what the card panel places them by (CLAUDE.md §2.87). It decides nothing: what shows
+/// and where is <see cref="CardLayout"/>'s, which is unit-tested.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -18,15 +18,6 @@ namespace BetterClipboard.App.ViewModels;
 /// </remarks>
 public sealed class CardLook
 {
-    /// <summary>The gap between the first line and the content, in DIPs: the card template's row spacing before parts could be hidden.</summary>
-    private const double ContentGap = 6;
-
-    /// <summary>
-    /// How far an icon beside a text or a picture stands below its top edge, in DIPs: a 12-DIP icon in the middle of the text's
-    /// first line (about 16 DIPs in the cards' font).
-    /// </summary>
-    private const double MarkInset = 2;
-
     /// <summary>The looks made so far, by their layout.</summary>
     private static readonly Dictionary<CardLayout, CardLook> Made = [];
 
@@ -34,90 +25,63 @@ public sealed class CardLook
     /// <param name="layout">The layout.</param>
     private CardLook(CardLayout layout)
     {
-        TypeIcon = VisibleWhen(layout.TypeIcon);
-        Caption = VisibleWhen(layout.Caption);
-        CaptionColumn = layout.CaptionColumn;
-        CaptionColumnSpan = layout.CaptionColumnSpan;
-        SecondLine = VisibleWhen(layout.SecondLine);
-        UnsavedEdit = VisibleWhen(layout.UnsavedEdit);
-        UnsavedEditColumn = layout.UnsavedEditColumn;
-        Groups = VisibleWhen(layout.Groups);
-        GroupsColumn = layout.GroupsColumn;
-        Pin = VisibleWhen(layout.Pin);
-        MarkRow = layout.MarkRow;
+        Layout = layout;
+        var lines = layout.Lines;
+        Above = VisibleWhen(lines.Above);
+        AboveEdge = VisibleWhen(lines.AboveEdge);
+        TitleAbove = VisibleWhen(lines.TitleAbove);
+        TitleBelow = VisibleWhen(lines.TitleBelow);
+        Below = VisibleWhen(lines.Below);
+        BelowEdge = VisibleWhen(lines.BelowEdge);
 
-        // On the first line the icons fill its height and the badges are centered, as the template always had them. Beside the
-        // content they stand at its first line, or in the middle of a color, whose sample is twice a line high.
-        bool beside = layout.MarksBesideContent;
-        bool besideColor = beside && (layout.Color || layout.ColorCode);
-        var besideAlignment = besideColor ? VerticalAlignment.Center : VerticalAlignment.Top;
-        IconAlignment = beside ? besideAlignment : VerticalAlignment.Stretch;
-        BadgesAlignment = beside ? besideAlignment : VerticalAlignment.Center;
-        MarkMargin = beside && !besideColor ? new Thickness(0, MarkInset, 0, 0) : default;
+        // There, though it may wait for the mouse: a collapsed icon would keep no room, so the card panel draws it invisible.
+        TypeIcon = VisibleWhen(layout.TypeIcon.Spot != CardSpot.None);
+        UnsavedEdit = VisibleWhen(layout.UnsavedEdit.Spot != CardSpot.None);
+        Groups = VisibleWhen(layout.Groups.Spot != CardSpot.None);
+        Pin = VisibleWhen(layout.Pin.Spot != CardSpot.None);
 
-        ContentColumn = layout.ContentColumn;
-        ContentColumnSpan = layout.ContentColumnSpan;
-        ContentMargin = layout.HasWords ? new Thickness(0, ContentGap, 0, 0) : default;
         Text = VisibleWhen(layout.Text);
         MoreLine = VisibleWhen(layout.MoreLine);
         TextEye = VisibleWhen(layout.TextEye);
         Picture = VisibleWhen(layout.Picture);
         PictureEye = VisibleWhen(layout.PictureEye);
-        ColorRow = VisibleWhen(layout.Color || layout.ColorCode);
+        ColorRow = VisibleWhen(layout.HasColor);
         Color = VisibleWhen(layout.Color);
         ColorCode = VisibleWhen(layout.ColorCode);
     }
 
+    /// <summary>The layout itself, by which the card panel places the elements (<see cref="Controls.CardPanel"/>).</summary>
+    public CardLayout Layout { get; }
+
     /// <summary>The icon of what the card is.</summary>
     public Visibility TypeIcon { get; }
 
-    /// <summary>The first line's words. Collapsed when none are left: an empty text block would still take a line's height.</summary>
-    public Visibility Caption { get; }
+    /// <summary>The words from the left of the line above the content. Collapsed without any: an empty text block would still take a line's height.</summary>
+    public Visibility Above { get; }
 
-    /// <summary>The first line's column.</summary>
-    public int CaptionColumn { get; }
+    /// <summary>The words at that line's right edge.</summary>
+    public Visibility AboveEdge { get; }
 
-    /// <summary>The columns the first line's words take.</summary>
-    public int CaptionColumnSpan { get; }
+    /// <summary>The title on a line of its own above the content.</summary>
+    public Visibility TitleAbove { get; }
 
-    /// <summary>The title's own line.</summary>
-    public Visibility SecondLine { get; }
+    /// <summary>The title on a line of its own below the content.</summary>
+    public Visibility TitleBelow { get; }
+
+    /// <summary>The words from the left of the line below the content.</summary>
+    public Visibility Below { get; }
+
+    /// <summary>The words at that line's right edge.</summary>
+    public Visibility BelowEdge { get; }
 
     /// <summary>The unsaved-edit mark.</summary>
     public Visibility UnsavedEdit { get; }
 
-    /// <summary>The unsaved-edit mark's column.</summary>
-    public int UnsavedEditColumn { get; }
-
     /// <summary>The group icons.</summary>
     public Visibility Groups { get; }
 
-    /// <summary>The group icons' column.</summary>
-    public int GroupsColumn { get; }
-
     /// <summary>The pin.</summary>
     public Visibility Pin { get; }
-
-    /// <summary>The row of the type icon and the marks: the first line's, or the content's.</summary>
-    public int MarkRow { get; }
-
-    /// <summary>How the type icon, the unsaved-edit mark and the pin stand in their row.</summary>
-    public VerticalAlignment IconAlignment { get; }
-
-    /// <summary>How the group icons stand in their row: a text block, which would sit at the top where an icon centers itself.</summary>
-    public VerticalAlignment BadgesAlignment { get; }
-
-    /// <summary>The icons' distance from the top of the content they stand beside; none on the first line.</summary>
-    public Thickness MarkMargin { get; }
-
-    /// <summary>The content's first column.</summary>
-    public int ContentColumn { get; }
-
-    /// <summary>The columns the content takes.</summary>
-    public int ContentColumnSpan { get; }
-
-    /// <summary>The gap above the content, there only while lines of words stand over it.</summary>
-    public Thickness ContentMargin { get; }
 
     /// <summary>The copied text.</summary>
     public Visibility Text { get; }

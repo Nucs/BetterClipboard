@@ -270,6 +270,10 @@ public sealed partial class ClipboardFlyout : Window
         // ClipboardFlyout.KeepOpenTip.cs. Before the header is applied, which asks whether the tip is due.
         InitializeKeepOpenTip();
 
+        // The search box behind its glass, or where Settings puts it, and the bottom bar: ClipboardFlyout.SearchPlace.cs.
+        // Before the header is applied, which counts the glass among its buttons.
+        InitializeSearchPlace();
+
         // The pin left of it, and the buttons Settings hides: ClipboardFlyout.KeepOpen.cs. After the update button, whose
         // visibility it applies too.
         ApplyHeaderButtons();
@@ -308,6 +312,9 @@ public sealed partial class ClipboardFlyout : Window
 
         // The remembered tab, the arrow keys beyond Up and Down, and the mouse selecting rows: ClipboardFlyout.Navigation.cs.
         InitializeNavigation();
+
+        // The card under the mouse, or the one the arrow keys reached, shows what waits for that: ClipboardFlyout.HeldCard.cs.
+        InitializeHeldCard();
 
         // The panel that opens without taking the keyboard from the app (Settings › Panel): ClipboardFlyout.Focusless.cs.
         InitializeFocusless();
@@ -359,8 +366,10 @@ public sealed partial class ClipboardFlyout : Window
         ViewModel.Reloaded += (_, _) =>
         {
             // The rows changed under a mouse that may lie on the list: until it really moves, it must not take the
-            // selection from the card just armed (WinUI reports "pointer entered" to whichever row is under it now).
+            // selection from the card just armed (WinUI reports "pointer entered" to whichever row is under it now). Nor is
+            // the user on a card of the new list yet (ClipboardFlyout.HeldCard.cs).
             SuspendPointerSelection();
+            LetGoOfCard();
             if (ViewModel.Items.Count > 0)
             {
                 ArmCard();
@@ -1127,6 +1136,7 @@ public sealed partial class ClipboardFlyout : Window
                 var savedEdit = pendingEditSelection;
                 bool searchPending = ViewModel.IsSearchPending;
                 var selected = savedEdit ?? (searchPending ? null : (ItemsList.SelectedItem as ClipItemViewModel)?.Id);
+                var held = HeldNow();
 
                 // While the user types, the reload waits for the typing to stop like the typed change it replaces: a copy
                 // landing mid-word must not search the half-typed text at once.
@@ -1149,6 +1159,7 @@ public sealed partial class ClipboardFlyout : Window
                     // at the top with every pin above it out of view, and below many pins it lies a screenful away anyway
                     // from the card selected again here — the copy just pinned with Ctrl+P sits up among the pins. Brought
                     // back into view, so the user's card stays on screen (the list only moves when it is not).
+                    HoldAgain(held, again);
                     ItemsList.ScrollIntoView(again);
                 }
             }
@@ -1289,12 +1300,9 @@ public sealed partial class ClipboardFlyout : Window
                 DismissKeepOpenTip("Esc");
                 break;
             case VirtualKey.Escape:
-                if (!string.IsNullOrEmpty(ViewModel.SearchText))
-                {
-                    // At once, not 0.4 s later: ending the search is no typing (ClipboardFlyout.SearchDelay.cs).
-                    ViewModel.ClearSearch();
-                }
-                else
+                // The first Esc ends the search and puts the box back behind its glass, the next one closes the panel
+                // (ClipboardFlyout.SearchPlace.cs).
+                if (!EndSearch())
                 {
                     // The user closes the panel: also a pinned one (it opens pinned again at the next summon).
                     CloseByUser(restoreFocus: true);
@@ -1316,6 +1324,7 @@ public sealed partial class ClipboardFlyout : Window
 
                 break;
             case VirtualKey.F when ctrl:
+                OpenSearchBox();
                 SearchBox.Focus(FocusState.Keyboard);
                 break;
             case VirtualKey.G when ctrl:
@@ -1824,8 +1833,10 @@ public sealed partial class ClipboardFlyout : Window
         // (ClipboardFlyout.SearchCaret.cs).
         QueueSearchCaretUpdate(restartBlink: false);
 
-        // A popup going away is not a move of the mouse, but WinUI reports "pointer entered" to the row it uncovers.
+        // A popup going away is not a move of the mouse, but WinUI reports "pointer entered" to the row it uncovers. A mouse
+        // that left the list meanwhile told nobody (ClipboardFlyout.HeldCard.cs).
         SuspendPointerSelection();
+        LetGoIfMouseLeft();
 
         // A viewer that stays open keeps the keyboard (FocusOpenViewer's remarks); otherwise it goes back to the search —
         // only while the panel shows and is in front: a menu also closes by itself when the user goes to another window.
@@ -2019,7 +2030,9 @@ public sealed partial class ClipboardFlyout : Window
         int index = ViewModel.Items.IndexOf(item);
         if (index >= 0 && ViewModel.Items.Count > 1)
         {
+            var held = HeldNow();
             SelectIndex(Math.Min(index + 1, ViewModel.Items.Count - 1) == index ? index - 1 : index + 1);
+            HoldNeighborOf(held, item);
         }
 
         if (item.Pick is { } pick)
@@ -2157,7 +2170,9 @@ public sealed partial class ClipboardFlyout : Window
         int index = ViewModel.Items.IndexOf(item);
         if (index >= 0 && ViewModel.Items.Count > 1)
         {
+            var held = HeldNow();
             SelectIndex(Math.Min(index + 1, ViewModel.Items.Count - 1) == index ? index - 1 : index + 1);
+            HoldNeighborOf(held, item);
         }
 
         if (item.Pick is { } pick)
@@ -2641,6 +2656,9 @@ public sealed partial class ClipboardFlyout : Window
         GroupsColumn.Width = new GridLength(groupsPaneOpen ? GroupsPaneDip : 0);
         GroupsPane.Visibility = groupsPaneOpen ? Visibility.Visible : Visibility.Collapsed;
         LogoButton.Width = groupsPaneOpen ? LogoOpenDip : LogoClosedDip;
+
+        // A search box in the header stands beside the logo (ClipboardFlyout.SearchPlace.cs).
+        LayOutSearchBox();
 
         // Dragging a card only makes sense when there is somewhere to drop it.
         ItemsList.CanDragItems = groupsPaneOpen;
@@ -3212,7 +3230,7 @@ public sealed partial class ClipboardFlyout : Window
         var result = await controller.RunCommandAsync(item.Entry, asAdministrator, hwnd);
         if (IsOpen && result is { Outcome: not RunCommandOutcome.Started } refused)
         {
-            ViewModel.StatusText = UiText.Format($"Not run: {UiText.TranslateFormatted(refused.Describe(), RunCommandResult.DescriptionTemplates)}");
+            ShowInBar(UiText.Format($"Not run: {UiText.TranslateFormatted(refused.Describe(), RunCommandResult.DescriptionTemplates)}"));
         }
     }
 

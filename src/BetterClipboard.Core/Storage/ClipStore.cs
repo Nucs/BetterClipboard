@@ -159,9 +159,9 @@ public sealed record GroupRemoval(bool Removed, bool RetentionReset);
 /// the columns existed fills rows through <see cref="SetSourceFile"/>, which never replaces a file a row already has.
 /// </para>
 /// <para>
-/// <b>Card titles.</b> <c>clips.title</c>, <c>title_place</c> and <c>title_hides_source</c> keep the title a user gave a card
-/// (<see cref="ClipEntry.Title"/>, CLAUDE.md §2.73), with a partial index of titled cards that a search reads to find a card by
-/// its title. Added idempotently like the groups' column (<c>ClipStore.Titles.cs</c>); an older build ignores them, and a row
+/// <b>Card titles.</b> <c>clips.title</c>, <c>title_place</c>, <c>title_own_place</c> and <c>title_hides_source</c> keep the
+/// title a user gave a card (<see cref="ClipEntry.Title"/>, CLAUDE.md §2.73), with a partial index of titled cards that a search
+/// reads to find a card by its title. Added idempotently like the groups' column (<c>ClipStore.Titles.cs</c>); an older build ignores them, and a row
 /// it bumps keeps them.
 /// </para>
 /// <para>
@@ -574,6 +574,7 @@ public sealed partial class ClipStore
     /// <item><c>ix_clips_files</c>: the entries of the Files tab, newest first.</item>
     /// <item><c>ix_clips_apps</c>: the entries of the tabs for other apps together (<see cref="AppTabs"/>), newest first, with
     /// what tells one tab from another.</item>
+    /// <item><c>ix_clips_title_places</c>: the titles <see cref="SortTitlePlaces"/> looks for at every start. None, as a rule.</item>
     /// </list>
     /// The kinds, the runs and the pins had theirs before (<c>ix_clips_kind</c>, <c>ix_clips_run</c>, <c>ix_clips_recency</c>).
     /// </remarks>
@@ -584,6 +585,7 @@ public sealed partial class ClipStore
         ("ix_clips_retention", $"(is_pinned, {RetentionKey})"),
         ("ix_clips_files", $"(last_used_utc DESC) WHERE {OnTable(FilterPredicate(ClipFilter.Files)!)}"),
         ("ix_clips_apps", $"(last_used_utc DESC, origin, source_app_name, source_app_path) WHERE {string.Join(" OR ", AppTabs.Select(tab => OnTable(FilterPredicate(tab)!)))}"),
+        ("ix_clips_title_places", "(id) WHERE title_place IS NOT NULL AND title_own_place IS NULL"),
     ];
 
     /// <summary>The tabs for other apps: rare entries, told by where they came from (<c>ix_clips_apps</c>).</summary>

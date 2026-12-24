@@ -95,6 +95,7 @@ public sealed partial class SettingsWindow : Window
         Closed += OnClosed;
         Activated += OnActivated;
         BuildHotkeyPresetsMenu();
+        ViewModel.KeepInPlace = KeepInPlace;
         InitializeSearch();
         InitializeStoredRefresh();
 

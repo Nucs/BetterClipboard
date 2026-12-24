@@ -737,6 +737,15 @@ public sealed partial class SettingsWindow
                 Add(box.Text);
                 Add(box.PlaceholderText);
                 break;
+            case RadioButtons choices:
+                // No items control, although it takes items like one: its choices are read as a list's options are.
+                CollectTexts(choices.Header, into, seen, depth + 1);
+                foreach (var choice in choices.Items)
+                {
+                    CollectTexts(choice is ContentControl option ? option.Content : choice, into, seen, depth + 1);
+                }
+
+                break;
             case ItemsControl list:
                 // Options and rows from the list's source (a combo box shows only its chosen one; rows scrolled out of a
                 // bounded list are not drawn, but belong to the setting all the same).

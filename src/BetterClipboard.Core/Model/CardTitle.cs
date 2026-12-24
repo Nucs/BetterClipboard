@@ -4,13 +4,20 @@ using System.Text;
 namespace BetterClipboard.Core.Model;
 
 /// <summary>
-/// Where a card's title shows in the panel (CLAUDE.md §2.73): in the card's first row, before or after the app it came from
-/// and the time, or on a line of its own between that row and the copied text.
+/// Where a card's title shows in the panel (CLAUDE.md §2.73): above the content or below it, each at the start of the line
+/// there, at its end, or on a line of its own.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Stored as its number in <c>clips.title_place</c> and by name in the settings (<see cref="CardTitles.PlaceName"/>); a
 /// number or name a later version may add reads as <see cref="Start"/> (<see cref="CardTitles.PlaceOf"/>,
-/// <see cref="CardTitles.ParsePlace"/>), never as an error.
+/// <see cref="CardTitles.ParsePlace"/>), never as an error. Never renumber or rename a member.
+/// </para>
+/// <para>
+/// The three below the content came on 2026-12-24 (the owner: "I also want the title to be able to be put below in addition to
+/// the existing places the title can go"); each has its twin above (<see cref="CardTitles.OnSide"/>). An older version shows a
+/// title stored with one of them at the start of the first row.
+/// </para>
 /// </remarks>
 public enum TitlePlace
 {
@@ -22,6 +29,15 @@ public enum TitlePlace
 
     /// <summary>On a line of its own under the card's first row, above the copied text.</summary>
     SecondLine = 2,
+
+    /// <summary>At the start of the line below the content; <see cref="Start"/>'s twin.</summary>
+    BelowStart = 3,
+
+    /// <summary>At the end of the line below the content; <see cref="End"/>'s twin.</summary>
+    BelowEnd = 4,
+
+    /// <summary>On a line of its own right under the content, over the line there; <see cref="SecondLine"/>'s twin.</summary>
+    BelowOwnLine = 5,
 }
 
 /// <summary>
@@ -29,12 +45,16 @@ public enum TitlePlace
 /// whether it shows instead of the app the content came from.
 /// </summary>
 /// <param name="Text">The title, already normalized (<see cref="CardTitles.Normalize"/>): one line, never blank.</param>
-/// <param name="Place">Where it shows in the card.</param>
+/// <param name="Place">
+/// Where it shows in this card, when the user picked a place for this one in the title dialog; <see langword="null"/> when it
+/// follows Settings › Panel › Card titles (<see cref="Settings.AppSettings.CardTitlePlace"/>), so that a change there moves it at
+/// once, as every other choice there changes every card.
+/// </param>
 /// <param name="HidesSource">
 /// Whether it shows <i>instead of</i> the app the content came from and the document inside it (a Notepad++ tab's name): the
 /// owner's "in exclusion to"; <see langword="false"/> shows both ("in addition to").
 /// </param>
-public sealed record CardTitle(string Text, TitlePlace Place, bool HidesSource);
+public sealed record CardTitle(string Text, TitlePlace? Place, bool HidesSource);
 
 /// <summary>The rules every card title follows, wherever it comes from (the title dialog, the store, a hand-edited value).</summary>
 public static class CardTitles
@@ -47,6 +67,26 @@ public static class CardTitles
 
     /// <summary>Where a title goes until the user picks otherwise (Settings › Panel › Card titles): the start of the row, the owner's default.</summary>
     public const TitlePlace DefaultPlace = TitlePlace.Start;
+
+    /// <summary>Whether a place is below the content.</summary>
+    /// <param name="place">The place.</param>
+    /// <returns><see langword="true"/> for the three below it.</returns>
+    public static bool IsBelow(TitlePlace place) => place is TitlePlace.BelowStart or TitlePlace.BelowEnd or TitlePlace.BelowOwnLine;
+
+    /// <summary>The same place on one side of the content: a title at the end of a line stays at the end of a line.</summary>
+    /// <param name="place">The place.</param>
+    /// <param name="below"><see langword="true"/> for its twin below the content, <see langword="false"/> for the one above.</param>
+    /// <returns>The place itself when it is on that side already.</returns>
+    public static TitlePlace OnSide(TitlePlace place, bool below) => (place, below) switch
+    {
+        (TitlePlace.Start, true) => TitlePlace.BelowStart,
+        (TitlePlace.End, true) => TitlePlace.BelowEnd,
+        (TitlePlace.SecondLine, true) => TitlePlace.BelowOwnLine,
+        (TitlePlace.BelowStart, false) => TitlePlace.Start,
+        (TitlePlace.BelowEnd, false) => TitlePlace.End,
+        (TitlePlace.BelowOwnLine, false) => TitlePlace.SecondLine,
+        _ => place,
+    };
 
     /// <summary>
     /// Makes a title out of what the user typed: one line (line breaks and tabs become spaces, runs of white space one space),
@@ -104,7 +144,7 @@ public static class CardTitles
 
     /// <summary>The place's name as the settings file stores it (<see cref="Settings.AppSettings.CardTitlePlace"/>).</summary>
     /// <param name="place">The place.</param>
-    /// <returns>"Start", "End" or "SecondLine".</returns>
+    /// <returns>The member's name ("Start", "BelowOwnLine"…); the default's for a value that is no place.</returns>
     public static string PlaceName(TitlePlace place) => (Enum.IsDefined(place) ? place : DefaultPlace).ToString();
 
     /// <summary>
@@ -138,6 +178,9 @@ public static class CardTitles
     {
         (long)TitlePlace.End => TitlePlace.End,
         (long)TitlePlace.SecondLine => TitlePlace.SecondLine,
+        (long)TitlePlace.BelowStart => TitlePlace.BelowStart,
+        (long)TitlePlace.BelowEnd => TitlePlace.BelowEnd,
+        (long)TitlePlace.BelowOwnLine => TitlePlace.BelowOwnLine,
         _ => DefaultPlace,
     };
 
@@ -146,11 +189,11 @@ public static class CardTitles
     /// (a hand-edited database) is normalized as if typed, and one that is blank after that is no title.
     /// </summary>
     /// <param name="text">The stored text (<c>clips.title</c>).</param>
-    /// <param name="place">The stored place (<c>clips.title_place</c>).</param>
+    /// <param name="place">The stored place (<c>clips.title_place</c>); <see langword="null"/> for a title that follows Settings.</param>
     /// <param name="hidesSource">The stored flag (<c>clips.title_hides_source</c>); <see langword="null"/> is <see langword="false"/>.</param>
     /// <returns>The title, or <see langword="null"/>.</returns>
     public static CardTitle? FromStore(string? text, long? place, long? hidesSource) =>
-        Normalize(text) is { } title ? new CardTitle(title, PlaceOf(place), hidesSource is { } flag && flag != 0) : null;
+        Normalize(text) is { } title ? new CardTitle(title, place is null ? null : PlaceOf(place), hidesSource is { } flag && flag != 0) : null;
 
     /// <summary>Whether a code point is an explicit direction control: an embedding, override, isolate, or their ends.</summary>
     /// <param name="codePoint">The code point.</param>

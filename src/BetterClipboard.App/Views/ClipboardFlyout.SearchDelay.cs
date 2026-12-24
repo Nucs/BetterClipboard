@@ -195,6 +195,9 @@ public sealed partial class ClipboardFlyout
 
         searchClearButton = button;
         button.Click += SearchClearButton_Click;
+
+        // A box behind a glass has a × of its own (ClipboardFlyout.SearchPlace.cs).
+        FitSearchClearButton();
     }
 
     /// <summary>
