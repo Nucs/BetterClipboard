@@ -6394,7 +6394,9 @@ owner chose:
   and `templates/betterclipboard/public/main.css` and `main.js` (an overlay on docfx's modern template).
 - `.config/dotnet-tools.json`: docfx **2.81.0** as a local .NET tool, so CI and every PC build with the same docfx. It is
   the first docfx line that runs on .NET 10 by itself; this PC's global docfx (2.78.4) was left as it was.
-- `.github/workflows/docs.yml` (*Docs*).
+- `.github/workflows/docs.yml` (*Docs*). It also passes `-AnalyticsTag G-GKNQEMK73N` to `build.ps1`, which puts the
+  Google Analytics tag on the published pages (2026-12-24, the owner wanted Analytics on every docfx project). Local
+  builds carry no tag, so previews are not counted. This is the website only: the app itself still has no telemetry.
 - Generated: `docs/website-src/docs/` (the pages and their menu, rewritten by every build) and `docs/website/` (the
   built site).
 
