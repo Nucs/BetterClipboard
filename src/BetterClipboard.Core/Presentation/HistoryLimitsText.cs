@@ -146,7 +146,7 @@ public static class HistoryLimitsText
             ? UiText.Translate("The size budget is full: BetterClipboard now removes the items you used least recently to make room for new copies, so your history is no longer kept for good. Pinned items and items in groups stay.")
             : UiText.Translate("Once the size budget is full, BetterClipboard removes the items you used least recently to make room for new copies, so your history is no longer kept for good. Pinned items and items in groups stay.");
         var advice = UiText.Translate("To keep more, raise the budget below, delete what you no longer need, or let an AI assistant such as Claude Code or Codex clean up with bclip: turn on Command line in Settings, then ask it to free space. bclip status shows the budget, bclip list --sort size the largest items, and bclip delete removes the ones you pick.");
-        return UiText.JoinLine(" ", [lead, advice]);
+        return UiText.JoinSentences([lead, advice]);
     }
 
     /// <summary>

@@ -804,6 +804,35 @@ public sealed class CardPartsTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// The example under "A text you edited" is a text after the edit. It once took its words from the name of the editor's own
+    /// box, the text that is being edited: both were "Edited text" in English, one English text is one entry of the catalogs, and
+    /// every translation had been made for the box. Two meanings need two English texts.
+    /// </summary>
+    /// <param name="tag">The language.</param>
+    /// <param name="expected">What the example reads.</param>
+    [Theory]
+    [InlineData("en", "Edited text")]
+    [InlineData("zh-Hans", "编辑过的文本")]
+    [InlineData("ru", "Изменённый текст")]
+    [InlineData("es", "Texto editado")]
+    [InlineData("he", "טקסט ערוך")]
+    public void EditedSample_IsATextAfterTheEdit(string tag, string expected)
+    {
+        string previous = UiText.Language;
+        try
+        {
+            UiText.Language = tag;
+            string caption = UiText.Translate("A text you edited");
+            var sample = Assert.Single(CardSamples.For(PanelArea.Copy, TestData.Now), sample => sample.Caption == caption);
+            Assert.Equal(expected, WithoutFormatting(sample.Entry!.Preview));
+        }
+        finally
+        {
+            UiText.Language = previous;
+        }
+    }
+
     /// <summary>Whether an example shows a part while every part stands where it ships.</summary>
     /// <param name="sample">The example.</param>
     /// <param name="part">The part.</param>

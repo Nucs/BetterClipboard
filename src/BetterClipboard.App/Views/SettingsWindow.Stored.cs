@@ -131,6 +131,7 @@ public sealed partial class SettingsWindow
             // Cancel is what Enter and Esc do: a deletion is never one stray key away.
             DefaultButton = ContentDialogButton.Close,
             RequestedTheme = Root.ActualTheme,
+            Language = Root.Language,
             PrimaryButtonStyle = (Style)Application.Current.Resources["DangerButtonStyle"],
         };
 

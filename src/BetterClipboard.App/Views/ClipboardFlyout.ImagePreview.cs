@@ -428,6 +428,7 @@ public sealed partial class ClipboardFlyout
         peekPopup = new Popup
         {
             XamlRoot = Root.XamlRoot,
+            Language = Root.Language, // a popup made here has no parent to inherit it from (AppController.ApplyTextLanguage)
             ShouldConstrainToRootBounds = false,
             IsLightDismissEnabled = false,
             HorizontalOffset = geometry.OffsetX,
@@ -682,6 +683,7 @@ public sealed partial class ClipboardFlyout
         viewerPopup = new Popup
         {
             XamlRoot = Root.XamlRoot,
+            Language = Root.Language, // a popup made here has no parent to inherit it from (AppController.ApplyTextLanguage)
             ShouldConstrainToRootBounds = false,
             IsLightDismissEnabled = false,
             HorizontalOffset = geometry.OffsetX,

@@ -193,7 +193,7 @@ public sealed partial class AppController
             return;
         }
 
-        tray?.ShowNotification(SeveralCardsText.Title(waiting), UiText.JoinLine(" ", sentences));
+        tray?.ShowNotification(SeveralCardsText.Title(waiting), UiText.JoinSentences(sentences));
     }
 
     /// <summary>

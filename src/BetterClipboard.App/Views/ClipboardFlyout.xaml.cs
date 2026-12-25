@@ -215,6 +215,7 @@ public sealed partial class ClipboardFlyout : Window
         this.controller = controller;
         ViewModel = new FlyoutViewModel(controller);
         InitializeComponent();
+        AppController.ApplyTextLanguage(Root);
         hwnd = WindowNative.GetWindowHandle(this);
         ConfigureChrome();
         sizeHook = CreateSizeHook();
@@ -2877,7 +2878,9 @@ public sealed partial class ClipboardFlyout : Window
         // The tooltip is where a mouse user meets the multi-selection; screen readers get it as help text (their
         // route is the icon menu's "Add to view", since an invoke is a plain click).
         var multiSelectHint = UiText.Translate(MultiSelectHint);
-        ToolTipService.SetToolTip(button, $"{group.Name} · {count}\n{multiSelectHint}");
+        // Its first line is put together here, so it takes the language's direction here: an English name stood on the wrong side
+        // of a Hebrew count.
+        ToolTipService.SetToolTip(button, UiText.JoinLine(" · ", [group.Name, count]) + "\n" + multiSelectHint);
         AutomationProperties.SetName(button, UiText.Format($"{group.Name} group, {count}"));
         AutomationProperties.SetHelpText(button, multiSelectHint);
         button.Click += (_, _) => ClickGroup(group.Id);
@@ -3403,13 +3406,13 @@ public sealed partial class ClipboardFlyout : Window
     public Visibility TextVisibility(string? text) => string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>
-    /// x:Bind helper: the header's group names as its tooltip, without the "› " in front. A merged view's names trim
+    /// x:Bind helper: the header's group names as its tooltip. A merged view's names trim
     /// early in the header (next to the Paused chip "Work + Home" read "Work +…" in the e2e run), so hovering the title
     /// shows them all.
     /// </summary>
-    /// <param name="title">The header's group text (<see cref="FlyoutViewModel.GroupTitle"/>), e.g. "› Work + Home".</param>
-    /// <returns>The names, e.g. "Work + Home"; <see langword="null"/> (no tooltip) in the regular view.</returns>
-    public string? GroupTitleTooltip(string? title) => string.IsNullOrEmpty(title) ? null : title.TrimStart('›', ' ');
+    /// <param name="title">The header's group names (<see cref="FlyoutViewModel.GroupTitle"/>), e.g. "Work + Home".</param>
+    /// <returns>The names; <see langword="null"/> (no tooltip) in the regular view.</returns>
+    public string? GroupTitleTooltip(string? title) => string.IsNullOrEmpty(title) ? null : title;
 
     /// <summary>
     /// x:Bind helper: the ".*" toggle's style — red-outlined while its pattern is why the list is empty

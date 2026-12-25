@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using BetterClipboard.Core.Localization;
 
 namespace BetterClipboard.Core.Presentation;
 
@@ -373,7 +374,10 @@ public static class SettingsSearch
     /// <param name="match">How the setting was found (<see cref="Match"/>).</param>
     /// <param name="document">The setting's texts, the hidden ones included.</param>
     /// <param name="shown">The texts the user can see on the setting now, with its section's title.</param>
-    /// <returns>The phrases, each once, in the order of the query's words; empty when every word is marked somewhere.</returns>
+    /// <returns>
+    /// The phrases, each once, in the order of the query's words, fit to stand in a sentence of the interface language
+    /// (<see cref="UiText.Piece(string)"/>); empty when every word is marked somewhere.
+    /// </returns>
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
     public static IReadOnlyList<string> FoundAs(SettingsSearchMatch match, SearchDocument document, IReadOnlyCollection<string> shown)
     {
@@ -402,7 +406,9 @@ public static class SettingsSearch
                 })
                 .Select(i => document.Fields[i])
                 .FirstOrDefault();
-            if (field is not null && PhraseFor(word, field) is { Length: > 0 } phrase && !phrases.Contains(phrase, StringComparer.Ordinal))
+            // Cut out of its text, so without the marks that hold the whole text right to left: one of them alone would turn the
+            // rest of the note around.
+            if (field is not null && UiText.Piece(PhraseFor(word, field)) is { Length: > 0 } phrase && !phrases.Contains(phrase, StringComparer.Ordinal))
             {
                 phrases.Add(phrase);
             }

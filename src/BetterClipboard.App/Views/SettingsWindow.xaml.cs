@@ -77,6 +77,7 @@ public sealed partial class SettingsWindow : Window
         Title = "BetterClipboard";
         AppWindow.SetIcon(AppController.IconPath);
         SystemBackdrop = new MicaBackdrop();
+        AppController.ApplyTextLanguage(Root);
         controller.ApplyTheme(Root);
         ApplyCaptionTheme();
         Root.ActualThemeChanged += Root_ActualThemeChanged;
@@ -944,6 +945,7 @@ public sealed partial class SettingsWindow : Window
             CloseButtonText = UiText.Translate("Cancel"),
             DefaultButton = ContentDialogButton.Close,
             RequestedTheme = Root.ActualTheme,
+            Language = Root.Language,
         };
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }

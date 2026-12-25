@@ -467,7 +467,11 @@ public sealed partial class FlyoutViewModel : ObservableObject
     [ObservableProperty]
     public partial GroupSelection GroupSelection { get; set; } = GroupSelection.None;
 
-    /// <summary>Header text after "Clipboard": "› Work" or "› Work + Home" in a group view, empty otherwise.</summary>
+    /// <summary>
+    /// The names of the groups shown, "Work" or "Work + Home", for the header's "Clipboard › Work"; empty exactly in the regular
+    /// view, which <see cref="IsPromptView"/> and <see cref="IsShellView"/> read from it (a group always has a name). The arrow
+    /// belongs to the header's XAML: in one text with a Hebrew name it would change sides.
+    /// </summary>
     [ObservableProperty]
     public partial string GroupTitle { get; set; } = string.Empty;
 
@@ -1366,14 +1370,14 @@ public sealed partial class FlyoutViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Header suffix and search placeholder for the current view: every group shown in the header ("› Work + Home",
+    /// Header names and search placeholder for the current view: every group shown in the header ("Work + Home",
     /// trimmed by the header), a short name in the placeholder ("Search in Work + Home…", or "Search in 4 groups…"
     /// when the names would not fit; see <see cref="GroupViewText"/>).
     /// </summary>
     private void UpdateGroupTexts()
     {
         var groups = SelectedGroups;
-        GroupTitle = groups.Count == 0 ? string.Empty : "› " + GroupViewText.Title(groups);
+        GroupTitle = GroupViewText.Title(groups);
         SearchPlaceholder = groups.Count > 0 ? UiText.Format($"Search in {GroupViewText.ShortName(groups)}…")
             : searchInHeader ? UiText.Translate(HeaderSearchPlaceholder)
             : IsEverythingView ? UiText.Translate(EverythingSearchPlaceholder)

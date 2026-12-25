@@ -54,9 +54,10 @@ jobs:
         with:
           python-version: '3.12'
 
+      # The Google Analytics tag is passed only here, so local builds and previews are never counted as visits.
       - name: Build the site
         shell: pwsh
-        run: docs/website-src/build.ps1 -Strict
+        run: docs/website-src/build.ps1 -Strict -AnalyticsTag G-GKNQEMK73N
 
       - name: Keep the site for GitHub Pages
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
