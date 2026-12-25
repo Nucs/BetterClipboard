@@ -495,9 +495,10 @@ same code as an MSIX package).
 - A hand-made Ctrl+V into Explorer's rename box records the copy again (§2.59).
 - Windows Terminal, Explorer's address bar and the Settings app keep their caret from MSAA: the panel opens at the mouse (§2.64).
 - Paint, Notepad and rich edit boxes take no list of files, so nothing of pictures selected side by side; one picture between texts
-  arrives. Several uncompressed 4K pictures without files take seconds each (§2.94).
+  arrives. Windows Terminal takes the first file of a list only; pasted as text it gets every path. Several uncompressed 4K pictures
+  without files take seconds each (§2.94).
 - Explorer reads every copy, once per open folder and up to a quarter of a second later, and a program that asks for the clipboard
-  just then may paste nothing: Windows Terminal and WPF now and then lose a text that follows another card (§2.54, §2.94).
+  just then may paste nothing: Windows Terminal (often on an overloaded PC) and WPF lose a text beside another card (§2.54, §2.94).
 - Fingers and pens drag cards only onto groups, with the column open; such a drop ends a rename in the app, and the card can keep a
   selection bar until a restart (§2.94, §2.11).
 - A card thrown out of the panel within some 70 ms is not taken along, nor the first one after a start within some 150 ms (§2.94).

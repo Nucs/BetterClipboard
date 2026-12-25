@@ -658,7 +658,7 @@
   "Not available in this copy.": "此副本不提供此功能。",
   "Not chosen yet": "尚未选择",
   "Not encrypted.": "未加密。",
-  "Not everything was pasted: {0:N0} cards are on the clipboard now.#other": "未能全部粘贴：其余 {0:N0} 张卡片现在在剪贴板中。",
+  "Not everything was pasted: {0:N0} cards are on the clipboard now.#other": "未能全部粘贴：其余 {0:N0} 张卡片已在剪贴板中。",
   "Not everything was pasted: {0:N0} cards did not arrive.#other": "未能全部粘贴：有 {0:N0} 张卡片没有粘贴成功。",
   "Not installed ({0}).": "未安装（{0}）。",
   "Not installed.": "未安装。",

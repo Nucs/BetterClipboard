@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.17) / **简体中文**
 
-<!-- source sha256:00c852ca7b4325dbf20cd518d2b8f6967761bdd41325277de1ac9e2d33a214a1 -->
+<!-- source sha256:e4c424a212031a2f2012ef869e71586de95d5542d7691dcfcb39f09a696bbb75 -->
 
 BetterClipboard 0.2.17
 
