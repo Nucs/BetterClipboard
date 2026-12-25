@@ -75,6 +75,43 @@ public sealed class CardDragSourceTests
         Assert.Matches(@"\bcardDrag is (?:not )?null\b", Method(file, method));
 
     /// <summary>
+    /// WinUI's question for the data is answered at once. While a drag waited for anything (its picture, once), cards let go in that
+    /// time were lost, and once the panel's thread hung until the crash watcher ended it.
+    /// </summary>
+    [Fact]
+    public void ADrag_WaitsForNothingToBegin()
+    {
+        string answer = Method("ClipboardFlyout.DragOut.cs", "OfferCards");
+        Assert.DoesNotContain("await", answer, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetDeferral", Code(Path.Combine(AppFolder(), "Views", "ClipboardFlyout.DragOut.cs")), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The card under the pointer is drawn as its row draws it: the same padding, border and corners, or its words would stand
+    /// elsewhere than in the list and the mark of a selected card beside its edge.
+    /// </summary>
+    [Fact]
+    public void TheDraggedCard_LooksLikeItsRow()
+    {
+        string app = File.ReadAllText(Path.Combine(AppFolder(), "App.xaml"));
+        string face = StyleOf(app, "DraggedCardFaceStyle");
+        string row = StyleOf(app, "ClipItemContainerStyle");
+        foreach (string property in (string[])["Padding", "Background", "BorderBrush", "BorderThickness", "CornerRadius"])
+        {
+            string setter = Regex.Match(row, $"<Setter Property=\"{property}\" Value=\"[^\"]*\" />").Value;
+            Assert.NotEqual(string.Empty, setter);
+            Assert.Contains(setter, face, StringComparison.Ordinal);
+        }
+
+        static string StyleOf(string xaml, string key)
+        {
+            int start = xaml.IndexOf($"<Style x:Key=\"{key}\"", StringComparison.Ordinal);
+            Assert.True(start >= 0, $"{key} was not found in App.xaml.");
+            return xaml[start..xaml.IndexOf("</Style>", start, StringComparison.Ordinal)];
+        }
+    }
+
+    /// <summary>
     /// A group's icon takes no drop from the mouse: Windows would put the panel in front for it, and the app the user types in
     /// would lose the keyboard and end its rename. The cards let go there are noticed as they leave the icon.
     /// </summary>
@@ -111,7 +148,7 @@ public sealed class CardDragSourceTests
     private static string Method(string file, string method)
     {
         string code = Code(Directory.EnumerateFiles(AppFolder(), file, SearchOption.AllDirectories).Single(path => !path.Contains("obj", StringComparison.Ordinal)));
-        var declaration = Regex.Match(code, @"\n    (?:public|internal|private) (?:async )?(?:void|bool|Task) " + Regex.Escape(method) + @"\(");
+        var declaration = Regex.Match(code, @"\n    (?:public|internal|private) (?:static )?(?:async )?(?:void|bool|Task) " + Regex.Escape(method) + @"\(");
         Assert.True(declaration.Success, $"{method} was not found in {file}.");
 
         // An expression ends with its semicolon, a body with the brace at the declaration's own depth.
