@@ -11,6 +11,12 @@ namespace BetterClipboard.Core.Content;
 /// </summary>
 public interface IPasteHands
 {
+    /// <summary>
+    /// Whether the paste goes into a browser or a program built on one, whose page takes a paste on its own time
+    /// (<see cref="TargetHabits"/>). Asked after the first Ctrl+V, when the target has settled.
+    /// </summary>
+    bool IntoABrowser { get; }
+
     /// <summary>Loads the formats of a card that goes as the history keeps it, prepared for a paste.</summary>
     /// <param name="entry">The entry.</param>
     /// <returns>Its formats; none when it was deleted meanwhile.</returns>
@@ -37,12 +43,9 @@ public interface IPasteHands
     /// Waits until the target has read what was written last: the next payload would otherwise take its place before it was
     /// pasted.
     /// </summary>
-    /// <param name="ignoredBefore">
-    /// Whether the target let a payload of this class pass before: it will hardly take this one, and the wait for a target
-    /// that reads nothing can be short.
-    /// </param>
-    /// <returns>Whether it was read; <see langword="false"/> when the wait ran out.</returns>
-    Task<bool> WaitUntilTakenAsync(bool ignoredBefore);
+    /// <param name="patience">How long to wait.</param>
+    /// <returns>What was read of it.</returns>
+    Task<PayloadReadings> WaitUntilTakenAsync(PastePatience patience);
 }
 
 /// <summary>How a paste in several steps ended.</summary>
@@ -171,7 +174,7 @@ public static class PasteSequence
         int pasted = 0;
         int missing = 0;
         bool lineIsOpen = false;
-        var ignored = PasteOffer.None;
+        TargetHabits? habits = null;
         IReadOnlyList<ClipFormatData>? passing = null;
         Task<IReadOnlyList<ClipFormatData>>? ahead = null;
         for (int index = 0; index < steps.Count; index++)
@@ -219,10 +222,8 @@ public static class PasteSequence
             if (!last)
             {
                 ahead = FormatsOfAsync(steps[index + 1], hands);
-                if (!await hands.WaitUntilTakenAsync(ignored.HasFlag(step.Offer)).ConfigureAwait(false))
-                {
-                    ignored |= step.Offer;
-                }
+                habits ??= new TargetHabits(hands.IntoABrowser);
+                habits.Note(step.Offer, await hands.WaitUntilTakenAsync(habits.PatienceFor(step.Offer)).ConfigureAwait(false));
             }
         }
 

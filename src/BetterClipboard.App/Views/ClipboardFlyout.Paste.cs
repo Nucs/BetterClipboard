@@ -36,8 +36,9 @@ public sealed partial class ClipboardFlyout
                     break;
 
                 case nameof(FlyoutViewModel.StatusText) when pasteMessage is { } said && ViewModel.StatusText != said.Message:
-                    // Another message (ShowInBar notes it before it shows) is newer; the list's count is not.
-                    if (ViewModel.StatusText != barMessage && Environment.TickCount64 < said.Until)
+                    // The list's count gives way. Another message does not (ShowInBar notes it before it shows), nor do cards
+                    // selected since, whose bar stands there now (ClipboardFlyout.SelectionBar.cs).
+                    if (ViewModel.StatusText != barMessage && cardSelection.IsEmpty && Environment.TickCount64 < said.Until)
                     {
                         ShowInBar(said.Message);
                     }

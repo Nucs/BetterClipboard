@@ -129,7 +129,23 @@ public sealed class PasteSequenceTests
         var hands = new Hands { [1] = Picture(), [2] = Text("BC-TEST a"), [3] = Picture(), [4] = Text("BC-TEST b"), [5] = Picture(), IgnoresPictures = true };
         await PasteSequence.RunAsync(hands.Steps(1, 2, 3, 4, 5), hands);
 
-        Assert.Equal([false, false, true, false], hands.Waits);
+        Assert.Equal([PasteTakeRule.Limit, PasteTakeRule.Limit, PasteTakeRule.LimitAfterIgnored, PasteTakeRule.LimitWhenBusy], hands.Waits.Select(patience => patience.Limit));
+        Assert.All(hands.Waits, patience => Assert.Equal(PasteTakeRule.RestAfterUnknown, patience.AfterALook));
+    }
+
+    /// <summary>
+    /// A browser's page that has got a picture may be at work on it: the text after it, the first of the paste, gets the long
+    /// limit and the long rest.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ABrowser_GetsTimeForThePicturesItGot()
+    {
+        var hands = new Hands { [1] = Picture(), [2] = Text("BC-TEST a"), [3] = Picture(), [4] = Text("BC-TEST b"), IntoABrowser = true };
+        await PasteSequence.RunAsync(hands.Steps(1, 2, 3, 4), hands);
+
+        var atWork = new PastePatience(PasteTakeRule.LimitWhenBusy, PasteTakeRule.RestOfAPageAtWork);
+        Assert.Equal([new PastePatience(PasteTakeRule.Limit, PasteTakeRule.RestAfterUnknown), atWork, atWork], hands.Waits);
     }
 
     /// <summary>
@@ -293,8 +309,8 @@ public sealed class PasteSequenceTests
         /// <summary>The payloads, in order.</summary>
         public List<IReadOnlyList<ClipFormatData>> Written { get; } = [];
 
-        /// <summary>What every wait was told about the class of what it waits for.</summary>
-        public List<bool> Waits { get; } = [];
+        /// <summary>How patient every wait was to be.</summary>
+        public List<PastePatience> Waits { get; } = [];
 
         /// <summary>The writes of <see cref="Log"/>.</summary>
         public IEnumerable<string> Writes => Log.Where(line => line.StartsWith("write", StringComparison.Ordinal));
@@ -313,6 +329,9 @@ public sealed class PasteSequenceTests
 
         /// <summary>Whether the target reads texts only.</summary>
         public bool IgnoresPictures { get; init; }
+
+        /// <inheritdoc/>
+        public bool IntoABrowser { get; init; }
 
         /// <summary>Puts an entry into the history.</summary>
         /// <param name="id">Its id.</param>
@@ -394,11 +413,12 @@ public sealed class PasteSequenceTests
         }
 
         /// <inheritdoc/>
-        public Task<bool> WaitUntilTakenAsync(bool ignoredBefore)
+        public Task<PayloadReadings> WaitUntilTakenAsync(PastePatience patience)
         {
             Log.Add("wait");
-            Waits.Add(ignoredBefore);
-            return Task.FromResult(!IgnoresPictures || ReplayFormats.TextOf(Written[^1]) is not null);
+            Waits.Add(patience);
+            bool takes = !IgnoresPictures || ReplayFormats.TextOf(Written[^1]) is not null;
+            return Task.FromResult(new PayloadReadings(takes ? [new PayloadRead(TimeSpan.FromMilliseconds(20), PayloadReader.Target)] : [], AnythingUnread: !takes));
         }
 
         /// <summary>Whether an entry is a picture.</summary>

@@ -41,6 +41,10 @@ public sealed partial class ClipboardMonitor
     /// </summary>
     private nint offerWindow;
 
+    /// <summary>Tells which processes get nothing of a payload in passing, given the paste's target. Set by tests, whose clipboard has no shell.</summary>
+    internal Func<nint, Func<uint, bool>> BystandersOf { get; init; } =
+        static target => ClipboardOffer.BystandersOf(target, GetShellWindow(), SourceAppResolver.TryGetImagePath);
+
     /// <summary>
     /// Puts a payload on the clipboard that is there for one paste only, and tells when it has been read. The last payload of a
     /// paste goes with <see cref="WriteAsync"/> instead: a promise dies with this process, and the markers would keep it out of
@@ -51,30 +55,33 @@ public sealed partial class ClipboardMonitor
     /// kept until it is asked for or the next payload comes.
     /// </remarks>
     /// <param name="formats">The payload.</param>
+    /// <param name="target">The top-level window it will be pasted into: only for one of its own windows does the shell get it.</param>
     /// <returns>The offer, once the clipboard is closed again.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="formats"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">The monitor is not running.</exception>
     /// <exception cref="IOException">The clipboard stayed locked by another application.</exception>
     /// <exception cref="Win32Exception">Emptying the clipboard failed.</exception>
     /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
-    public async Task<ClipboardOffer> OfferAsync(IReadOnlyList<ClipFormatData> formats)
+    public async Task<ClipboardOffer> OfferAsync(IReadOnlyList<ClipFormatData> formats, nint target)
     {
         ArgumentNullException.ThrowIfNull(formats);
         var host = window ?? throw new InvalidOperationException("The clipboard monitor is not running.");
         var complete = await ImageCodec.WithBitmapAsync(formats).ConfigureAwait(false);
-        return await host.InvokeAsync(() => OfferCore(host.Handle, complete)).ConfigureAwait(false);
+        var isBystander = BystandersOf(target);
+        return await host.InvokeAsync(() => OfferCore(host.Handle, complete, isBystander)).ConfigureAwait(false);
     }
 
     /// <summary>Promises formats to the clipboard (monitor thread).</summary>
     /// <param name="hwnd">The window that owns the clipboard from now on, and is asked for the data.</param>
     /// <param name="formats">Formats in placement order.</param>
+    /// <param name="isBystander">Whether a process gets nothing of it.</param>
     /// <returns>The offer.</returns>
     /// <exception cref="IOException">The clipboard stayed locked by another application.</exception>
     /// <exception cref="Win32Exception">Emptying the clipboard failed.</exception>
     /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
-    private ClipboardOffer OfferCore(nint hwnd, IReadOnlyList<ClipFormatData> formats)
+    private ClipboardOffer OfferCore(nint hwnd, IReadOnlyList<ClipFormatData> formats, Func<uint, bool> isBystander)
     {
-        var made = new ClipboardOffer();
+        var made = new ClipboardOffer(isBystander);
         OpenForWriting(hwnd);
         try
         {
@@ -164,6 +171,12 @@ public sealed partial class ClipboardMonitor
         if (reader != 0)
         {
             _ = GetWindowThreadProcessId(reader, out process);
+        }
+
+        if (process != 0 && current.IsBystander(process))
+        {
+            // Not answered: the reader gets nothing, and Windows asks again when the target comes for it.
+            return;
         }
 
         try

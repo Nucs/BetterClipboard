@@ -12,8 +12,8 @@ public sealed class PasteTakeRuleTests
     private static readonly TimeSpan TakenAfter = Milliseconds(30);
 
     /// <summary>
-    /// A browser reads one format after the other: each reading moves the end on, whatever order they are told in, and the
-    /// limits for a target that reads nothing no longer matter.
+    /// A program that reads one format after the other: each reading moves the end on, whatever order they are told in, and the
+    /// limit for a target that reads nothing no longer matters.
     /// </summary>
     [Fact]
     public void AfterTheTargetsLastReading_AShortRest()
@@ -21,9 +21,9 @@ public sealed class PasteTakeRuleTests
         PayloadRead[] reads = [Read(12), Read(45), Read(20)];
 
         Assert.Equal(Milliseconds(45) + PasteTakeRule.RestAfterTarget, End(reads));
-        Assert.Equal(Milliseconds(45) + PasteTakeRule.RestAfterTarget, End(reads, ignoredBefore: true));
+        Assert.Equal(Milliseconds(45) + PasteTakeRule.RestAfterTarget, End(reads, limit: PasteTakeRule.LimitAfterIgnored));
         Assert.Equal(Milliseconds(45) + PasteTakeRule.RestAfterTarget, End(reads, anythingUnread: false));
-        Assert.True(PasteTakeRule.WasRead(reads, anythingUnread: true));
+        Assert.True(new PayloadReadings(reads, AnythingUnread: true).WasTaken);
     }
 
     /// <summary>
@@ -38,11 +38,12 @@ public sealed class PasteTakeRuleTests
         // The later end counts, not the later reading.
         Assert.Equal(Milliseconds(12) + PasteTakeRule.RestAfterUnknown, End([Read(12, PayloadReader.Unknown), Read(60)]));
         Assert.Equal(Milliseconds(200) + PasteTakeRule.RestAfterTarget, End([Read(12, PayloadReader.Unknown), Read(200)]));
+        Assert.True(new PayloadReadings([Read(12, PayloadReader.Unknown)], AnythingUnread: true).WasTaken);
     }
 
     /// <summary>
     /// Another program's reading is not the paste. But what it asked for is on the clipboard now, and the target's own reading
-    /// of that no longer shows: the target gets the time a program usually needs.
+    /// of that no longer shows: the target gets the time a program usually needs, whatever the limit says.
     /// </summary>
     [Fact]
     public void AnotherProgramsReading_LeavesTheTargetItsTime()
@@ -50,9 +51,9 @@ public sealed class PasteTakeRuleTests
         PayloadRead[] reads = [Read(12, PayloadReader.Other)];
 
         Assert.Equal(TakenAfter + PasteTakeRule.BlindWait, End(reads));
-        Assert.Equal(TakenAfter + PasteTakeRule.BlindWait, End(reads, ignoredBefore: true));
+        Assert.Equal(TakenAfter + PasteTakeRule.BlindWait, End(reads, limit: PasteTakeRule.LimitAfterIgnored));
         Assert.Equal(TakenAfter + PasteTakeRule.BlindWait, End([], anythingUnread: false));
-        Assert.True(PasteTakeRule.WasRead(reads, anythingUnread: true));
+        Assert.Null(new PayloadReadings(reads, AnythingUnread: true).WasTaken);
 
         // The target's reading shows after all: another format of the same payload.
         Assert.Equal(Milliseconds(90) + PasteTakeRule.RestAfterTarget, End([.. reads, Read(90)]));
@@ -68,36 +69,167 @@ public sealed class PasteTakeRuleTests
         Assert.Equal(TakenAfter + PasteTakeRule.BlindWait, End([Read(-35)]));
         Assert.Equal(TakenAfter + PasteTakeRule.BlindWait, End([Read(-35, PayloadReader.Unknown)]));
         Assert.Equal(Milliseconds(8) + PasteTakeRule.RestAfterTarget, End([Read(-35), Read(8)]));
+        Assert.Null(new PayloadReadings([Read(-35)], AnythingUnread: true).WasTaken);
+        Assert.Null(new PayloadReadings([Read(-35, PayloadReader.Unknown)], AnythingUnread: true).WasTaken);
     }
 
     /// <summary>
-    /// A target that asks for nothing gets the long limit once: the next payload of the same class waits only shortly. The
-    /// time counts from when the target's thread took the keys, so a frozen one is not taken for one that has no use for them.
+    /// A target that asks for nothing gets the limit. The time counts from when the target's thread took the keys, so a frozen
+    /// one is not taken for one that has no use for them.
     /// </summary>
     [Fact]
     public void NothingRead_WaitsForTheLimit()
     {
         Assert.Equal(TakenAfter + PasteTakeRule.Limit, End([]));
-        Assert.Equal(TakenAfter + PasteTakeRule.LimitAfterIgnored, End([], ignoredBefore: true));
-        Assert.Equal(Milliseconds(900) + PasteTakeRule.Limit, PasteTakeRule.EndOf([], anythingUnread: true, ignoredBefore: false, Milliseconds(900)));
-        Assert.False(PasteTakeRule.WasRead([], anythingUnread: true));
-        Assert.True(PasteTakeRule.WasRead([], anythingUnread: false));
-        Assert.True(PasteTakeRule.LimitAfterIgnored < PasteTakeRule.BlindWait && PasteTakeRule.BlindWait < PasteTakeRule.Limit);
+        Assert.Equal(TakenAfter + PasteTakeRule.LimitWhenBusy, End([], limit: PasteTakeRule.LimitWhenBusy));
+        Assert.True(End([], takenAfter: Milliseconds(900)) >= Milliseconds(900) + PasteTakeRule.Limit);
+        Assert.False(new PayloadReadings([], AnythingUnread: true).WasTaken);
+        Assert.Null(new PayloadReadings([], AnythingUnread: false).WasTaken);
+        Assert.True(PasteTakeRule.LimitAfterIgnored < PasteTakeRule.BlindWait && PasteTakeRule.BlindWait < PasteTakeRule.Limit && PasteTakeRule.Limit < PasteTakeRule.LimitWhenBusy);
+    }
+
+    /// <summary>
+    /// The patience a target gets for a class of content: some while nothing is known, much once it took such content, little
+    /// once it let some pass. The last payload that could be told counts, so a target that stops taking a class (a dialog's box
+    /// that has the files it wanted) costs the long wait once.
+    /// </summary>
+    [Fact]
+    public void Patience_FollowsWhatTheTargetDid()
+    {
+        var habits = new TargetHabits(isBrowser: false);
+        Assert.Equal(PasteTakeRule.Limit, habits.PatienceFor(PasteOffer.Text).Limit);
+
+        habits.Note(PasteOffer.Text, new PayloadReadings([Read(20)], AnythingUnread: false));
+        Assert.Equal(PasteTakeRule.LimitWhenBusy, habits.PatienceFor(PasteOffer.Text).Limit);
+
+        // An editor that takes texts may well have no use for files.
+        Assert.Equal(PasteTakeRule.Limit, habits.PatienceFor(PasteOffer.Files).Limit);
+        habits.Note(PasteOffer.Files, new PayloadReadings([], AnythingUnread: true));
+        Assert.Equal(PasteTakeRule.LimitAfterIgnored, habits.PatienceFor(PasteOffer.Files).Limit);
+
+        // What another program's reading hides says nothing new.
+        habits.Note(PasteOffer.Files, new PayloadReadings([Read(5, PayloadReader.Other)], AnythingUnread: false));
+        habits.Note(PasteOffer.Text, new PayloadReadings([Read(-20)], AnythingUnread: false));
+        Assert.Equal(PasteTakeRule.LimitAfterIgnored, habits.PatienceFor(PasteOffer.Files).Limit);
+        Assert.Equal(PasteTakeRule.LimitWhenBusy, habits.PatienceFor(PasteOffer.Text).Limit);
+
+        habits.Note(PasteOffer.Text, new PayloadReadings([], AnythingUnread: true));
+        Assert.Equal(PasteTakeRule.LimitAfterIgnored, habits.PatienceFor(PasteOffer.Text).Limit);
+    }
+
+    /// <summary>
+    /// A browser's page may be busy with the pictures it just got when a text comes, the first of this paste: what was never
+    /// offered before gets the long limit too, once the page has taken anything. What a page let pass stays with the short one.
+    /// </summary>
+    [Fact]
+    public void ABrowser_GetsPatienceForEveryClass()
+    {
+        var habits = new TargetHabits(isBrowser: true);
+        habits.Note(PasteOffer.Picture, new PayloadReadings([], AnythingUnread: true));
+        Assert.Equal(PasteTakeRule.Limit, habits.PatienceFor(PasteOffer.Text).Limit);
+
+        habits.Note(PasteOffer.Files, new PayloadReadings([Read(40, PayloadReader.Unknown)], AnythingUnread: false));
+        Assert.Equal(PasteTakeRule.LimitWhenBusy, habits.PatienceFor(PasteOffer.Text).Limit);
+        Assert.Equal(PasteTakeRule.LimitWhenBusy, habits.PatienceFor(PasteOffer.Files).Limit);
+        Assert.Equal(PasteTakeRule.LimitAfterIgnored, habits.PatienceFor(PasteOffer.Picture).Limit);
+    }
+
+    /// <summary>
+    /// A console opens the clipboard without a name like a browser, but handles its keys at once and never takes a picture: a
+    /// paste of text, picture, text took 3.4 s there while the missing name alone made it a browser (2026-12-25).
+    /// </summary>
+    [Fact]
+    public void ANamelessReader_IsNoBrowserForThat()
+    {
+        var console = new TargetHabits(isBrowser: false);
+        console.Note(PasteOffer.Text, new PayloadReadings([Read(25, PayloadReader.Unknown, isPlainText: true)], AnythingUnread: false));
+
+        Assert.Equal(PasteTakeRule.Limit, console.PatienceFor(PasteOffer.Picture).Limit);
+        Assert.Equal(PasteTakeRule.LimitWhenBusy, console.PatienceFor(PasteOffer.Text).Limit);
+    }
+
+    /// <summary>
+    /// Edge looks at a text itself, at once, while its page may still be at work on the pictures it got: that look must not pass
+    /// for the page's paste, or the next payload takes the text's place. What only a page asks for ends the doubt.
+    /// </summary>
+    [Fact]
+    public void ABrowsersLook_IsNotItsPagesPaste()
+    {
+        var look = Read(30, PayloadReader.Unknown, isPlainText: true);
+        var atWork = new PastePatience(PasteTakeRule.LimitWhenBusy, PasteTakeRule.RestOfAPageAtWork);
+        Assert.Equal(Milliseconds(30) + PasteTakeRule.RestOfAPageAtWork, End([look], patience: atWork));
+        Assert.Equal(Milliseconds(30) + PasteTakeRule.RestAfterUnknown, End([look]));
+
+        // HTML beside the text is read by the page alone, and so are files.
+        Assert.Equal(Milliseconds(900) + PasteTakeRule.RestAfterUnknown, End([look, Read(900, PayloadReader.Unknown)], patience: atWork));
+        Assert.Equal(Milliseconds(70) + PasteTakeRule.RestAfterUnknown, End([Read(70, PayloadReader.Unknown)], patience: atWork));
+
+        // A program that names itself reads what it pastes, and another program's reading is none of it.
+        Assert.False(Read(30, isPlainText: true).MayBeALook);
+        Assert.Equal(Milliseconds(30) + PasteTakeRule.RestAfterTarget, End([Read(30, isPlainText: true)], patience: atWork));
+        Assert.False(Read(30, PayloadReader.Other, isPlainText: true).MayBeALook);
+        Assert.False(Read(-30, PayloadReader.Unknown, isPlainText: true).MayBeALook);
+    }
+
+    /// <summary>
+    /// Only files and pictures give a page work, and only a browser's page keeps its reading of a text to itself: an editor with
+    /// a picture in it, or a page with nothing but texts, costs no such rest.
+    /// </summary>
+    [Fact]
+    public void OnlyAPageThatGotFiles_IsGivenTimeForItsWork()
+    {
+        var editor = new TargetHabits(isBrowser: false);
+        editor.Note(PasteOffer.Picture, new PayloadReadings([Read(30)], AnythingUnread: false));
+        Assert.Equal(PasteTakeRule.RestAfterUnknown, editor.PatienceFor(PasteOffer.Text).AfterALook);
+
+        var page = new TargetHabits(isBrowser: true);
+        page.Note(PasteOffer.Text, new PayloadReadings([Read(30, PayloadReader.Unknown, isPlainText: true)], AnythingUnread: false));
+        Assert.Equal(PasteTakeRule.RestAfterUnknown, page.PatienceFor(PasteOffer.Text).AfterALook);
+        page.Note(PasteOffer.Files, new PayloadReadings([Read(60, PayloadReader.Unknown)], AnythingUnread: false));
+        Assert.Equal(PasteTakeRule.RestOfAPageAtWork, page.PatienceFor(PasteOffer.Text).AfterALook);
+    }
+
+    /// <summary>
+    /// On an overloaded PC everything after the V takes longer, as the V itself did: twice as long for the V, twice the wait, up
+    /// to five times. What is long by itself is not stretched beyond four seconds, and on a PC that has time nothing changes.
+    /// </summary>
+    [Fact]
+    public void ASlowTarget_GetsMoreTime()
+    {
+        PayloadRead[] look = [Read(30, PayloadReader.Unknown, isPlainText: true)];
+        foreach (int taken in new[] { 0, 5, 30, 50 })
+        {
+            Assert.Equal(Milliseconds(30) + PasteTakeRule.RestAfterUnknown, End(look, takenAfter: Milliseconds(taken)));
+        }
+
+        // The two that lost a card: Edge's page behind its look, and a program that asked late for its first payload.
+        Assert.Equal(Milliseconds(30) + (PasteTakeRule.RestAfterUnknown * 4.84), End(look, takenAfter: Milliseconds(242)));
+        Assert.Equal(Milliseconds(766) + (PasteTakeRule.Limit * 5), End([], takenAfter: Milliseconds(766)));
+
+        Assert.Equal(Milliseconds(130) + (PasteTakeRule.RestAfterTarget * 2), End([Read(130)], takenAfter: Milliseconds(100)));
+        Assert.Equal(Milliseconds(100) + (PasteTakeRule.BlindWait * 2), End([Read(5, PayloadReader.Other)], takenAfter: Milliseconds(100)));
+        Assert.Equal(Milliseconds(500) + Milliseconds(4000), End([], limit: PasteTakeRule.LimitWhenBusy, takenAfter: Milliseconds(500)));
+        Assert.Equal(TimeSpan.FromSeconds(9), PasteTakeRule.AtThePace(TimeSpan.FromSeconds(9), Milliseconds(500)));
     }
 
     /// <summary>The rule's answer in these tests.</summary>
     /// <param name="reads">The readings.</param>
     /// <param name="anythingUnread">Whether some of the payload is still only promised.</param>
-    /// <param name="ignoredBefore">Whether the target let such content pass before.</param>
+    /// <param name="limit">How long a target that reads nothing is waited for; <see langword="null"/> for the usual limit.</param>
+    /// <param name="patience">The whole patience, instead of a limit.</param>
+    /// <param name="takenAfter">When the target had the keys; <see langword="null"/> for <see cref="TakenAfter"/>.</param>
     /// <returns>The end, from the Ctrl+V.</returns>
-    private static TimeSpan End(IReadOnlyList<PayloadRead> reads, bool anythingUnread = true, bool ignoredBefore = false) =>
-        PasteTakeRule.EndOf(reads, anythingUnread, ignoredBefore, TakenAfter);
+    private static TimeSpan End(
+        IReadOnlyList<PayloadRead> reads, bool anythingUnread = true, TimeSpan? limit = null, PastePatience? patience = null, TimeSpan? takenAfter = null) =>
+        PasteTakeRule.EndOf(
+            new PayloadReadings(reads, anythingUnread), patience ?? new PastePatience(limit ?? PasteTakeRule.Limit, PasteTakeRule.RestAfterUnknown), takenAfter ?? TakenAfter);
 
     /// <summary>A reading.</summary>
     /// <param name="milliseconds">When, from the Ctrl+V.</param>
     /// <param name="reader">Who read.</param>
+    /// <param name="isPlainText">Whether plain text was read.</param>
     /// <returns>The reading.</returns>
-    private static PayloadRead Read(double milliseconds, PayloadReader reader = PayloadReader.Target) => new(Milliseconds(milliseconds), reader);
+    private static PayloadRead Read(double milliseconds, PayloadReader reader = PayloadReader.Target, bool isPlainText = false) => new(Milliseconds(milliseconds), reader, isPlainText);
 
     /// <summary>A duration.</summary>
     /// <param name="milliseconds">Milliseconds.</param>

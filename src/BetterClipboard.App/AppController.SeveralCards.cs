@@ -16,16 +16,24 @@ namespace BetterClipboard.App;
 public sealed partial class AppController
 {
     /// <summary>
-    /// How many pictures of a paste are read and written to disk at the same time: each holds its picture in memory, some tens
-    /// of megabytes, and more of them than the processor has cores gain nothing.
+    /// Lets the pictures of a paste through while they are made into files: the bitmaps of two 4K screens at a time, or of four
+    /// smaller ones.
     /// </summary>
-    private readonly SemaphoreSlim pictureWriters = new(4);
+    private readonly PictureGate pictureGate = new(capacity: 70L * 1024 * 1024, most: 4);
 
     /// <summary>
-    /// The paste of several cards under way, completed when its last payload is out; <see langword="null"/> without one. Every
-    /// other paste waits for it (<see cref="WaitForPasteOfSeveralAsync"/>), and so does the silent restart. UI thread only.
+    /// How long the reading of the cards may take before the user gets the keyboard back: some big bitmaps are encoded for
+    /// seconds. Less than <see cref="PasteKeyGuard.MaximumEngagement"/>, whose own release says in the log that something went
+    /// wrong.
     /// </summary>
-    private Task? pasteOfSeveral;
+    private static readonly TimeSpan LongReading = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Completes when the paste that has the turn is over; <see langword="null"/> while none has it. A paste of several cards
+    /// takes the turn (<see cref="TakePasteTurnAsync"/>), and so does every paste that had to wait for one. The silent restart
+    /// waits for it as well. UI thread only.
+    /// </summary>
+    private Task? pasteTurn;
 
     /// <summary>
     /// Pastes several cards into the window the user came from, in the order given, or only puts them on the clipboard.
@@ -49,11 +57,13 @@ public sealed partial class AppController
         }
 
         timeline ??= PasteTimeline.StartNow();
-        await WaitForPasteOfSeveralAsync();
+        bool waits = pasteTurn is not null;
+        using var turn = await TakePasteTurnAsync();
+        if (waits)
+        {
+            timeline.Mark("turn");
+        }
 
-        // Asynchronously: a paste that waits goes on in a turn of its own, not inside the end of this one.
-        var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        pasteOfSeveral = over.Task;
         try
         {
             CardDelivery? result = null;
@@ -62,10 +72,16 @@ public sealed partial class AppController
             {
                 delivery.Activate();
                 bool canPaste = delivery.Inject && !ProcessIntegrity.IsAboveCurrent(delivery.Target);
-                var plan = await PastePlan.MakeAsync(cards, PastePlan.MannerFor(plainText, canPaste), ReadCardAsync).ConfigureAwait(false);
+                var planning = PastePlan.MakeAsync(cards, PastePlan.MannerFor(plainText, canPaste), ReadCardAsync);
+                if (await Task.WhenAny(planning, Task.Delay(LongReading)).ConfigureAwait(false) != planning)
+                {
+                    await delivery.ReleaseKeysAsync().ConfigureAwait(false);
+                }
+
+                var plan = await planning.ConfigureAwait(false);
                 timeline.Mark("cards");
 
-                // Reading many or big pictures can outlast the guard, which then let go by itself.
+                // From here to the last Ctrl+V nothing the user types may come between; still held after a short reading.
                 await delivery.HoldKeysAsync().ConfigureAwait(false);
                 var hands = new PasteHands(delivery.Writer, delivery.Target, timeline, History.GetFormatsAsync);
                 result = await PasteSequence.DeliverAsync(plan, canPaste, ReadCardAsync, hands).ConfigureAwait(false);
@@ -85,15 +101,16 @@ public sealed partial class AppController
             // After the paste (AppController.Paste.cs): nothing but the paste between the key and the Ctrl+V.
             _ = NoteCardsUsedAsync(result.Contents);
         }
+        catch (Exception) when (ClosingDown)
+        {
+            // The clipboard's thread ended under the paste. The payload on its way to the target stays on the clipboard
+            // (ClipboardMonitor.Offer.cs); the silent restart, the one exit nobody asked for, waits for a paste instead.
+            AppLog.Info($"A paste of {cards.Count} cards ended with BetterClipboard.");
+        }
         catch (Exception ex)
         {
             AppLog.Error($"Pasting {cards.Count} cards failed.", ex);
             flyout?.Dismiss(restoreFocus: true);
-        }
-        finally
-        {
-            pasteOfSeveral = null;
-            over.SetResult();
         }
     }
 
@@ -180,15 +197,42 @@ public sealed partial class AppController
     }
 
     /// <summary>
-    /// Waits until no paste of several cards is under way: two of them would write over each other's payloads. UI thread.
+    /// Waits until no paste has the turn, and takes it: two at once would write over each other's payloads. UI thread.
     /// </summary>
-    /// <returns>A task completing when the clipboard and the target are free; never faulted.</returns>
-    private async Task WaitForPasteOfSeveralAsync()
+    /// <returns>The turn, to be disposed on the UI thread when the paste is over.</returns>
+    private async Task<PasteTurn> TakePasteTurnAsync()
     {
-        // Again after each: another one that waited may have begun first.
-        while (pasteOfSeveral is { } running)
+        // Again after each: another one that waited may have taken the turn first.
+        while (pasteTurn is { } running)
         {
             await running;
+        }
+
+        // Asynchronously: whoever waits goes on in a call of its own, not inside the end of this turn.
+        var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pasteTurn = over.Task;
+        return new PasteTurn(this, over);
+    }
+
+    /// <summary>The turn of one paste (<see cref="TakePasteTurnAsync"/>).</summary>
+    /// <param name="owner">Whose <see cref="pasteTurn"/> it is.</param>
+    /// <param name="over">Completes <see cref="pasteTurn"/>.</param>
+    private sealed class PasteTurn(AppController owner, TaskCompletionSource over) : IDisposable
+    {
+        /// <summary>Ends the turn, a moment from now (<see cref="EndAsync"/>). Returns at once.</summary>
+        public void Dispose() => _ = EndAsync();
+
+        /// <summary>
+        /// Leaves the paste's last payload on the clipboard for as long as programs need to read it, then ends the turn. That
+        /// payload is an ordinary copy, so nobody sees whether the target has it, and the paste that waits would write over it at
+        /// once.
+        /// </summary>
+        /// <returns>A task completing when the next paste may begin.</returns>
+        private async Task EndAsync()
+        {
+            await Task.Delay(PasteTakeRule.BlindWait);
+            owner.pasteTurn = null;
+            over.SetResult();
         }
     }
 
@@ -274,14 +318,7 @@ public sealed partial class AppController
 
         // Before the first wait: the order of the cards decides which of two pictures of one second gets the plain name.
         string name = names.Claim(TempImageFiles.FileNameFor(entry.File, entry.CreatedUtc, TimeZoneInfo.Local));
-        await pictureWriters.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            return (await SaveImageToTempAsync(entry, name, names.TryClaim).ConfigureAwait(false)).Path;
-        }
-        finally
-        {
-            pictureWriters.Release();
-        }
+        using var room = await pictureGate.EnterAsync(PictureGate.BytesOf(entry)).ConfigureAwait(false);
+        return (await SaveImageToTempAsync(entry, name, names.TryClaim).ConfigureAwait(false)).Path;
     }
 }

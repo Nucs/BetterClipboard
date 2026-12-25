@@ -208,11 +208,11 @@ public sealed partial class AppController
     /// <exception cref="System.ComponentModel.Win32Exception">Emptying the clipboard failed.</exception>
     private async Task DeliverAsync(IReadOnlyList<ClipFormatData> formats, bool paste, PasteTimeline timeline)
     {
-        if (pasteOfSeveral is not null)
+        // A card clicked in the pinned panel while several others still go in: written now, it would take the place of one of
+        // theirs before the target has read that. Without such a paste under way, as nearly always, there is no turn to take.
+        using var turn = pasteTurn is null ? null : await TakePasteTurnAsync();
+        if (turn is not null)
         {
-            // A card clicked in the pinned panel while several others still go in: written now, it would take the place of one
-            // of theirs before the target has read that.
-            await WaitForPasteOfSeveralAsync();
             timeline.Mark("turn");
         }
 
@@ -362,8 +362,9 @@ public sealed partial class AppController
         }
 
         /// <summary>
-        /// Holds back what the user types from now on, unless it is held back already: called again after a long step, since the
-        /// guard lets go by itself after a while (<see cref="PasteKeyGuard.MaximumEngagement"/>).
+        /// Holds back what the user types from now on, unless it is held back already: called again after a long step, for which
+        /// the keys were released (<see cref="ReleaseKeysAsync"/>) or the guard let go by itself
+        /// (<see cref="PasteKeyGuard.MaximumEngagement"/>).
         /// </summary>
         /// <returns>A task completing when the guard is engaged, or cannot be.</returns>
         public async Task HoldKeysAsync()
@@ -384,13 +385,17 @@ public sealed partial class AppController
             }
         }
 
-        /// <summary>Types the held keys, now that the last Ctrl is up. Never throws.</summary>
+        /// <summary>
+        /// Types the held keys and holds back no more, now that the last Ctrl is up or while a long step leaves the user time to
+        /// type. Never throws; harmless when nothing is held back.
+        /// </summary>
         /// <returns>A task completing when they are typed.</returns>
         public async Task ReleaseKeysAsync()
         {
-            if (guard is not null)
+            if (guard is { } engaged)
             {
-                timeline.KeysHeldBack += (await guard.ReleaseAsync().ConfigureAwait(false)).Held;
+                guard = null;
+                timeline.KeysHeldBack += (await engaged.ReleaseAsync().ConfigureAwait(false)).Held;
             }
         }
     }

@@ -159,7 +159,7 @@ public sealed partial class AppController
             SettingsOpen = settingsWindow is not null,
             LanguagePickerOpen = languageWindow is not null,
             PanelOpen = flyout?.IsOpen == true,
-            PasteInProgress = pasteOfSeveral is not null,
+            PasteInProgress = pasteTurn is not null,
             UpdateInProgress = UpdateStatus?.IsInstalling == true,
             HistoryBusy = history?.IsBusy == true,
             DataFileHeld = Core.Settings.SettingsStore.IsHeld(paths.SettingsPath),

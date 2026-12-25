@@ -48,4 +48,12 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll", EntryPoint = "PeekMessageW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool PeekMessage(out MSG lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
+
+    /// <summary>
+    /// The window of the shell, which belongs to the process that also draws the taskbar, the desktop and, unless the user set it
+    /// otherwise, every folder window.
+    /// </summary>
+    /// <returns>The window, or 0 when no shell runs (another shell, a private window station).</returns>
+    [LibraryImport("user32.dll")]
+    internal static partial nint GetShellWindow();
 }

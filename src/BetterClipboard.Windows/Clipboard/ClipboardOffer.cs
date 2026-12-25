@@ -30,16 +30,21 @@ public sealed class ClipboardOffer
     /// <summary>The formats nobody has asked for yet. A format leaves with its first reading: the clipboard keeps it from then on.</summary>
     private readonly Dictionary<uint, ClipFormatData> owed = [];
 
-    /// <summary>When and by which process a format was asked for, in order; process 0 when Windows names no window.</summary>
-    private readonly List<(long At, uint Process)> reads = [];
+    /// <summary>When and by which process which format was asked for, in order; process 0 when Windows names no window.</summary>
+    private readonly List<(long At, uint Process, uint Format)> reads = [];
 
     /// <summary>Completes with the next reading, or when the offer ends; replaced each time.</summary>
     private TaskCompletionSource news = NewSignal();
 
     /// <summary>An offer without formats; <see cref="ClipboardMonitor.OfferAsync"/> fills it.</summary>
-    internal ClipboardOffer()
-    {
-    }
+    /// <param name="isBystander">Whether a process gets nothing of it (<see cref="BystandersOf"/>).</param>
+    internal ClipboardOffer(Func<uint, bool> isBystander) => IsBystander = isBystander;
+
+    /// <summary>
+    /// Whether a process gets nothing when it asks (<see cref="BystandersOf"/>). Its request goes unanswered, so the promise
+    /// stands, and nobody hears of it. Asked on the clipboard's thread, while the process waits.
+    /// </summary>
+    internal Func<uint, bool> IsBystander { get; }
 
     /// <summary>How many of its formats somebody asked for so far. Not how often it was read: only the first reading of a format shows.</summary>
     internal int Reads
@@ -59,15 +64,14 @@ public sealed class ClipboardOffer
     /// </summary>
     /// <param name="target">The top-level window that was pasted into.</param>
     /// <param name="sentAt">When the Ctrl+V was sent, a <see cref="Stopwatch.GetTimestamp"/> value.</param>
-    /// <param name="ignoredBefore">Whether the target let content of this class pass before in this paste.</param>
+    /// <param name="patience">How patient the wait is (<see cref="TargetHabits.PatienceFor"/>).</param>
     /// <param name="cancellationToken">Ends the wait.</param>
-    /// <returns><see langword="false"/> when nobody asked for any of it, so the target surely did not paste it.</returns>
+    /// <returns>What was read of it until then.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    public Task<bool> WaitUntilTakenAsync(nint target, long sentAt, bool ignoredBefore, CancellationToken cancellationToken = default)
+    public Task<PayloadReadings> WaitUntilTakenAsync(nint target, long sentAt, PastePatience patience, CancellationToken cancellationToken = default)
     {
         var takenAfter = Stopwatch.GetElapsedTime(sentAt);
-        return WaitAsync(
-            ProcessesOf(target), sentAt, (seen, unread) => PasteTakeRule.EndOf(seen, unread, ignoredBefore, takenAfter), cancellationToken);
+        return WaitAsync(ProcessesOf(target), sentAt, readings => PasteTakeRule.EndOf(readings, patience, takenAfter), cancellationToken);
     }
 
     /// <summary>
@@ -76,37 +80,63 @@ public sealed class ClipboardOffer
     /// </summary>
     /// <param name="targets">The processes whose reading is the target's.</param>
     /// <param name="sentAt">When the Ctrl+V was sent.</param>
-    /// <param name="endOf">
-    /// When the wait ends, counted from the Ctrl+V, given the readings and whether anything is still only promised.
-    /// </param>
+    /// <param name="endOf">When the wait ends, counted from the Ctrl+V, given the readings so far.</param>
     /// <param name="cancellationToken">Ends the wait.</param>
-    /// <returns><see langword="false"/> when nobody asked for any of it.</returns>
+    /// <returns>What was read until then.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    internal async Task<bool> WaitAsync(
-        IReadOnlySet<uint> targets, long sentAt, Func<IReadOnlyList<PayloadRead>, bool, TimeSpan> endOf, CancellationToken cancellationToken)
+    internal async Task<PayloadReadings> WaitAsync(
+        IReadOnlySet<uint> targets, long sentAt, Func<PayloadReadings, TimeSpan> endOf, CancellationToken cancellationToken)
     {
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Task next;
-            PayloadRead[] seen;
-            bool unread;
+            PayloadReadings seen;
             lock (gate)
             {
                 // Together with the list: a reading that comes after this look completes this very signal.
                 next = news.Task;
-                seen = [.. reads.Select(read => new PayloadRead(Since(sentAt, read.At), ReaderOf(read.Process, targets)))];
-                unread = owed.Count > 0;
+                seen = new PayloadReadings(
+                    [.. reads.Select(read => new PayloadRead(Since(sentAt, read.At), ReaderOf(read.Process, targets), read.Format == ClipboardFormatRegistry.CF_UNICODETEXT))],
+                    AnythingUnread: owed.Count > 0);
             }
 
-            var left = endOf(seen, unread) - Stopwatch.GetElapsedTime(sentAt);
+            var left = endOf(seen) - Stopwatch.GetElapsedTime(sentAt);
             if (left <= TimeSpan.Zero)
             {
-                return PasteTakeRule.WasRead(seen, unread);
+                return seen;
             }
 
             await Task.WhenAny(next, Task.Delay(left, cancellationToken)).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// The processes that get nothing of a payload in passing: those of the shell's program, Explorer, except the one that is
+    /// pasted into.
+    /// </summary>
+    /// <remarks>
+    /// Once a folder window has been open, Explorer reads every list of files the moment it is on the clipboard (which files to
+    /// draw as cut, whether to offer Paste), before the target has the Ctrl+V. A format that was read once is no promise any
+    /// more, so the target's own reading would not show, for the very payload that several pictures go in. Explorer asks a few
+    /// times, gets nothing and leaves it at that; it reads what stays on the clipboard after the paste like any other copy. All
+    /// its processes count: a folder that another program opened has one of its own, beside the one that draws the desktop.
+    /// </remarks>
+    /// <param name="target">The top-level window that is pasted into: a folder's or the desktop's own process gets its paste.</param>
+    /// <param name="shell">The shell's window (<see cref="GetShellWindow"/>), or 0 when no shell runs: then nobody is refused.</param>
+    /// <param name="pathOf">The path of a process's program, <see langword="null"/> when Windows does not tell.</param>
+    /// <returns>Tells whether a process is one of them.</returns>
+    internal static Func<uint, bool> BystandersOf(nint target, nint shell, Func<uint, string?> pathOf)
+    {
+        if (shell == 0 || GetWindowThreadProcessId(shell, out uint shellProcess) == 0)
+        {
+            return static _ => false;
+        }
+
+        var targets = ProcessesOf(target);
+        string? explorer = pathOf(shellProcess);
+        return reader => !targets.Contains(reader)
+            && (reader == shellProcess || (explorer is not null && string.Equals(pathOf(reader), explorer, StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>Takes a format into the offer; before Windows is told of it, since a reader may follow at once.</summary>
@@ -164,7 +194,7 @@ public sealed class ClipboardOffer
         lock (gate)
         {
             owed.Remove(format);
-            reads.Add((Stopwatch.GetTimestamp(), process));
+            reads.Add((Stopwatch.GetTimestamp(), process, format));
             signal = Renew();
         }
 

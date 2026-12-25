@@ -65,6 +65,19 @@ public sealed class PasteHands : IPasteHands
         this.load = load;
     }
 
+    /// <summary>
+    /// The beginnings of the window classes browsers have: Edge, Chrome and everything built on them (Slack, Discord, VS Code, a
+    /// web view inside another program), and Firefox.
+    /// </summary>
+    private static readonly string[] BrowserClasses = ["Chrome_", "Mozilla"];
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// By the window that has the keyboard, not only by the top-level one: a web view inside another program is a browser's
+    /// window in that program's.
+    /// </remarks>
+    public bool IntoABrowser => IsBrowserWindow(target) || IsBrowserWindow(InputThreadWatch.KeyboardWindow(target));
+
     /// <summary>What became of the last Ctrl+V; <see langword="null"/> when none was asked for (a copy).</summary>
     public PasteOutcome? Outcome { get; private set; }
 
@@ -77,6 +90,7 @@ public sealed class PasteHands : IPasteHands
     /// </summary>
     /// <param name="entry">The entry.</param>
     /// <returns>Its formats, prepared for a paste; none when it is gone.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
     /// <exception cref="Exception">The history could not be read (what the reader throws).</exception>
     public async Task<IReadOnlyList<ClipFormatData>> LoadAsync(ClipEntry entry)
     {
@@ -97,7 +111,7 @@ public sealed class PasteHands : IPasteHands
         }
         else
         {
-            offer = await monitor.OfferAsync(formats).ConfigureAwait(false);
+            offer = await monitor.OfferAsync(formats, target).ConfigureAwait(false);
         }
 
         if (writtenAt == 0)
@@ -138,11 +152,12 @@ public sealed class PasteHands : IPasteHands
     }
 
     /// <inheritdoc/>
-    public async Task<bool> WaitUntilTakenAsync(bool ignoredBefore)
+    public async Task<PayloadReadings> WaitUntilTakenAsync(PastePatience patience)
     {
         if (offer is not { } passing || last?.MomentOf("sent") is not { } sentAt)
         {
-            return true;
+            // An ordinary copy: nobody sees who reads it.
+            return new PayloadReadings([], AnythingUnread: false);
         }
 
         // Ctrl went up after a second at most (CLAUDE.md §2.54), but the V still waits in front of a target that was busy all
@@ -153,6 +168,17 @@ public sealed class PasteHands : IPasteHands
             taken = await Task.Run(() => InputThreadWatch.WaitUntilTaken(InputThreadWatch.KeyboardWindow(target)).Done).ConfigureAwait(false);
         }
 
-        return await passing.WaitUntilTakenAsync(target, sentAt, ignoredBefore).ConfigureAwait(false);
+        return await passing.WaitUntilTakenAsync(target, sentAt, patience).ConfigureAwait(false);
     }
+
+    /// <summary>Whether a window is a browser's, by its class.</summary>
+    /// <param name="window">The window; 0 is none.</param>
+    /// <returns><see langword="true"/> for one of <see cref="BrowserClasses"/>.</returns>
+    private static bool IsBrowserWindow(nint window) =>
+        window != 0 && IsBrowserClass(MonitorLookup.ClassNameOf(window));
+
+    /// <summary>Whether a window class is a browser's.</summary>
+    /// <param name="name">The class name; empty when it could not be read.</param>
+    /// <returns><see langword="true"/> for one of <see cref="BrowserClasses"/>.</returns>
+    internal static bool IsBrowserClass(string name) => BrowserClasses.Any(start => name.StartsWith(start, StringComparison.Ordinal));
 }
