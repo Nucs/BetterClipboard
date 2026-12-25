@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using BetterClipboard.App.Controls;
 using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Diagnostics;
@@ -67,16 +66,6 @@ public sealed partial class ClipboardFlyout
     private static readonly TimeSpan CardDragLookInterval = TimeSpan.FromMilliseconds(15);
 
     /// <summary>
-    /// The longest a drag waits for its picture. It takes two or three frames, on a slow PC a quarter of a second. After this,
-    /// cards that leave the list under WinUI's own picture, whose words have no ground and tell no number, are better than cards
-    /// that do not leave it. Cards let go while it waits are not lost: they drop where the pointer is by then.
-    /// </summary>
-    private static readonly TimeSpan DragPicturePatience = TimeSpan.FromSeconds(1);
-
-    /// <summary>A picture that took longer than this is logged: the user has seen the cards leave late.</summary>
-    private static readonly TimeSpan SlowDragPicture = TimeSpan.FromMilliseconds(500);
-
-    /// <summary>
     /// How long after a drop inside the panel the front is looked at once more: Windows puts the panel's window there a few dozen
     /// milliseconds after the drop.
     /// </summary>
@@ -94,7 +83,7 @@ public sealed partial class ClipboardFlyout
     /// <summary>Looks at the mouse while a press or a drag of cards is under way; made at the first press.</summary>
     private DispatcherQueueTimer? cardDragTimer;
 
-    /// <summary>Draws what follows the pointer; made at the first drag.</summary>
+    /// <summary>What follows the pointer, and what the mouse's drags start from; made at the first drag.</summary>
     private DraggedCardsPicture? draggedCards;
 
     /// <summary>
@@ -281,15 +270,15 @@ public sealed partial class ClipboardFlyout
         };
         cardDrag = run;
         HidePeek();
-        run.Starting = async (_, start) =>
+        var (source, point) = PictureOf(press, cards.Count) ?? (press.Row, press.Point);
+        run.WaitForStart(source, (_, start) =>
         {
             run.StopWaitingForStart();
-            await OfferCardsAsync(run, press.Point.Position, start);
-        };
-        press.Row.DragStarting += run.Starting;
+            OfferCards(run, start);
+        });
         try
         {
-            var operation = press.Row.StartDragAsync(press.Point);
+            var operation = source.StartDragAsync(point);
             run.Operation = operation;
             operation.Completed = (finished, status) => DispatcherQueue.TryEnqueueGuarded(() => FinishCardDrag(run, WasTaken(finished, status)));
             AppLog.Info($"Card drag started ({cards.Count} card(s): {string.Join(", ", content.Formats.Select(format => format.Name))}).");
@@ -298,51 +287,54 @@ public sealed partial class ClipboardFlyout
         {
             // Without a drag the press is over, and the next one begins anew.
             run.StopWaitingForStart();
+            draggedCards?.Clear();
             cardDrag = null;
             AppLog.Warn($"WinUI did not start a card drag ({ex.GetType().Name} 0x{ex.HResult:X8}).");
         }
     }
 
-    /// <summary>WinUI asks what is dragged: the formats, and what is to follow the pointer.</summary>
-    /// <param name="run">The drag.</param>
-    /// <param name="at">Where the user took the card, in its row's DIPs.</param>
-    /// <param name="start">WinUI's question; the drag waits for its answer.</param>
-    /// <returns>A task completing with the answer; it never faults.</returns>
-    private async Task OfferCardsAsync(CardDragRun run, Point at, DragStartingEventArgs start)
+    /// <summary>What is to follow the pointer, laid out for a drag that starts from it (<see cref="DraggedCardsPicture"/>).</summary>
+    /// <param name="press">The press the drag began with.</param>
+    /// <param name="cards">How many cards are dragged.</param>
+    /// <returns>
+    /// The element to start the drag from and the press as it sees it; <see langword="null"/> when there is none (logged unless
+    /// the row merely has no size): the drag then starts from the row, which WinUI shows by itself.
+    /// </returns>
+    private (UIElement Source, PointerPoint Press)? PictureOf(CardPress press, int cards)
     {
-        DragOperationDeferral? answer = null;
         try
         {
-            answer = start.GetDeferral();
+            draggedCards ??= new DraggedCardsPicture(Root, ItemsList.ItemTemplate);
+            return draggedCards.Arrange(press.Card, press.Row, press.Point, cards);
+        }
+        catch (Exception ex)
+        {
+            // A drag without its picture is still the drag the user wants.
+            draggedCards?.Clear();
+            AppLog.Warn($"The picture of a card drag could not be made ({ex.GetType().Name} 0x{ex.HResult:X8}); WinUI shows the row.");
+            return null;
+        }
+    }
 
+    /// <summary>
+    /// WinUI asks what is dragged. Answered at once, without a wait of any kind: until the answer the cards have not left the list,
+    /// and a button that comes up meanwhile ends the drag before it began.
+    /// </summary>
+    /// <param name="run">The drag.</param>
+    /// <param name="start">WinUI's question.</param>
+    private static void OfferCards(CardDragRun run, DragStartingEventArgs start)
+    {
+        try
+        {
             // A copy, always: nothing the user drags out of a history leaves the folder it lies in.
             start.AllowedOperations = DataPackageOperation.Copy;
             DragData.Give(start.Data, run.Content.Formats, run.Content.NoteTaken);
-            draggedCards ??= new DraggedCardsPicture(Root);
-            var clock = Stopwatch.StartNew();
-            var drawing = draggedCards.DrawAsync(run.Row, at, run.Cards.Count);
-            if (await Task.WhenAny(drawing, Task.Delay(DragPicturePatience)) != drawing)
-            {
-                AppLog.Info($"The picture of a card drag was not ready after {clock.ElapsedMilliseconds} ms; the drag goes on with WinUI's own.");
-            }
-            else if (await drawing is { } picture)
-            {
-                start.DragUI.SetContentFromSoftwareBitmap(picture.Bitmap, picture.Pointer);
-                if (clock.Elapsed > SlowDragPicture)
-                {
-                    AppLog.Info($"The picture of a card drag took {clock.ElapsedMilliseconds} ms (slow).");
-                }
-            }
         }
         catch (Exception ex)
         {
             // Without its data the drag would end in a program that gets nothing.
             start.Cancel = true;
             AppLog.Warn($"A card drag could not offer its cards ({ex.GetType().Name} 0x{ex.HResult:X8}).");
-        }
-        finally
-        {
-            answer?.Complete();
         }
     }
 
@@ -384,6 +376,12 @@ public sealed partial class ClipboardFlyout
             {
                 // The window is going, and the app with it: nothing here may touch the list any more.
                 return;
+            }
+
+            if (cardDrag is null || ReferenceEquals(cardDrag, run))
+            {
+                // Not while the next drag shows it already.
+                draggedCards?.Clear();
             }
 
             // The panel's own window takes nothing but a drop on a group; if something of it ever does, the panel must not go.
@@ -764,7 +762,10 @@ public sealed partial class ClipboardFlyout
         public IAsyncOperation<DataPackageOperation>? Operation { get; set; }
 
         /// <summary>What answers WinUI's question for the data, for as long as it has not been asked.</summary>
-        public TypedEventHandler<UIElement, DragStartingEventArgs>? Starting { get; set; }
+        private TypedEventHandler<UIElement, DragStartingEventArgs>? starting;
+
+        /// <summary>The element WinUI drags, which asks that question.</summary>
+        private UIElement? source;
 
         /// <summary>Whether the cards were dropped on a group's icon.</summary>
         public bool OnGroup { get; set; }
@@ -781,14 +782,29 @@ public sealed partial class ClipboardFlyout
         /// </summary>
         public bool IsHeld => !IsOver && (Track is null || (Track.IsHeld && MouseState.IsPrimaryButtonDown()));
 
+        /// <summary>Answers WinUI's question for the data, which it asks the element the drag starts from.</summary>
+        /// <param name="element">That element.</param>
+        /// <param name="answer">The answer; it takes itself off (<see cref="StopWaitingForStart"/>).</param>
+        public void WaitForStart(UIElement element, TypedEventHandler<UIElement, DragStartingEventArgs> answer)
+        {
+            source = element;
+            starting = answer;
+            element.DragStarting += answer;
+        }
+
         /// <summary>
-        /// Takes the answer to WinUI's question off the row: asked once, or never when the drag failed to begin. Rows are reused,
-        /// and the next drag from this one must not offer these cards.
+        /// Takes the answer off the element: asked once, or never when the drag failed to begin. The next drag starts from the
+        /// same element and must not offer these cards.
         /// </summary>
         public void StopWaitingForStart()
         {
-            Row.DragStarting -= Starting;
-            Starting = null;
+            if (source is not null)
+            {
+                source.DragStarting -= starting;
+            }
+
+            source = null;
+            starting = null;
         }
     }
 }
