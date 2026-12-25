@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.17) / **简体中文**
 
-<!-- source sha256:d9c089055a19256c618d7673d1190bfbcb70a0e4f92da490f087f041e27f0068 -->
+<!-- source sha256:00c852ca7b4325dbf20cd518d2b8f6967761bdd41325277de1ac9e2d33a214a1 -->
 
 BetterClipboard 0.2.17
 
@@ -16,10 +16,11 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 
 **标题也可以放在内容下方。** 在“设置 › 面板 › 卡片标题”中选择一个位置，所有标题都会立即移到那里，但你单独设置过位置的标题除外。
 
-**修复**
-- 在图片的大预览刚打开的那一刻单击图片，单击会被预览吞掉，什么也不会发生。现在会粘贴这张图片。
-- 在文件资源管理器中开着文件夹时，粘贴到简单的文本框里有时会什么也没有。
-- 单击卡片粘贴后立即按 Win+V，有时会在文本中留下一个“v”；用右侧的 Shift 键按 Shift+Enter 时，应用收到的是 Ctrl+Shift+V。
+**修复：粘贴**
+- 在图片的大预览刚要打开时单击图片，也会粘贴这张图片。
+- 在文件资源管理器中开着文件夹时，粘贴到简单的文本框里不会再偶尔失败。
+- 单击卡片粘贴后立即按 Win+V，会打开面板，不会再在文本中留下一个“v”。
+- 用右侧的 Shift 键按 Shift+Enter，也会粘贴为纯文本，与左侧的 Shift 键一样。
 
 | 下载 | 说明 |
 |---|---|
