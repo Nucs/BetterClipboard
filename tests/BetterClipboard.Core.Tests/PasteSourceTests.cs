@@ -32,8 +32,21 @@ public sealed class PasteSourceTests
         string keys = Source("BetterClipboard.Windows", "Input", "KeyboardInput.cs");
         string press = Body(keys, "public static bool SendCtrlVHoldingCtrl()");
         Assert.InRange(press.IndexOf("Volatile.Write(ref holdsCtrl, 1)", StringComparison.Ordinal), 0, press.IndexOf("Send([", StringComparison.Ordinal));
+        Assert.InRange(press.IndexOf("CtrlTimes.Begin(", StringComparison.Ordinal), 0, press.IndexOf("Send([", StringComparison.Ordinal));
         string release = Body(keys, "public static bool ReleaseCtrl()");
         Assert.InRange(release.IndexOf("Send([", StringComparison.Ordinal), 0, release.IndexOf("Volatile.Write(ref holdsCtrl, 0)", StringComparison.Ordinal));
+        Assert.InRange(release.IndexOf("Send([", StringComparison.Ordinal), 0, release.IndexOf("CtrlTimes.End(", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The keys of a press that the panel looks up later leave the paste's Ctrl out as well: by then that Ctrl is up, and the panel
+    /// has been told so, but not whose it was.
+    /// </summary>
+    [Fact]
+    public void TheKeysOfAPress_LeaveThePastesCtrlOut()
+    {
+        string panel = Source("BetterClipboard.App", "Views", "ClipboardFlyout.Selection.cs");
+        Assert.Contains("WasHeld(ClickKey.Ctrl, at, IsKeyDown(VirtualKey.Control)) && !KeyboardInput.HeldCtrlAt(at)", panel);
     }
 
     /// <summary>The body of a method.</summary>
@@ -47,11 +60,11 @@ public sealed class PasteSourceTests
         return source[start..source.IndexOf("\n    }", start, StringComparison.Ordinal)];
     }
 
-    /// <summary>The text of a source file.</summary>
+    /// <summary>The text of a source file, with LF line ends however git checked it out.</summary>
     /// <param name="path">Its path below <c>src</c>.</param>
     /// <returns>The text.</returns>
     /// <exception cref="InvalidOperationException">The tests do not run inside the repository.</exception>
-    private static string Source(params string[] path) => File.ReadAllText(Path.Combine([Root(), "src", .. path]));
+    private static string Source(params string[] path) => File.ReadAllText(Path.Combine([Root(), "src", .. path])).ReplaceLineEndings("\n");
 
     /// <summary>The repository's folder.</summary>
     /// <returns>The path.</returns>

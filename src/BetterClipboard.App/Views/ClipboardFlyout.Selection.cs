@@ -4,6 +4,7 @@ using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.Services;
+using BetterClipboard.Windows.Input;
 using BetterClipboard.Windows.Shell;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -251,12 +252,15 @@ public sealed partial class ClipboardFlyout
     /// <returns>The moment, on the clock of <see cref="ClickKeyChanges.Now"/>.</returns>
     private static long MomentOf(PointerRoutedEventArgs e) => (long)e.GetCurrentPoint(null).Timestamp;
 
-    /// <summary>The keys that were held at a moment that has passed (<see cref="ClickKeyChanges"/>).</summary>
+    /// <summary>
+    /// The keys the user held at a moment that has passed (<see cref="ClickKeyChanges"/>); the Ctrl a paste held then is not theirs
+    /// (<see cref="KeyboardInput.HeldCtrlAt"/>).
+    /// </summary>
     /// <param name="at">The moment, on the clock of <see cref="ClickKeyChanges.Now"/>.</param>
     /// <param name="place">Where the press was made in the panel; <see langword="null"/> for one that was made on a peek.</param>
     /// <returns>The keys.</returns>
     private PressWithKeys KeysAt(long at, Point? place = null) => new(
-        clickKeyChanges.WasHeld(ClickKey.Ctrl, at, IsKeyDown(VirtualKey.Control)),
+        clickKeyChanges.WasHeld(ClickKey.Ctrl, at, IsKeyDown(VirtualKey.Control)) && !KeyboardInput.HeldCtrlAt(at),
         clickKeyChanges.WasHeld(ClickKey.Shift, at, IsKeyDown(VirtualKey.Shift)),
         place);
 

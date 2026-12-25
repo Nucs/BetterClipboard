@@ -119,12 +119,16 @@ public sealed class PasteTakeRuleTests
 
     /// <summary>
     /// A browser's page may be busy with the pictures it just got when a text comes, the first of this paste: what was never
-    /// offered before gets the long limit too, once the page has taken anything. What a page let pass stays with the short one.
+    /// offered before gets the long limit too, once the page has taken anything. So does the very first payload, for a page may be
+    /// busy before any of it: a chat page that got to its first Ctrl+V after 1.5 s got the third payload in place of the first two
+    /// (seen on 2026-12-25). What a page let pass stays with the short one.
     /// </summary>
     [Fact]
     public void ABrowser_GetsPatienceForEveryClass()
     {
         var habits = new TargetHabits(isBrowser: true);
+        Assert.Equal(PasteTakeRule.LimitWhenBusy, habits.PatienceFor(PasteOffer.Picture).Limit);
+        Assert.Equal(PasteTakeRule.Limit, new TargetHabits(isBrowser: false).PatienceFor(PasteOffer.Picture).Limit);
         habits.Note(PasteOffer.Picture, new PayloadReadings([], AnythingUnread: true));
         Assert.Equal(PasteTakeRule.Limit, habits.PatienceFor(PasteOffer.Text).Limit);
 

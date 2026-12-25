@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using BetterClipboard.Core.Presentation;
 using static BetterClipboard.Windows.Interop.NativeMethods;
 
 namespace BetterClipboard.Windows.Input;
@@ -46,6 +47,17 @@ public static class KeyboardInput
 
     /// <summary>1 while a paste holds its Ctrl down (<see cref="HoldsCtrl"/>), otherwise 0.</summary>
     private static int holdsCtrl;
+
+    /// <summary>When the last pastes held theirs (<see cref="HeldCtrlAt"/>).</summary>
+    private static readonly PasteCtrlTimes CtrlTimes = new();
+
+    /// <summary>
+    /// Whether a Ctrl that was down at a moment that has passed was a paste's own, for a click that is handled later than it was
+    /// made: by then <see cref="HoldsCtrl"/> may say no, and the panel has been told of a Ctrl going up.
+    /// </summary>
+    /// <param name="moment">The moment, on the clock of <see cref="ClickKeyChanges.Now"/>.</param>
+    /// <returns><see langword="true"/> when a paste held it then.</returns>
+    public static bool HeldCtrlAt(long moment) => CtrlTimes.Covers(moment);
 
     /// <summary>
     /// Whether the Ctrl that is down right now is a paste's own (<see cref="SendCtrlVHoldingCtrl"/>): for as long as the window
@@ -163,7 +175,8 @@ public static class KeyboardInput
     /// <returns><see langword="true"/> when all three events were injected (UIPI can block them).</returns>
     public static bool SendCtrlVHoldingCtrl()
     {
-        // Before the key goes down: whoever sees it down also sees whose it is (HoldsCtrl).
+        // Before the key goes down: whoever sees it down also sees whose it is (HoldsCtrl, HeldCtrlAt).
+        CtrlTimes.Begin(ClickKeyChanges.Now);
         Volatile.Write(ref holdsCtrl, 1);
         return Send([Key(VK_CONTROL, up: false), Key(VK_V, up: false), Key(VK_V, up: true)]) == 3;
     }
@@ -232,6 +245,7 @@ public static class KeyboardInput
         bool released = Send([Key(VK_CONTROL, up: true)]) == 1;
 
         // After the key went up, for the same reason as above.
+        CtrlTimes.End(ClickKeyChanges.Now);
         Volatile.Write(ref holdsCtrl, 0);
         return released;
     }

@@ -177,9 +177,10 @@ public static class PasteTakeRule
 /// A target that asks for nothing is not interested or busy. Taken for uninterested while it is busy, it later pastes the next
 /// payload in place of this one, and again when that one's own turn comes: a page that was busy for 1.5 s with the pictures it
 /// had got lost two of five payloads so, and had another three times. Taken for busy while it is not interested, it only costs
-/// the user time. So a target gets patience once it has shown that it takes such content, and a browser once it has taken
-/// anything: its window has the keys long before its page looks at them. A browser that has got files or pictures also gets time
-/// for each later text, whose reading by the page does not show.
+/// the user time. So a target gets patience once it has shown that it takes such content. A browser gets it from the first payload
+/// on, for its window has the keys long before its page looks at them, and the page of a long chat needs seconds for every key;
+/// only one that has let something pass, and taken nothing, is a field with no use for more. A browser that has got files or
+/// pictures also gets time for each later text, whose reading by the page does not show.
 /// </remarks>
 /// <param name="isBrowser">Whether the paste goes into a browser, or into a program built on one.</param>
 public sealed class TargetHabits(bool isBrowser)
@@ -199,7 +200,7 @@ public sealed class TargetHabits(bool isBrowser)
     public PastePatience PatienceFor(PasteOffer offer) => new(
         taken.TryGetValue(offer, out bool before)
             ? before ? PasteTakeRule.LimitWhenBusy : PasteTakeRule.LimitAfterIgnored
-            : pageTakes ? PasteTakeRule.LimitWhenBusy : PasteTakeRule.Limit,
+            : pageTakes || (isBrowser && taken.Count == 0) ? PasteTakeRule.LimitWhenBusy : PasteTakeRule.Limit,
         pageHasWork ? PasteTakeRule.RestOfAPageAtWork : PasteTakeRule.RestAfterUnknown);
 
     /// <summary>Notes what became of a payload. One whose reading could not be seen changes nothing.</summary>
