@@ -166,6 +166,30 @@ public sealed class SearchDelayTests
     }
 
     /// <summary>
+    /// What a move that waits does to the selected cards comes back with it, in order: "type, Shift+Down, Ctrl+Space" selects among
+    /// the results, although the keys may be up by the time they show.
+    /// </summary>
+    [Fact]
+    public void Moves_KeepWhatTheyDoToTheSelectedCards()
+    {
+        var moves = new PendingSelectionMoves();
+        SelectionMove[] pressed =
+        [
+            new(1, false, MoveSelection.Run),
+            new(1, true, MoveSelection.AddRun),
+            new(1, false),
+            new(0, false, MoveSelection.Toggle),
+        ];
+        foreach (var move in pressed)
+        {
+            moves.Add(move, "abc");
+        }
+
+        Assert.Equal(MoveSelection.None, pressed[2].Cards);
+        Assert.Equal(pressed, moves.TakeFor("abc"));
+    }
+
+    /// <summary>
     /// Moves pressed for "ab", then the user typed on and pressed Down for "abc": the first batch is dropped (meant for a
     /// list that will never show), the second starts, and only it is replayed.
     /// </summary>

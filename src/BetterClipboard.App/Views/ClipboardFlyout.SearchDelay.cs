@@ -173,7 +173,7 @@ public sealed partial class ClipboardFlyout
 
         foreach (var move in movesForSearch.TakeFor(shown))
         {
-            MoveVerticalNow(move.Delta, move.IsRepeat);
+            MoveVerticalNow(move.Delta, move.IsRepeat, move.Cards);
         }
     }
 

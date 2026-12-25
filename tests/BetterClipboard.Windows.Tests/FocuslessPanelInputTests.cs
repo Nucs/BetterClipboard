@@ -66,6 +66,20 @@ public sealed class FocuslessPanelInputTests
         { 0x1B, HotkeyModifiers.None, true },
         { 0x1B, HotkeyModifiers.Shift, true },
 
+        // The keys of selected cards (CLAUDE.md §2.94): Ctrl+Space; Shift with Up, Down, Page Up and Page Down, also with Ctrl;
+        // Shift+Enter; Ctrl+C, Ctrl+P and Del. Let through, Ctrl+C would copy in the app and Shift+Down select its text.
+        { 0x20, HotkeyModifiers.Control, true },
+        { 0x26, HotkeyModifiers.Shift, true },
+        { 0x28, HotkeyModifiers.Shift, true },
+        { 0x21, HotkeyModifiers.Shift, true },
+        { 0x22, HotkeyModifiers.Shift, true },
+        { 0x28, HotkeyModifiers.Control | HotkeyModifiers.Shift, true },
+        { 0x0D, HotkeyModifiers.Shift, true },
+        { 0x0D, HotkeyModifiers.Control, true },
+        { 0x43, HotkeyModifiers.Control, true },
+        { 0x50, HotkeyModifiers.Control, true },
+        { 0x2E, HotkeyModifiers.Shift, true },
+
         // Windows' switches: Alt+Tab (also Ctrl+Alt+Tab), Alt+Esc, Ctrl+Esc, Ctrl+Shift+Esc.
         { 0x09, HotkeyModifiers.Alt, false },
         { 0x09, HotkeyModifiers.Alt | HotkeyModifiers.Control, false },

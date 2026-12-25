@@ -122,11 +122,13 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// Shows or hides the bar at the panel's end as Settings › Panel › Bottom bar says; hidden, the cards take its room. A message
-    /// in it (<see cref="ShowInBar"/>) shows it either way. Called by the controller after every settings change.
+    /// in it (<see cref="ShowInBar"/>) shows it either way, and so do selected cards, whose bar stands in its place
+    /// (ClipboardFlyout.SelectionBar.cs). Called by the controller after every settings change.
     /// </summary>
     public void ApplyBottomBar()
     {
-        bool shows = controller.Settings.Current.ShowBottomBar || barMessage is not null;
+        bool shows = controller.Settings.Current.ShowBottomBar || barMessage is not null || !cardSelection.IsEmpty;
+        PutSelectionInBar();
         var visibility = shows ? Visibility.Visible : Visibility.Collapsed;
         if (BottomBar.Visibility != visibility)
         {

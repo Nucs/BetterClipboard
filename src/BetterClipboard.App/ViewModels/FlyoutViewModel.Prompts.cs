@@ -54,10 +54,10 @@ public sealed partial class FlyoutViewModel
     /// Whether a stored card of the current prompt tab is a kept prompt, whose archived twin a Delete there must delete too
     /// (or the archive would show it again in the card's place).
     /// </summary>
-    /// <param name="item">The card.</param>
+    /// <param name="card">The card; one the list does not show counts too, by its content.</param>
     /// <returns><see langword="true"/> for a history entry kept from (or copied by) the tab's agent.</returns>
-    public bool IsKeptPrompt(ClipItemViewModel item) =>
-        IsPromptView && item.Prompt is null && keptPromptHashes.Contains(item.Entry.ContentHash);
+    public bool IsKeptPrompt(ChosenCard card) =>
+        IsPromptView && card.Prompt is null && keptPromptHashes.Contains(card.Entry.ContentHash);
 
     /// <summary>The search placeholder of a prompt tab.</summary>
     /// <param name="agent">The tab's agent.</param>

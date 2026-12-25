@@ -316,6 +316,9 @@ public sealed partial class ClipboardFlyout : Window
         // The card under the mouse, or the one the arrow keys reached, shows what waits for that: ClipboardFlyout.HeldCard.cs.
         InitializeHeldCard();
 
+        // The cards selected with Ctrl+click to be used together: ClipboardFlyout.Selection.cs.
+        InitializeCardSelection();
+
         // The panel that opens without taking the keyboard from the app (Settings › Panel): ClipboardFlyout.Focusless.cs.
         InitializeFocusless();
 
@@ -1100,6 +1103,9 @@ public sealed partial class ClipboardFlyout : Window
         // asks (ClipboardFlyout.Edit.cs).
         NoteEditorHistoryChange(change);
 
+        // A selected card that was deleted leaves the selection, whatever the list shows (ClipboardFlyout.Selection.cs).
+        NoteSelectionHistoryChange(change);
+
         // Every change may leave the shown list stale, also one applied to a card in place (that card does not move up), so
         // the list counts as not current until a load that starts after it.
         ViewModel.MarkHistoryChanged();
@@ -1176,7 +1182,8 @@ public sealed partial class ClipboardFlyout : Window
     /// Alt+C / Alt+W / Alt+E toggle the search box's match case / whole word / regular expression. While the arrow keys
     /// walk the groups column, Space and a plain Enter act on the group they are on instead: they keep it and go back to
     /// the list, or — while several groups are merged — add it to the view or take it out. The keys' rules are
-    /// <see cref="PanelNavigation"/>'s (ClipboardFlyout.Navigation.cs acts on them).
+    /// <see cref="PanelNavigation"/>'s (ClipboardFlyout.Navigation.cs acts on them). Ctrl+Space, and Shift with Up, Down and
+    /// the page keys, select several cards, on which Enter, Ctrl+C, Ctrl+P and Del then act (ClipboardFlyout.SelectionKeys.cs).
     /// </summary>
     /// <param name="sender">Root grid.</param>
     /// <param name="e">Key data.</param>
@@ -1231,6 +1238,16 @@ public sealed partial class ClipboardFlyout : Window
         // A key that repeats because it is held down stops at an edge (the top row, the last tab); only a new press
         // crosses it (PanelNavigation).
         bool repeat = e.KeyStatus.WasKeyDown;
+
+        // The selected cards' keys come before the panel's own, which mean the current card (ClipboardFlyout.SelectionKeys.cs).
+        if (TakeSelectionKey(e.Key, ctrl, shift, IsAltOrWindowsKeyDown(), repeat))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        // With Shift, the keys that move through the rows select them.
+        var cards = CardSelectionKeys.ForMove(ctrl, shift);
         switch (e.Key)
         {
             case VirtualKey.Tab when !IsAltOrWindowsKeyDown():
@@ -1239,16 +1256,16 @@ public sealed partial class ClipboardFlyout : Window
                 // inside a popup (a menu, a name box) never comes here (IsPopupKey above), and keeps moving between its parts.
                 break;
             case VirtualKey.Down:
-                MoveVertical(1, repeat);
+                MoveVertical(1, repeat, cards);
                 break;
             case VirtualKey.Up:
-                MoveVertical(-1, repeat);
+                MoveVertical(-1, repeat, cards);
                 break;
             case VirtualKey.PageDown:
-                MoveVertical(PanelNavigation.PageStep, repeat);
+                MoveVertical(PanelNavigation.PageStep, repeat, cards);
                 break;
             case VirtualKey.PageUp:
-                MoveVertical(-PanelNavigation.PageStep, repeat);
+                MoveVertical(-PanelNavigation.PageStep, repeat, cards);
                 break;
             case VirtualKey.Left:
             case VirtualKey.Right:
@@ -1298,6 +1315,10 @@ public sealed partial class ClipboardFlyout : Window
                 // The pin's tip takes the first Esc, as a viewer does: closed for good, like with its X; the search and the
                 // panel stay (ClipboardFlyout.KeepOpenTip.cs).
                 DismissKeepOpenTip("Esc");
+                break;
+            case VirtualKey.Escape when !cardSelection.IsEmpty:
+                // The selected cards next: given up, while the search and the panel stay (ClipboardFlyout.Selection.cs).
+                GiveUpSelection();
                 break;
             case VirtualKey.Escape:
                 // The first Esc ends the search and puts the box back behind its glass, the next one closes the panel
@@ -1616,14 +1637,17 @@ public sealed partial class ClipboardFlyout : Window
     /// <summary>Current DIP-to-pixel scale of the flyout's monitor (1.0 before the content is loaded).</summary>
     private double Scale => Root.XamlRoot?.RasterizationScale ?? 1.0;
 
-    /// <summary>Click on a card pastes it.</summary>
+    /// <summary>
+    /// Click on a card pastes it (with Shift as plain text), or selects it: with Ctrl, and while cards are selected
+    /// (<see cref="ClickCard"/>). A screen reader's invoke is a click too.
+    /// </summary>
     /// <param name="sender">List.</param>
     /// <param name="e">Click data.</param>
     private void ItemsList_ItemClick(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is ClipItemViewModel item)
         {
-            _ = PasteItemAsync(item, plainText: IsKeyDown(VirtualKey.Shift));
+            ClickCard(item);
         }
     }
 
@@ -1656,6 +1680,7 @@ public sealed partial class ClipboardFlyout : Window
 
             // Cards are made in many places (every tab's loader); a row being shown is the one moment they all pass.
             MarkDraft(item);
+            MarkSelected(args.ItemContainer, item);
         }
     }
 
@@ -1862,6 +1887,12 @@ public sealed partial class ClipboardFlyout : Window
     /// <returns>The menu, already opening (for callers that must act when it closes).</returns>
     private MenuFlyout ShowItemMenu(ClipItemViewModel item, FrameworkElement target, global::Windows.Foundation.Point position, IReadOnlyList<MenuFlyoutItemBase>? leading = null)
     {
+        // One of several selected cards: the menu is for all of them. Not in a viewer (it has leading items), which shows one card.
+        if (leading is null && cardSelection.Count > 1 && cardSelection.Contains(item.Key))
+        {
+            return ShowSelectionMenu(target, position);
+        }
+
         if (item.Pick is { } pick)
         {
             return ShowPickMenu(item, pick, target, position);
@@ -1887,6 +1918,7 @@ public sealed partial class ClipboardFlyout : Window
         }
 
         menu.Items.Add(MenuItem(UiText.Translate("Copy only"), "\uE8C8", null, () => _ = PasteItemAsync(item, plainText: false, paste: false)));
+        AddSelectItem(menu, item, leading);
         AddViewItem(menu, item);
         AddTitleItem(menu, item);
         AddEditItem(menu, item);
@@ -2035,50 +2067,75 @@ public sealed partial class ClipboardFlyout : Window
             HoldNeighborOf(held, item);
         }
 
-        if (item.Pick is { } pick)
+        if (!item.Chosen.IsStored)
         {
-            // No history event announces a hide: take the card out here, then store the hide.
-            ViewModel.RemoveItem(item);
-            _ = controller.HidePickAsync(pick);
-            return;
+            // No history event announces that a pick or a command is hidden, or a prompt deleted: take the card out here, then
+            // store it.
+            RemoveLiveCard(item);
         }
 
-        if (item.Command is { } command)
+        if (DeleteApartFromHistory(item.Chosen))
+        {
+            _ = controller.History.DeleteAsync(item.Id);
+        }
+    }
+
+    /// <summary>
+    /// Everything deleting a card does but take its entry out of the history: a live card is hidden or leaves the prompt archive,
+    /// and an entry deleted in a tab that lists something live takes its twin there along. Shared by Delete on one card and on
+    /// several selected ones (ClipboardFlyout.SelectionActions.cs).
+    /// </summary>
+    /// <remarks>
+    /// The tab shown now decides about a twin: deleted in All, a kept command leaves the history and its shell tab lists the live
+    /// one again. The caller takes a live card out of the list itself.
+    /// </remarks>
+    /// <param name="card">The card.</param>
+    /// <returns>
+    /// Whether an entry is left that the caller must delete in the history; <see langword="false"/> for a live card, and when this
+    /// already sees to it.
+    /// </returns>
+    private bool DeleteApartFromHistory(ChosenCard card)
+    {
+        if (card.Pick is { } pick)
+        {
+            _ = controller.HidePickAsync(pick);
+            return false;
+        }
+
+        if (card.Command is { } command)
         {
             // Like a pick: the shell's history is never changed, so Delete hides the command until it is typed again.
-            ViewModel.RemoveItem(item);
             _ = controller.HideCommandAsync(command.Shell, command.ContentHash, command.Count);
-            return;
+            return false;
         }
 
-        if (ViewModel.IsShellView && ViewModel.FindLiveCommand(item.Entry.ContentHash) is { } live)
+        if (ViewModel.IsShellView && ViewModel.FindLiveCommand(card.Entry.ContentHash) is { } live)
         {
             // A kept command deleted in its tab: hide the live one too, or it would take the card's place next time.
             _ = controller.HideCommandAsync(live.Shell, live.ContentHash, live.Count);
         }
 
-        if (item.Prompt is { } prompt)
+        if (card.Prompt is { } prompt)
         {
             // An archived prompt: BetterClipboard's own archive, so Delete really deletes (every send of the text, until it
-            // is sent again); the agent's history is never changed. No history event announces it: take the card out here.
-            ViewModel.RemoveItem(item);
+            // is sent again); the agent's history is never changed.
             _ = controller.DeletePromptAsync(prompt.Agent, prompt.TextHash);
-            return;
+            return false;
         }
 
-        if (ViewModel.IsKeptPrompt(item))
+        if (ViewModel.IsKeptPrompt(card))
         {
             // A kept prompt deleted in its tab: its archived sends go too, or they would take the card's place next time.
-            _ = controller.DeletePromptAsync(ViewModel.CurrentAgent, item.Entry.ContentHash);
+            _ = controller.DeletePromptAsync(ViewModel.CurrentAgent, card.Entry.ContentHash);
         }
 
-        if (ViewModel.IsEverythingView && item.Kind == ClipKind.Files)
+        if (ViewModel.IsEverythingView && card.Entry.Kind == ClipKind.Files)
         {
-            _ = DeleteFromEverythingTabAsync(item.Id);
-            return;
+            _ = DeleteFromEverythingTabAsync(card.Entry.Id);
+            return false;
         }
 
-        _ = controller.History.DeleteAsync(item.Id);
+        return true;
     }
 
     /// <summary>
@@ -2178,7 +2235,7 @@ public sealed partial class ClipboardFlyout : Window
         if (item.Pick is { } pick)
         {
             // A stored copy goes through the Removed events; the pick card itself has none.
-            ViewModel.RemoveItem(item);
+            RemoveLiveCard(item);
             await controller.ForgetPickAsync(pick);
             return;
         }
@@ -2186,7 +2243,7 @@ public sealed partial class ClipboardFlyout : Window
         if (item.Command is { } command)
         {
             // Same for a shell command: its stored copies (if any) leave through the Removed events.
-            ViewModel.RemoveItem(item);
+            RemoveLiveCard(item);
             await controller.ForgetCommandAsync(command);
             return;
         }
@@ -2194,7 +2251,7 @@ public sealed partial class ClipboardFlyout : Window
         if (item.Prompt is { } prompt)
         {
             // An archived prompt: the store deletes its archived sends with the text; stored copies leave through Removed.
-            ViewModel.RemoveItem(item);
+            RemoveLiveCard(item);
             await controller.ForgetPromptAsync(prompt);
             return;
         }
@@ -2295,7 +2352,8 @@ public sealed partial class ClipboardFlyout : Window
 
     /// <summary>
     /// Enter: pastes the selected card — the best match of what was typed — or, with Ctrl on a Win+R command, runs it
-    /// (Ctrl+Shift: as administrator).
+    /// (Ctrl+Shift: as administrator). While several cards are selected it pastes those, whatever the search shows
+    /// (ClipboardFlyout.Selection.cs).
     /// </summary>
     /// <remarks>
     /// The search waits for its debounce first (<see cref="FlyoutViewModel.SettleSearchAsync"/>): typed and Enter at once
@@ -2337,12 +2395,26 @@ public sealed partial class ClipboardFlyout : Window
         try
         {
             var timeline = new PasteTimeline(pressedAt);
-            await ViewModel.SettleSearchAsync();
-            timeline.Mark("search");
-            if (!IsOpen)
+
+            // Cards the user selected win over the best match of what was typed (CLAUDE.md §2.94): then there is no search to wait
+            // for, unless a key that selects one waits for its results itself ("type, Ctrl+Space, Enter").
+            if (cardSelection.IsEmpty || movesForSearch.HasMoves)
             {
-                // Dismissed while the search ran: nothing is pasted behind the user's back.
-                AppLog.Info("Not pasted: the panel was put away while its search was settling.");
+                await ViewModel.SettleSearchAsync();
+                timeline.Mark("search");
+                if (!IsOpen)
+                {
+                    // Dismissed while the search ran: nothing is pasted behind the user's back.
+                    AppLog.Info("Not pasted: the panel was put away while its search was settling.");
+                    return;
+                }
+            }
+
+            if (!cardSelection.IsEmpty)
+            {
+                // Under the same guard as any Enter: held down, it repeats after they were let go, and would paste the current
+                // card right behind them.
+                await PasteSelectedCardsAsync(plainText: shift, paste: true, timeline);
                 return;
             }
 
@@ -2450,6 +2522,7 @@ public sealed partial class ClipboardFlyout : Window
         menu.Items.Add(MenuItem(pick.IsFolder ? UiText.Translate("Paste the folder") : UiText.Translate("Paste the file"), "\uE77F", "Enter", () => _ = PasteItemAsync(item, plainText: false)));
         menu.Items.Add(MenuItem(UiText.Translate("Paste the path as text"), "\uE8D2", "Shift+Enter", () => _ = PasteItemAsync(item, plainText: true)));
         menu.Items.Add(MenuItem(UiText.Translate("Copy only"), "\uE8C8", null, () => _ = PasteItemAsync(item, plainText: false, paste: false)));
+        AddSelectItem(menu, item);
 
         // Its path, edited, becomes a file card of its own: nothing in Everything changes (ClipboardFlyout.Edit.cs).
         AddTitleItem(menu, item);

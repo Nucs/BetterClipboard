@@ -805,8 +805,10 @@
                         on, or beside the content when that line has no words. What waits for the mouse comes with the card's
                         Lines and Look while the user is on the card (ClipboardFlyout.HeldCard.cs). All one way: the cards follow
                         the setting while the panel shows. Settings' examples draw the same Look (Controls/SampleCard.xaml).
+                        The frame and the number of a card selected with Ctrl+click are the card panel's own (its Number,
+                        ClipboardFlyout.Selection.cs): no element here, no part in Settings, and no room on the card.
                     -->
-                    <controls:CardPanel AutomationProperties.Name="{x:Bind AutomationName, Mode=OneWay}" Look="{x:Bind Look, Mode=OneWay}">
+                    <controls:CardPanel AutomationProperties.Name="{x:Bind AutomationName, Mode=OneWay}" Look="{x:Bind Look, Mode=OneWay}" Number="{x:Bind SelectionNumber, Mode=OneWay}">
                         <FontIcon
                             controls:CardPanel.Role="TypeIcon"
                             FontSize="12"
@@ -1077,15 +1079,83 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock
+                x:Name="BarHint"
                 FontSize="11"
                 Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                 Text="{x:Bind ViewModel.KeyHint, Mode=OneWay}"
                 TextTrimming="CharacterEllipsis" />
             <TextBlock
+                x:Name="BarStatus"
                 Grid.Column="1"
                 FontSize="11"
                 Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                 Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" />
+            <!--
+                While cards are selected (CLAUDE.md §2.94): how many there are and what to do with them, in place of the hints and
+                the count (ClipboardFlyout.SelectionBar.cs). Taller than the line of text it replaces; the margins take the
+                difference out of the gap above and the panel's padding below, so that the list keeps its height when the bar comes
+                and goes: 24 - 5 - 4 is that line's 15. Each button holds its word and a glyph (E77F Paste, E8C8 Copy), of which
+                code shows the word where it fits. None of them takes the keyboard (the styles say so).
+            -->
+            <Grid
+                x:Name="SelectionBar"
+                Grid.ColumnSpan="2"
+                Height="24"
+                Margin="0,-5,0,-4"
+                ColumnSpacing="6"
+                Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    x:Name="SelectionCount"
+                    VerticalAlignment="Center"
+                    FontSize="12"
+                    TextTrimming="CharacterEllipsis" />
+                <Button
+                    x:Name="PasteSelectedButton"
+                    Grid.Column="1"
+                    AutomationProperties.Name="{loc:Tr Text='Paste'}"
+                    Click="PasteSelectedButton_Click"
+                    Style="{StaticResource SelectionPasteButtonStyle}"
+                    ToolTipService.ToolTip="{loc:Tr Text='Paste them all, in the order of their numbers (Enter)'}">
+                    <Grid>
+                        <TextBlock x:Name="PasteSelectedWord" Text="{loc:Tr Text='Paste'}" />
+                        <FontIcon
+                            x:Name="PasteSelectedGlyph"
+                            FontSize="13"
+                            Glyph="&#xE77F;"
+                            Visibility="Collapsed" />
+                    </Grid>
+                </Button>
+                <Button
+                    x:Name="CopySelectedButton"
+                    Grid.Column="2"
+                    AutomationProperties.Name="{loc:Tr Text='Copy'}"
+                    Click="CopySelectedButton_Click"
+                    Style="{StaticResource SelectionButtonStyle}"
+                    ToolTipService.ToolTip="{loc:Tr Text='Copy them all without pasting (Ctrl+C)'}">
+                    <Grid>
+                        <TextBlock x:Name="CopySelectedWord" Text="{loc:Tr Text='Copy'}" />
+                        <FontIcon
+                            x:Name="CopySelectedGlyph"
+                            FontSize="13"
+                            Glyph="&#xE8C8;"
+                            Visibility="Collapsed" />
+                    </Grid>
+                </Button>
+                <Button
+                    x:Name="ClearSelectionButton"
+                    Grid.Column="3"
+                    AutomationProperties.Name="{loc:Tr Text='Clear selection'}"
+                    Click="ClearSelectionButton_Click"
+                    Content="&#xE711;"
+                    Style="{StaticResource SearchCloseButtonStyle}"
+                    ToolTipService.ToolTip="{loc:Tr Text='Clear selection (Esc)'}" />
+            </Grid>
         </Grid>
     </Grid>
 </Window>
