@@ -1,0 +1,5 @@
+Id MainWindowTitle Responding Handles
+  -- --------------- ---------- -------
+1852                       True     248
+7180 BetterClipboard       True    1812
+1

@@ -10,7 +10,10 @@ namespace BetterClipboard.Windows.Integrations;
 /// </summary>
 /// <param name="IsInstalled">Whether ShareX is installed (or at least has a personal folder) — decides whether the panel shows a ShareX tab.</param>
 /// <param name="ExecutablePath"><c>ShareX.exe</c> when known (source app of imported screenshots), else <see langword="null"/>.</param>
-/// <param name="PersonalFolder">ShareX's personal folder (settings, history, default screenshots), empty when not installed.</param>
+/// <param name="PersonalFolder">
+/// ShareX's personal folder (settings, history, default screenshots). When ShareX is not installed: where that folder would
+/// be, so that whoever waits for ShareX can wait there; empty when nobody can tell.
+/// </param>
 /// <param name="Folders">Where ShareX saves screenshots: roots plus subfolder patterns (see <see cref="ShareXFolderRule"/>).</param>
 /// <param name="ThumbnailSuffix">File-name suffix of the thumbnails ShareX can save next to screenshots (skipped).</param>
 /// <param name="DetectedBy">How ShareX was found, for the Settings status line and the log.</param>
@@ -32,7 +35,7 @@ public sealed record ShareXInstallation(
     /// <summary>The <see cref="DetectedBy"/> of <see cref="NotFound"/> (one of <see cref="ShareXLocator.DetectedByTemplates"/>).</summary>
     public const string NotFoundReason = "not found";
 
-    /// <summary>ShareX is not on this machine.</summary>
+    /// <summary>ShareX is not on this machine, or nobody has looked yet: no place to wait at either (<see cref="PersonalFolder"/>).</summary>
     public static ShareXInstallation NotFound { get; } = new(false, null, string.Empty, [], DefaultThumbnailSuffix, NotFoundReason);
 
     /// <summary>
@@ -149,6 +152,13 @@ public static class ShareXLocator
     /// <summary>ShareX's default <c>SaveImageSubFolderPattern</c> (year-month folders).</summary>
     public const string DefaultSubFolderPattern = "%y-%mo";
 
+    /// <summary>
+    /// How often a settings file that another program holds is tried: a second in all. A scanner that looks at what ShareX
+    /// just wrote is done long before that; taken for unreadable, the file would have ShareX's default folders watched, and not
+    /// the one it saves in, until the next look (<see cref="ShareXIntegration.RefreshInterval"/>).
+    /// </summary>
+    private const int HeldAttempts = 40;
+
     private const string AppName = "ShareX";
     private const string UninstallPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 
@@ -182,7 +192,10 @@ public static class ShareXLocator
     /// Applies ShareX's folder rules to explicit inputs (see the class summary).
     /// </summary>
     /// <param name="inputs">Machine facts.</param>
-    /// <returns>The installation; <see cref="ShareXInstallation.NotFound"/> when there is neither an install nor a personal folder.</returns>
+    /// <returns>
+    /// The installation; <see cref="ShareXInstallation.NotFound"/> when there is neither an install nor a personal folder, with
+    /// the place where the latter would be.
+    /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="inputs"/> is <see langword="null"/>.</exception>
     public static ShareXInstallation Resolve(ShareXLocatorInputs inputs)
     {
@@ -194,7 +207,8 @@ public static class ShareXLocator
         bool hasPersonalFolder = Directory.Exists(personal);
         if (inputs.InstallDirectory is null && !hasPersonalFolder)
         {
-            return ShareXInstallation.NotFound;
+            // Not for a guess that depends on the folder BetterClipboard was started in (Windows names no documents folder).
+            return ShareXInstallation.NotFound with { PersonalFolder = Path.IsPathFullyQualified(personal) ? personal : string.Empty };
         }
 
         using var config = ReadJson(Path.Combine(personal, "ApplicationConfig.json"));
@@ -513,6 +527,14 @@ public static class ShareXLocator
         return null;
     }
 
+    /// <summary>Opens a settings file without being in ShareX's way, and waits a moment for one that somebody holds (<see cref="HeldAttempts"/>).</summary>
+    /// <param name="path">File.</param>
+    /// <returns>The stream (the caller disposes it).</returns>
+    /// <exception cref="IOException">It is held for longer, or cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access was denied.</exception>
+    private static FileStream OpenShared(string path) => PromptFileAccess.WithLockRetries(
+        () => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), CancellationToken.None, HeldAttempts);
+
     /// <summary>Reads a small text file without blocking ShareX's writes.</summary>
     /// <param name="path">File.</param>
     /// <returns>The trimmed text, or <see langword="null"/> when missing or unreadable.</returns>
@@ -525,7 +547,7 @@ public static class ShareXLocator
                 return null;
             }
 
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = OpenShared(path);
             using var reader = new StreamReader(stream);
             return reader.ReadToEnd().Trim();
         }
@@ -547,7 +569,7 @@ public static class ShareXLocator
                 return null;
             }
 
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = OpenShared(path);
             return JsonDocument.Parse(stream, JsonOptions);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

@@ -1,7 +1,12 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
+using System.Text;
 using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Reports;
 using BetterClipboard.Windows.Shell;
+using BetterClipboard.Windows.Updates;
 using static BetterClipboard.Windows.Interop.NativeMethods;
 
 namespace BetterClipboard.Windows.Diagnostics;
@@ -28,9 +33,21 @@ namespace BetterClipboard.Windows.Diagnostics;
 /// So a reporting process that names the app, or whose parent is the app, or whose command line cannot be read, counts as
 /// reporting the app: an end is delayed, never wrongly done.
 /// </para>
+/// <para>
+/// <b>Error reports</b> (CLAUDE.md §2.86), only when the app handed the watcher its reports folder (the user did not turn them
+/// off): before a frozen app is ended, a helper process of this program reads where its UI thread stands
+/// (<see cref="FrozenStackCommand"/>, at most <see cref="FrozenStackTimeout"/>); once a crash or a freeze ended it, the report
+/// is written into that folder, where the app's next start finds it. Nothing is sent from here: the app asks or sends.
+/// </para>
 /// </remarks>
 public sealed class CrashWatchSystem : ICrashWatchSystem
 {
+    /// <summary>
+    /// How long the stack helper may take before it is ended and the freeze is reported without a stack: its start and the
+    /// read take a fraction of a second; a minute of freeze is already over, so the end is not held up by much.
+    /// </summary>
+    public static readonly TimeSpan FrozenStackTimeout = TimeSpan.FromSeconds(15);
+
     /// <summary>The programs of Windows Error Reporting that write a crash report.</summary>
     private static readonly string[] ReportPrograms = ["WerFault.exe", "WerFaultSecure.exe"];
 
@@ -172,6 +189,116 @@ public sealed class CrashWatchSystem : ICrashWatchSystem
 
     /// <inheritdoc/>
     public void Log(string level, string message) => AppLog.AppendFromOtherProcess(arguments.LogDirectory, level, message);
+
+    /// <inheritdoc/>
+    /// <remarks>See the class remarks. The helper writes into a file in the reports folder, which is deleted after the read.</remarks>
+    public FrozenStack ReadFrozenStack(int processId, long startTicks)
+    {
+        if (arguments.ReportsDirectory is not { } folder)
+        {
+            return FrozenStack.Failed("error reports are off");
+        }
+
+        string output = Path.Combine(folder, string.Create(CultureInfo.InvariantCulture, $"stack-{processId}-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}.tmp"));
+        try
+        {
+            Directory.CreateDirectory(folder);
+
+            // A copy with UI access: CreateProcess refuses its program (740) unless the compatibility layer ignores the
+            // manifest's request, as the watcher's own start does (CrashWatchLink); the helper needs no UI access.
+            var environment = arguments.UiAccess
+                ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["__COMPAT_LAYER"] = "RunAsInvoker" }
+                : null;
+            using var started = QuietProcess.Start(
+                programPath,
+                ScriptUpdateInstaller.JoinArguments(FrozenStackCommand.Arguments(processId, startTicks, output)),
+                Environment.SystemDirectory,
+                environment: environment);
+            int id = started.Id;
+            using var helper = WatchedProcess.Adopt(started.DetachHandle(), id);
+            if (WaitForSingleObject(helper.Handle, (uint)FrozenStackTimeout.TotalMilliseconds) != WAIT_OBJECT_0)
+            {
+                helper.TryEnd(1, out _);
+                return FrozenStack.Failed(string.Create(CultureInfo.InvariantCulture, $"the stack reader did not finish within {FrozenStackTimeout.TotalSeconds:0} s"));
+            }
+
+            string text = File.Exists(output) ? File.ReadAllText(output, Encoding.UTF8) : string.Empty;
+            return helper.ExitCode() == FrozenStackCommand.Done && text.Length > 0
+                ? FrozenStack.Of(text)
+                : FrozenStack.Failed(text.Length > 0 ? text : string.Create(CultureInfo.InvariantCulture, $"the stack reader ended with code {helper.ExitCode() ?? 0}"));
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return FrozenStack.Failed($"the stack reader could not run ({ex.Message})");
+        }
+        finally
+        {
+            TryDelete(output);
+        }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>See the class remarks. Written only while no app runs, like the log; a failure to write is logged and lost.</remarks>
+    public void ReportFailure(CrashWatchFailure failure)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        if (arguments.ReportsDirectory is not { } directory || arguments.ReportEdition is not { } edition)
+        {
+            return;
+        }
+
+        try
+        {
+            var folder = new ErrorReportFolder(directory);
+            var now = DateTimeOffset.UtcNow;
+            ErrorReport report;
+            if (failure.Exit == CrashWatchExit.Frozen)
+            {
+                report = ErrorReportBuilder.FromFreeze(failure.Stack?.Stack, failure.Stack?.Problem, failure.FrozenFor, ErrorReportStamps.ForThisCopy(edition), now);
+            }
+            else if (failure.Exit == CrashWatchExit.Crashed)
+            {
+                // The app writes its own report as a .NET exception ends it, with the error and its stack: that one is better
+                // than an exit code, so none is added. Only a native fault (a WinUI fail-fast, a stack overflow) leaves none.
+                var started = new DateTimeOffset(failure.StartTicks, TimeSpan.Zero);
+                if (folder.HasReportOfProcess(failure.ProcessId, started))
+                {
+                    return;
+                }
+
+                report = ErrorReportBuilder.FromExitCode(failure.ExitCode, ErrorReportStamps.ForThisCopy(edition), now);
+            }
+            else
+            {
+                return;
+            }
+
+            folder.Save(report, failure.ProcessId);
+            folder.Prune(now);
+            string what = failure.Exit == CrashWatchExit.Frozen
+                ? failure.Stack?.Stack is not null ? "the freeze, with where its UI thread stood" : "the freeze, without where its UI thread stood"
+                : "the crash, from its exit code";
+            Log("INF", $"Crash watcher: kept an error report of {what}; BetterClipboard asks before it is sent, unless the user chose to send them automatically.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Log("WRN", $"Crash watcher: the error report could not be kept ({ex.Message}).");
+        }
+    }
+
+    /// <summary>Deletes a file, quietly (the stack helper's output).</summary>
+    /// <param name="path">The file.</param>
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Left behind: the reports folder's prune removes leftover temporary files after an hour.
+        }
+    }
 
     /// <summary>
     /// Runs a shell start on a short-lived single-threaded apartment, as the shell asks of its callers (it may hand the start to

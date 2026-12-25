@@ -126,6 +126,51 @@ public sealed class NotepadPlusPlusTabWatcherTests : IDisposable
     }
 
     /// <summary>
+    /// Notepad++'s settings folder is deleted and made again (Notepad++ installed anew), or was not there when the watch
+    /// began: the new session's tabs are read all the same. They used to be missed until BetterClipboard's next start.
+    /// </summary>
+    /// <param name="missingAtFirst">Whether the folder is missing when the watch begins.</param>
+    /// <returns>A task.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SettingsFolder_MadeAnew_IsFollowed(bool missingAtFirst)
+    {
+        WriteSession(("new 1", WriteBackup("new 1", "BC-TEST before")));
+        if (missingAtFirst)
+        {
+            ShareXScreenshotWatcherTests.DeleteFolder(data);
+        }
+
+        using var watcher = CreateWatcher();
+        await watcher.StartAsync(isImport: false);
+        target.Recorded.Clear();
+        ShareXScreenshotWatcherTests.DeleteFolder(data);
+        Directory.CreateDirectory(backup);
+        WriteSession(("new 1", WriteBackup("new 1", "BC-TEST after")));
+        await UntilRecordedAsync("BC-TEST after");
+
+        // The new backup folder is watched too: a tab made there after that is read as well, and so is its next change.
+        var later = WriteBackup("new 2", "BC-TEST later");
+        WriteSession(("new 2", later));
+        await UntilRecordedAsync("BC-TEST later");
+        File.WriteAllText(later, "BC-TEST later, changed");
+        await UntilRecordedAsync("BC-TEST later, changed");
+
+        async Task UntilRecordedAsync(string text)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!target.Recorded.Any(r => r.Version.Text == text))
+            {
+                Assert.True(DateTime.UtcNow < deadline, $"Not read in time: {text}");
+                clock.Advance(watcher.QuietTime);
+                await watcher.ProcessDueAsync();
+                await Task.Delay(25, TestContext.Current.CancellationToken);
+            }
+        }
+    }
+
+    /// <summary>
     /// A session rewritten without a tab (closed, or saved as a file) forgets it; a tab new in the session is read once it
     /// rests.
     /// </summary>
@@ -226,14 +271,14 @@ public sealed class NotepadPlusPlusTabWatcherTests : IDisposable
         public ConcurrentQueue<string[]> Forgotten { get; } = new();
 
         /// <inheritdoc/>
-        public Task RecordAsync(IReadOnlyList<NotepadPlusPlusTabVersion> versions, bool isImport)
+        public Task<IReadOnlyCollection<string>> RecordAsync(IReadOnlyList<NotepadPlusPlusTabVersion> versions, bool isImport)
         {
             foreach (var version in versions)
             {
                 Recorded.Enqueue((version, isImport));
             }
 
-            return Task.CompletedTask;
+            return Task.FromResult<IReadOnlyCollection<string>>([]);
         }
 
         /// <inheritdoc/>
@@ -249,6 +294,9 @@ public sealed class NotepadPlusPlusTabWatcherTests : IDisposable
             Forgotten.Enqueue([.. keys]);
             return Task.CompletedTask;
         }
+
+        /// <inheritdoc/>
+        public Task ImportedAsync() => Task.CompletedTask;
     }
 }
 
@@ -353,6 +401,55 @@ public sealed class NotepadPlusPlusIntegrationTests : IAsyncLifetime
         Assert.False(integration.Location.IsInstalled);
     }
 
+    /// <summary>
+    /// BetterClipboard is closed while the place where Notepad++ keeps its settings does not answer (a roaming folder on a
+    /// network share that is away): the exit goes on after a moment, and what the search finds later starts nothing any more.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ASlowPlace_HoldsUpNoExit()
+    {
+        using var asked = new ManualResetEventSlim();
+        using var answer = new ManualResetEventSlim();
+        var integration = new NotepadPlusPlusIntegration(history, () => long.MaxValue, () =>
+        {
+            asked.Set();
+            answer.Wait(TimeSpan.FromSeconds(30));
+            return new NotepadPlusPlusLocation(null, null, [data], "test", NotepadPlusPlusConfig.Defaults);
+        });
+        var starting = integration.StartAsync(keepTabs: true, recordFiles: false);
+        Assert.True(asked.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await integration.DisposeAsync();
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+        answer.Set();
+        await starting;
+        Assert.False(integration.IsWatchingTabs);
+        Assert.Equal(0, integration.TabsRecordedThisSession);
+    }
+
+    /// <summary>
+    /// A Notepad++ is started that nobody knew: a portable one from another folder, or one that was just installed. Its tabs
+    /// are followed as soon as its window is seen (the look for windows runs every five seconds). It used to take until the
+    /// next look for a new installation, up to five minutes.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ANewNotepadPlusPlus_HasItsTabsFollowedAtOnce()
+    {
+        var found = NotepadPlusPlusLocation.None;
+        string windowClass = NotepadPlusPlusClientTests.FakeNotepadPlusPlus.NewClassName();
+        await using var integration = new NotepadPlusPlusIntegration(history, () => 64L * 1024 * 1024, () => Volatile.Read(ref found),
+            verify: _ => new NotepadPlusPlusTrust(true, "BC-TEST", "BC-TEST fake"), windowClass: windowClass);
+        await integration.StartAsync(keepTabs: true, recordFiles: true);
+        Assert.False(integration.IsWatchingTabs);
+
+        Volatile.Write(ref found, new NotepadPlusPlusLocation(null, null, [data], "test", NotepadPlusPlusConfig.Defaults));
+        using var started = new NotepadPlusPlusClientTests.FakeNotepadPlusPlus(windowClass);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => integration.IsWatchingTabs && integration.TabCount == 2);
+        Assert.Single(integration.Instances);
+    }
+
     /// <summary>The integration over the stand-in folder (no running Notepad++ is asked: opened files stay off in these tests).</summary>
     /// <returns>The integration (not started).</returns>
     private NotepadPlusPlusIntegration Create() =>
@@ -446,6 +543,43 @@ public sealed class NotepadPlusPlusClientTests
     public void Locator_SettingsDirArgument(string? commandLine, string? expected) =>
         Assert.Equal(expected, NotepadPlusPlusLocator.SettingsDirArgument(commandLine));
 
+    /// <summary>
+    /// The settings folder of an installed or running Notepad++ is one to follow also while it is not there: Notepad++ makes it
+    /// at its first start, and it may be deleted and made again. Without a Notepad++, only a folder with a session counts.
+    /// </summary>
+    [Fact]
+    public void Locator_NamesAFolderThatIsNotThereYet()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "BetterClipboard.Tests", Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            string installed = Path.Combine(root, "Installed", "notepad++.exe"), roaming = Path.Combine(root, "Roaming", "Notepad++"), portable = Path.Combine(root, "Portable");
+            var found = NotepadPlusPlusLocator.Resolve([], installed, roaming);
+            Assert.Equal([roaming], found.DataFolders);
+            Assert.Equal((true, "installed"), (found.IsInstalled, found.DetectedBy));
+
+            // Running ones, each with its own folder; the same folder once.
+            found = NotepadPlusPlusLocator.Resolve([(installed, null), (installed, $"x -settingsDir={portable}"), (installed, $"x -settingsDir={roaming.ToUpperInvariant()}")], null, roaming);
+            Assert.Equal([roaming, portable], found.DataFolders);
+            Assert.Equal("running", found.DetectedBy);
+
+            // Nothing that depends on the folder BetterClipboard was started in.
+            Assert.Equal([], NotepadPlusPlusLocator.Resolve([(installed, "x -settingsDir=relative")], null, null).DataFolders);
+
+            Assert.Equal(NotepadPlusPlusLocation.None, NotepadPlusPlusLocator.Resolve([], null, roaming));
+            Directory.CreateDirectory(roaming);
+            Assert.False(NotepadPlusPlusLocator.Resolve([], null, roaming).IsInstalled);
+            File.WriteAllText(Path.Combine(roaming, "session.xml"), "<NotepadPlus />");
+            found = NotepadPlusPlusLocator.Resolve([], null, roaming);
+            Assert.Equal([roaming], found.DataFolders);
+            Assert.Equal((true, "its settings folder"), (found.IsInstalled, found.DetectedBy));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     /// <summary>A portable Notepad++ (doLocalConf.xml next to it, outside Program Files) keeps its settings in its own folder.</summary>
     [Fact]
     public void Locator_PortableKeepsItsOwnFolder()
@@ -454,10 +588,11 @@ public sealed class NotepadPlusPlusClientTests
         try
         {
             var exe = Path.Combine(folder, "notepad++.exe");
-            Assert.NotEqual(folder, NotepadPlusPlusLocator.SettingsFolderOf(exe, null));
+            const string roaming = @"C:\BC-TEST\Notepad++";
+            Assert.Equal(roaming, NotepadPlusPlusLocator.SettingsFolderOf(exe, null, roaming));
             File.WriteAllText(Path.Combine(folder, "doLocalConf.xml"), string.Empty);
-            Assert.Equal(folder, NotepadPlusPlusLocator.SettingsFolderOf(exe, null));
-            Assert.Equal(@"D:\BC-TEST", NotepadPlusPlusLocator.SettingsFolderOf(exe, "x -settingsDir=D:\\BC-TEST"));
+            Assert.Equal(folder, NotepadPlusPlusLocator.SettingsFolderOf(exe, null, roaming));
+            Assert.Equal(@"D:\BC-TEST", NotepadPlusPlusLocator.SettingsFolderOf(exe, "x -settingsDir=D:\\BC-TEST", roaming));
         }
         finally
         {
@@ -484,7 +619,7 @@ public sealed class NotepadPlusPlusClientTests
     /// A fake Notepad++: a visible, zero-sized top-level window of a class of its own on its own thread, answering the plugin
     /// messages the client sends from a document list the test sets.
     /// </summary>
-    private sealed class FakeNotepadPlusPlus : IDisposable
+    internal sealed class FakeNotepadPlusPlus : IDisposable
     {
         private readonly MessageWindowThread thread;
         private readonly Lock gate = new();
@@ -493,15 +628,20 @@ public sealed class NotepadPlusPlusClientTests
         private long current;
 
         /// <summary>Creates the window and shows it (zero-sized: nothing is drawn).</summary>
-        public FakeNotepadPlusPlus()
+        /// <param name="className">Its window class; <see langword="null"/> for a new one (<see cref="NewClassName"/>).</param>
+        public FakeNotepadPlusPlus(string? className = null)
         {
-            ClassName = "BC-TEST Notepad++ " + Guid.NewGuid().ToString("N");
+            ClassName = className ?? NewClassName();
             thread = new MessageWindowThread("BC-TEST Notepad++", messageOnly: false, className: ClassName) { MessageHandler = Answer };
             ShowWindow(thread.Handle, 8);
         }
 
         /// <summary>The window class tests look for.</summary>
         public string ClassName { get; }
+
+        /// <summary>A window class nobody else has, for a watcher that looks for it before there is a window.</summary>
+        /// <returns>The name.</returns>
+        public static string NewClassName() => "BC-TEST Notepad++ " + Guid.NewGuid().ToString("N");
 
         /// <summary>Replaces the documents and changes the title (as Notepad++ does when a document comes to the front).</summary>
         /// <param name="main">The main view's documents.</param>
@@ -590,6 +730,12 @@ internal sealed class ManualClock(DateTimeOffset start) : TimeProvider
 
     /// <inheritdoc/>
     public override DateTimeOffset GetUtcNow() => now;
+
+    /// <inheritdoc/>
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    /// <inheritdoc/>
+    public override long GetTimestamp() => now.UtcTicks;
 
     /// <inheritdoc/>
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => new NeverTimer();

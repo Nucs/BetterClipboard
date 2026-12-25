@@ -54,7 +54,7 @@ _disableContribution: true
       <a class="bc-card" href="docs/groups.md"><span>Organize</span><strong>Groups</strong><p>Gather what you reuse in groups with your own icons, kept like pinned items.</p></a>
       <a class="bc-card" href="docs/taking-over-winv.md"><span>Shortcuts</span><strong>Taking over Win+V</strong><p>Released from Explorer or answered by a keyboard hook, or any shortcuts you choose.</p></a>
       <a class="bc-card" href="docs/command-line-for-scripts-and-ai-agents.md"><span>Scripts &amp; agents</span><strong>bclip</strong><p>List, search, grep and wait for copies, with JSON output.</p></a>
-      <a class="bc-card" href="docs/privacy.md"><span>Trust</span><strong>Privacy</strong><p>What it reads, what it keeps, and the one request it makes by itself.</p></a>
+      <a class="bc-card" href="docs/privacy.md"><span>Trust</span><strong>Privacy</strong><p>What it reads, what it keeps, and what it sends.</p></a>
       <a class="bc-card" href="docs/how-it-works.md"><span>Inside</span><strong>How it works</strong><p>Capture, encryption at rest, memory and updates.</p></a>
     </div>
   </section>

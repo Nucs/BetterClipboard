@@ -391,18 +391,9 @@ public sealed partial class ClipboardFlyout
     private void KeepOpenButton_Click(object sender, RoutedEventArgs e)
     {
         bool pin = !controller.Settings.Current.KeepPanelOpen;
-        try
-        {
-            // The settings change makes the controller apply the header again (ApplyHeaderButtons): the look, the tracking.
-            controller.Settings.Update(s => s with { KeepPanelOpen = pin });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The change holds for this session (the store keeps it in memory); it is written with the next save. No change
-            // event comes, so the header is applied below either way.
-            AppLog.Warn($"Saving the panel's pin failed: {ex.Message}");
-        }
-
+        // The settings change makes the controller apply the header again (ApplyHeaderButtons): the look, the tracking. That
+        // is queued, so it is applied here too: the pin answers its click at once.
+        controller.Settings.Update(s => s with { KeepPanelOpen = pin });
         ApplyHeaderButtons();
 
         // Content-free: the state only. A support question "it does not close any more" finds its answer here.

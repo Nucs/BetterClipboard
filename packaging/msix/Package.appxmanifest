@@ -11,6 +11,15 @@
   - Identity: Name and Publisher are assigned by Partner Center when the app's name is reserved; the Store refuses a
     package whose values differ. Version is (X+1).Y.Z.0 for the release X.Y.Z: the Store keeps the fourth number
     for itself and refuses a first number of 0, and the releases are 0.x (package-msix.ps1 has the whole reasoning).
+  - UpdateWhileInUse "defer" (uap17, under Properties; Windows 11 24H2, build 26100, and later): Windows never closes a
+    running BetterClipboard to update it. Without it, an update by the Store or winget asks the running app to close
+    and ends it about 30 s later as hung when it cannot answer (a copy Modern Standby keeps suspended), and the Store
+    counts each such end as a hang (CLAUDE.md §2.82). With it, Windows stages the new version, leaves the running copy
+    alone (a forced update is refused with 0x80073D02 and stays pending) and registers the new version at the package's
+    next start. The app asks Windows whether an update waits and restarts itself into it at a quiet moment
+    (AppController.StoreUpdate.cs), so an update still arrives without the user doing anything. Windows still closes
+    the app for required Windows updates and restarts. The namespace is in IgnorableNamespaces, so Windows older than
+    24H2 installs the package and updates it as before. package-msix.ps1 refuses a manifest without it.
   - TargetDeviceFamily: desktop Windows from 10.0.19041 (Windows 10 2004), the app's own minimum.
   - Resources: the five interface languages the app ships (BetterClipboard.Core/Localization). They are declared here
     because the app's texts live in its own catalogs, not in the package's resource index, which is where Windows and
@@ -41,10 +50,11 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:uap17="http://schemas.microsoft.com/appx/manifest/uap/windows10/17"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap5 desktop desktop4 rescap">
+  IgnorableNamespaces="uap uap5 uap17 desktop desktop4 rescap">
 
   <Identity Name="{{Name}}" Publisher="{{Publisher}}" Version="{{Version}}" ProcessorArchitecture="{{Architecture}}" />
 
@@ -52,6 +62,7 @@
     <DisplayName>{{DisplayName}}</DisplayName>
     <PublisherDisplayName>{{PublisherDisplayName}}</PublisherDisplayName>
     <Logo>Assets\Store\StoreLogo.png</Logo>
+    <uap17:UpdateWhileInUse>defer</uap17:UpdateWhileInUse>
   </Properties>
 
   <Dependencies>

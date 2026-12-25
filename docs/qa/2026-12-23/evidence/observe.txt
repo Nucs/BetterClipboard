@@ -1,0 +1,42 @@
+case=off attempts=40 failures=0 slow=0 heldBC=0 failuresHeldBC=0
+pid=9672 version=0.2.16 paused=False
+case=defer attempts=45 failures=0 slow=0 heldBC=0 failuresHeldBC=0
+case=persistFalse attempt=3 elapsedMs=1095 hr=800401D0 readerBC=6 producerSelf=6 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=4 elapsedMs=1108 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=5 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=6 elapsedMs=1110 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=10 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=11 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=12 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=13 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=15 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=16 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=17 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=18 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=26 elapsedMs=1111 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=29 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=34 elapsedMs=1108 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=35 elapsedMs=1110 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=36 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=39 elapsedMs=1108 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=44 elapsedMs=1111 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=45 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=46 elapsedMs=1110 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=48 elapsedMs=1110 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=49 elapsedMs=1110 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=50 elapsedMs=1110 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=52 elapsedMs=1110 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=58 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=60 elapsedMs=1110 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=66 elapsedMs=1110 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=72 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=75 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=76 elapsedMs=1108 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=77 elapsedMs=1108 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempt=78 elapsedMs=1110 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistFalse attempts=80 failures=33 slow=33 heldBC=32 failuresHeldBC=32
+pid=9708 version=0.2.16 paused=True
+case=persistTrue attempt=26 elapsedMs=1109 hr=800401D0 readerBC=70 producerSelf=70 producerClass=CLIPBRDWNDCLASS other=0
+case=persistTrue attempts=80 failures=1 slow=1 heldBC=1 failuresHeldBC=1
+case=offAgain attempts=40 failures=0 slow=0 heldBC=0 failuresHeldBC=0
+done

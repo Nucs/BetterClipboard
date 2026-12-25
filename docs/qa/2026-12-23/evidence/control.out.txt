@@ -1,0 +1,37 @@
+appPid=5960 targetPid=6476
+round=1 lag=150 targetFocus=False targetLength=0 suffixBUR=False
+round=2 lag=0 targetFocus=False targetLength=3 suffixBUR=True
+round=3 lag=0 targetFocus=False targetLength=3 suffixBUR=True
+round=4 lag=5 targetFocus=False targetLength=3 suffixBUR=True
+round=5 lag=15 targetFocus=False targetLength=0 suffixBUR=False
+round=6 lag=30 targetFocus=False targetLength=0 suffixBUR=False
+round=7 lag=60 targetFocus=False targetLength=0 suffixBUR=False
+round=8 lag=150 targetFocus=False targetLength=0 suffixBUR=False
+round=9 lag=0 targetFocus=False targetLength=3 suffixBUR=True
+round=10 lag=0 targetFocus=False targetLength=3 suffixBUR=True
+round=11 lag=5 targetFocus=False targetLength=3 suffixBUR=True
+round=12 lag=15 targetFocus=False targetLength=0 suffixBUR=False
+round=13 lag=30 targetFocus=False targetLength=0 suffixBUR=False
+round=14 lag=60 targetFocus=False targetLength=0 suffixBUR=False
+round=15 lag=150 targetFocus=False targetLength=0 suffixBUR=False
+round=16 lag=0 targetFocus=False targetLength=3 suffixBUR=True
+round=17 lag=0 targetFocus=False targetLength=3 suffixBUR=True
+round=18 lag=5 targetFocus=False targetLength=3 suffixBUR=True
+round=19 lag=15 targetFocus=False targetLength=0 suffixBUR=False
+round=20 lag=30 targetFocus=False targetLength=0 suffixBUR=False
+round=21 lag=60 targetFocus=False targetLength=0 suffixBUR=False
+round=22 lag=150 targetFocus=False targetLength=0 suffixBUR=False
+round=23 lag=0 targetFocus=False targetLength=3 suffixBUR=True
+round=24 lag=0 targetFocus=False targetLength=3 suffixBUR=True
+round=25 lag=5 targetFocus=False targetLength=3 suffixBUR=True
+round=26 lag=15 targetFocus=False targetLength=3 suffixBUR=True
+round=27 lag=30 targetFocus=False targetLength=0 suffixBUR=False
+round=28 lag=60 targetFocus=False targetLength=0 suffixBUR=False
+round=29 lag=150 targetFocus=False targetLength=0 suffixBUR=False
+round=30 lag=0 targetFocus=False targetLength=3 suffixBUR=True
+round=31 lag=0 targetFocus=False targetLength=3 suffixBUR=True
+round=32 lag=5 targetFocus=False targetLength=3 suffixBUR=True
+round=33 lag=15 targetFocus=False targetLength=0 suffixBUR=False
+round=34 lag=30 targetFocus=False targetLength=0 suffixBUR=False
+round=35 lag=60 targetFocus=False targetLength=0 suffixBUR=False
+done

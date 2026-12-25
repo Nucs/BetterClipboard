@@ -29,6 +29,17 @@ public enum CrashWatchOutcome
 }
 
 /// <summary>
+/// A crash or a freeze the watcher saw, for its error report (<see cref="ICrashWatchSystem.ReportFailure"/>, CLAUDE.md §2.86).
+/// </summary>
+/// <param name="ProcessId">The app's process id.</param>
+/// <param name="StartTicks">Its start time (UTC ticks): a report the app wrote of its own end is newer than this.</param>
+/// <param name="Exit">What the end was (<see cref="CrashWatchExit.Crashed"/> or <see cref="CrashWatchExit.Frozen"/>).</param>
+/// <param name="ExitCode">The exit code.</param>
+/// <param name="FrozenFor">For a freeze, how long the app had gone without a beat; zero for a crash.</param>
+/// <param name="Stack">For a freeze, where its UI thread stood (or why that is not known); <see langword="null"/> for a crash.</param>
+public sealed record CrashWatchFailure(int ProcessId, long StartTicks, CrashWatchExit Exit, uint ExitCode, TimeSpan FrozenFor, FrozenStack? Stack);
+
+/// <summary>
 /// What a crash watcher needs of Windows and of the app's program: clocks, the session's state, Windows' crash reports, the
 /// app's lock, a restart, the tray icon a crashed app leaves, and the log. The production one is
 /// <see cref="CrashWatchSystem"/>; tests replace it to play a sleeping PC, a crash report or a failing start.
@@ -86,6 +97,24 @@ public interface ICrashWatchSystem
     /// <summary>Removes the icon a crashed app left in the notification area.</summary>
     /// <param name="trayWindow">The window noted while the app ran.</param>
     void RemoveTrayIcon(nint trayWindow);
+
+    /// <summary>
+    /// Reads where a frozen app's UI thread stands, for its freeze report (CLAUDE.md §2.86), right before the watcher ends it.
+    /// Bounded in time, and done by a process of its own (<see cref="FrozenStackCommand"/>), so a fault or a hang of the reading
+    /// never keeps the watcher from ending the app. Never throws.
+    /// </summary>
+    /// <param name="processId">The frozen app's process id.</param>
+    /// <param name="startTicks">Its start time (UTC ticks).</param>
+    /// <returns>The stack, or why there is none (also "error reports are off" when this watcher keeps none).</returns>
+    FrozenStack ReadFrozenStack(int processId, long startTicks);
+
+    /// <summary>
+    /// Keeps a report of a crash or a freeze on disk for the app's next start to offer or send (CLAUDE.md §2.86): a freeze with
+    /// its stack; a crash only when the app wrote no report of its own end (its own has the error and its stack). Nothing when
+    /// error reports are off. Called only while no app runs (between an end and a restart), like <see cref="Log"/>. Never throws.
+    /// </summary>
+    /// <param name="failure">What ended the app.</param>
+    void ReportFailure(CrashWatchFailure failure);
 
     /// <summary>
     /// Writes a line to the app's log. Called only while no BetterClipboard process runs (between a crash and a restart):
@@ -290,7 +319,7 @@ public sealed class CrashWatcher
                 case WAIT_TIMEOUT:
                     if (watch.Heartbeat.IsFrozen(now))
                     {
-                        TryEndFreeze(watch, now);
+                        TryEndFreeze(watch, now, beat);
                     }
 
                     break;
@@ -303,11 +332,14 @@ public sealed class CrashWatcher
     }
 
     /// <summary>
-    /// Ends a frozen app when that is safe (see the class remarks), once; the end then arrives through the wait.
+    /// Ends a frozen app when that is safe (see the class remarks), once; the end then arrives through the wait. Reads where
+    /// its UI thread stands first, for the freeze's error report (CLAUDE.md §2.86), and leaves the app running when it answered
+    /// while that was read.
     /// </summary>
     /// <param name="watch">The process.</param>
     /// <param name="now">The unbiased clock.</param>
-    private void TryEndFreeze(ProcessWatch watch, TimeSpan now)
+    /// <param name="beat">The beat event: a beat during the read means the app answered again.</param>
+    private void TryEndFreeze(ProcessWatch watch, TimeSpan now, EventWaitHandle beat)
     {
         if (watch.EndRequested || watch.EndRefused)
         {
@@ -321,6 +353,20 @@ public sealed class CrashWatcher
         }
 
         watch.FrozenFor = watch.Heartbeat.SinceLastBeat(now);
+
+        // Read before the end: once ended, nothing of the UI thread is left to read. The read holds the app still for a few
+        // milliseconds and takes a fraction of a second in all (a helper process starts).
+        watch.Stack = system.ReadFrozenStack(watch.Process.Id, watch.StartTicks);
+
+        // An auto-reset event: taking it here is taking the beat, so it is counted as one. The app answered after a minute:
+        // a slow moment, not a freeze, and its stack no longer says where it stands.
+        if (beat.WaitOne(0))
+        {
+            watch.Heartbeat.Beat(system.UnbiasedNow);
+            watch.Stack = null;
+            return;
+        }
+
         if (watch.Process.TryEnd(CrashWatch.FrozenExitCode, out int error))
         {
             watch.EndRequested = true;
@@ -391,6 +437,19 @@ public sealed class CrashWatcher
         if (watch.TrayWindow != 0)
         {
             system.RemoveTrayIcon(watch.TrayWindow);
+        }
+
+        // Its error report (CLAUDE.md §2.86), the fifth crash's too: written now, while no app runs, so the app started next
+        // finds it. A failed start is not reported: it is no failure of a running app, and Windows counts none.
+        if (exit is CrashWatchExit.Crashed or CrashWatchExit.Frozen)
+        {
+            system.ReportFailure(new CrashWatchFailure(
+                watch.Process.Id,
+                watch.StartTicks,
+                exit,
+                code,
+                exit == CrashWatchExit.Frozen ? watch.FrozenFor : TimeSpan.Zero,
+                exit == CrashWatchExit.Frozen ? watch.Stack : null));
         }
 
         string frozen = exit == CrashWatchExit.Frozen
@@ -503,5 +562,14 @@ public sealed class CrashWatcher
 
         /// <summary>How long it had gone without a beat when the watcher tried to end it.</summary>
         public TimeSpan FrozenFor { get; set; }
+
+        /// <summary>
+        /// Its start time (UTC ticks), read while it runs: a report it wrote of its own end is newer, and the stack reader
+        /// checks with it that the id still names this process.
+        /// </summary>
+        public long StartTicks { get; } = WatchedProcess.StartTicksOf(process.Handle);
+
+        /// <summary>Where its UI thread stood when the watcher ended it as frozen; <see langword="null"/> before that.</summary>
+        public FrozenStack? Stack { get; set; }
     }
 }

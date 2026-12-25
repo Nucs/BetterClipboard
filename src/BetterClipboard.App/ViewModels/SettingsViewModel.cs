@@ -4,8 +4,10 @@ using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Integrations;
 using BetterClipboard.Core.Presentation;
+using BetterClipboard.Core.Reports;
 using BetterClipboard.Core.Settings;
 using BetterClipboard.Core.Startup;
+using BetterClipboard.Core.Storage;
 using BetterClipboard.Windows.Clipboard;
 using BetterClipboard.Windows.Input;
 using BetterClipboard.Windows.Integrations;
@@ -163,8 +165,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     public Uri NoticesLink => ThirdPartyCatalog.NoticesLink;
 
     /// <summary>
-    /// One-paragraph description of how the history is protected on disk (cipher, key sealing, store id,
-    /// and a warning when an unreadable store was set aside at startup).
+    /// One-paragraph description of how the history is protected on disk (cipher, key sealing, store id), and of what lies
+    /// beside it since an earlier trouble: an unreadable store that was set aside, the damaged file of a repair. Looked up
+    /// anew by every Settings window, so it says so for as long as they are there, not only in the run that made them.
     /// </summary>
     public string EncryptionStatus
     {
@@ -178,9 +181,18 @@ public sealed partial class SettingsViewModel : ObservableObject
 
             var text = UiText.Translate("On — every item, the search index and thumbnails are encrypted (ChaCha20-Poly1305). ") +
                        UiText.Format($"The key is sealed to this PC and your Windows account. Store {info.StoreId}.");
-            return info.QuarantinedDirectory is null
-                ? text
-                : text + UiText.Format($" A previous history that could not be decrypted here was set aside in '{Path.GetFileName(info.QuarantinedDirectory)}'.");
+            var left = MachineBoundHistory.FindLeftovers(info.StoreDirectory);
+            if (left.UnreadableFolder is { } folder)
+            {
+                text += UiText.Format($" A previous history that could not be opened here was set aside in '{folder}'.");
+            }
+
+            if (left.DamagedFile is { } file)
+            {
+                text += UiText.Format($" A repair kept the damaged file as '{file}' ({ByteSizeText.Format(left.DamagedBytes)}).");
+            }
+
+            return text;
         }
     }
 
@@ -426,6 +438,18 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool EnableCommandLine { get; set; }
 
+    /// <summary>
+    /// Settings › Privacy › Error reports (<see cref="AppSettings.ErrorReports"/>, CLAUDE.md §2.86): 0 "Ask each time", 1 "Send
+    /// automatically", 2 "Don't send"; -1, nothing selected (the list shows "Not chosen yet"), while the question was never
+    /// answered (<see cref="ErrorReportsIndexOf"/>, <see cref="OnErrorReportsIndexChanged(int)"/>).
+    /// </summary>
+    /// <remarks>
+    /// Picking an entry answers the question for good: the window that asks it at a start does not show any more. "Don't
+    /// send" also deletes the reports kept on this PC (the controller follows the setting, AppController.ErrorReports.cs).
+    /// </remarks>
+    [ObservableProperty]
+    public partial int ErrorReportsIndex { get; set; } = -1;
+
     /// <summary>See <see cref="AppSettings.ImportShareXScreenshots"/> (on by default).</summary>
     [ObservableProperty]
     public partial bool ImportShareXScreenshots { get; set; }
@@ -454,6 +478,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>"1,234 items · 56.1 MB · 12 pinned · 30 in groups", plus "· 2 forgotten" once anything is forgotten forever.</summary>
     [ObservableProperty]
     public partial string StatsText { get; set; } = "…";
+
+    /// <summary>
+    /// The first two pieces of <see cref="StatsText"/> alone ("2,188 items · 1.2 GB"), for the foot of the side menu, which is too
+    /// narrow for the pins and groups.
+    /// </summary>
+    [ObservableProperty]
+    public partial string HistoryText { get; set; } = "…";
 
     /// <summary>
     /// "Since start: 523 copies read · none missed …" — the listener's accounting, so a missed copy is
@@ -547,10 +578,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             hotkeyHistory = settings.HotkeyHistory;
             HotkeysSummary = string.Join(" · ", hotkeyTexts);
             UseKeyboardHookFallback = settings.UseKeyboardHookFallback;
-            MaxItems = settings.MaxItems;
-            RetentionDays = settings.RetentionDays;
             MaxItemSizeMB = settings.MaxItemSizeMB;
-            MaxTotalSizeMB = settings.MaxTotalSizeMB;
             TempImageDays = settings.TempImageDays;
             CaptureImages = settings.CaptureImages;
             CaptureFiles = settings.CaptureFiles;
@@ -569,6 +597,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             IgnoredAppsText = string.Join(Environment.NewLine, settings.IgnoredApps);
             PlacementIndex = PlacementIndexOf(settings);
             RefreshPanelButtonRows(settings);
+            LoadCardParts(settings);
             LinesPerCard = settings.LinesPerCard;
             LoadTextFonts(settings);
             LoadHoverPeek(settings);
@@ -593,6 +622,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 !option.IsSystem && string.Equals(option.Selection, settings.InterfaceLanguage, StringComparison.OrdinalIgnoreCase)));
             RefreshLaunchAtStartup(settings);
             EnableCommandLine = settings.EnableCommandLine;
+            ErrorReportsIndex = ErrorReportsIndexOf(settings.ErrorReports);
             ImportShareXScreenshots = settings.ImportShareXScreenshots;
             ImportWindowsScreenshots = settings.ImportWindowsScreenshots;
             KeepNotepadPlusPlusTabs = settings.KeepNotepadPlusPlusTabs;
@@ -600,7 +630,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             ShowEverythingTab = settings.ShowEverythingTab;
             ShowPowerShellTab = settings.ShowPowerShellTab;
             ShowCmdTab = settings.ShowCmdTab;
-            LoadListLimits(settings);
+            LoadLimits(settings);
             KeepClaudeCodePrompts = settings.KeepClaudeCodePrompts;
             KeepCodexPrompts = settings.KeepCodexPrompts;
             RecordRunHistory = settings.RecordRunHistory;
@@ -760,11 +790,18 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     /// <summary>Adds bclip's folder to the user PATH and refreshes the status text.</summary>
-    public void AddCommandLineToPath()
+    /// <returns>A task completing once the PATH was changed, or the change failed (logged), and the card was refreshed.</returns>
+    /// <remarks>
+    /// The change runs on a thread-pool thread (<see cref="AppController.AddCommandLineToPathAsync"/> says why). The
+    /// button is disabled meanwhile, so a second click cannot start a second change; the refresh enables it again while
+    /// the folder is still missing.
+    /// </remarks>
+    public async Task AddCommandLineToPathAsync()
     {
+        CanAddCommandLineToPath = false;
         try
         {
-            controller.AddCommandLineToPath();
+            await controller.AddCommandLineToPathAsync();
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
@@ -1038,6 +1075,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                             $"{stats.Count:N0} item · {FormatBytes(stats.TotalBytes)} · {stats.PinnedCount:N0} pinned · {stats.GroupedCount:N0} in groups",
                             $"{stats.Count:N0} items · {FormatBytes(stats.TotalBytes)} · {stats.PinnedCount:N0} pinned · {stats.GroupedCount:N0} in groups") +
                         (stats.ForgottenCount > 0 ? UiText.Format($" · {stats.ForgottenCount:N0} forgotten") : string.Empty);
+            HistoryText = UiText.JoinLine(" · ", [UiText.Plural(stats.Count, $"{stats.Count:N0} item", $"{stats.Count:N0} items"), FormatBytes(stats.TotalBytes)]);
         }
         catch (Exception ex)
         {
@@ -1273,48 +1311,22 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <returns>The formatted size.</returns>
     internal static string FormatBytes(long bytes) => ByteSizeText.Format(bytes);
 
-    /// <summary>Persists a settings change unless loading.</summary>
+    /// <summary>
+    /// Makes a settings change unless loading. It applies at once; one that cannot be saved is tried again by the store, and
+    /// the user is told only when that goes on failing (<see cref="SettingsSaveRetry"/>).
+    /// </summary>
     /// <param name="mutate">The change.</param>
     private void Update(Func<AppSettings, AppSettings> mutate)
     {
-        if (loading)
-        {
-            return;
-        }
-
-        try
+        if (!loading)
         {
             controller.Settings.Update(mutate);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            AppLog.Error("Saving settings failed.", ex);
         }
     }
 
     /// <summary>Persists the change.</summary>
     /// <param name="value">New value.</param>
     partial void OnUseKeyboardHookFallbackChanged(bool value) => Update(s => s with { UseKeyboardHookFallback = value });
-
-    /// <summary>Persists the change (NumberBox yields NaN when cleared; ignored).</summary>
-    /// <param name="value">New value.</param>
-    partial void OnMaxItemsChanged(double value)
-    {
-        if (!double.IsNaN(value))
-        {
-            Update(s => s with { MaxItems = (int)value });
-        }
-    }
-
-    /// <summary>Persists the change.</summary>
-    /// <param name="value">New value.</param>
-    partial void OnRetentionDaysChanged(double value)
-    {
-        if (!double.IsNaN(value))
-        {
-            Update(s => s with { RetentionDays = (int)value });
-        }
-    }
 
     /// <summary>Persists the change (a NumberBox cleared by hand reports NaN, which keeps the saved value).</summary>
     /// <param name="value">New value.</param>
@@ -1333,16 +1345,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (!double.IsNaN(value))
         {
             Update(s => s with { MaxItemSizeMB = (int)value });
-        }
-    }
-
-    /// <summary>Persists the change.</summary>
-    /// <param name="value">New value.</param>
-    partial void OnMaxTotalSizeMBChanged(double value)
-    {
-        if (!double.IsNaN(value))
-        {
-            Update(s => s with { MaxTotalSizeMB = (int)value });
         }
     }
 
@@ -1417,6 +1419,40 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>Persists the change; the controller starts or stops the pipe when it sees the new settings.</summary>
     /// <param name="value">New value.</param>
     partial void OnEnableCommandLineChanged(bool value) => Update(s => s with { EnableCommandLine = value });
+
+    /// <summary>
+    /// Persists the error-report answer picked in the list (see <see cref="ErrorReportsIndex"/>); the controller follows it
+    /// when it sees the new settings.
+    /// </summary>
+    /// <param name="value">New list index; -1 (nothing selected: never answered) or an index past the list changes nothing.</param>
+    partial void OnErrorReportsIndexChanged(int value)
+    {
+        string? name = value switch
+        {
+            0 => ErrorReportChoice.AskName,
+            1 => ErrorReportChoice.AutomaticName,
+            2 => ErrorReportChoice.OffName,
+            _ => null,
+        };
+        if (name is not null)
+        {
+            Update(s => s with { ErrorReports = name });
+        }
+    }
+
+    /// <summary>The error-report list's entry for a stored answer (the inverse of <see cref="OnErrorReportsIndexChanged(int)"/>).</summary>
+    /// <param name="stored">The settings' value (<see cref="AppSettings.ErrorReports"/>).</param>
+    /// <returns>
+    /// 0 ask each time, also for "Not now", which asks the same way (<see cref="ErrorReportChoice.AsksEachTime"/>); 1
+    /// automatically; 2 don't send; -1 never answered.
+    /// </returns>
+    private static int ErrorReportsIndexOf(string? stored) => ErrorReportChoice.Parse(stored) switch
+    {
+        ErrorReportConsent.Ask or ErrorReportConsent.Later => 0,
+        ErrorReportConsent.Automatic => 1,
+        ErrorReportConsent.Off => 2,
+        _ => -1,
+    };
 
     /// <summary>Persists the ShareX import switch (the controller starts or stops the folder watch).</summary>
     /// <param name="value">New value.</param>
@@ -1677,6 +1713,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// </summary>
     public void Close()
     {
+        // Limits changed in the window apply only now that it is closed (SettingsViewModel.Limits.cs).
+        ApplyPendingLimits();
         SaveBackgroundTransparency();
         if (backgroundTransparencyTimer is not null)
         {

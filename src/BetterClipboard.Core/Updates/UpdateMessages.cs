@@ -186,7 +186,7 @@ public static class UpdateMessages
     /// <summary>{0}: why the installer script could not be read out of the package (the system's reason: a damaged zip, a full disk).</summary>
     public const string InstallerNotTakenOut = "The installer could not be taken out of the update package ({0}). The installed version is unchanged.";
 
-    /// <summary>{0}: where Windows PowerShell, which runs the installer, was looked for.</summary>
+    /// <summary>{0}: where Windows PowerShell, which runs the installer, was looked for. PowerShell 7 would do and is missing too.</summary>
     public const string PowerShellMissing = "Windows PowerShell was not found ({0}), and the installer needs it. The installed version is unchanged.";
 
     /// <summary>Windows answered the installer's start without a running process.</summary>

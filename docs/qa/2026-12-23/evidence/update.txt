@@ -1,0 +1,29 @@
+==> An installed copy to update: BetterClipboard-0.2.16-win-x64.zip extracted to %TEMP%\BetterClipboard-update-test-b708a72e476b47c0a731e9a711df5032\app
+==> 1. A package that does not have the stated checksum is refused
+  PASS  the installer fails
+  PASS  the result file reports the failure
+  PASS  the copy is untouched
+  PASS  the log names the reason
+==> 2. Options that set an install up do not go with -Update
+  PASS  the installer fails
+  PASS  the result file says which option
+  PASS  the copy is untouched
+==> 3. The update itself, with the command line the app uses
+  PASS  the installer succeeds
+  PASS  the result file reports success and the version
+  PASS  a file only the old version had is gone
+  PASS  the files the user put there are still there
+  PASS  the new files are in place
+  PASS  no staging or backup folder stays behind
+  PASS  this instance's installer.json has the new version and keeps its other values
+  PASS  the log tells what was done
+  PASS  the log has no elevation warning and no hotkey or Explorer step
+  PASS  nothing was started (the copy was not running)
+==> 4. A copy without a list of its files, as installers up to 0.2.15 left it
+  PASS  the installer succeeds
+  PASS  the folder holds the package, its list and the user's two files, and nothing else
+  PASS  the log says that they were kept
+  PASS  an uninstall would recognize every file of this package too
+==> 5. Nothing else on this PC changed
+  PASS  startup entries, the Installed-apps entry, released shortcuts and the user PATH are as before
+install.ps1's update mode works for BetterClipboard-0.2.16-win-x64.zip.

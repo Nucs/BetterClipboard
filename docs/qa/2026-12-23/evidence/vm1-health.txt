@@ -1,0 +1,11 @@
+application fault/hang/.NET/WER events=0
+logged errors=0
+synthetic marker lines=5
+2026-12-23T09:32:15.442Z [WRN] [  4] Crash watcher: BetterClipboard (process 2888) crashed (exit code 0xC0000005); starting it again (crash or freeze 1 within 10 minutes; the watcher gives up at 5). Its panel was on screen, so it is shown again.
+2026-12-23T09:33:43.626Z [WRN] [  4] Crash watcher: BetterClipboard (process 3392) stopped responding and was ended (exit code 0xE0BC0002) after 60 s without an answer; starting it again (crash or freeze 2 within 10 minutes; the watcher gives up at 5). Its panel was on screen; it stays closed, since only the first crash or freeze within 10 minutes shows it again.
+2026-12-23T09:39:46.562Z [INF] [  2] Restarting silently to give back the memory Settings left (private 197 MB, memory 137 MB (working set 264 MB), .NET heap 6.5 MB); the new process holds the shortcuts; the tray icon was handed over.
+2026-12-23T09:39:47.138Z [INF] [  2] Silent restart: the shortcuts were held during the switch; 0 press(es) caught.
+  Id Handles PrivateMemorySize64 Responding
+  -- ------- ------------------- ----------
+2376    1050            63463424       True
+8876     246            12894208       True

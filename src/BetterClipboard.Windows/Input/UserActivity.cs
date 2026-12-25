@@ -43,4 +43,26 @@ public static class UserActivity
     /// <returns><see langword="true"/> while one is held. Reads <see langword="false"/> while the session is locked (no input
     /// desktop), where nothing can be held.</returns>
     public static bool AnyModifierOrButtonHeld() => HeldKeys.Any(key => (GetAsyncKeyState(key) & 0x8000) != 0);
+
+    /// <summary>
+    /// Whether Windows reports the user busy with something a restart must not disturb (CLAUDE.md §2.47): an app or game
+    /// in full screen, Direct3D owning the screen, Windows' presentation settings, an app in Windows' full-screen app mode.
+    /// For the Microsoft Store edition's switch into a waiting update, which is to wait while it is: for a second or two the
+    /// tray icon is gone and Win+V falls back to Windows' own panel (<c>AppController.StoreUpdate.cs</c> asks it at every
+    /// look for a quiet moment).
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> in those states, and also when Windows cannot tell (the switch then waits, which costs only
+    /// time: the copy that runs works on). <see langword="false"/> otherwise, the locked screen and the screen saver
+    /// included: nobody watches the screen then, the best moment for a switch.
+    /// </returns>
+    public static bool UserBusy()
+    {
+        if (SHQueryUserNotificationState(out int state) < 0)
+        {
+            return true;
+        }
+
+        return state is QUNS_BUSY or QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE or QUNS_APP;
+    }
 }

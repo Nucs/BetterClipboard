@@ -42,7 +42,21 @@ public sealed partial class ClipHistoryService
     /// </summary>
     /// <returns>The numbers.</returns>
     /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The read failed.</exception>
-    public Task<RetentionStats> GetRetentionStatsAsync() => Task.Run(store.GetRetentionStats);
+    public Task<RetentionStats> GetRetentionStatsAsync() => ReadAsync(store.GetRetentionStats);
+
+    /// <summary>
+    /// Counts what limits would delete if they applied now (<see cref="ClipStore.PreviewPrune"/>), on the thread pool: for
+    /// Settings, which says it before a changed limit applies.
+    /// </summary>
+    /// <param name="policy">The limits to try.</param>
+    /// <returns>What would go.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="policy"/> is <see langword="null"/>.</exception>
+    /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The read failed.</exception>
+    public Task<RetentionPreview> PreviewRetentionAsync(RetentionPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return ReadAsync(() => store.PreviewPrune(policy, time.GetUtcNow()));
+    }
 
     /// <summary>
     /// Deletes several entries through the worker, in one transaction (<see cref="ClipStore.DeleteMany"/>): each is
@@ -99,10 +113,13 @@ public sealed partial class ClipHistoryService
     /// <param name="budgetBytes">The budget it applied; 0 for none (nothing is measured then).</param>
     private void WatchBudget(PruneResult result, long budgetBytes)
     {
-        if (result.CountedBytes is not { } used || budgetBytes <= 0)
+        if (budgetBytes <= 0 || (result.CountedBytes is null && !result.IsFarFromBudget))
         {
             return;
         }
+
+        // Far from the budget nobody added it up: it is below everything the rules look at, and that is all they need.
+        long used = result.CountedBytes ?? 0;
 
         try
         {
@@ -146,6 +163,7 @@ public sealed partial class ClipHistoryService
         {
             // Nothing here may fail the copy whose prune measured: the warning is a courtesy, the copy is stored already.
             AppLog.Warn($"Checking the history size budget failed: {ex.Message}");
+            NoteFailure(ex);
         }
     }
 

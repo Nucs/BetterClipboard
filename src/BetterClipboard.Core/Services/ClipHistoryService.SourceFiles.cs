@@ -21,7 +21,7 @@ public sealed partial class ClipHistoryService
     /// <param name="filter">The tab whose pictures are listed (<see cref="ClipFilter.ShareX"/>, <see cref="ClipFilter.Snipping"/>).</param>
     /// <returns>The candidates, newest first; faults with <see cref="ArgumentException"/> for a tab without a filter, or the store's exception.</returns>
     public Task<IReadOnlyList<PictureWithoutFile>> GetPicturesWithoutFileAsync(ClipFilter filter) =>
-        Task.Run(() => store.FindPicturesWithoutFile(filter));
+        ReadAsync(() => store.FindPicturesWithoutFile(filter));
 
     /// <summary>
     /// Records files found for pictures already in the history, through the worker; an entry that has a file meanwhile (a

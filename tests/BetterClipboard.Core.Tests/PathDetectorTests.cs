@@ -399,7 +399,7 @@ public sealed class PathTextStoreTests : IDisposable
         var path = Add(TestData.Text(@"C:\BC-TEST\old.txt"));
         var prose = Add(TestData.Text("BC-TEST old prose", TestData.Now.AddMinutes(1)));
         var files = Add(TestData.Files(@"C:\BC-TEST\f.txt"));
-        ExecuteRaw("ALTER TABLE clips DROP COLUMN path_count; DELETE FROM meta WHERE key LIKE 'fixup.path_text.%';");
+        ExecuteRaw("DROP INDEX ix_clips_files; DROP INDEX ix_clips_undecided; ALTER TABLE clips DROP COLUMN path_count; DELETE FROM meta WHERE key LIKE 'fixup.path_text.%';");
 
         var reopened = Reopen();
         reopened.Initialize();
@@ -425,6 +425,29 @@ public sealed class PathTextStoreTests : IDisposable
         ExecuteRaw("DELETE FROM meta WHERE key LIKE 'fixup.path_text.%';");
         var newRules = Reopen();
         Assert.Equal((1, 0), (newRules.GetEntry(path.Id)!.PathCount, newRules.GetEntry(prose.Id)!.PathCount));
+    }
+
+    /// <summary>
+    /// The look for rows without a verdict comes at every start and finds none: it goes through an index of just those rows,
+    /// not past every stored text.
+    /// </summary>
+    [Fact]
+    public void MissingVerdicts_AreFoundThroughAnIndex()
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={temp.DatabasePath}");
+        connection.Open();
+        using var plan = connection.CreateCommand();
+        plan.CommandText = "EXPLAIN QUERY PLAN " + ClipStore.UndecidedPathsSql;
+        var steps = new List<string>();
+        using (var reader = plan.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                steps.Add(reader.GetString(3));
+            }
+        }
+
+        Assert.Equal(["SCAN clips USING INDEX ix_clips_undecided"], steps);
     }
 
     /// <summary>Copying the same text again stores a fresh verdict along with the fresh formats.</summary>

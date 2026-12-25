@@ -2,7 +2,9 @@
 <!--
   Main/settings window (Mica, under Windows' own title bar). Sections mirror the Windows 11 Settings app so it
   feels native: Shortcut, Panel, Pasting, Capture, History, Privacy, Windows clipboard, Integrations, App, Updates,
-  and Third party (credits and official links) at the bottom. Regrouped on 2026-11-21 (CLAUDE.md §2.65).
+  and Third party (credits and official links) at the bottom. Regrouped on 2026-11-21 (CLAUDE.md §2.65). Beside the page
+  the side menu, read from it (SettingsWindow.Menu.cs, CLAUDE.md §2.93): a new section title needs its icon
+  (SettingsSection.Glyph), a card that warns of something binds Mark and MarkText.
 -->
 <Window
     x:Class="BetterClipboard.App.Views.SettingsWindow"
@@ -94,6 +96,39 @@
                         Visibility="{x:Bind HintVisibility}" />
                 </Grid>
             </DataTemplate>
+            <!--
+              One column of What cards show (CardPartGroupViewModel, CLAUDE.md §2.87): the group's box, which shows or hides the
+              whole group and stands at a dash for a mix, and under it, a step to the right, a box per part. Each box names itself
+              for screen readers: its content is a text block, so that a long name in another language wraps instead of being cut.
+            -->
+            <DataTemplate x:Key="CardPartGroupTemplate" x:DataType="vm:CardPartGroupViewModel">
+                <StackPanel>
+                    <CheckBox
+                        MinWidth="0"
+                        AutomationProperties.Name="{x:Bind Label}"
+                        IsChecked="{x:Bind IsShown, Mode=TwoWay}">
+                        <TextBlock
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{x:Bind Label}"
+                            TextWrapping="Wrap" />
+                    </CheckBox>
+                    <ItemsControl
+                        Margin="28,0,0,0"
+                        IsTabStop="False"
+                        ItemsSource="{x:Bind Rows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CardPartRowViewModel">
+                                <CheckBox
+                                    MinWidth="0"
+                                    AutomationProperties.Name="{x:Bind Label}"
+                                    IsChecked="{x:Bind IsShown, Mode=TwoWay}">
+                                    <TextBlock Text="{x:Bind Label}" TextWrapping="Wrap" />
+                                </CheckBox>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </DataTemplate>
         </Grid.Resources>
         <!--
           No title bar of our own: Windows draws it (icon, title, buttons), in the app's theme (SettingsWindow.ApplyCaptionTheme).
@@ -104,6 +139,43 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <!--  The side menu's: its width follows the window's (SettingsWindow.PlaceMenu), this one is before the first layout.  -->
+            <ColumnDefinition x:Name="MenuColumn" Width="280" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!--
+          The side menu (CLAUDE.md §2.93; SettingsWindow.Menu.cs), first so that the Tab key meets it first, as the eye does.
+          In a window without room for it, it lies over the page (hence the ZIndex), with a shade behind it whose only use is to
+          take the click that puts it away, and the button beside the search box opens it.
+        -->
+        <controls:SettingsMenuView
+            x:Name="MenuView"
+            Grid.RowSpan="2"
+            Canvas.ZIndex="2"
+            HistoryText="{x:Bind ViewModel.HistoryText, Mode=OneWay}"
+            IsCapturePaused="{x:Bind ViewModel.IsCapturePaused, Mode=OneWay}" />
+        <Border
+            x:Name="MenuShade"
+            Grid.RowSpan="2"
+            Grid.ColumnSpan="2"
+            Background="Transparent"
+            Canvas.ZIndex="1"
+            Tapped="MenuShade_Tapped"
+            Visibility="Collapsed" />
+        <Button
+            x:Name="MenuButton"
+            Grid.Column="1"
+            Margin="14,10,0,10"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Center"
+            AutomationProperties.Name="{loc:Tr Text='Sections'}"
+            Click="MenuButton_Click"
+            Content="&#xE700;"
+            Style="{StaticResource IconButtonStyle}"
+            ToolTipService.ToolTip="{loc:Tr Text='Sections'}"
+            Visibility="Collapsed" />
 
         <!--
           The search (CLAUDE.md §2.43; SettingsWindow.Search.cs): pinned above the page, so it stays while the results scroll,
@@ -111,6 +183,8 @@
           count beside it is a polite live region for screen readers. No suggestion list: the page itself is the result.
         -->
         <Grid
+            x:Name="SearchRow"
+            Grid.Column="1"
             MaxWidth="880"
             Padding="32,10,32,10"
             ColumnSpacing="12">
@@ -137,12 +211,15 @@
         <ScrollViewer
             x:Name="Scroller"
             Grid.Row="1"
+            Grid.Column="1"
             Padding="0,0,0,24"
             IsTabStop="True"
-            SizeChanged="Scroller_SizeChanged">
+            SizeChanged="Scroller_SizeChanged"
+            ViewChanged="Scroller_ViewChanged">
             <!--
-              The page. Its children are what the search reads (SettingsWindow.Search.cs): the hero, section titles (the only
-              TextBlock children) and settings cards, each card belonging to the title before it.
+              The page. Its children are what the search and the side menu read (SettingsWindow.Search.cs, SettingsWindow.Menu.cs):
+              the hero, section titles (the only TextBlock children, each with its icon) and settings cards, each card belonging
+              to the title before it.
             -->
             <StackPanel
                 x:Name="SettingsPage"
@@ -219,11 +296,13 @@
                   Shortcut: the keys that open the panel, and how they are taken from Windows. The panel's own settings
                   were here until 2026-11-21 and have a section of their own since (Panel, below; CLAUDE.md §2.65).
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Shortcut'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE765;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Shortcut'}" />
                 <controls:SettingsCard
                     Description="{x:Bind ViewModel.HotkeyStatus, Mode=OneWay}"
                     Glyph="&#xE765;"
                     Header="{loc:Tr Text='Open BetterClipboard'}"
+                    Mark="{x:Bind CriticalUnless(ViewModel.IsHotkeyActive), Mode=OneWay}"
+                    MarkText="{x:Bind ViewModel.HotkeyStatus, Mode=OneWay}"
                     Keywords="{loc:Tr Text='hotkey, keyboard shortcut, key, Win+V, open the panel'}">
                     <StackPanel Spacing="4">
                         <!--
@@ -373,7 +452,7 @@
                   transparency). The theme also colors Settings and the other windows; it stands here with the panel's
                   other looks.
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Panel'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE737;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Panel'}" />
                 <!--
                   Where the shortcut opens the panel (AppSettings.Placement + CenterOnMainScreen, mapped by
                   SettingsViewModel.PlacementIndex). Under the shortcuts from 2026-11-08 (under Pasting it went
@@ -428,6 +507,50 @@
                     Header="{loc:Tr Text='Always open in All'}"
                     Keywords="{loc:Tr Text='tab, tabs, start, reset, default tab, last tab, remember, home'}">
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.AlwaysOpenInAll, Mode=TwoWay}" />
+                </controls:SettingsCard>
+                <!--
+                  Which parts of a card the panel shows (AppSettings.HiddenCardParts, CLAUDE.md §2.87): issue #20's "option to hide
+                  them (or toggle the card header/title)", widened by the owner on 2026-12-22 to "all components inside a row card",
+                  who picked "Boxes + sample cards" over the boxes alone and over clicking the parts on a card, with "ensure all the
+                  kind of boxes previewed". So: sample cards of every kind (Controls/CardSamplesView.xaml), redrawn at every tick,
+                  over three columns of boxes, each under a box for its whole group, and the panel follows at once, also while it
+                  shows. Before Card titles and Lines per card: it decides whether they show at all. E8A1 = a page with a picture
+                  and lines (PreviewLink, checked by rendering).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text='Untick a part to hide it on every card. A card never goes blank: with nothing else left to show, its content stays. The text viewer still shows where a copy came from and when.'}"
+                    Glyph="&#xE8A1;"
+                    Header="{loc:Tr Text='What cards show'}"
+                    Keywords="{loc:Tr Text='hide, show, card header, caption, metadata, app name, timestamp, date, source, icon, badge, thumbnail, clean, minimal, compact, declutter'}">
+                    <controls:SettingsCard.Footer>
+                        <StackPanel Spacing="12">
+                            <controls:CardSamplesView Cards="{x:Bind ViewModel.CardSampleCards}" />
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ContentControl
+                                    HorizontalContentAlignment="Stretch"
+                                    Content="{x:Bind ViewModel.FirstLineParts}"
+                                    ContentTemplate="{StaticResource CardPartGroupTemplate}"
+                                    IsTabStop="False" />
+                                <ContentControl
+                                    Grid.Column="1"
+                                    HorizontalContentAlignment="Stretch"
+                                    Content="{x:Bind ViewModel.AddedParts}"
+                                    ContentTemplate="{StaticResource CardPartGroupTemplate}"
+                                    IsTabStop="False" />
+                                <ContentControl
+                                    Grid.Column="2"
+                                    HorizontalContentAlignment="Stretch"
+                                    Content="{x:Bind ViewModel.ContentParts}"
+                                    ContentTemplate="{StaticResource CardPartGroupTemplate}"
+                                    IsTabStop="False" />
+                            </Grid>
+                        </StackPanel>
+                    </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <!--
                   Titles users give cards (CLAUDE.md §2.73; the card menu's Title…, or Ctrl+T): the owner's "Titles are bold
@@ -519,6 +642,8 @@
                                 HorizontalAlignment="Stretch"
                                 HorizontalContentAlignment="Stretch"
                                 AutomationProperties.Name="{loc:Tr Text='Font per place'}"
+                                Collapsed="FontPlaces_Toggled"
+                                Expanding="FontPlaces_Toggled"
                                 Header="{loc:Tr Text='Font per place'}">
                                 <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ViewModel.TextFontPlaceRows}">
                                     <ItemsControl.ItemTemplate>
@@ -781,7 +906,7 @@
                 </controls:SettingsCard>
 
                 <!--  Pasting: what happens when an item is chosen.  -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Pasting'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE77F;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Pasting'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='After you pick an item, paste it into the app you came from (like Win+V). Off = only copy it.'}"
                     Glyph="&#xE77F;"
@@ -802,7 +927,7 @@
                   capturing and Capture reliability came from Privacy, the three switches from History, which keeps only
                   its limits.
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Capture'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE7C8;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Capture'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Stop recording new copies until you resume. Password managers that mark their copies as private are always skipped.'}"
                     Glyph="&#xE769;"
@@ -842,15 +967,21 @@
                   owner's request of 2026-11-20 "show in History in settings the current number for each configurable"). The
                   lines are read on the pool when the window opens and two seconds after the history last changed
                   (SettingsViewModel.Retention.cs).
+                  A limit that deletes applies when this window closes (the owner's rule, 2026-12-22): until then a line in the
+                  caution color says what it will delete (SettingsViewModel.Limits.cs), and the mouse wheel scrolls the page
+                  over its box instead of changing the number (PageWheel).
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='History'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE81C;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='History'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='The oldest items are removed beyond this count; pinned items and items in groups are kept and not counted. 0 = unlimited. (Win+V keeps 25.)'}"
                     Glyph="&#xE81C;"
                     Header="{loc:Tr Text='Maximum items'}"
+                    Mark="{x:Bind CautionWhen(ViewModel.IsMaxItemsPending), Mode=OneWay}"
+                    MarkText="{x:Bind ViewModel.MaxItemsPending, Mode=OneWay}"
                     Keywords="{loc:Tr Text='limit, count, retention, how many'}">
                     <NumberBox
                         MinWidth="140"
+                        controls:PageWheel.ScrollsPage="True"
                         LargeChange="1000"
                         Maximum="1000000"
                         Minimum="0"
@@ -858,30 +989,45 @@
                         SpinButtonPlacementMode="Compact"
                         Value="{x:Bind ViewModel.MaxItems, Mode=TwoWay}" />
                     <controls:SettingsCard.Footer>
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="{x:Bind ViewModel.MaxItemsNow, Mode=OneWay}"
-                            TextWrapping="Wrap" />
+                        <StackPanel Spacing="4">
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.MaxItemsNow, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Style="{StaticResource PendingLimitTextStyle}"
+                                Text="{x:Bind ViewModel.MaxItemsPending, Mode=OneWay}"
+                                Visibility="{x:Bind ViewModel.IsMaxItemsPending, Mode=OneWay}" />
+                        </StackPanel>
                     </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Items not used for this many days are removed, except pinned items and items in groups. 0 = keep forever.'}"
                     Glyph="&#xE917;"
                     Header="{loc:Tr Text='Keep items for (days)'}"
+                    Mark="{x:Bind CautionWhen(ViewModel.IsRetentionDaysPending), Mode=OneWay}"
+                    MarkText="{x:Bind ViewModel.RetentionDaysPending, Mode=OneWay}"
                     Keywords="{loc:Tr Text='age, retention, expire, delete old items'}">
                     <NumberBox
                         MinWidth="140"
+                        controls:PageWheel.ScrollsPage="True"
                         Maximum="36500"
                         Minimum="0"
                         SpinButtonPlacementMode="Compact"
                         Value="{x:Bind ViewModel.RetentionDays, Mode=TwoWay}" />
                     <controls:SettingsCard.Footer>
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="{x:Bind ViewModel.RetentionDaysNow, Mode=OneWay}"
-                            TextWrapping="Wrap" />
+                        <StackPanel Spacing="4">
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.RetentionDaysNow, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Style="{StaticResource PendingLimitTextStyle}"
+                                Text="{x:Bind ViewModel.RetentionDaysPending, Mode=OneWay}"
+                                Visibility="{x:Bind ViewModel.IsRetentionDaysPending, Mode=OneWay}" />
+                        </StackPanel>
                     </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <controls:SettingsCard
@@ -913,9 +1059,12 @@
                     Description="{loc:Tr Text='Total size budget for history outside pins and groups. Once it is full, the least recently used items are removed to make room; from 90 % on, a notification says so. 0 = unlimited.'}"
                     Glyph="&#xE8B7;"
                     Header="{loc:Tr Text='History size budget (MB)'}"
+                    Mark="{x:Bind CautionWhenEither(ViewModel.IsMaxTotalSizePending, ViewModel.IsBudgetWarningShown), Mode=OneWay}"
+                    MarkText="{x:Bind FirstOf(ViewModel.MaxTotalSizePending, ViewModel.BudgetWarningTitle), Mode=OneWay}"
                     Keywords="{loc:Tr Text='disk space, storage, quota, total size'}">
                     <NumberBox
                         MinWidth="140"
+                        controls:PageWheel.ScrollsPage="True"
                         LargeChange="1024"
                         Maximum="1048576"
                         Minimum="0"
@@ -949,6 +1098,10 @@
                                 Style="{StaticResource CaptionTextBlockStyle}"
                                 Text="{x:Bind ViewModel.MaxTotalSizeNow, Mode=OneWay}"
                                 TextWrapping="Wrap" />
+                            <TextBlock
+                                Style="{StaticResource PendingLimitTextStyle}"
+                                Text="{x:Bind ViewModel.MaxTotalSizePending, Mode=OneWay}"
+                                Visibility="{x:Bind ViewModel.IsMaxTotalSizePending, Mode=OneWay}" />
                             <InfoBar
                                 IsClosable="False"
                                 IsOpen="{x:Bind ViewModel.IsBudgetWarningShown, Mode=OneWay}"
@@ -984,7 +1137,29 @@
                   line (bclip) is here since 2026-11-21 (it was in App): while it is on, any program running as the user
                   can read the history.
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Privacy'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xEA18;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Privacy'}" />
+                <!--
+                  Error reports (AppSettings.ErrorReports, CLAUDE.md §2.86; since 2026-12-14): the answer to the question a start
+                  asks once, which this list changes at any time. First in Privacy: it is the only card about what leaves the
+                  PC. Nothing selected (the placeholder) while the question was never answered; the question's "Not now" shows
+                  as Ask each time, which it means from the next failure on. EBE8 = Bug, as on the
+                  question's window. The description holds apostrophes, so it is quoted with &quot; (CLAUDE.md §4).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text=&quot;When BetterClipboard crashes or stops responding, it can send a report so the problem gets fixed: the error, where in its code it happened, and the app's and Windows' versions. Reports become public issues on GitHub. Your clipboard is never added, though an error's message can name a file or a folder.&quot;}"
+                    Glyph="&#xEBE8;"
+                    Header="{loc:Tr Text='Error reports'}"
+                    Keywords="{loc:Tr Text='error, crash, freeze, hang, report, bug, GitHub, send, developer'}">
+                    <ComboBox
+                        MinWidth="200"
+                        AutomationProperties.Name="{loc:Tr Text='Error reports'}"
+                        PlaceholderText="{loc:Tr Text='Not chosen yet'}"
+                        SelectedIndex="{x:Bind ViewModel.ErrorReportsIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="{loc:Tr Text='Ask each time'}" />
+                        <ComboBoxItem Content="{loc:Tr Text='Send automatically'}" />
+                        <ComboBoxItem Content="{loc:Tr Text=&quot;Don't send&quot;}" />
+                    </ComboBox>
+                </controls:SettingsCard>
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Never record copies from these apps (process names, one per line). Comes filled with known password managers and authenticator apps (1Password, Bitwarden, KeePass, KeePassXC, LastPass, Proton Pass, RoboForm and many more); delete any you do want recorded and they stay deleted. Managers that work only inside the browser cannot be told apart from the browser.'}"
                     Glyph="&#xEA18;"
@@ -1119,7 +1294,7 @@
                 </controls:SettingsCard>
 
                 <!--  Windows clipboard  -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Windows clipboard'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xF0E3;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Windows clipboard'}" />
                 <controls:SettingsCard
                     Description="{x:Bind ViewModel.WindowsHistoryStatus, Mode=OneWay}"
                     Glyph="&#xE77F;"
@@ -1165,7 +1340,7 @@
                 </controls:SettingsCard>
 
                 <!--  Integrations, in the order of the panel's tabs: Everything last, like its tab (since 2026-11-21).  -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Integrations'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xEA86;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Integrations'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Every screenshot ShareX saves shows up in your history the moment the file is written, and the panel gets a ShareX tab. Pause capturing, Ignored apps (add ShareX to skip it) and the size limit apply to screenshots too.'}"
                     Glyph="&#xE722;"
@@ -1324,6 +1499,8 @@
                     Description="{loc:Tr Text=&quot;The panel gets a Pwsh tab with every command you typed in PowerShell, newest first and searchable — also the ones older than the 4,096 PowerShell itself loads. It reads PowerShell's own history file (shared by Windows PowerShell and PowerShell 7) when the tab opens, and never changes it. A command is kept in your history only when you paste, copy or pin it there.&quot;}"
                     Glyph="&#xE756;"
                     Header="{loc:Tr Text='Pwsh tab (PowerShell history)'}"
+                    Mark="{x:Bind CautionWhen(ViewModel.IsMaxHiddenPowerShellPending), Mode=OneWay}"
+                    MarkText="{loc:Tr Text='Applies when you close Settings.'}"
                     Keywords="{loc:Tr Text='PowerShell, terminal, shell, commands, PSReadLine'}">
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.ShowPowerShellTab, Mode=TwoWay}" />
                     <controls:SettingsCard.Footer>
@@ -1343,12 +1520,17 @@
                                     MinWidth="140"
                                     HorizontalAlignment="Left"
                                     AutomationProperties.Name="{loc:Tr Text='Maximum commands hidden with Delete (0 = unlimited)'}"
+                                    controls:PageWheel.ScrollsPage="True"
                                     LargeChange="1000"
                                     Maximum="1000000"
                                     Minimum="0"
                                     SmallChange="100"
                                     SpinButtonPlacementMode="Compact"
                                     Value="{x:Bind ViewModel.MaxHiddenPowerShellCommands, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource PendingLimitTextStyle}"
+                                    Text="{loc:Tr Text='Applies when you close Settings.'}"
+                                    Visibility="{x:Bind ViewModel.IsMaxHiddenPowerShellPending, Mode=OneWay}" />
                             </StackPanel>
                             <Button
                                 Click="DeleteStored_Click"
@@ -1363,6 +1545,8 @@
                     Description="{loc:Tr Text=&quot;Command Prompt keeps no history file: a window's commands vanish when it closes. With this on, BetterClipboard reads open Command Prompt windows every 30 seconds (through a short helper process, only windows you opened) and keeps their commands, encrypted, in a Cmd tab. Pause capturing stops the keeping; off deletes what was kept.&quot;}"
                     Glyph="&#xE756;"
                     Header="{loc:Tr Text='Cmd tab (Command Prompt history)'}"
+                    Mark="{x:Bind CautionWhenEither(ViewModel.IsMaxKeptCmdPending, ViewModel.IsMaxHiddenCmdPending), Mode=OneWay}"
+                    MarkText="{loc:Tr Text='Applies when you close Settings.'}"
                     Keywords="{loc:Tr Text='Command Prompt, cmd.exe, terminal, shell, commands'}">
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.ShowCmdTab, Mode=TwoWay}" />
                     <controls:SettingsCard.Footer>
@@ -1382,12 +1566,17 @@
                                     MinWidth="140"
                                     HorizontalAlignment="Left"
                                     AutomationProperties.Name="{loc:Tr Text='Maximum commands kept (0 = unlimited)'}"
+                                    controls:PageWheel.ScrollsPage="True"
                                     LargeChange="1000"
                                     Maximum="1000000"
                                     Minimum="0"
                                     SmallChange="100"
                                     SpinButtonPlacementMode="Compact"
                                     Value="{x:Bind ViewModel.MaxKeptCmdCommands, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource PendingLimitTextStyle}"
+                                    Text="{loc:Tr Text='Applies when you close Settings.'}"
+                                    Visibility="{x:Bind ViewModel.IsMaxKeptCmdPending, Mode=OneWay}" />
                             </StackPanel>
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Tr Text='Maximum commands hidden with Delete (0 = unlimited)'}" TextWrapping="Wrap" />
@@ -1395,12 +1584,17 @@
                                     MinWidth="140"
                                     HorizontalAlignment="Left"
                                     AutomationProperties.Name="{loc:Tr Text='Maximum commands hidden with Delete (0 = unlimited)'}"
+                                    controls:PageWheel.ScrollsPage="True"
                                     LargeChange="1000"
                                     Maximum="1000000"
                                     Minimum="0"
                                     SmallChange="100"
                                     SpinButtonPlacementMode="Compact"
                                     Value="{x:Bind ViewModel.MaxHiddenCmdCommands, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource PendingLimitTextStyle}"
+                                    Text="{loc:Tr Text='Applies when you close Settings.'}"
+                                    Visibility="{x:Bind ViewModel.IsMaxHiddenCmdPending, Mode=OneWay}" />
                             </StackPanel>
                             <Button
                                 Click="DeleteStored_Click"
@@ -1465,6 +1659,8 @@
                     Description="{loc:Tr Text='While voidtools Everything is installed or running, the panel gets an Everything tab: the files and folders you open from Everything, newest first, next to everything copied from it. BetterClipboard only reads from Everything. A file is kept in your history only when you paste, copy or pin it there.'}"
                     Glyph="&#xE721;"
                     Header="Everything"
+                    Mark="{x:Bind CautionWhen(ViewModel.IsMaxHiddenEverythingPending), Mode=OneWay}"
+                    MarkText="{loc:Tr Text='Applies when you close Settings.'}"
                     Keywords="{loc:Tr Text='voidtools, file search, files, folders'}">
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.ShowEverythingTab, Mode=TwoWay}" />
                     <controls:SettingsCard.Footer>
@@ -1484,12 +1680,17 @@
                                     MinWidth="140"
                                     HorizontalAlignment="Left"
                                     AutomationProperties.Name="{loc:Tr Text='Maximum files and folders hidden with Delete (0 = unlimited)'}"
+                                    controls:PageWheel.ScrollsPage="True"
                                     LargeChange="1000"
                                     Maximum="1000000"
                                     Minimum="0"
                                     SmallChange="100"
                                     SpinButtonPlacementMode="Compact"
                                     Value="{x:Bind ViewModel.MaxHiddenEverythingPicks, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource PendingLimitTextStyle}"
+                                    Text="{loc:Tr Text='Applies when you close Settings.'}"
+                                    Visibility="{x:Bind ViewModel.IsMaxHiddenEverythingPending, Mode=OneWay}" />
                             </StackPanel>
                             <Button
                                 Click="DeleteStored_Click"
@@ -1502,7 +1703,7 @@
                 </controls:SettingsCard>
 
                 <!--  App: the language, starting with Windows, how long the panel stays in memory, the data folder and the version.  -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='App'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE713;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='App'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Restart BetterClipboard to apply the language. History and custom names are not translated.'}"
                     Glyph="&#xE774;"
@@ -1639,12 +1840,14 @@
                   the panel's update button (the decision buttons, and below them the release notes); it is the accent
                   button while an update waits. E895 = Sync, the update button's glyph (checked by rendering).
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Updates'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE895;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Updates'}" />
                 <controls:SettingsCard
                     x:Name="UpdatesCard"
                     Description="{loc:Tr Text=&quot;Once a day, BetterClipboard asks GitHub for the list of its releases and highlights the update button in the panel when a newer version exists. The request names only the app's version: nothing about you, your PC or your clipboard is sent. Nothing is downloaded or installed until you approve it. Off: it asks only when you press Check now.&quot;}"
                     Glyph="&#xE895;"
                     Header="{loc:Tr Text='Check for updates automatically'}"
+                    Mark="{x:Bind AttentionWhen(ViewModel.IsUpdateWaiting), Mode=OneWay}"
+                    MarkText="{x:Bind ViewModel.UpdateActionText, Mode=OneWay}"
                     Keywords="{loc:Tr Text='upgrade, new version, GitHub, releases'}">
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsEnabled="{x:Bind ViewModel.CanToggleUpdateCheck, Mode=OneWay}" IsOn="{x:Bind ViewModel.CheckForUpdates, Mode=TwoWay}" />
                     <controls:SettingsCard.Footer>
@@ -1677,7 +1880,7 @@
                 -->
                 <controls:SettingsCard
                     x:Name="StoreUpdatesCard"
-                    Description="{loc:Tr Text='This copy comes from the Microsoft Store, which updates it by itself. BetterClipboard asks no server about updates, and Windows starts it again after an update.'}"
+                    Description="{loc:Tr Text='This copy comes from the Microsoft Store, which updates it by itself; BetterClipboard asks no server about updates. On Windows 11 24H2 and later, an update that arrives while BetterClipboard runs waits until keyboard and mouse have rested for a minute, then BetterClipboard restarts into it; older Windows restarts it right after the update.'}"
                     Glyph="&#xE895;"
                     Header="{loc:Tr Text='Updates from the Microsoft Store'}"
                     Keywords="{loc:Tr Text='upgrade, new version, Microsoft Store, release notes'}">
@@ -1690,7 +1893,7 @@
                   THIRD-PARTY-NOTICES.md and with the packages the app restores (CLAUDE.md, "Third party" section).
                   EA86 = Puzzle, E8F1 = Library (both checked by rendering).
                 -->
-                <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Third party'}" />
+                <TextBlock controls:SettingsSection.Glyph="&#xE8F1;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='Third party'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Apps by other makers that BetterClipboard reads from while their setting above is on. BetterClipboard is not affiliated with them; get them from their official sites.'}"
                     Glyph="&#xEA86;"

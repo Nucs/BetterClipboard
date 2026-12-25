@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using BetterClipboard.Core.Content;
+using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Integrations;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Prompts;
@@ -40,9 +42,13 @@ public sealed record StoreStats(long Count, long PinnedCount, long TotalBytes, l
 /// </param>
 /// <param name="CountedBytes">
 /// The payload of the unprotected entries left, which is what the size budget counts; <see langword="null"/> when the policy
-/// has no size budget (the sum is then never added up).
+/// has no size budget, or when it is far away (<paramref name="IsFarFromBudget"/>): the sum is then never added up.
 /// </param>
-public sealed record PruneResult(int Removed, int RemovedForSize, long? CountedBytes);
+/// <param name="IsFarFromBudget">
+/// Whether the whole file is still smaller than the size at which the budget's warnings begin: how full exactly makes no
+/// difference to anybody then.
+/// </param>
+public sealed record PruneResult(int Removed, int RemovedForSize, long? CountedBytes, bool IsFarFromBudget = false);
 
 /// <summary>
 /// What each retention limit has to work with now (<see cref="ClipStore.GetRetentionStats"/>): Settings › History's "Now:"
@@ -139,7 +145,10 @@ public sealed record GroupRemoval(bool Removed, bool RetentionReset);
 /// (<see cref="Documents.TrackedDocumentRule"/>); <see cref="RecordDocument"/> updates the entry in place or starts a new
 /// copy, and moves the mapping, in one transaction (<c>ClipStore.Documents.cs</c>). <c>clips.source_title</c> (the tab's
 /// name) and <c>clips.edited_utc</c> (when the text was last replaced in place) are nullable columns. All three are added
-/// idempotently like the groups; an older build ignores them, and a row it bumps keeps them.
+/// idempotently like the groups; an older build ignores them, and a row it bumps keeps them. The nullable
+/// <c>tracked_documents.owns_clip</c> says whether a document still holds its entry alone, which in-place updates need
+/// (CLAUDE.md §2.41): every merge into a row clears it (<see cref="DisownEntry"/>), and <c>NULL</c> (a mapping from before
+/// the column, or an older build's) counts as not alone.
 /// </para>
 /// <para>
 /// <b>Source files.</b> <c>clips.file_path</c>, <c>file_size</c>, <c>file_created_utc</c>, <c>file_modified_utc</c> and
@@ -175,6 +184,29 @@ public sealed partial class ClipStore
 {
     /// <summary>Current schema version, stored in <c>PRAGMA user_version</c>.</summary>
     public const int SchemaVersion = 1;
+
+    /// <summary>
+    /// {0}: the file's schema version, {1}: <see cref="SchemaVersion"/>. Why a history is refused that a newer version changed
+    /// in a way this one cannot read. Whoever goes back to an older version meets it in the box of the failed start, so it
+    /// says what to do, in the interface language there (<see cref="MessageTemplates"/>).
+    /// </summary>
+    public const string NewerSchema = "This clipboard history was last used by a newer version of BetterClipboard, and this version cannot read it (format {0}, this version reads up to {1}). Install the newest version.";
+
+    /// <summary>
+    /// {0}: what SQLite found. Why a repaired history did not take the damaged one's place; it ends the start, so the user
+    /// reads it in the same box (<see cref="MessageTemplates"/>).
+    /// </summary>
+    public const string RepairNotSound = "The repaired history did not pass its check ({0}).";
+
+    /// <summary>
+    /// This class's own reasons that can end a start, as templates for showing them in the interface language
+    /// (<see cref="Presentation.HistorySafetyText.StartFailed"/>). The exceptions and the log keep the English.
+    /// </summary>
+    /// <remarks>
+    /// A new reason that ends a start joins the list and every catalog, or the box shows an English sentence between a
+    /// translated title and a translated last line, as <see cref="NewerSchema"/>'s did until 2026-12-23.
+    /// </remarks>
+    public static IReadOnlyList<string> MessageTemplates { get; } = [NewerSchema, RepairNotSound];
 
     /// <summary>Required encryption key length in bytes (256-bit).</summary>
     public const int KeyLength = 32;
@@ -218,8 +250,23 @@ public sealed partial class ClipStore
         "is_pinned = 0 AND NOT EXISTS (SELECT 1 FROM clip_groups cg WHERE cg.clip_id = clips.id)";
 
     /// <summary>
+    /// The payload the size budget counts: every entry that is not protected. Runs for every copy, so it must never read the
+    /// entries themselves, only <c>ix_clips_size</c> (<see cref="EnsureCountIndexes"/>), which holds all it needs.
+    /// </summary>
+    internal const string CountedBytesSql = $"SELECT coalesce(sum(size_bytes), 0) FROM clips WHERE {Unprotected};";
+
+    /// <summary>
+    /// How many entries the limits count, without looking at them: all, less the grouped ones, less the pinned ones that are
+    /// in no group. The first is a count SQLite keeps page by page, the others go through the few that are protected.
+    /// </summary>
+    internal const string CountedItemsSql =
+        "SELECT (SELECT count(*) FROM clips) - (SELECT count(DISTINCT clip_id) FROM clip_groups) - " +
+        "(SELECT count(*) FROM clips WHERE is_pinned = 1 AND NOT EXISTS (SELECT 1 FROM clip_groups cg WHERE cg.clip_id = clips.id));";
+
+    /// <summary>
     /// SQL expression over the bare <c>clips</c> table that retention ages and ranks by: the last use, or the
-    /// moment the entry left its last group when that is later (the "reset" retention clock).
+    /// moment the entry left its last group when that is later (the "reset" retention clock). <c>ix_clips_retention</c> holds
+    /// it, word for word: written differently, SQLite would not know it for the same and read every entry again.
     /// </summary>
     private const string RetentionKey = "max(last_used_utc, coalesce(retain_from_utc, 0))";
 
@@ -229,6 +276,16 @@ public sealed partial class ClipStore
     /// </summary>
     private const string SearchMatchFunction = "bc_search_match";
 
+    /// <summary>
+    /// Name of the per-query SQL function that finds a word in a text whatever its case, in every script
+    /// (<see cref="AddFoldedTerms"/>).
+    /// </summary>
+    private const string FoldedContainsFunction = "bc_contains_folded";
+
+    /// <summary>
+    /// How every pooled connection is opened. It never creates the file (<see cref="InitializeSchema"/> does): a history that
+    /// is out of its place for a moment must not be answered with an empty one.
+    /// </summary>
     private readonly string connectionString;
 
     /// <summary>
@@ -276,7 +333,7 @@ public sealed partial class ClipStore
         connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = DatabasePath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
+            Mode = SqliteOpenMode.ReadWrite,
             Cache = SqliteCacheMode.Private,
             Pooling = true,
             // Seconds SQLite keeps retrying on SQLITE_BUSY before throwing; generous because a write can
@@ -291,6 +348,12 @@ public sealed partial class ClipStore
 
     /// <summary>Whether the file is encrypted (a key was supplied).</summary>
     public bool IsEncrypted => passphrase is not null;
+
+    /// <summary>
+    /// For tests, which stand in for a full drive with it (<c>PRAGMA max_page_count</c> lasts as long as a connection): called
+    /// for every connection before its first use. <see langword="null"/> in the app.
+    /// </summary>
+    internal Action<SqliteConnection>? ConnectionOpened { get; init; }
 
     /// <summary>
     /// Whether the last <see cref="Initialize"/> found a plaintext database from before encryption and
@@ -314,7 +377,9 @@ public sealed partial class ClipStore
     /// file, an encrypted file opened without a key) or is not a SQLite database at all.
     /// </exception>
     /// <exception cref="InvalidOperationException">The database was written by a newer BetterClipboard (downgrade refused to avoid corrupting it).</exception>
-    /// <exception cref="SqliteException">The file is locked by another process beyond the timeout, or the disk is full.</exception>
+    /// <exception cref="SqliteException">
+    /// The file is locked by another process beyond the timeout or damaged, or the disk is too full for a new history's tables.
+    /// </exception>
     /// <exception cref="IOException">
     /// The data directory could not be created, the file header could not be read, or a plaintext database
     /// that needs encrypting is still open elsewhere.
@@ -323,6 +388,7 @@ public sealed partial class ClipStore
     {
         Directory.CreateDirectory(Path.GetDirectoryName(DatabasePath)!);
         MigratedFromPlaintext = false;
+        RebuiltPreviews = 0;
         if (passphrase is not null && HasPlaintextHeader(DatabasePath))
         {
             EncryptPlaintextDatabase();
@@ -333,17 +399,20 @@ public sealed partial class ClipStore
         {
             InitializeSchema();
         }
-        catch (SqliteException ex) when (ex.SqliteErrorCode == SqliteNotADatabase)
+        catch (SqliteException ex) when (ex.SqliteErrorCode != SqliteNotADatabase)
+        {
+            // Damaged or held: the caller repairs the file or tries again. Either way no connection of the failed attempt may
+            // stay in the pool, where it would keep the file open and might have been opened for reading only.
+            CloseIdleConnections();
+            throw;
+        }
+        catch (SqliteException ex)
         {
             // With a cipher engine a wrong key and garbage look identical (page 1 fails authentication), so
             // both are reported as one "unreadable" condition the caller can quarantine. The failed
             // connection went back to the pool still holding the file open, which would make that
             // quarantine (a folder rename) fail with a sharing violation — so the pool is emptied first.
-            using (var pooled = new SqliteConnection(connectionString))
-            {
-                SqliteConnection.ClearPool(pooled);
-            }
-
+            CloseIdleConnections();
             throw new HistoryUnreadableException(
                 IsEncrypted
                     ? $"The history database '{DatabasePath}' cannot be decrypted with this machine's key (or is not a database)."
@@ -409,16 +478,28 @@ public sealed partial class ClipStore
                header.SequenceEqual(PlaintextHeader);
     }
 
-    /// <summary>Creates or upgrades the schema inside one transaction (see <see cref="Initialize"/>).</summary>
+    /// <summary>
+    /// Creates or upgrades the schema inside one transaction (see <see cref="Initialize"/>), then adds and corrects what the
+    /// history can also do without.
+    /// </summary>
     /// <remarks>
     /// Every additive object (groups, the forget list, path counts, run times, the prompt archive, source titles and edit
     /// times, tracked documents, a picture's source file) is ensured at every start, so an older store gains them and a newer
-    /// build's file still opens.
+    /// build's file still opens. What follows the transaction is left to a later start when the drive is full
+    /// (<see cref="WhenThereIsRoom"/>).
     /// </remarks>
     /// <exception cref="InvalidOperationException">The database's schema version is newer than this build supports.</exception>
     /// <exception cref="SqliteException">The schema could not be read or changed; the migration transaction rolls back.</exception>
+    /// <exception cref="IOException">A new database file could not be created.</exception>
+    /// <exception cref="UnauthorizedAccessException">The folder is not writable.</exception>
     private void InitializeSchema()
     {
+        // An empty file is a new database to SQLite. This is the only place where one comes into being.
+        if (!File.Exists(DatabasePath))
+        {
+            new FileStream(DatabasePath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete).Dispose();
+        }
+
         using var connection = Open();
 
         // auto_vacuum only takes effect on an empty database (before the first table), and journal_mode
@@ -430,8 +511,7 @@ public sealed partial class ClipStore
         var version = Convert.ToInt32(Scalar(connection, "PRAGMA user_version;"));
         if (version > SchemaVersion)
         {
-            throw new InvalidOperationException(
-                $"History database schema v{version} is newer than this build supports (v{SchemaVersion}). Update BetterClipboard.");
+            throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, NewerSchema, version, SchemaVersion));
         }
 
         if (version < 1)
@@ -450,10 +530,146 @@ public sealed partial class ClipStore
         EnsureSourceFileColumns(connection);
         EnsureTitleColumns(connection);
         transaction.Commit();
-        ApplyDataFixups(connection);
-        BackfillPathCounts(connection);
-        RebuiltPreviews = RebuildShortPreviews(connection);
+
+        // In this order: the paths are found through one of the indexes.
+        WhenThereIsRoom("the indexes behind the counts", () => EnsureCountIndexes(connection));
+        WhenThereIsRoom("corrections of older entries", () => ApplyDataFixups(connection));
+        WhenThereIsRoom("the paths in older entries", () => BackfillPathCounts(connection));
+        WhenThereIsRoom("longer previews of older entries", () => RebuiltPreviews = RebuildShortPreviews(connection));
     }
+
+    /// <summary>
+    /// Runs something a start adds or corrects, and leaves it to a later start when the drive is full. The history opens, shows
+    /// and is counted right without it, only slower or as it was; a start that failed here would wait for room instead and
+    /// show nothing at all (CLAUDE.md §2.88).
+    /// </summary>
+    /// <remarks>
+    /// Only for steps that either happen or do not, one statement or one transaction at a time, and that the next start finds
+    /// undone.
+    /// </remarks>
+    /// <param name="what">The step, for the log.</param>
+    /// <param name="step">The step.</param>
+    /// <exception cref="SqliteException">It failed for another reason, such as a damaged page or a lock, which the start handles.</exception>
+    private static void WhenThereIsRoom(string what, Action step)
+    {
+        try
+        {
+            step();
+        }
+        catch (SqliteException ex) when (HistoryFailure.KindOf(ex) == HistoryFailureKind.DriveFull)
+        {
+            AppLog.Warn($"The drive has no room for {what}; a later start makes up for it.");
+        }
+    }
+
+    /// <summary>
+    /// The indexes that what runs after every copy is answered from, by name, with what SQLite is told to put into them. All
+    /// small: most hold two numbers per entry, or a few entries only.
+    /// </summary>
+    /// <remarks>
+    /// <list type="bullet">
+    /// <item><c>ix_clips_undecided</c>: the entries <see cref="UndecidedPathsSql"/> looks for at every start. None, as a rule.</item>
+    /// <item><c>ix_clips_size</c>: the sizes, for the budget's sum near the budget, the totals and the largest entry.</item>
+    /// <item><c>ix_clips_retention</c>: the entries in the order the limits delete them (<see cref="RetentionKey"/>).</item>
+    /// <item><c>ix_clips_files</c>: the entries of the Files tab, newest first.</item>
+    /// <item><c>ix_clips_apps</c>: the entries of the tabs for other apps together (<see cref="AppTabs"/>), newest first, with
+    /// what tells one tab from another.</item>
+    /// </list>
+    /// The kinds, the runs and the pins had theirs before (<c>ix_clips_kind</c>, <c>ix_clips_run</c>, <c>ix_clips_recency</c>).
+    /// </remarks>
+    internal static IReadOnlyList<(string Name, string Definition)> CountIndexes { get; } =
+    [
+        ("ix_clips_undecided", "(id) WHERE path_count IS NULL"),
+        ("ix_clips_size", "(is_pinned, size_bytes)"),
+        ("ix_clips_retention", $"(is_pinned, {RetentionKey})"),
+        ("ix_clips_files", $"(last_used_utc DESC) WHERE {OnTable(FilterPredicate(ClipFilter.Files)!)}"),
+        ("ix_clips_apps", $"(last_used_utc DESC, origin, source_app_name, source_app_path) WHERE {string.Join(" OR ", AppTabs.Select(tab => OnTable(FilterPredicate(tab)!)))}"),
+    ];
+
+    /// <summary>The tabs for other apps: rare entries, told by where they came from (<c>ix_clips_apps</c>).</summary>
+    private static ClipFilter[] AppTabs =>
+    [
+        ClipFilter.ShareX, ClipFilter.Snipping, ClipFilter.NotepadPlusPlus, ClipFilter.Everything, ClipFilter.PowerShell, ClipFilter.Cmd, ClipFilter.ClaudeCode, ClipFilter.Codex,
+    ];
+
+    /// <summary>
+    /// Makes the indexes that are missing (<see cref="CountIndexes"/>), and those anew that an earlier version defined
+    /// differently: a tab whose condition changed would otherwise go on being looked up in an index that SQLite can no longer
+    /// use for it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Additive and unversioned like the columns above: SQLite itself keeps an index current, also when an older version
+    /// writes. A history from before the indexes pays for them once, at this start: SQLite reads past every stored text one
+    /// last time (0.2 to 0.4 s for 100,000 entries and 100 MB; with an age limit a single copy took over 2 s until then).
+    /// </para>
+    /// <para>
+    /// <b>One last time, not once for each.</b> Making an index reads every entry, and SQLite's usual 2 MB for pages in memory
+    /// hold none of them until the next one. So this connection gets more for the time it takes
+    /// (<see cref="PagesWhileIndexing"/>): the first index fetches and decrypts the pages, the others find them there.
+    /// </para>
+    /// <para>
+    /// Each a step of its own: where only some find room, those stay. No query names them, so a history without them is
+    /// counted, pruned and listed right, the slow way.
+    /// </para>
+    /// </remarks>
+    /// <param name="connection">Open connection (outside any transaction).</param>
+    /// <exception cref="SqliteException">An index could not be created (lock timeout, disk full, a damaged page); it is not there then.</exception>
+    private static void EnsureCountIndexes(SqliteConnection connection)
+    {
+        // Development builds of 0.2.16 had one wide index for every tab, ten times the size of these.
+        Execute(connection, "DROP INDEX IF EXISTS ix_clips_tabs;");
+        var toMake = new List<(string Name, string Statement, bool IsThere)>();
+        foreach (var (name, definition) in CountIndexes)
+        {
+            using var find = Command(connection, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = $name;");
+            find.Parameters.AddWithValue("$name", name);
+            string wanted = $"CREATE INDEX {name} ON clips {definition}";
+            var there = find.ExecuteScalar() as string;
+            if (there != wanted)
+            {
+                toMake.Add((name, wanted, there is not null));
+            }
+        }
+
+        if (toMake.Count == 0)
+        {
+            return; // every start but the first
+        }
+
+        long usual = Convert.ToInt64(Scalar(connection, "PRAGMA cache_size;"));
+        Execute(connection, $"PRAGMA cache_size = {PagesWhileIndexing};");
+        try
+        {
+            foreach (var (name, statement, isThere) in toMake)
+            {
+                using var transaction = connection.BeginTransaction();
+                if (isThere)
+                {
+                    Execute(connection, $"DROP INDEX {name};");
+                }
+
+                Execute(connection, statement + ";");
+                transaction.Commit();
+            }
+        }
+        finally
+        {
+            // The connection goes back to the pool and stays open: it would keep all of that for as long as the app runs.
+            Execute(connection, $"PRAGMA cache_size = {usual}; PRAGMA shrink_memory;");
+        }
+    }
+
+    /// <summary>
+    /// The memory for pages while indexes are made, as SQLite writes it (minus KiB): 256 MB, of which it takes what the entries
+    /// need, a page or two for each. A history with more than that reads some of them again, as it did before.
+    /// </summary>
+    private const long PagesWhileIndexing = -256 * 1024;
+
+    /// <summary>A condition over the alias <c>c</c> as one over the bare <c>clips</c> table, for an index, which knows no alias.</summary>
+    /// <param name="condition">The condition (<see cref="FilterPredicate"/>).</param>
+    /// <returns>The same condition, without the alias.</returns>
+    private static string OnTable(string condition) => condition.Replace("c.", string.Empty, StringComparison.Ordinal);
 
     /// <summary>
     /// Adds the nullable <c>clips.path_count</c> column when missing (additive and unversioned like the groups,
@@ -505,6 +721,13 @@ public sealed partial class ClipStore
     }
 
     /// <summary>
+    /// The entries <see cref="BackfillPathCounts"/> has to decide: none, as a rule. It runs at every start, so they have an
+    /// index that lists just them (<see cref="CountIndexes"/>); without it SQLite read past every stored text to find that
+    /// there are none (half a second with 25,000 longer ones).
+    /// </summary>
+    internal const string UndecidedPathsSql = "SELECT id, kind, search_text FROM clips WHERE path_count IS NULL;";
+
+    /// <summary>
     /// Decides <see cref="PathDetector"/>'s verdict for every row that has none yet: all rows of a store from
     /// before the column, rows an older build inserted since, and — once per <see cref="PathDetector.RulesVersion"/>
     /// — every row, because verdicts of older rules may be wrong now.
@@ -532,7 +755,7 @@ public sealed partial class ClipStore
         }
 
         var decided = new List<(long Id, int Count)>();
-        using (var pending = Command(connection, "SELECT id, kind, search_text FROM clips WHERE path_count IS NULL;"))
+        using (var pending = Command(connection, UndecidedPathsSql))
         using (var reader = pending.ExecuteReader())
         {
             while (reader.Read())
@@ -808,6 +1031,12 @@ public sealed partial class ClipStore
     /// copy the picture, and the order of that copy and the file is not fixed. An import (no bump) adds a file only to a row
     /// that has none.
     /// </para>
+    /// <para>
+    /// Every merge into an existing row, a bump or an import that changes nothing visible, ends a tracked document's sole hold
+    /// on that row (CLAUDE.md §2.41, <see cref="DisownEntry"/>): the row then holds this capture's content as well, so the
+    /// document's next change becomes a new copy instead of rewriting it. A Notepad++ tab's text copied by the user is the
+    /// case this exists for.
+    /// </para>
     /// </remarks>
     /// <param name="capture">The raw capture (formats, time, source, origin, pin request, the file it was read from).</param>
     /// <param name="classified">Its classification from <see cref="ContentClassifier.Classify"/>.</param>
@@ -816,6 +1045,9 @@ public sealed partial class ClipStore
     /// <returns>The result, or <see langword="null"/> when an import was skipped (tombstoned or cleared).</returns>
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="SqliteException">The database write failed (disk full, corruption, lock timeout).</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The row just written cannot be read back inside its own transaction (a corrupt database); nothing is changed.
+    /// </exception>
     public UpsertResult? Upsert(ClipCapture capture, ClassifiedClip classified, ImageAnalysis? image, bool bumpIfExists)
     {
         ArgumentNullException.ThrowIfNull(capture);
@@ -892,6 +1124,15 @@ public sealed partial class ClipStore
             // An import must never undo the user's explicit delete/clear. Nothing was written yet: the caller ends its
             // transaction (Upsert rolls back; RecordDocument still records the document's mapping).
             return null;
+        }
+
+        if (existingId is { } merged)
+        {
+            // CLAUDE.md §2.41: the row holds this capture's content now too (a copy of a Notepad++ tab, Windows' history, an
+            // edit, another tab's text), so a tracked document that made it may no longer rewrite it in place: its next
+            // change becomes a new copy. Done for an import that changes nothing visible as well, since it holds the content
+            // all the same.
+            DisownEntry(connection, merged);
         }
 
         bool isNew = false;
@@ -1087,6 +1328,12 @@ public sealed partial class ClipStore
         // A search also finds a card by the title the user gave it (CLAUDE.md §2.73), word for word like its text, with the
         // same toggles (without toggles, the classic search's words): compiled here for the same reason.
         var titleMatcher = matcher ?? SearchMatcher.Create(query.SearchText, SearchOptions.None);
+        if (titleMatcher is null && !query.LargestFirst)
+        {
+            // What the panel shows, and loads anew after every copy: a page of a tab, with nothing to search for.
+            return QueryPage(query);
+        }
+
         using var connection = Open();
         using var command = connection.CreateCommand();
         var sql = new StringBuilder($"SELECT {EntryColumns} FROM clips c");
@@ -1133,7 +1380,7 @@ public sealed partial class ClipStore
         else
         {
             // The index answers the classic search on its own; with toggles it only narrows what the matcher must test.
-            var (fts, likes) = matcher is null
+            var (fts, likes, folded) = matcher is null
                 ? SearchQueryBuilder.Build(query.SearchText)
                 : SearchQueryBuilder.BuildPrefilter(query.SearchText, query.SearchOptions);
             if (fts is not null)
@@ -1154,6 +1401,7 @@ public sealed partial class ClipStore
                 command.Parameters.AddWithValue($"$like{i}", likes[i]);
             }
 
+            AddFoldedTerms(command, "c.search_text", folded, textChecks);
             AddSliceConditions(command, query, predicates);
 
             // Last, so every cheaper predicate above has narrowed the rows before a text is tested.
@@ -1220,6 +1468,79 @@ public sealed partial class ClipStore
 
         return result;
     }
+
+    /// <summary>
+    /// Reads a page of a list without a search (<see cref="PageSql"/>). The panel does it after every copy, also while it is
+    /// closed, for the tab it was left on.
+    /// </summary>
+    /// <param name="query">The query; its search text is blank.</param>
+    /// <returns>The entries.</returns>
+    /// <exception cref="SqliteException">The read failed.</exception>
+    private List<ClipEntry> QueryPage(ClipQuery query)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = PageSql(command, query);
+        var page = new List<ClipEntry>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            page.Add(ReadEntry(reader, foundByTitle: false));
+        }
+
+        return page;
+    }
+
+    /// <summary>
+    /// The query for a page of a list without a search: first which entries are on it, through an index that has the tab's
+    /// entries newest first, then those entries and no others.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Two stretches.</b> The pins and the rest are looked up on their own, each newest first, as far as the page reaches,
+    /// and put together in the order asked for. So one index per tab does for both orders, pins first or among the rest, and
+    /// the few pins never lead SQLite through a tab's thousands.
+    /// </para>
+    /// <para>
+    /// <b>Why SQLite is told which way to go.</b> Left to itself it goes by <c>is_pinned</c> through every entry newest first
+    /// and reads each to see whether it is one of the tab's, which is right for a tab most entries are in and wrong for the
+    /// others: with 100,000 entries the Text tab took 0.7 s and ShareX's 0.5 s, after every copy (2026-12-23). The plus sign
+    /// takes <c>is_pinned</c> away from its choice, and what is left is the tab's own index. <c>INDEXED BY</c> is only for the
+    /// one index every history has.
+    /// </para>
+    /// </remarks>
+    /// <param name="command">The command the conditions' parameters are bound on.</param>
+    /// <param name="query">The query.</param>
+    /// <returns>The SQL.</returns>
+    internal static string PageSql(SqliteCommand command, ClipQuery query)
+    {
+        var conditions = new List<string>();
+        AddSliceConditions(command, query, conditions);
+        string slice = string.Concat(conditions.Select(condition => $" AND {condition}"));
+        long limit = Math.Clamp(query.Limit, 1, 1000), offset = Math.Max(0, query.Offset);
+        command.Parameters.AddWithValue("$limit", limit);
+        command.Parameters.AddWithValue("$offset", offset);
+        command.Parameters.AddWithValue("$until", offset + limit);
+
+        const string found = "SELECT c.id, c.is_pinned, c.last_used_utc FROM clips c";
+        const string newest = "ORDER BY c.last_used_utc DESC, c.id DESC LIMIT $until";
+        string pins = $"{found} INDEXED BY ix_clips_recency WHERE c.is_pinned = 1{slice} {newest}";
+        string rest = HasOwnIndex(query.Filter)
+            ? $"{found} WHERE +c.is_pinned = 0{slice} {newest}"
+            : $"{found} INDEXED BY ix_clips_recency WHERE c.is_pinned = 0{slice} {newest}";
+        string ids = query.Filter == ClipFilter.Pinned ? pins : $"SELECT * FROM ({pins}) UNION ALL SELECT * FROM ({rest})";
+        string order = query.PinnedFirst ? "is_pinned DESC, last_used_utc DESC, id DESC" : "last_used_utc DESC, id DESC";
+        return $"SELECT {EntryColumns} FROM clips c WHERE c.id IN (SELECT id FROM ({ids}) ORDER BY {order} LIMIT $limit OFFSET $offset) ORDER BY {order};";
+    }
+
+    /// <summary>
+    /// Whether an index lists a tab's entries newest first and nothing else, or little else: every tab but those that nearly
+    /// every entry is in, which are found quickest by going through all of them.
+    /// </summary>
+    /// <param name="filter">The tab.</param>
+    /// <returns>Whether one does.</returns>
+    private static bool HasOwnIndex(ClipFilter filter) =>
+        filter is ClipFilter.Images or ClipFilter.Links or ClipFilter.Files or ClipFilter.Run || AppTabs.Contains(filter);
 
     /// <summary>
     /// Adds the conditions that pick a query's slice of the history apart from its search: the tab's filter, the time, the
@@ -1542,8 +1863,16 @@ public sealed partial class ClipStore
     /// warn the user before the oldest items start to go (<see cref="Services.HistoryBudgetWarnings"/>).
     /// </summary>
     /// <remarks>
-    /// The count comes from the sum the size step adds up anyway, so it costs no second pass over the table; it is
-    /// therefore only known while the policy has a size budget (<see cref="RetentionPolicy.MaxTotalBytes"/> above 0).
+    /// <para>
+    /// Runs for every copy, so it does nothing that takes longer the more there is: the age limit asks an index for what is
+    /// older than it (<c>ix_clips_retention</c>), the item limit compares a number (<see cref="CountedItemsSql"/>), and the
+    /// size budget is only added up near the budget, because the file itself is never smaller than what is in it. Until
+    /// 2026-12-23 a limit read every entry for every copy: over 2 s each with 100,000 of them.
+    /// </para>
+    /// <para>
+    /// The size count is therefore only known while the policy has a size budget (<see cref="RetentionPolicy.MaxTotalBytes"/>
+    /// above 0) and the history comes near it (<see cref="PruneResult.IsFarFromBudget"/>).
+    /// </para>
     /// </remarks>
     /// <param name="policy">The limits.</param>
     /// <param name="now">Reference time for the age limit.</param>
@@ -1556,6 +1885,7 @@ public sealed partial class ClipStore
         int removed = 0;
         int removedForSize = 0;
         long? countedBytes = null;
+        bool farFromBudget = false;
         using var connection = Open();
         using (var transaction = connection.BeginTransaction())
         {
@@ -1566,19 +1896,24 @@ public sealed partial class ClipStore
                 removed += byAge.ExecuteNonQuery();
             }
 
-            if (policy.MaxItems > 0)
+            if (policy.MaxItems > 0 && Convert.ToInt64(Scalar(connection, CountedItemsSql)) - policy.MaxItems is > 0 and var over)
             {
-                using var byCount = Command(connection,
-                    $"DELETE FROM clips WHERE id IN (SELECT id FROM clips WHERE {Unprotected} ORDER BY {RetentionKey} DESC, id DESC LIMIT -1 OFFSET $max);");
-                byCount.Parameters.AddWithValue("$max", policy.MaxItems);
+                using var byCount = Command(connection, PruneOldestSql);
+                byCount.Parameters.AddWithValue("$over", over);
                 removed += byCount.ExecuteNonQuery();
             }
 
             if (policy.MaxTotalBytes > 0)
             {
-                removedForSize = PruneBySize(connection, policy.MaxTotalBytes, out long remaining);
-                removed += removedForSize;
-                countedBytes = remaining;
+                // The payloads are in the file, as they are, so they never add up to more than it. While even the file is too
+                // small for a warning, or for one to be taken back, nobody needs the sum.
+                farFromBudget = Services.HistoryBudgetWarnings.PercentUsed(FileBytes(connection), policy.MaxTotalBytes) < Services.HistoryBudgetWarnings.RearmPercent;
+                if (!farFromBudget)
+                {
+                    removedForSize = PruneBySize(connection, policy.MaxTotalBytes, out long remaining);
+                    removed += removedForSize;
+                    countedBytes = remaining;
+                }
             }
 
             using (var tombs = Command(connection, "DELETE FROM deleted_hashes WHERE deleted_utc < $cutoff;"))
@@ -1596,8 +1931,21 @@ public sealed partial class ClipStore
             Execute(connection, "PRAGMA incremental_vacuum;");
         }
 
-        return new PruneResult(removed, removedForSize, countedBytes);
+        return new PruneResult(removed, removedForSize, countedBytes, farFromBudget);
     }
+
+    /// <summary>
+    /// Deletes the oldest unprotected entries, <c>$over</c> of them: from the old end of the index, so it finds them at once
+    /// however many there are.
+    /// </summary>
+    internal const string PruneOldestSql = $"DELETE FROM clips WHERE id IN (SELECT id FROM clips WHERE {Unprotected} ORDER BY {RetentionKey} ASC, id ASC LIMIT $over);";
+
+    /// <summary>The size of the database: every page of it, used or free. Two numbers SQLite has at hand.</summary>
+    /// <param name="connection">Open connection.</param>
+    /// <returns>The size in bytes; the write-ahead log beside the file is not counted.</returns>
+    /// <exception cref="SqliteException">The read failed.</exception>
+    private static long FileBytes(SqliteConnection connection) =>
+        Convert.ToInt64(Scalar(connection, "PRAGMA page_count;")) * Convert.ToInt64(Scalar(connection, "PRAGMA page_size;"));
 
     /// <summary>
     /// What each retention limit has to work with right now, for Settings › History's "Now:" lines and <c>bclip status</c>:
@@ -1605,38 +1953,42 @@ public sealed partial class ClipStore
     /// limit would reach first, the largest entry, and how large the database file is.
     /// </summary>
     /// <remarks>
-    /// One pass over <c>clips</c> (the same scan <see cref="GetStats(IReadOnlyList{ClipFilter})"/> makes, plus a lookup in
-    /// <c>clip_groups</c>' primary key per row), and the file size from SQLite's page count, so no file system call. Call it
-    /// when a window that shows it opens or the history changed, never per copy.
+    /// From the indexes alone, past no stored text; the sums still go through every entry's size, so call it when a window that
+    /// shows them opens or the history changed under it, never per copy. The file size comes from SQLite's page count, so no
+    /// file system call. One statement, so the numbers belong together.
     /// </remarks>
     /// <returns>The numbers.</returns>
     /// <exception cref="SqliteException">The read failed.</exception>
     public RetentionStats GetRetentionStats()
     {
         using var connection = Open();
-        long countedItems, countedBytes, protectedItems, protectedBytes, largest;
+        long countedItems, countedBytes, items, bytes, largest;
         DateTimeOffset? oldest;
-        using (var command = Command(connection,
-            "SELECT coalesce(sum(u), 0), coalesce(sum(CASE WHEN u THEN size_bytes ELSE 0 END), 0), " +
-            "count(*) - coalesce(sum(u), 0), coalesce(sum(CASE WHEN u THEN 0 ELSE size_bytes END), 0), " +
-            "min(CASE WHEN u THEN k END), coalesce(max(size_bytes), 0) " +
-            $"FROM (SELECT size_bytes, {RetentionKey} AS k, ({Unprotected}) AS u FROM clips);"))
+        using (var command = Command(connection, RetentionStatsSql))
         using (var reader = command.ExecuteReader())
         {
             reader.Read();
             countedItems = reader.GetInt64(0);
             countedBytes = reader.GetInt64(1);
-            protectedItems = reader.GetInt64(2);
-            protectedBytes = reader.GetInt64(3);
+            items = reader.GetInt64(2);
+            bytes = reader.GetInt64(3);
             oldest = reader.IsDBNull(4) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4));
             largest = reader.GetInt64(5);
         }
 
         // The main file only: the write-ahead log beside it is checkpointed back into it and stays small.
-        long pages = Convert.ToInt64(Scalar(connection, "PRAGMA page_count;"));
-        long pageSize = Convert.ToInt64(Scalar(connection, "PRAGMA page_size;"));
-        return new RetentionStats(countedItems, countedBytes, protectedItems, protectedBytes, oldest, largest, pages * pageSize);
+        return new RetentionStats(countedItems, countedBytes, items - countedItems, bytes - countedBytes, oldest, largest, FileBytes(connection));
     }
+
+    /// <summary>
+    /// The query behind <see cref="GetRetentionStats"/>: the unprotected entries and their payload, all entries and theirs, the
+    /// oldest unprotected one's time, the largest entry. One way through the index of the sizes, and a look at the old end of
+    /// the one the limits go by.
+    /// </summary>
+    internal const string RetentionStatsSql =
+        "SELECT coalesce(sum(u), 0), coalesce(sum(u * size_bytes), 0), count(*), coalesce(sum(size_bytes), 0), " +
+        $"(SELECT {RetentionKey} FROM clips WHERE {Unprotected} ORDER BY {RetentionKey} ASC, id ASC LIMIT 1), coalesce(max(size_bytes), 0) " +
+        $"FROM (SELECT size_bytes, ({Unprotected}) AS u FROM clips);";
 
     /// <summary>
     /// Deletes several entries in one transaction, each tombstoned like <see cref="Delete"/> (an import from Windows' history
@@ -1704,22 +2056,56 @@ public sealed partial class ClipStore
     /// rows — the footer's "· N hidden".
     /// </summary>
     /// <remarks>
-    /// One pass over the table either way (the totals already read every row), so counting the hidden rows costs no second
-    /// scan; their condition is <see cref="HiddenRowsCondition"/>, the same the panel's lists leave out.
+    /// The panel asks after every copy, also in the background, so the entries themselves are never read: they hold the
+    /// texts, and with 10,000 longer ones each count took a core for a third of a second, several at once while copies came
+    /// in (found 2026-12-22). Every number has an index that lists what it counts and little else: the hidden rows are found
+    /// through the indexes of their tabs, so they cost what there is of them. Only the sizes go through all entries, and the
+    /// panel does not ask for them. Tests ask SQLite whether that still holds for every tab, and count the pages it reads.
     /// </remarks>
     /// <param name="hiddenRows">The tabs hidden with their rows (<see cref="ClipQuery.HiddenRows"/>); <see langword="null"/> or empty count nothing.</param>
+    /// <param name="withBytes">Whether the sizes are added up (<see cref="StoreStats.TotalBytes"/>; 0 otherwise).</param>
     /// <returns>The statistics.</returns>
     /// <exception cref="SqliteException">The read failed.</exception>
-    public StoreStats GetStats(IReadOnlyList<ClipFilter>? hiddenRows)
+    public StoreStats GetStats(IReadOnlyList<ClipFilter>? hiddenRows, bool withBytes = true)
     {
         using var connection = Open();
-        string hidden = HiddenRowsCondition(hiddenRows) is { } condition ? $"coalesce(sum({condition}), 0)" : "0";
-        using var command = Command(connection,
-            "SELECT count(*), coalesce(sum(c.is_pinned), 0), coalesce(sum(c.size_bytes), 0), (SELECT count(DISTINCT clip_id) FROM clip_groups), " +
-            $"(SELECT count(*) FROM forgotten), count(c.run_last_utc), {hidden} FROM clips c;");
+        using var command = Command(connection, StatsSql(hiddenRows, withBytes));
         using var reader = command.ExecuteReader();
         reader.Read();
         return new StoreStats(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5), reader.GetInt64(6));
+    }
+
+    /// <summary>The query behind <see cref="GetStats(IReadOnlyList{ClipFilter}, bool)"/>, in the order of <see cref="StoreStats"/>.</summary>
+    /// <param name="hiddenRows">The tabs hidden with their rows.</param>
+    /// <param name="withBytes">Whether the sizes are added up.</param>
+    /// <returns>The SQL; built from enum constants only, so safe to inline.</returns>
+    internal static string StatsSql(IReadOnlyList<ClipFilter>? hiddenRows, bool withBytes = true)
+    {
+        // A query of its own for the runs and for the hidden rows: each index holds what one of them needs, none holds all.
+        // The runs are counted by a column that only the small index of the runs has, or SQLite takes a larger one for them.
+        // With the sizes, one way through their index gives all three totals; without them SQLite need not look at an entry.
+        string others = "(SELECT count(DISTINCT clip_id) FROM clip_groups), (SELECT count(*) FROM forgotten), " +
+            $"(SELECT count(last_used_utc) FROM clips WHERE run_last_utc IS NOT NULL), {HiddenCountSql(hiddenRows)}";
+        return withBytes
+            ? $"SELECT count(*), coalesce(sum(clips.is_pinned), 0), coalesce(sum(clips.size_bytes), 0), {others} FROM clips;"
+            : $"SELECT (SELECT count(*) FROM clips), (SELECT count(*) FROM clips WHERE is_pinned = 1), 0, {others};";
+    }
+
+    /// <summary>
+    /// The count of the rows <see cref="HiddenRowsCondition"/> means: each hidden tab's entries through that tab's own index,
+    /// an entry of several tabs once, less those in a group.
+    /// </summary>
+    /// <param name="hiddenRows">The tabs hidden with their rows.</param>
+    /// <returns>A scalar expression; 0 when nothing is hidden.</returns>
+    private static string HiddenCountSql(IReadOnlyList<ClipFilter>? hiddenRows)
+    {
+        var tabs = (hiddenRows ?? []).Distinct().Select(FilterPredicate).OfType<string>().Select(tab => $"SELECT c.id FROM clips c WHERE {tab}").ToList();
+
+        // UNION ALL and a DISTINCT over it, not UNION: that one wants every part in the order of the ids, for which SQLite
+        // goes through the entries themselves.
+        return tabs.Count == 0
+            ? "0"
+            : $"(SELECT count({(tabs.Count > 1 ? "DISTINCT " : string.Empty)}h.id) FROM ({string.Join(" UNION ALL ", tabs)}) h WHERE NOT EXISTS (SELECT 1 FROM clip_groups hg WHERE hg.clip_id = h.id))";
     }
 
     /// <summary>
@@ -2113,6 +2499,37 @@ public sealed partial class ClipStore
     }
 
     /// <summary>
+    /// Adds the checks for short search words with letters of other scripts than ASCII's
+    /// (<see cref="SearchQueryBuilder.Build"/>): SQLite's own <c>LIKE</c> does not know that "як" and "ЯК" are one word, so
+    /// .NET compares, as it does for every search with toggles.
+    /// </summary>
+    /// <remarks>
+    /// The function belongs to this connection until it goes back to the pool. It reads the text of every row the cheaper
+    /// conditions leave, as <c>LIKE</c> does.
+    /// </remarks>
+    /// <param name="command">The query being built; receives the words as parameters.</param>
+    /// <param name="column">The column to look in (a constant).</param>
+    /// <param name="terms">The words, all of which must be found.</param>
+    /// <param name="checks">Receives one condition per word.</param>
+    private static void AddFoldedTerms(SqliteCommand command, string column, IReadOnlyList<string> terms, List<string> checks)
+    {
+        if (terms.Count == 0)
+        {
+            return;
+        }
+
+        command.Connection!.CreateFunction<string?, string, bool>(
+            FoldedContainsFunction,
+            (text, term) => text is not null && text.Contains(term, StringComparison.OrdinalIgnoreCase),
+            isDeterministic: true);
+        for (int i = 0; i < terms.Count; i++)
+        {
+            checks.Add($"{FoldedContainsFunction}({column}, $fold{i})");
+            command.Parameters.AddWithValue($"$fold{i}", terms[i]);
+        }
+    }
+
+    /// <summary>
     /// Finds stored entries whose text has the same fingerprint as <paramref name="text"/> (other line endings
     /// or surrounding whitespace), excluding <paramref name="excludeId"/>.
     /// </summary>
@@ -2140,7 +2557,14 @@ public sealed partial class ClipStore
         // Normalized text starts with non-whitespace, so its first line is never empty; 64 characters are
         // plenty for instr to rule out almost every row cheaply.
         int newline = normalized.IndexOf('\n');
-        var head = normalized[..Math.Min(newline < 0 ? normalized.Length : newline, 64)];
+        int headLength = Math.Min(newline < 0 ? normalized.Length : newline, 64);
+        if (headLength < normalized.Length && char.IsSurrogatePair(normalized[headLength - 1], normalized[headLength]))
+        {
+            // Half an emoji becomes U+FFFD on its way to SQLite, which no stored text holds there: nothing would be found.
+            headLength--;
+        }
+
+        var head = normalized[..headLength];
 
         var candidates = new List<long>();
         using (var find = Command(connection,
@@ -2521,19 +2945,39 @@ public sealed partial class ClipStore
         return "state." + name;
     }
 
-    /// <summary>Opens a pooled connection with per-connection pragmas applied.</summary>
+    /// <summary>Opens a connection with per-connection pragmas applied, from the pool unless told otherwise.</summary>
+    /// <param name="pooled">
+    /// <see langword="false"/> for a connection of its own, which knows nothing from an earlier use and closes the file when
+    /// it is disposed; it goes through the key's derivation every time.
+    /// </param>
     /// <returns>An open connection the caller must dispose.</returns>
-    private SqliteConnection Open()
+    /// <exception cref="SqliteException">The database could not be opened or read.</exception>
+    /// <exception cref="IOException">A repaired database could not take its place yet, because another program holds a file (<see cref="Repair"/>).</exception>
+    /// <exception cref="UnauthorizedAccessException">As above, when the file may not be renamed.</exception>
+    private SqliteConnection Open(bool pooled = true)
     {
-        var connection = new SqliteConnection(connectionString);
+        var connection = new SqliteConnection(pooled ? connectionString : new SqliteConnectionStringBuilder(connectionString) { Pooling = false }.ToString());
         try
         {
-            connection.Open();
+            // A repaired database takes the damaged one's place either before the file is opened or not until it is closed: an
+            // open file cannot be renamed.
+            lock (opening)
+            {
+                if (exchangeUnfinished)
+                {
+                    FinishExchange();
+                }
+
+                connection.Open();
+            }
+
             // foreign_keys is per-connection and OFF by default — without it clip_formats would not cascade.
-            // synchronous=NORMAL is durable enough under WAL (only the last transaction can be lost on power
-            // failure, never corruption) and much faster than FULL for frequent small captures.
+            // synchronous=FULL flushes the log at every commit, so what was stored survives a power cut. With NORMAL the
+            // last minutes of copies could go with the power (never the file itself): the log reached the drive only when it
+            // was written back. Costs about 2.5 ms a write on a solid-state drive, on the history's own thread.
             // temp_store=MEMORY keeps sorter/temp-index spill files (which the cipher does not cover) off disk.
-            Execute(connection, "PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
+            Execute(connection, "PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL; PRAGMA temp_store = MEMORY;");
+            ConnectionOpened?.Invoke(connection);
             return connection;
         }
         catch
@@ -2623,7 +3067,8 @@ public sealed partial class ClipStore
     /// The condition (over alias <c>c</c>) "this entry is a hidden row": one of the tabs hidden with their rows
     /// (<see cref="ClipQuery.HiddenRows"/>) lists it, and it is in no group — an entry in a group stays wherever it shows
     /// (the owner's choice, 2026-11-09). <see cref="Query(ClipQuery, CancellationToken)"/> leaves such entries out, and
-    /// <see cref="GetStats(IReadOnlyList{ClipFilter})"/> counts them for the panel's footer.
+    /// <see cref="GetStats(IReadOnlyList{ClipFilter}, bool)"/> counts the same ones for the panel's footer
+    /// (<see cref="HiddenCountSql"/>).
     /// </summary>
     /// <remarks>
     /// Never NULL, which is what makes <c>NOT</c> of it safe: a tab's filter can be NULL for an entry that is not in the tab
@@ -2803,7 +3248,7 @@ public sealed partial class ClipStore
     /// <returns>Rows deleted.</returns>
     private static int PruneBySize(SqliteConnection connection, long maxBytes, out long remaining)
     {
-        long total = Convert.ToInt64(Scalar(connection, $"SELECT coalesce(sum(size_bytes), 0) FROM clips WHERE {Unprotected};"));
+        long total = Convert.ToInt64(Scalar(connection, CountedBytesSql));
         remaining = total;
         if (total <= maxBytes)
         {

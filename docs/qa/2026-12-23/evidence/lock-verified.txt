@@ -1,0 +1,21 @@
+paused=True items=2
+notifications : 4
+read          : 4
+captured      : 3
+superseded    : 0
+selfWrites    : 0
+lockedOut     : 0
+recovered     : 0
+FleetLockCanary count=1 ok=True reason=
+LockPrivacyCanary count=1 ok=True reason=
+UnlockedControl count=0 ok=False reason=not_found
+AfterPauseControl count=0 ok=False reason=not_found
+2026-12-23T09:25:12.215Z [WRN] [  2] Another program keeps settings.json from being read; the start waits for it, for
+up to 300 s.
+2026-12-23T09:30:12.236Z [INF] [  2] settings.json is still held after 300 s; starting without it.
+2026-12-23T09:30:12.255Z [WRN] [  2] The settings file cannot be read now; running on the defaults until it can. The
+file is left as it is.
+2026-12-23T09:30:12.613Z [INF] [  2] Crash recovery: watched by process 3588, which starts BetterClipboard again after
+a crash or a freeze (Settings › App › Restart after a crash).
+2026-12-23T09:30:17.687Z [INF] [  2] The settings file could be read again; the user's own settings apply.
+2026-12-23T09:30:17.713Z [INF] [ 16] Notepad++: version unknown (BETTERCLIPBOARD_NOTEPADPP_DIR), 1 settings folder(s).

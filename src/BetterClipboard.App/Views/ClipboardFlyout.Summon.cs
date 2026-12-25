@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using BetterClipboard.App.Interop;
 using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.Storage;
 using BetterClipboard.Windows.Input;
 using Microsoft.UI.Dispatching;
@@ -64,17 +65,40 @@ public sealed partial class ClipboardFlyout
     private static readonly TimeSpan SlowSummon = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
+    /// The longest a summon waits for the frames of a new size: past it, the old picture stretched for a moment is better than
+    /// a panel that comes late.
+    /// </summary>
+    private static readonly TimeSpan ResizedFramesTimeout = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>
+    /// The longest a summon waits for each step of the panel's very first picture: its content, then its first frames. Together
+    /// they take some 250 ms on a fast PC and over half a second on a slow one, once per start. Past the limit the window most
+    /// likely draws nothing at all, and an empty panel that takes keys is better than none. The limits of a new size (they were
+    /// 500 and 100 ms for both) ran out on a slow test desktop before the first picture was there.
+    /// </summary>
+    private static readonly TimeSpan FirstPictureTimeout = TimeSpan.FromSeconds(2);
+
+    /// <summary>
     /// Whether the user can see the panel: set when a summon puts it on screen, cleared by <see cref="Conceal"/>. This is
     /// <see cref="IsOpen"/>; the window itself stays shown (cloaked) between uses, so <c>AppWindow.IsVisible</c> says
     /// nothing about it.
     /// </summary>
     private bool presented;
 
+    /// <summary>Windows can report a temporary deactivation inside a synchronous request for the foreground.</summary>
+    private bool activatingForSummon;
+
     /// <summary>
     /// Whether DWM cloaks the window (decided once, in <see cref="ConfigureChrome"/>). When it does not, the panel hides and
     /// shows like any window: slower, but correct.
     /// </summary>
     private bool cloaking;
+
+    /// <summary>
+    /// Whether the window holds a finished picture: set at the end of the warm-up, or by the first summon that waited for one.
+    /// Until then a summon must wait (<see cref="PanelPicture.WaitBeforeShowing"/>), also when the window is shown already.
+    /// </summary>
+    private bool pictureDrawn;
 
     /// <summary>Set while a refresh of the concealed panel's list is queued (<see cref="ScheduleConcealedRefresh"/>).</summary>
     private bool concealedRefreshQueued;
@@ -384,6 +408,31 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
+    /// Take focus for a summon. While WinUI and the old target exchange activation, a reentrant deactivation
+    /// must be checked after the switch. Concealing here would discard the search before we even uncloak.
+    /// </summary>
+    /// <param name="show">Show a hidden window before activating it.</param>
+    /// <returns>Whether the panel took the foreground.</returns>
+    private bool ActivateForSummon(bool show = false)
+    {
+        activatingForSummon = true;
+        try
+        {
+            if (show)
+            {
+                AppWindow.Show(true);
+            }
+
+            Activate();
+            return presented && ForegroundHelper.Activate(hwnd);
+        }
+        finally
+        {
+            activatingForSummon = false;
+        }
+    }
+
+    /// <summary>
     /// Puts the panel on screen at <paramref name="rect"/> and gives it the keyboard: moves the window (cloaked, so nobody
     /// sees it move), activates it, uncloaks it. Without the keyboard (ClipboardFlyout.Focusless.cs, decided by
     /// <see cref="BeginSummonMode"/>) the window is never activated: shown and uncloaked only, the app keeps the focus.
@@ -397,8 +446,9 @@ public sealed partial class ClipboardFlyout
     /// <para>
     /// A window that has nothing drawn at this size yet waits before it is uncloaked, already active (keys typed meanwhile
     /// reach it): one whose size changes (a monitor with another scale, the groups column opened last time) for two rendered
-    /// frames, at most 100 ms — DWM would otherwise show the old picture stretched — and one shown for the first time (a
-    /// summon before the warm-up) also until its XAML tree has loaded, at most 500 ms.
+    /// frames (<see cref="ResizedFramesTimeout"/>) — DWM would otherwise show the old picture stretched — and one never drawn (a
+    /// summon before the warm-up, or while the warm-up still draws it) also until its XAML tree has loaded
+    /// (<see cref="FirstPictureTimeout"/>): revealed at once, it was an empty white panel (<see cref="PanelPicture"/>).
     /// </para>
     /// </remarks>
     /// <param name="rect">Where the panel goes, in physical screen pixels.</param>
@@ -466,12 +516,14 @@ public sealed partial class ClipboardFlyout
 
         if (!cloaking)
         {
-            AppWindow.Show(takeKeyboard);
             if (takeKeyboard)
             {
-                Activate();
-                ForegroundHelper.Activate(hwnd);
+                ActivateForSummon(show: true);
                 timeline?.Mark("activated");
+            }
+            else
+            {
+                AppWindow.Show(false);
             }
 
             return;
@@ -481,41 +533,56 @@ public sealed partial class ClipboardFlyout
         bool active = true;
         if (takeKeyboard)
         {
-            Activate();
-            active = ForegroundHelper.Activate(hwnd);
+            active = ActivateForSummon();
             timeline?.Mark("activated");
         }
         bool sizeChanged = sizeBefore.Width != rect.Width || sizeBefore.Height != rect.Height;
-        if (!wasShown || sizeChanged)
+        var wait = PanelPicture.WaitBeforeShowing(wasShown, pictureDrawn, sizeChanged);
+        if (wait != PictureWait.None)
         {
-            if (!wasShown)
+            if (wait == PictureWait.LoadAndFrames)
             {
-                await LoadedAsync(TimeSpan.FromMilliseconds(500));
+                await LoadedAsync(FirstPictureTimeout);
             }
 
-            await RenderedFramesAsync(2, TimeSpan.FromMilliseconds(100));
+            // One frame more for the very first picture: DWM has the window's first frame only a moment after WinUI hands it over,
+            // and after two frames a slow PC still showed the empty window for about 100 ms.
+            await (wait == PictureWait.LoadAndFrames
+                ? RenderedFramesAsync(3, FirstPictureTimeout)
+                : RenderedFramesAsync(2, ResizedFramesTimeout));
             if (!presented)
             {
                 return; // dismissed while it waited (the shortcut pressed again): Conceal already ran
             }
 
+            pictureDrawn = true;
             timeline?.Mark("drawn");
         }
 
+        // Activation itself can run window callbacks, even on a warm summon with no frame wait.
+        if (!presented)
+        {
+            return;
+        }
+
         WindowInterop.SetCloaked(hwnd, false);
-        if (WindowInterop.IsCloaked(hwnd))
+        if (presented && WindowInterop.IsCloaked(hwnd))
         {
             // Still cloaked by someone else: the shell cloaks a window that belongs to another virtual desktop. Hiding and
             // showing it once moves it to the current desktop (the way every summon worked before cloaking).
             AppWindow.Hide();
-            AppWindow.Show(takeKeyboard);
-            active = !takeKeyboard;
+            if (!takeKeyboard)
+            {
+                AppWindow.Show(false);
+            }
+            else if (presented)
+            {
+                ActivateForSummon(show: true);
+            }
         }
-
-        if (!active)
+        else if (!active && presented)
         {
-            Activate();
-            ForegroundHelper.Activate(hwnd);
+            ActivateForSummon();
         }
     }
 

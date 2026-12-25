@@ -188,4 +188,27 @@ internal static partial class NativeMethods
     /// <returns>The window, or 0 when there is no further one.</returns>
     [LibraryImport("user32.dll", EntryPoint = "FindWindowExW", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial nint FindWindowByTitle(nint parent, nint childAfter, nint className, string windowName);
+
+    /// <summary><c>QUNS_BUSY</c>: an app runs full screen, or the user turned on Windows' "do not disturb" for one.</summary>
+    internal const int QUNS_BUSY = 2;
+
+    /// <summary><c>QUNS_RUNNING_D3D_FULL_SCREEN</c>: a Direct3D app (a game, mostly) owns the screen exclusively.</summary>
+    internal const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
+
+    /// <summary><c>QUNS_PRESENTATION_MODE</c>: Windows' presentation settings are on.</summary>
+    internal const int QUNS_PRESENTATION_MODE = 4;
+
+    /// <summary><c>QUNS_APP</c>: an app runs in Windows' own full-screen app mode.</summary>
+    internal const int QUNS_APP = 7;
+
+    /// <summary>
+    /// Asks Windows whether the user should not be disturbed now (a full-screen game, a presentation): the state Windows
+    /// itself consults before it shows a notification. Cheap, answers at once, and needs no window.
+    /// </summary>
+    /// <param name="pquns">Receives a <c>QUERY_USER_NOTIFICATION_STATE</c> (1 not present: locked or screen saver;
+    /// <see cref="QUNS_BUSY"/>, <see cref="QUNS_RUNNING_D3D_FULL_SCREEN"/>, <see cref="QUNS_PRESENTATION_MODE"/>,
+    /// 5 accepts notifications, 6 quiet time after a first sign-in, <see cref="QUNS_APP"/>).</param>
+    /// <returns>An HRESULT; 0 on success.</returns>
+    [LibraryImport("shell32.dll")]
+    internal static partial int SHQueryUserNotificationState(out int pquns);
 }

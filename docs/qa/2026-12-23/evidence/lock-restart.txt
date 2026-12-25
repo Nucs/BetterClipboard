@@ -1,0 +1,5 @@
+disk persisted pause=True
+pid=6732 after restart paused=True items=2
+FleetLockCanary hits=1 ok=True reason=
+LockPrivacyCanary hits=1 ok=True reason=
+AfterPauseControl hits=0 ok=False reason=not_found

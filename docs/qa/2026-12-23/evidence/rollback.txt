@@ -1,0 +1,25 @@
+==> A stand-in for BetterClipboard, and a package with it
+==> powershell, a copy in a folder with an odd name: an update that works
+  PASS  the installer succeeds and says so
+  PASS  the new version is in place, with the user's own file
+  PASS  it was started once, in the background, after the result was written
+==> powershell, a copy directly below a drive: an update that works
+  PASS  the installer succeeds and says so
+  PASS  the new version is in place, with the user's own file
+  PASS  it was started once, in the background, after the result was written
+==> powershell, a folder this account may not list
+  PASS  the installer fails and says why
+  PASS  the version that was there is unchanged
+  PASS  nothing of the update is left beside it
+  PASS  it was started again, in the background, after the result was written
+==> powershell, a file in the copy that another program holds
+  PASS  the installer fails and says why
+  PASS  the version that was there is unchanged
+  PASS  nothing of the update is left beside it
+  PASS  it was started again, in the background, after the result was written
+==> powershell, the same while BetterClipboard does not run
+  PASS  the installer fails and says why
+  PASS  the version that was there is unchanged
+  PASS  nothing of the update is left beside it
+  PASS  nothing was started
+An update leaves a running BetterClipboard, whether it works or not.

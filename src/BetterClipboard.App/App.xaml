@@ -20,6 +20,11 @@
               The colors of DangerButtonStyle (Settings' Delete stored… dialog, CLAUDE.md §2.43), per theme. One red in light
               and dark (#C42B1C, Fluent's critical red in the light theme): white text on it reads at 5.9:1 in both, which the
               dark theme's own critical brush (#FF99A4, a pink) would not. High contrast uses the system's highlight colors.
+
+              PlaceMarkBrush points at a place in Settings (CLAUDE.md §2.93): the bar beside the title in view in the side menu, and
+              the ring round a card one came to by it. In light and dark it is WinUI's AccentFillColorDefaultBrush, which in high
+              contrast is the window's own color, so that both could not be seen there. MenuRowHoverEdgeBrush is a menu row's edge
+              under the pointer: only high contrast has one, where the fill that shows it otherwise is the window's color too.
             -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">
@@ -28,6 +33,8 @@
                     <SolidColorBrush x:Key="DangerButtonBackgroundPressed" Color="#A8261A" />
                     <SolidColorBrush x:Key="DangerButtonForeground" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="DangerButtonForegroundPressed" Color="#E6FFFFFF" />
+                    <SolidColorBrush x:Key="PlaceMarkBrush" Color="{ThemeResource SystemAccentColorLight2}" />
+                    <SolidColorBrush x:Key="MenuRowHoverEdgeBrush" Color="Transparent" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="DangerButtonBackground" Color="#C42B1C" />
@@ -35,6 +42,8 @@
                     <SolidColorBrush x:Key="DangerButtonBackgroundPressed" Color="#9E2316" />
                     <SolidColorBrush x:Key="DangerButtonForeground" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="DangerButtonForegroundPressed" Color="#E6FFFFFF" />
+                    <SolidColorBrush x:Key="PlaceMarkBrush" Color="{ThemeResource SystemAccentColorDark1}" />
+                    <SolidColorBrush x:Key="MenuRowHoverEdgeBrush" Color="Transparent" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="DangerButtonBackground" Color="{ThemeResource SystemColorHighlightColor}" />
@@ -42,6 +51,8 @@
                     <SolidColorBrush x:Key="DangerButtonBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="DangerButtonForeground" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="DangerButtonForegroundPressed" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                    <SolidColorBrush x:Key="PlaceMarkBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="MenuRowHoverEdgeBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
@@ -1103,6 +1114,47 @@
                 <Setter Property="Margin" Value="4,28,0,8" />
             </Style>
 
+            <!--
+              The marks of Settings' side menu (CLAUDE.md §2.93) for something that will be lost and for something that does not
+              work: a sign in a circle, with the glyphs and colors of WinUI's InfoBar, which are drawn for this size. WinUI's own
+              badges for the two (CautionIconInfoBadgeStyle) scale an outlined exclamation mark down to 8, which looked like a
+              keyhole. Still InfoBadges, so that a mark is one kind of element whatever it says.
+            -->
+            <Style x:Key="CautionMarkStyle" TargetType="InfoBadge" BasedOn="{StaticResource CautionDotInfoBadgeStyle}">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="InfoBadge">
+                            <Grid>
+                                <FontIcon FontSize="16" Foreground="{ThemeResource InfoBarWarningSeverityIconBackground}" Glyph="&#xF136;" />
+                                <FontIcon FontSize="16" Foreground="{ThemeResource InfoBarWarningSeverityIconForeground}" Glyph="&#xF13C;" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="CriticalMarkStyle" TargetType="InfoBadge" BasedOn="{StaticResource CriticalDotInfoBadgeStyle}">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="InfoBadge">
+                            <Grid>
+                                <FontIcon FontSize="16" Foreground="{ThemeResource InfoBarErrorSeverityIconBackground}" Glyph="&#xF136;" />
+                                <FontIcon FontSize="16" Foreground="{ThemeResource InfoBarErrorSeverityIconForeground}" Glyph="&#xF13D;" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!--
+              The line under a limit that was changed in Settings and applies when the window closes, with what it will delete
+              then (CLAUDE.md §2.60): in the caution color, and read out by a screen reader when it appears or changes.
+            -->
+            <Style x:Key="PendingLimitTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCautionBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="AutomationProperties.LiveSetting" Value="Polite" />
+            </Style>
+
             <!-- Windows-11-Settings-like card: glyph, title + description, and an action on the right (optional footer below). -->
             <Style TargetType="controls:SettingsCard">
                 <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
@@ -1149,6 +1201,19 @@
                                         Style="{StaticResource CaptionTextBlockStyle}"
                                         Text="{TemplateBinding Description}"
                                         TextWrapping="Wrap" />
+                                    <!--
+                                      Only while a search shows, and only for a setting found by a word it does not show: that
+                                      word (SettingsCard.ShowFoundAs, CLAUDE.md §2.93). Made when a card first needs it, like the
+                                      ring below: the page has some fifty cards, and Settings opens anew every time.
+                                    -->
+                                    <TextBlock
+                                        x:Name="FoundAsText"
+                                        x:DeferLoadStrategy="Lazy"
+                                        Margin="0,5,0,0"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        TextWrapping="Wrap"
+                                        Visibility="Collapsed" />
                                 </StackPanel>
                                 <ContentPresenter
                                     Grid.Column="2"
@@ -1165,6 +1230,22 @@
                                     Margin="0,12,0,0"
                                     HorizontalAlignment="Stretch"
                                     Content="{TemplateBinding Footer}" />
+                                <!--
+                                  The ring a click in the side menu puts around the card it went to, for a moment
+                                  (SettingsCard.ShowArrival). Its margin takes back the card's padding and border, so it lies on
+                                  the card's own edge. Last, so that it is drawn over the card; it takes no clicks.
+                                -->
+                                <Border
+                                    x:Name="ArrivalRing"
+                                    x:DeferLoadStrategy="Lazy"
+                                    Grid.RowSpan="2"
+                                    Grid.ColumnSpan="3"
+                                    Margin="-17,-13,-17,-13"
+                                    BorderBrush="{ThemeResource PlaceMarkBrush}"
+                                    BorderThickness="2"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    IsHitTestVisible="False"
+                                    Opacity="0" />
                             </Grid>
                         </ControlTemplate>
                     </Setter.Value>

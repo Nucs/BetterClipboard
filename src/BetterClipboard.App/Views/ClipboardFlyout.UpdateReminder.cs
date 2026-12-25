@@ -392,7 +392,7 @@ public sealed partial class ClipboardFlyout
         // EndUpdateTip, which then closes what did open.
         updateTipOpenedAt = Stopwatch.GetTimestamp();
         updateTipStage = UpdateTipStage.Unseen;
-        UpdateTip.IsOpen = true;
+        OpenTip(UpdateTip);
         StartUpdateTipTimer(UpdateTipRecheckTime);
         AppLog.Info($"Update tip opened at the {(ReferenceEquals(target, UpdateButton) ? "update button" : "Settings button")} ({placement.Side}, notes up to {placement.NotesHeightDip:0} DIPs).");
     }

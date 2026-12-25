@@ -1,5 +1,6 @@
 using System.Globalization;
 using BetterClipboard.Core.Content;
+using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.Services;
@@ -321,7 +322,7 @@ public sealed class GroupStoreTests : IDisposable
     public void Initialize_AddsGroupsToAnOlderDatabase()
     {
         var entry = Add(TestData.Text("BC-TEST from before groups"));
-        ExecuteRaw("DROP TABLE clip_groups; DROP TABLE groups; ALTER TABLE clips DROP COLUMN retain_from_utc;");
+        ExecuteRaw("DROP TABLE clip_groups; DROP TABLE groups; DROP INDEX ix_clips_retention; ALTER TABLE clips DROP COLUMN retain_from_utc;");
 
         var reopened = new ClipStore(temp.DatabasePath);
         reopened.Initialize();
@@ -743,6 +744,36 @@ public sealed class GroupViewTextTests
         Assert.Equal("Work, Home and Ideas", GroupViewText.AllOf(Three, invariant));
         Assert.Equal("these 2 groups", GroupViewText.AllOf(tooLong, invariant));
         Assert.Equal("these 2 groups", GroupViewText.AnyOf(tooLong, invariant));
+    }
+
+    /// <summary>
+    /// Several names are listed as the interface language lists things: Chinese has a comma of its own, and English's stood
+    /// between the names of "Nothing in Work, Home or Ideas yet" there. More groups are counted, and the word before the number
+    /// goes with a number: the Chinese one was "these" as it stands without one.
+    /// </summary>
+    /// <param name="tag">The interface language.</param>
+    /// <param name="any">The three groups as "any of them".</param>
+    /// <param name="all">The three groups as "all of them".</param>
+    /// <param name="counted">Four groups, too many to name.</param>
+    [Theory]
+    [InlineData("en", "Work, Home or Ideas", "Work, Home and Ideas", "these 4 groups")]
+    [InlineData("zh-Hans", "Work、Home 或 Ideas", "Work、Home 和 Ideas", "这 4 个分组")]
+    [InlineData("ru", "Work, Home или Ideas", "Work, Home и Ideas", "эти 4 группы")]
+    [InlineData("es", "Work, Home o Ideas", "Work, Home y Ideas", "estos 4 grupos")]
+    public void ShortTexts_ListNamesAsTheLanguageDoes(string tag, string any, string all, string counted)
+    {
+        string before = UiText.Language;
+        try
+        {
+            UiText.Language = tag;
+            Assert.Equal(any, GroupViewText.AnyOf(Three));
+            Assert.Equal(all, GroupViewText.AllOf(Three));
+            Assert.Equal(counted, GroupViewText.AnyOf(Four));
+        }
+        finally
+        {
+            UiText.Language = before;
+        }
     }
 
     /// <summary>The regular view is not a group view: the short texts refuse no groups, and null.</summary>

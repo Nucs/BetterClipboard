@@ -129,21 +129,26 @@ public sealed class SettingsTests : IDisposable
     [Fact]
     public void SearchQueryBuilder_SplitsTerms()
     {
-        var (fts, likes) = SearchQueryBuilder.Build("clip \"quoted\" 5% ab");
+        var (fts, likes, folded) = SearchQueryBuilder.Build("clip \"quoted\" 5% ab як של");
         Assert.Equal("\"clip\" AND \"\"\"quoted\"\"\"", fts);
-        Assert.Equal([@"%5\%%", "%ab%"], likes);
+        Assert.Equal([@"%5\%%", "%ab%", "%של%"], likes);
 
-        var (blankFts, blankLikes) = SearchQueryBuilder.Build("   ");
+        // LIKE knows the case of ASCII letters only: a short word with another cased letter is .NET's to find.
+        Assert.Equal(["як"], folded);
+
+        var (blankFts, blankLikes, blankFolded) = SearchQueryBuilder.Build("   ");
         Assert.Null(blankFts);
         Assert.Empty(blankLikes);
+        Assert.Empty(blankFolded);
     }
 
     /// <summary>A single emoji is one text element, so it is matched with LIKE (trigrams need 3 chars).</summary>
     [Fact]
     public void SearchQueryBuilder_CountsTextElements()
     {
-        var (fts, likes) = SearchQueryBuilder.Build("😀");
+        var (fts, likes, folded) = SearchQueryBuilder.Build("😀");
         Assert.Null(fts);
         Assert.Single(likes);
+        Assert.Empty(folded);
     }
 }

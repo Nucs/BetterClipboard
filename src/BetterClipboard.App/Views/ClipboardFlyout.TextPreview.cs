@@ -325,6 +325,14 @@ public sealed partial class ClipboardFlyout
     public void ApplyCardTitles() => ViewModel.ApplyCardTitles(controller.Settings.Current.BoldCardTitles);
 
     /// <summary>
+    /// Makes the cards show the parts Settings › Panel › What cards show leaves ticked (<see
+    /// cref="Core.Settings.AppSettings.HiddenCardParts"/>, CLAUDE.md §2.87), the listed ones in place, also while the panel
+    /// shows. Called by the controller after every settings change; cheap when the choice did not change. The view model applied
+    /// it when the panel was made.
+    /// </summary>
+    public void ApplyCardParts() => ViewModel.ApplyCardParts(controller.Settings.Current.CardPartsShown);
+
+    /// <summary>
     /// Draws the cards' text in the cards' font (<see cref="AppController.CopiedTextFonts"/>, Settings › Panel › Text font,
     /// CLAUDE.md §2.79), also while the panel shows. Called by the controller when the fonts in use changed (a settings
     /// change, a font installed or removed). The text viewer, the peek and the editor need no call: they read the fonts each
@@ -1186,6 +1194,7 @@ public sealed partial class ClipboardFlyout
         var popup = new Popup
         {
             XamlRoot = Root.XamlRoot,
+            Language = Root.Language, // a popup made here has no parent to inherit it from (AppController.ApplyTextLanguage)
             ShouldConstrainToRootBounds = false,
             IsLightDismissEnabled = false,
             HorizontalOffset = geometry.OffsetX,
@@ -1762,6 +1771,7 @@ public sealed partial class ClipboardFlyout
         var popup = new Popup
         {
             XamlRoot = Root.XamlRoot,
+            Language = Root.Language, // a popup made here has no parent to inherit it from (AppController.ApplyTextLanguage)
             ShouldConstrainToRootBounds = false,
             IsLightDismissEnabled = false,
             HorizontalOffset = geometry.OffsetX,

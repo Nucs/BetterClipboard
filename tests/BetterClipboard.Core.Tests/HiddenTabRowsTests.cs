@@ -145,6 +145,143 @@ public sealed class HiddenTabRowsTests : IDisposable
         Assert.Equal(3, store.GetStats([ClipFilter.Run, ClipFilter.Text]).HiddenCount);
     }
 
+    /// <summary>
+    /// The footer is counted again after every copy, also in the background, so the count must not read the entries: with
+    /// 10,000 longer texts it kept several cores busy while copies came in (seen on a test desktop, 2026-12-22). Every step
+    /// goes through an index, and each hidden tab through the one that lists its entries and few others. What it comes to in
+    /// pages is counted in <see cref="CopyCostTests"/>.
+    /// </summary>
+    /// <param name="hiddenRows">The tabs hidden with their rows.</param>
+    [Theory]
+    [MemberData(nameof(HiddenSets))]
+    public void Stats_ComeFromIndexes_NotFromTheEntries(ClipFilter[] hiddenRows)
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={temp.DatabasePath}");
+        connection.Open();
+        foreach (bool withBytes in (bool[])[true, false])
+        {
+            using var plan = connection.CreateCommand();
+            plan.CommandText = "EXPLAIN QUERY PLAN " + ClipStore.StatsSql(hiddenRows, withBytes);
+            var steps = new List<string>();
+            using (var reader = plan.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    steps.Add(reader.GetString(3));
+                }
+            }
+
+            var entries = steps.Where(step => step.StartsWith("SCAN c", StringComparison.Ordinal) || step.StartsWith("SEARCH c", StringComparison.Ordinal)).Where(step => !step.Contains("clip_groups", StringComparison.Ordinal)).ToList();
+            var tabs = hiddenRows.Where(tab => tab != ClipFilter.All).Distinct().ToList();
+            Assert.Equal((withBytes ? 2 : 3) + tabs.Count, entries.Count);
+            Assert.All(entries, step => Assert.Matches("USING (COVERING )?INDEX ix_clips_", step));
+            Assert.Equal(withBytes, entries.Any(step => step.StartsWith("SCAN clips USING COVERING INDEX ix_clips_size", StringComparison.Ordinal)));
+            Assert.Equal(tabs.Contains(ClipFilter.Files) ? 1 : 0, entries.Count(step => step.Contains("ix_clips_files", StringComparison.Ordinal)));
+            Assert.Equal(
+                tabs.Count(tab => tab is not (ClipFilter.Pinned or ClipFilter.Text or ClipFilter.Images or ClipFilter.Links or ClipFilter.Files or ClipFilter.Run)),
+                entries.Count(step => step.Contains("ix_clips_apps", StringComparison.Ordinal)));
+        }
+    }
+
+    /// <summary>The tabs a test hides: none, one by its kind, by where a copy came from, by a file's or a program's name, and all of them.</summary>
+    /// <returns>The sets.</returns>
+    public static TheoryData<ClipFilter[]> HiddenSets() => new()
+    {
+        Array.Empty<ClipFilter>(),
+        new[] { ClipFilter.Run },
+        new[] { ClipFilter.Images },
+        new[] { ClipFilter.Files, ClipFilter.Pinned },
+        new[] { ClipFilter.ShareX, ClipFilter.Snipping, ClipFilter.NotepadPlusPlus },
+        Enum.GetValues<ClipFilter>(),
+    };
+
+    /// <summary>
+    /// The counts are those of the entries themselves whatever happens to them, in histories of every kind of copy: compared
+    /// after each change with what the lists show, for every set of hidden tabs, also after an older version wrote to the
+    /// file, with the indexes and without them.
+    /// </summary>
+    [Fact]
+    public void Stats_AreWhatTheListsShow()
+    {
+        var work = store.CreateGroup("BC-TEST", GroupIconCatalog.All[0].Glyph, TestData.Now);
+        var random = new Random(20261222);
+        var ids = new List<long>();
+        for (int i = 0; i < 90; i++)
+        {
+            var at = TestData.Now.AddMinutes(i);
+            var capture = (i % 9) switch
+            {
+                0 => RunMru.CreateCapture($"BC-TEST run {i}", at, observedRun: true),
+                1 => TestData.Files($@"C:\BC-TEST\{i}.txt"),
+                2 => TestData.Text($@"C:\BC-TEST\path {i}.txt", at),
+                3 => TestData.Text($"https://example.com/BC-TEST/{i}", at),
+                4 => Copy($"BC-TEST {i}", at, source: new SourceAppInfo("ShareX", @"C:\BC-TEST\ShareX.exe", "BC-TEST")),
+                5 => Copy($"BC-TEST {i}", at, source: new SourceAppInfo("notepad++", null, "Notepad++")),
+                6 => Copy($"BC-TEST {i}", at, ClipOrigin.Cmd),
+                7 => Copy($"BC-TEST {i}", at, ClipOrigin.WindowsScreenshot),
+                _ => TestData.Text($"BC-TEST {i} " + new string('x', random.Next(3_000)), at),
+            };
+            ids.Add(Add(capture));
+        }
+
+        AssertStats();
+        foreach (int i in Enumerable.Range(0, 60))
+        {
+            long id = ids[random.Next(ids.Count)];
+            switch (i % 5)
+            {
+                case 0: store.SetPinned(id, random.Next(2) == 0, TestData.Now); break;
+                case 1: store.AddToGroup(id, work.Id, TestData.Now); break;
+                case 2: store.RemoveFromGroup(id, work.Id, TestData.Now); break;
+                case 3: store.Delete(id, TestData.Now); break;
+                default: store.Forget(id, TestData.Now); break;
+            }
+
+            if (i % 10 == 9)
+            {
+                AssertStats();
+            }
+        }
+
+        // An older version has neither index in mind: SQLite keeps those that are there, and a start makes missing ones.
+        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={temp.DatabasePath};Pooling=False"))
+        {
+            connection.Open();
+            using var older = connection.CreateCommand();
+            older.CommandText = "UPDATE clips SET size_bytes = size_bytes + 1, source_app_name = 'ShareX' WHERE id % 7 = 0; " + string.Concat(ClipStore.CountIndexes.Select(index => $"DROP INDEX {index.Name};")) + "DELETE FROM clips WHERE id % 11 = 0;";
+            older.ExecuteNonQuery();
+        }
+
+        AssertStats();
+        store.Initialize();
+        AssertStats();
+
+        void AssertStats()
+        {
+            var all = store.Query(new ClipQuery { Limit = 1_000 }, TestContext.Current.CancellationToken);
+            foreach (var row in HiddenSets())
+            {
+                var stats = store.GetStats(row.Data);
+                Assert.Equal(stats with { TotalBytes = 0 }, store.GetStats(row.Data, withBytes: false));
+                Assert.Equal(all.Count, stats.Count);
+                Assert.Equal(all.Count(entry => entry.IsPinned), stats.PinnedCount);
+                Assert.Equal(all.Sum(entry => entry.SizeBytes), stats.TotalBytes);
+                Assert.Equal(all.Count(entry => entry.LastRunUtc is not null), stats.RunCount);
+                Assert.Equal(store.Query(new ClipQuery { GroupIds = [work.Id], Limit = 1_000 }, TestContext.Current.CancellationToken).Count, stats.GroupedCount);
+                Assert.Equal(all.Count - store.Query(new ClipQuery { HiddenRows = row.Data, Limit = 1_000 }, TestContext.Current.CancellationToken).Count, stats.HiddenCount);
+            }
+        }
+    }
+
+    /// <summary>A copy of a text from somewhere.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="at">When.</param>
+    /// <param name="origin">How it came in.</param>
+    /// <param name="source">The app; <see langword="null"/> for none.</param>
+    /// <returns>The capture.</returns>
+    private static ClipCapture Copy(string text, DateTimeOffset at, ClipOrigin origin = ClipOrigin.Captured, SourceAppInfo? source = null) =>
+        new() { Formats = TestData.Text(text, at).Formats, CapturedAtUtc = at, Origin = origin, Source = source };
+
     /// <summary>The ids a query returns, in its order.</summary>
     /// <param name="query">The query.</param>
     /// <returns>The ids.</returns>

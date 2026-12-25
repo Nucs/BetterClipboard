@@ -1,4 +1,5 @@
 using System.Security.Principal;
+using BetterClipboard.Core.Security;
 using Microsoft.Win32;
 
 namespace BetterClipboard.Windows.Security;
@@ -27,7 +28,10 @@ public sealed record MachineIdentity(string MachineGuid, string UserSid)
     /// token's user SID.
     /// </summary>
     /// <returns>The identity.</returns>
-    /// <exception cref="InvalidOperationException">MachineGuid is missing (damaged or unusual Windows image) or the token has no user SID.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// MachineGuid is missing or no GUID (a damaged or unusual Windows image, a tool that replaced it), or the token has no
+    /// user SID; the message is <see cref="MachineBinding.NoIdentity"/>, which a failed start shows the user.
+    /// </exception>
     /// <exception cref="System.Security.SecurityException">The registry key cannot be read.</exception>
     public static MachineIdentity Current()
     {
@@ -36,13 +40,15 @@ public sealed record MachineIdentity(string MachineGuid, string UserSid)
         using var localMachine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
         using var cryptography = localMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
         var machineGuid = cryptography?.GetValue("MachineGuid") as string;
-        if (string.IsNullOrWhiteSpace(machineGuid))
+
+        // One that is no GUID is refused here too: MachineBinding.Derive would, with an argument error meant for a developer.
+        if (string.IsNullOrWhiteSpace(machineGuid) || !Guid.TryParse(machineGuid.Trim(), out _))
         {
-            throw new InvalidOperationException(@"HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid is missing; cannot bind the history to this machine.");
+            throw new InvalidOperationException(MachineBinding.NoIdentity);
         }
 
         using var identity = WindowsIdentity.GetCurrent();
-        var sid = identity.User?.Value ?? throw new InvalidOperationException("The process token has no user SID.");
+        var sid = identity.User?.Value ?? throw new InvalidOperationException(MachineBinding.NoIdentity);
         return new MachineIdentity(machineGuid, sid);
     }
 

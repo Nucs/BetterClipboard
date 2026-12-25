@@ -12,7 +12,7 @@ using System.Windows.Threading;
 // (a real Win32 caret, so flyout-near-caret placement is exercised). Every 300 ms the TextBox content is
 // mirrored to the file args[0]; the window closes after args[1] seconds.
 // Build once:  dotnet build tools/e2e/PasteTarget.cs   (then run the produced PasteTarget.dll with dotnet)
-// Use a UNIQUE output file per run: two live instances writing one file crash each other.
+// Give each live instance its own output file so two editors never share a result.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────
 var output = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "bc-paste-target.txt");
 var lifetime = TimeSpan.FromSeconds(args.Length > 1 ? double.Parse(args[1]) : 60);
@@ -41,7 +41,16 @@ var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
 var started = DateTime.UtcNow;
 timer.Tick += (_, _) =>
 {
-    File.WriteAllText(output, box.Text);
+    try
+    {
+        File.WriteAllText(output, box.Text);
+    }
+    catch (IOException ex) when ((ex.HResult & 0xffff) == 32) // ERROR_SHARING_VIOLATION
+    {
+        // A poll of the mirror can deny write access. Publish the latest text on the next tick.
+        // Still check the lifetime below, even when a reader never releases the file.
+    }
+
     if (DateTime.UtcNow - started > lifetime)
     {
         window.Close();

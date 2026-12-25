@@ -13,11 +13,14 @@ public sealed record NotepadPlusPlusTabVersion(string Key, string TabName, strin
 /// <summary>Where <see cref="NotepadPlusPlusTabWatcher"/> hands what it finds (the integration; tests use a fake).</summary>
 public interface INotepadPlusPlusTabTarget
 {
-    /// <summary>Records versions of tabs.</summary>
+    /// <summary>Records versions of tabs. A failure means that none of them is stored: they come again.</summary>
     /// <param name="versions">The versions.</param>
     /// <param name="isImport">Whether this is the first activation's reading of the tabs Notepad++ already remembered.</param>
-    /// <returns>A task completing once recorded.</returns>
-    Task RecordAsync(IReadOnlyList<NotepadPlusPlusTabVersion> versions, bool isImport);
+    /// <returns>
+    /// The keys of the versions the history could not store, which come again; empty when all were dealt with, stored or
+    /// refused by the history's rules.
+    /// </returns>
+    Task<IReadOnlyCollection<string>> RecordAsync(IReadOnlyList<NotepadPlusPlusTabVersion> versions, bool isImport);
 
     /// <summary>A tab was renamed: its backup file moved from <paramref name="oldKey"/> to <paramref name="newKey"/>.</summary>
     /// <param name="oldKey">The old key.</param>
@@ -30,6 +33,13 @@ public interface INotepadPlusPlusTabTarget
     /// <param name="keys">Their keys.</param>
     /// <returns>A task completing once forgotten.</returns>
     Task ForgetAsync(IReadOnlyCollection<string> keys);
+
+    /// <summary>
+    /// The first activation is over: every tab Notepad++ remembered was offered as an import. Whoever is told keeps that in
+    /// mind, or the next start imports them once more.
+    /// </summary>
+    /// <returns>A task completing once noted.</returns>
+    Task ImportedAsync();
 }
 
 /// <summary>
@@ -50,11 +60,22 @@ public interface INotepadPlusPlusTabTarget
 /// count: backups of saved files with unsaved changes, and backups the session no longer names, are not "new" tabs.
 /// </para>
 /// <para>
+/// <b>Nothing is forgotten.</b> Whatever is to be read has a mark, and the mark goes before the file is read, so a save in the
+/// middle of that leaves a new one. A text the history cannot store (a full drive) gets its mark back and comes again, after a
+/// pause that grows with the waiting; so does a session that somebody holds, and the first reading of all tabs, which is over
+/// only once every one of them was offered. Until 2026-12-23 each of these waited for the next change of the tab, and a first
+/// reading that failed ended the watch until BetterClipboard's next start.
+/// </para>
+/// <para>
 /// <b>Renames.</b> Notepad++ renames an untitled tab's backup with the tab and keeps the stamp, but rewrites
 /// <c>session.xml</c> only later. The rename notification moves the tab at once; a rename missed while BetterClipboard was not
 /// running is matched by its stamp when the session is read.
 /// </para>
-/// <para>Thread-safe; callbacks to the target are made one at a time on pool threads.</para>
+/// <para>
+/// <b>Threads.</b> Every member may be called from any thread. Everything is done in looks, one at a time (no thread waits for
+/// its turn, a task does), and only a look talks to the target: so the history hears of one thing after the other, in the
+/// order in which they happened. A rename that overtook a text on its way left a second card under the old name.
+/// </para>
 /// </remarks>
 public sealed class NotepadPlusPlusTabWatcher : IDisposable
 {
@@ -66,16 +87,34 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     private readonly Func<long> maxBytes;
     private readonly int ansiCodePage;
     private readonly TimeProvider time;
+
+    /// <summary>Guards the lists below. Held for moments only, never while a file or folder is asked: Settings takes it too, for its counts.</summary>
     private readonly Lock gate = new();
     private readonly SemaphoreSlim serial = new(1, 1);
     private readonly CancellationTokenSource shutdown = new();
-    private readonly List<FileSystemWatcher> watchers = [];
+    private readonly List<FolderWatch> watchers = [];
     private readonly Dictionary<string, TabInfo> tabs = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, (DateTimeOffset First, DateTimeOffset Last)> pending = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The tabs to read, by key.</summary>
+    private readonly Dictionary<string, Mark> pending = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What the target was not told yet of renamed and closed tabs, in the order in which it happened.</summary>
+    private readonly Queue<Func<Task>> untold = new();
     private readonly HashSet<string> watchedBackupFolders = new(StringComparer.OrdinalIgnoreCase);
-    private ITimer? timer;
     private bool sessionDirty;
-    private bool disposed;
+    private ITimer? timer;
+    private volatile bool disposed;
+
+    // From here on everything is the look's own: plain fields, touched by the one that has its turn (serial).
+
+    /// <summary>Whether no session was read yet: a tab found now was there before, and is read at once.</summary>
+    private bool catchingUp;
+
+    /// <summary>Whether this is a first activation whose tabs were not all offered yet.</summary>
+    private bool importing;
+
+    /// <summary>How long the history is left alone after it could not store.</summary>
+    private readonly HistoryRest rest;
 
     /// <summary>Creates the watcher; nothing is watched until <see cref="StartAsync"/>.</summary>
     /// <param name="dataFolders">Notepad++'s settings folders (each with its <c>session.xml</c>).</param>
@@ -95,6 +134,7 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
         this.maxBytes = maxBytes ?? throw new ArgumentNullException(nameof(maxBytes));
         this.ansiCodePage = ansiCodePage;
         this.time = time ?? TimeProvider.System;
+        rest = new HistoryRest("Notepad++'s tabs", this.time);
         QuietTime = quietTime ?? TimeSpan.FromMinutes(1);
         MaxDelay = maxDelay ?? TimeSpan.FromMinutes(5);
         Tick = tick ?? TimeSpan.FromSeconds(5);
@@ -140,34 +180,65 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     /// Starts watching, then reads every unsaved tab once (the catch-up: what changed while BetterClipboard did not watch).
     /// </summary>
     /// <param name="isImport">Whether this is the first activation (the tabs are an import, see <see cref="INotepadPlusPlusTabTarget.RecordAsync"/>).</param>
-    /// <returns>A task completing once the catch-up was handed over.</returns>
+    /// <returns>
+    /// A task completing once the first look is over. What the history could not store by then comes by itself later, and the
+    /// target is told once an import is complete (<see cref="INotepadPlusPlusTabTarget.ImportedAsync"/>).
+    /// </returns>
     /// <exception cref="ObjectDisposedException">Disposed.</exception>
     public async Task StartAsync(bool isImport)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        lock (gate)
+        foreach (var folder in dataFolders)
         {
-            foreach (var folder in dataFolders.Where(Directory.Exists))
-            {
-                watchers.Add(Watch(folder, "session.xml"));
-            }
+            Watch(folder, "session.xml");
         }
 
         // Watch before reading: a change in between is then marked and read later rather than lost.
-        await ReloadSessionAsync().ConfigureAwait(false);
-        await ReadAllAsync(isImport).ConfigureAwait(false);
-        timer = time.CreateTimer(_ => _ = ProcessDueAsync(), null, Tick, Tick);
-    }
-
-    /// <summary>Reads the marked tabs that are due (rested, or waited too long); also called by the timer.</summary>
-    /// <returns>A task completing once they were handed over.</returns>
-    public async Task ProcessDueAsync()
-    {
-        if (disposed)
+        lock (gate)
         {
-            return;
+            sessionDirty = true;
         }
 
+        catchingUp = true;
+        importing = isImport;
+
+        // The timer before the first look: that one may find a history that cannot store, and the tabs are followed all the same.
+        Interlocked.Exchange(ref timer, time.CreateTimer(_ => _ = ProcessDueAsync(), null, Tick, Tick));
+        if (disposed)
+        {
+            Interlocked.Exchange(ref timer, null)?.Dispose(); // Dispose came meanwhile, and found no timer yet
+        }
+
+        await ProcessDueAsync().ConfigureAwait(false);
+        RaiseChanged();
+    }
+
+    /// <summary>
+    /// Has the watched folders looked at: whether they are still the ones their paths lead to (<see cref="FolderWatch.Check"/>).
+    /// When one is not, everything is read again. For a moment when somebody wants to know now (Settings opened); a folder
+    /// that comes, goes or is replaced is followed by itself. Never waits.
+    /// </summary>
+    public void CheckFolders()
+    {
+        FolderWatch[] running;
+        lock (gate)
+        {
+            running = [.. watchers];
+        }
+
+        foreach (var watcher in running)
+        {
+            watcher.Check();
+        }
+    }
+
+    /// <summary>
+    /// One look: what the session says now, then the marked tabs that are due (rested, waited too long, or still owed). Called
+    /// by the timer, and after a rename, so that the card has its new name at once.
+    /// </summary>
+    /// <returns>A task completing once they were handed over. It never faults: what did not work comes again.</returns>
+    public async Task ProcessDueAsync()
+    {
         try
         {
             await serial.WaitAsync(shutdown.Token).ConfigureAwait(false);
@@ -177,66 +248,43 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
             return;
         }
 
+        bool news = false;
         try
         {
-            bool reload;
-            lock (gate)
+            ReadSessionIfMarked();
+            if (rest.Left > TimeSpan.Zero)
             {
-                reload = sessionDirty;
-                sessionDirty = false;
+                return; // the history could not store a moment ago: reading the tabs again would lead nowhere
             }
 
-            if (reload)
+            news = await TellAsync().ConfigureAwait(false);
+            (int stored, string? trouble) = await ReadDueAsync().ConfigureAwait(false);
+            news |= stored > 0;
+            if (trouble is null)
             {
-                await ReloadSessionCoreAsync().ConfigureAwait(false);
+                await FinishImportAsync().ConfigureAwait(false);
             }
 
-            var now = time.GetUtcNow();
-            List<(string Key, TabInfo Tab)> due;
-            lock (gate)
-            {
-                due = pending
-                    .Where(p => now - p.Value.Last >= QuietTime || now - p.Value.First >= MaxDelay)
-                    .Where(p => tabs.ContainsKey(p.Key))
-                    .Select(p => (p.Key, tabs[p.Key]))
-                    .ToList();
-            }
-
-            var versions = new List<NotepadPlusPlusTabVersion>();
-            foreach (var (key, tab) in due)
-            {
-                if (TryRead(key, tab) is { } version)
-                {
-                    versions.Add(version);
-                    lock (gate)
-                    {
-                        pending.Remove(key);
-                    }
-                }
-            }
-
-            foreach (var slice in versions.Chunk(SliceSize))
-            {
-                await target.RecordAsync(slice, isImport: false).ConfigureAwait(false);
-            }
-
-            if (versions.Count > 0)
-            {
-                RaiseChanged();
-            }
+            NoteStoring(trouble);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            // Content-free: never a tab's name or text.
-            AppLog.Warn($"Reading Notepad++'s tabs failed ({ex.GetType().Name}: {ex.Message}).");
+            NoteStoring(ex.GetType().Name);
         }
         finally
         {
             serial.Release();
+            if (news)
+            {
+                RaiseChanged();
+            }
         }
     }
 
-    /// <summary>Stops watching (marks still waiting are dropped: the next start's catch-up reads those tabs).</summary>
+    /// <summary>
+    /// Stops watching. A look under way ends at the file it has in hand, and nothing is stored after that
+    /// (<see cref="StopAsync"/> waits for it); tabs still marked are read by the next start's catch-up.
+    /// </summary>
     public void Dispose()
     {
         if (disposed)
@@ -246,63 +294,191 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
 
         disposed = true;
         shutdown.Cancel();
-        timer?.Dispose();
+        Interlocked.Exchange(ref timer, null)?.Dispose();
+        FolderWatch[] running;
         lock (gate)
         {
-            foreach (var watcher in watchers)
-            {
-                watcher.Dispose();
-            }
-
+            running = [.. watchers];
             watchers.Clear();
         }
+
+        foreach (var watcher in running)
+        {
+            watcher.Dispose();
+        }
     }
 
-    /// <summary>Reads every unsaved tab now and hands them over in slices.</summary>
-    /// <param name="isImport">Whether this is the first activation.</param>
-    /// <returns>A task completing once handed over.</returns>
-    private async Task ReadAllAsync(bool isImport)
+    /// <summary>
+    /// Stops like <see cref="Dispose"/>, and waits for the look that is under way: whoever forgets the tabs next, or follows
+    /// them with another watcher, must not have an older text stored after that.
+    /// </summary>
+    /// <param name="patience">How long at most: a look may wait for a drive, or for the history.</param>
+    /// <returns>A task.</returns>
+    public async Task StopAsync(TimeSpan patience)
     {
-        List<(string Key, TabInfo Tab)> all;
+        Dispose();
+
+        // Its turn is kept for good: nobody gets another one.
+        await serial.WaitAsync(patience).ConfigureAwait(false);
+    }
+
+    /// <summary>Tells the target of the tabs that were renamed or closed. What it cannot take now stays, with everything after it.</summary>
+    /// <returns>Whether it was told of any.</returns>
+    private async Task<bool> TellAsync()
+    {
+        bool any = false;
+        while (true)
+        {
+            Func<Task>? next;
+            lock (gate)
+            {
+                if (disposed || !untold.TryPeek(out next))
+                {
+                    return any;
+                }
+            }
+
+            await next().ConfigureAwait(false);
+            lock (gate)
+            {
+                untold.Dequeue(); // the one that was told: only a look takes any away
+            }
+
+            any = true;
+        }
+    }
+
+    /// <summary>Reads the tabs that are due and hands them over in slices.</summary>
+    /// <returns>How many the target dealt with, and what went wrong with the others, for the log.</returns>
+    private async Task<(int Stored, string? Trouble)> ReadDueAsync()
+    {
+        var now = time.GetUtcNow();
+        List<(string Key, TabInfo Tab, Mark Mark)> due;
         lock (gate)
         {
-            all = tabs.Select(t => (t.Key, t.Value)).ToList();
+            due = pending
+                .Where(p => tabs.ContainsKey(p.Key) && IsDue(p.Value, now))
+                .Select(p => (p.Key, tabs[p.Key], p.Value))
+                .ToList();
         }
 
-        var versions = new List<NotepadPlusPlusTabVersion>();
-        foreach (var (key, tab) in all)
+        var read = new List<(NotepadPlusPlusTabVersion Version, Mark Mark)>();
+        foreach (var (key, tab, mark) in due)
         {
-            if (TryRead(key, tab) is { } version)
+            if (disposed)
             {
-                versions.Add(version);
+                return (0, null);
             }
-            else
+
+            // Before the file is read: a save from here on leaves a mark of its own. Taken away afterwards, that one went too.
+            lock (gate)
             {
-                // Busy or changing right now: read it once it rests.
-                Mark(key);
+                pending.Remove(key);
+            }
+
+            try
+            {
+                if (TryRead(key, tab) is { } version)
+                {
+                    read.Add((version, mark));
+                }
+                else
+                {
+                    // Busy or changing right now, missing, too large: once it rests, and nothing waits for it.
+                    PutBack(key, mark with { IsOwed = false, IsImport = false });
+                }
+            }
+            catch (Exception ex)
+            {
+                // Something nobody thought of must not cost the other tabs their turn; this one is read at its next change.
+                AppLog.Warn($"One of Notepad++'s tabs could not be read ({ex.GetType().Name}).");
             }
         }
 
-        foreach (var slice in versions.Chunk(SliceSize))
+        int stored = 0;
+        string? trouble = null;
+        foreach (var slice in read.GroupBy(r => r.Mark.IsImport).SelectMany(group => group.Chunk(SliceSize)))
         {
-            await target.RecordAsync(slice, isImport).ConfigureAwait(false);
+            IReadOnlyCollection<string>? left = null;
+            if (trouble is null && !disposed)
+            {
+                try
+                {
+                    left = await target.RecordAsync([.. slice.Select(r => r.Version)], slice[0].Mark.IsImport).ConfigureAwait(false);
+                    stored += slice.Length - left.Count;
+                    trouble = left.Count > 0 ? $"{left.Count} of {slice.Length} refused" : null;
+                }
+                catch (Exception ex)
+                {
+                    trouble = ex.GetType().Name;
+                }
+            }
+
+            foreach (var (version, mark) in slice.Where(r => left is null || left.Contains(r.Version.Key)))
+            {
+                PutBack(version.Key, mark with { IsOwed = true });
+            }
         }
 
-        RaiseChanged();
+        return (stored, trouble);
     }
 
-    /// <summary>Reads the sessions under the processing gate (startup; later reloads go through <see cref="ProcessDueAsync"/>).</summary>
-    /// <returns>A task completing once read.</returns>
-    private async Task ReloadSessionAsync()
+    /// <summary>
+    /// Tells the target that the import is over. Called after a look that got everything stored: every tab that was there at
+    /// the first activation is due at every look until it is, so none is missing then.
+    /// </summary>
+    /// <returns>A task.</returns>
+    private async Task FinishImportAsync()
     {
-        await serial.WaitAsync(shutdown.Token).ConfigureAwait(false);
-        try
+        if (importing && !catchingUp && !disposed)
         {
-            await ReloadSessionCoreAsync().ConfigureAwait(false);
+            await target.ImportedAsync().ConfigureAwait(false);
+            importing = false;
         }
-        finally
+    }
+
+    /// <summary>Notes how a look went with the history: one that cannot store is left alone for a while (<see cref="HistoryRest"/>).</summary>
+    /// <param name="trouble">What went wrong, without content (a tab's name is content); <see langword="null"/> when nothing did.</param>
+    private void NoteStoring(string? trouble)
+    {
+        if (disposed)
         {
-            serial.Release();
+            return; // the history may be closed by now, which is no trouble: the next start reads every tab
+        }
+
+        if (trouble is not null)
+        {
+            rest.Refused(trouble);
+        }
+        else
+        {
+            rest.Settled(); // everything that is owed is due at every look: this one had it all
+        }
+    }
+
+    /// <summary>Reads the session when it changed, and once more later when somebody holds it right now.</summary>
+    private void ReadSessionIfMarked()
+    {
+        lock (gate)
+        {
+            if (!sessionDirty)
+            {
+                return;
+            }
+
+            // Before it is read, like a tab's mark: a change from here on needs another look.
+            sessionDirty = false;
+        }
+
+        if (ReadSessions())
+        {
+            catchingUp = false;
+            return;
+        }
+
+        lock (gate)
+        {
+            sessionDirty = true;
         }
     }
 
@@ -310,9 +486,10 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     /// Reads every session again: the untitled tabs with a backup, renames matched by stamp, tabs gone, and the backup
     /// folders to watch. A session that cannot be read (half-written) keeps the tabs as they were.
     /// </summary>
-    /// <returns>A task completing once the target heard about renames and closed tabs.</returns>
-    private async Task ReloadSessionCoreAsync()
+    /// <returns>Whether that is all: not when somebody holds a session right now. Nothing tells when it is free again.</returns>
+    private bool ReadSessions()
     {
+        bool isAll = true;
         var found = new Dictionary<string, TabInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in dataFolders)
         {
@@ -325,7 +502,8 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
             {
-                // Missing, being written, or locked: keep what was known; the next change of the file reads it again.
+                // Keep what was known. One that is missing or half written is read at its next change, which tells of itself.
+                isAll &= ex is FileNotFoundException or DirectoryNotFoundException or FormatException;
                 lock (gate)
                 {
                     foreach (var (key, tab) in tabs)
@@ -352,61 +530,61 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
             }
         }
 
-        List<(string Old, string New, string Name)> renames = [];
-        List<string> gone;
-        List<string> added;
+        List<string> unwatched = [];
         lock (gate)
         {
             // A rename that happened while nobody watched: one vanished key and one new key with the same stamp and folder.
             var vanished = tabs.Keys.Where(k => !found.ContainsKey(k)).ToList();
-            added = found.Keys.Where(k => !tabs.ContainsKey(k)).ToList();
+            var added = found.Keys.Where(k => !tabs.ContainsKey(k)).ToList();
             foreach (var newKey in added.ToList())
             {
                 var candidates = vanished.Where(old => SameStampAndFolder(old, newKey)).ToList();
                 if (candidates.Count == 1)
                 {
-                    renames.Add((candidates[0], newKey, found[newKey].Name));
+                    MoveTab(candidates[0], newKey, found[newKey]);
                     vanished.Remove(candidates[0]);
                     added.Remove(newKey);
                 }
             }
 
-            gone = vanished;
-            tabs.Clear();
+            foreach (var key in vanished)
+            {
+                tabs.Remove(key);
+                pending.Remove(key);
+            }
+
+            if (vanished.Count > 0)
+            {
+                untold.Enqueue(() => target.ForgetAsync(vanished));
+            }
+
             foreach (var (key, tab) in found)
             {
                 tabs[key] = tab;
             }
 
-            foreach (var key in gone)
+            foreach (var key in added)
             {
-                pending.Remove(key);
+                // At the start all of them are read at once. One that is new later is being written, most likely: once it rests.
+                MarkChanged(key);
+                pending[key] = pending[key] with { IsOwed = catchingUp, IsImport = catchingUp && importing };
             }
 
             foreach (var folder in found.Keys.Select(Path.GetDirectoryName).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                if (watchedBackupFolders.Add(folder) && Directory.Exists(folder) && !disposed)
+                if (watchedBackupFolders.Add(folder))
                 {
-                    watchers.Add(Watch(folder, "*"));
+                    unwatched.Add(folder);
                 }
             }
         }
 
-        foreach (var (oldKey, newKey, name) in renames)
+        foreach (var folder in unwatched)
         {
-            await target.RenameAsync(oldKey, newKey, name).ConfigureAwait(false);
+            Watch(folder, "*");
         }
 
-        if (gone.Count > 0)
-        {
-            await target.ForgetAsync(gone).ConfigureAwait(false);
-        }
-
-        foreach (var key in added)
-        {
-            // A tab new since the last look: read once it rests (it is being written, most likely).
-            Mark(key);
-        }
+        return isAll;
     }
 
     /// <summary>Reads one tab's backup, or <see langword="null"/> when it cannot now (missing, too large, changing, locked).</summary>
@@ -446,31 +624,44 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
         }
     }
 
-    /// <summary>Creates one folder watcher (pool-thread events).</summary>
+    /// <summary>
+    /// Watches one more folder by its path, whether or not it is there (pool-thread events). May wait for a slow drive, so
+    /// never under <see cref="gate"/>.
+    /// </summary>
     /// <param name="folder">The folder.</param>
     /// <param name="filter">"session.xml" for a settings folder, "*" for a backup folder.</param>
-    /// <returns>The running watcher.</returns>
-    private FileSystemWatcher Watch(string folder, string filter)
+    private void Watch(string folder, string filter)
     {
-        var watcher = new FileSystemWatcher(folder, filter)
+        var watcher = new FolderWatch(folder, new FolderWatchOptions("A folder of Notepad++") { Filter = filter, Deletions = true }, OnFile, _ => MarkEverything());
+        lock (gate)
         {
-            IncludeSubdirectories = false,
-            InternalBufferSize = 64 * 1024,
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-        };
-        watcher.Changed += OnChanged;
-        watcher.Created += OnChanged;
-        watcher.Deleted += OnChanged;
-        watcher.Renamed += OnRenamed;
-        watcher.Error += (_, _) => MarkEverything();
-        watcher.EnableRaisingEvents = true;
-        return watcher;
+            watchers.Add(watcher);
+        }
+
+        watcher.Start();
+        if (disposed)
+        {
+            watcher.Dispose(); // Dispose came meanwhile, and may have taken the list before this one was in it
+        }
+    }
+
+    /// <summary>A file changed or was renamed (a folder watch's thread).</summary>
+    /// <param name="e">The event.</param>
+    private void OnFile(FileSystemEventArgs e)
+    {
+        if (e is RenamedEventArgs renamed)
+        {
+            OnRenamed(renamed);
+        }
+        else
+        {
+            OnChanged(e);
+        }
     }
 
     /// <summary>A file changed: the session is read again, or the tab whose backup it is gets a mark.</summary>
-    /// <param name="sender">The watcher.</param>
     /// <param name="e">The event.</param>
-    private void OnChanged(object sender, FileSystemEventArgs e)
+    private void OnChanged(FileSystemEventArgs e)
     {
         if (string.Equals(e.Name, "session.xml", StringComparison.OrdinalIgnoreCase))
         {
@@ -489,107 +680,125 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
         }
 
         var key = Path.GetFullPath(e.FullPath);
-        bool known;
         lock (gate)
         {
-            known = tabs.ContainsKey(key);
-            if (!known)
+            if (!tabs.ContainsKey(key))
             {
                 // A backup the session does not name yet: Notepad++ rewrites the session right after creating one.
                 sessionDirty = true;
             }
-        }
 
-        if (e.ChangeType != WatcherChangeTypes.Deleted)
-        {
-            Mark(key);
+            if (e.ChangeType != WatcherChangeTypes.Deleted)
+            {
+                MarkChanged(key);
+            }
         }
     }
 
     /// <summary>A backup was renamed with its tab: the tab moves to its new key and name at once.</summary>
-    /// <param name="sender">The watcher.</param>
     /// <param name="e">The event.</param>
-    private void OnRenamed(object sender, RenamedEventArgs e)
+    private void OnRenamed(RenamedEventArgs e)
     {
         if (e.Name is null || !NotepadPlusPlusBackup.TryParseName(e.Name, out var newName, out _))
         {
             // Renamed onto the backup from the temporary file (Notepad++'s swap) or into something else: a change of the target.
-            OnChanged(sender, new FileSystemEventArgs(WatcherChangeTypes.Changed, Path.GetDirectoryName(e.FullPath) ?? string.Empty, e.Name));
+            OnChanged(new FileSystemEventArgs(WatcherChangeTypes.Changed, Path.GetDirectoryName(e.FullPath) ?? string.Empty, e.Name));
             return;
         }
 
         var oldKey = Path.GetFullPath(e.OldFullPath);
         var newKey = Path.GetFullPath(e.FullPath);
-        TabInfo? moved = null;
+        bool known;
         lock (gate)
         {
-            if (tabs.Remove(oldKey, out var tab))
+            known = tabs.TryGetValue(oldKey, out var tab);
+            if (known)
             {
-                moved = tab with { Name = newName };
-                tabs[newKey] = moved;
-                if (pending.Remove(oldKey, out var marks))
-                {
-                    pending[newKey] = marks;
-                }
+                MoveTab(oldKey, newKey, tab! with { Name = newName });
             }
             else
             {
                 sessionDirty = true;
+                MarkChanged(newKey);
             }
         }
 
-        if (moved is not null)
+        if (known)
         {
-            _ = RenameAsync(oldKey, newKey, newName);
+            // Not here: a look reads files, and this is the thread that hears of the next change.
+            _ = Task.Run(ProcessDueAsync);
+        }
+    }
+
+    /// <summary>
+    /// Gives a tab its new key and name, and the target its turn to hear of it. The caller holds <see cref="gate"/>.
+    /// </summary>
+    /// <param name="oldKey">The old key.</param>
+    /// <param name="newKey">The new key.</param>
+    /// <param name="tab">The tab, with its new name.</param>
+    private void MoveTab(string oldKey, string newKey, TabInfo tab)
+    {
+        tabs.Remove(oldKey);
+        tabs[newKey] = tab;
+        if (pending.Remove(oldKey, out var mark))
+        {
+            pending[newKey] = mark;
         }
         else
         {
-            Mark(newKey);
+            // Its text may be in a look's hand right now, under the old name: if that comes to nothing, nobody finds the mark
+            // to give back. Read once more for nothing, it is the text the history has, which changes nothing there.
+            MarkChanged(newKey);
         }
+
+        untold.Enqueue(() => target.RenameAsync(oldKey, newKey, tab.Name));
     }
 
-    /// <summary>Tells the target about a rename without letting a failure escape into the watcher's event.</summary>
-    /// <param name="oldKey">The old key.</param>
-    /// <param name="newKey">The new key.</param>
-    /// <param name="name">The new name.</param>
-    /// <returns>A task completing once told (failures logged).</returns>
-    private async Task RenameAsync(string oldKey, string newKey, string name)
-    {
-        try
-        {
-            await target.RenameAsync(oldKey, newKey, name).ConfigureAwait(false);
-            RaiseChanged();
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"Following a renamed Notepad++ tab failed ({ex.GetType().Name}).");
-        }
-    }
-
-    /// <summary>Marks a tab as changed now (its first unread change keeps its time).</summary>
+    /// <summary>Marks a tab as changed now (its first unread change keeps its time). The caller holds <see cref="gate"/>.</summary>
     /// <param name="key">The tab's key.</param>
-    private void Mark(string key)
+    private void MarkChanged(string key)
     {
         var now = time.GetUtcNow();
+        pending[key] = pending.TryGetValue(key, out var mark) ? mark with { Last = now } : new Mark(now, now, IsOwed: false, IsImport: false);
+    }
+
+    /// <summary>
+    /// Gives a tab the mark back it had before it was read. One that was closed meanwhile needs none, and one that was renamed
+    /// has its own by now (<see cref="MoveTab"/>).
+    /// </summary>
+    /// <param name="key">The tab's key.</param>
+    /// <param name="mark">The mark.</param>
+    private void PutBack(string key, Mark mark)
+    {
         lock (gate)
         {
-            pending[key] = pending.TryGetValue(key, out var marks) ? (marks.First, now) : (now, now);
+            if (tabs.ContainsKey(key))
+            {
+                pending[key] = pending.TryGetValue(key, out var newer) ? mark with { Last = newer.Last } : mark;
+            }
         }
     }
 
-    /// <summary>Change notifications were lost (buffer overflow): every tab is read again once it rests, and the session too.</summary>
+    /// <summary>Whether a marked tab is read now.</summary>
+    /// <param name="mark">Its mark.</param>
+    /// <param name="now">Now.</param>
+    /// <returns>Whether it is; also when the PC's clock was set back, or it would wait until the clock is where it was.</returns>
+    private bool IsDue(Mark mark, DateTimeOffset now) =>
+        mark.IsOwed || now - mark.Last >= QuietTime || now - mark.First >= MaxDelay || now < mark.First;
+
+    /// <summary>
+    /// Change notifications may be missing (buffer overflow, a folder that came, went or was replaced): every tab is read
+    /// again once it rests, and the session too.
+    /// </summary>
     private void MarkEverything()
     {
-        List<string> keys;
         lock (gate)
         {
             sessionDirty = true;
-            keys = [.. tabs.Keys];
-        }
-
-        foreach (var key in keys)
-        {
-            Mark(key);
+            foreach (var key in tabs.Keys)
+            {
+                MarkChanged(key);
+            }
         }
     }
 
@@ -621,4 +830,13 @@ public sealed class NotepadPlusPlusTabWatcher : IDisposable
     /// <param name="Name">The tab's name.</param>
     /// <param name="Encoding">The session's encoding for it (-1, or a code page).</param>
     private sealed record TabInfo(string Folder, string Name, int Encoding);
+
+    /// <summary>That a tab is to be read.</summary>
+    /// <param name="First">When it changed first since it was last read.</param>
+    /// <param name="Last">When it changed last.</param>
+    /// <param name="IsOwed">
+    /// Whether it is read at the next look, rested or not: it was there at the start, or the history could not store it.
+    /// </param>
+    /// <param name="IsImport">Whether it was there at the first activation and was not offered yet: then it is an import.</param>
+    private readonly record struct Mark(DateTimeOffset First, DateTimeOffset Last, bool IsOwed, bool IsImport);
 }

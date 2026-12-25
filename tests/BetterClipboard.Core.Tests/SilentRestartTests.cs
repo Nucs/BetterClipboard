@@ -55,6 +55,9 @@ public sealed class SilentRestartTests
         { "picker open", "the language picker is open" },
         { "panel open", "the panel is open" },
         { "update", "an update is being installed" },
+        { "settings file", "another program holds settings.json" },
+        { "unsaved setting", "a changed setting could not be saved yet" },
+        { "history", "the history is still being written" },
         { "bclip", "a command-line request is being served" },
         { "settings just closed", "Settings closed only a moment ago" },
         { "key held", "a key or mouse button is held down" },
@@ -96,7 +99,18 @@ public sealed class SilentRestartTests
         Assert.Equal("the panel opened", SilentRestartRules.CallOffReason(Quiet with { PanelOpen = true }));
         Assert.Equal("Settings opened", SilentRestartRules.CallOffReason(Quiet with { SettingsOpen = true }));
         Assert.Equal("the language picker opened", SilentRestartRules.CallOffReason(Quiet with { LanguagePickerOpen = true }));
+
+        // The error-report window (CLAUDE.md §2.86) opens by itself after a failure: the old process exiting under it would
+        // close it with the report unanswered, and a silent restart's new process never offers it again.
+        Assert.Equal("the error report window opened", SilentRestartRules.CallOffReason(Quiet with { ErrorReportWindowOpen = true }));
         Assert.Equal("an update began", SilentRestartRules.CallOffReason(Quiet with { UpdateInProgress = true }));
+
+        // The new process would wait for the file where this one runs well. Work of the history is no reason: an exit drains it.
+        Assert.Equal("another program took settings.json", SilentRestartRules.CallOffReason(Quiet with { DataFileHeld = true }));
+        Assert.Null(SilentRestartRules.CallOffReason(Quiet with { HistoryBusy = true }));
+
+        // The new process would read the old file and undo the user's choice.
+        Assert.Equal("a changed setting could not be saved", SilentRestartRules.CallOffReason(Quiet with { SettingsUnsaved = true }));
         Assert.Equal("a command-line request came in", SilentRestartRules.CallOffReason(Quiet with { CommandLineRequests = 1 }));
         Assert.Equal("the app is exiting", SilentRestartRules.CallOffReason(Quiet with { Exiting = true }));
     }
@@ -121,6 +135,9 @@ public sealed class SilentRestartTests
         "picker open" => state with { LanguagePickerOpen = true },
         "panel open" => state with { PanelOpen = true },
         "update" => state with { UpdateInProgress = true },
+        "settings file" => state with { DataFileHeld = true },
+        "unsaved setting" => state with { SettingsUnsaved = true },
+        "history" => state with { HistoryBusy = true },
         "bclip" => state with { CommandLineRequests = 2 },
         "settings just closed" => state with { SinceSettingsClosed = TimeSpan.FromSeconds(1) },
         "key held" => state with { KeysOrButtonsHeld = true },

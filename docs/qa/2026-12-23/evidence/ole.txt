@@ -1,0 +1,14 @@
+paused attempts=40 failure=0 maxMs=60 code=
+closed attempts=40 failure=0 maxMs=1 code=
+active=0.2.16 paused=False pid=9452 items=0
+rc1 attempts=60 failure=7 maxMs=1145 code=800401D0
+closed2 attempts=40 failure=0 maxMs=1 code=
+active=0.2.16 paused=False pid=10024 items=60
+rc2 attempts=60 failure=10 maxMs=1272 code=800401D0
+rc1 stored=60
+rc2 stored=60
+closed2 stored=0
+active=0.2.15 paused=False pid=7572 items=0
+base attempts=60 failure=15 maxMs=1112 code=800401D0
+closed3 attempts=40 failure=0 maxMs=6 code=
+complete

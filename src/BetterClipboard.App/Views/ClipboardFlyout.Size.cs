@@ -76,17 +76,6 @@ public sealed partial class ClipboardFlyout
         }
 
         AppLog.Info($"Panel resized to {width} × {height} DIPs (remembered for the next summons).");
-        DispatcherQueue.TryEnqueueGuarded(() =>
-        {
-            try
-            {
-                controller.Settings.Update(s => s with { FlyoutWidth = width, FlyoutHeight = height });
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // The new size stays in effect for this session; it is written with the next settings change that saves.
-                AppLog.Warn($"Saving the panel's size failed: {ex.Message}");
-            }
-        });
+        DispatcherQueue.TryEnqueueGuarded(() => controller.Settings.Update(s => s with { FlyoutWidth = width, FlyoutHeight = height }));
     }
 }

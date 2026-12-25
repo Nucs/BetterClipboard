@@ -52,8 +52,17 @@ public sealed record TrayMenuItem(string Text, Action? Invoke, bool IsChecked = 
 /// [verified: the running 1.2.13.0 was ended 35.8 s into an update, event "Application Hang" 1002]. A <c>WM_CLOSE</c> sent
 /// to this window counts as the same request: another publisher reports Windows sending one to an app that does not exit
 /// (WindowsAppSDK issue 6797), and a program that closes every window of a process sends one. <c>taskkill</c> without
-/// <c>/F</c> closes only visible windows, which here is the panel, and the panel takes that like Alt+F4 [verified: the app
-/// stayed]. <see cref="CloseRequested"/> tells the app to exit; the icon itself only reports.
+/// <c>/F</c> closes only visible windows, which here is the panel: since 2026-12-13 the panel tells that close from the
+/// user's and lets it go, and BetterClipboard exits (<see cref="WindowCloseWatch"/>) [verified on the Store edition
+/// 1.2.16.0; before, the panel took it like Alt+F4 and the app stayed]. <see cref="CloseRequested"/> tells the app to
+/// exit; the icon itself only reports.
+/// </para>
+/// <para>
+/// <b>What the app heard of Windows' end.</b> The icon also keeps what its window heard of Windows ending the app or the
+/// session (<see cref="EndSession"/>), for the clipboard panel: during a package update the panel's own window was closed
+/// about 2 ms after this window had answered <c>WM_QUERYENDSESSION</c> [verified 2026-12-13 with the Store edition
+/// 1.2.17.0], so the panel weighs this window's state with its own to tell Windows' close of it from another program's
+/// (<see cref="WindowCloseWatch.Attribute"/>).
 /// </para>
 /// </remarks>
 public sealed class TrayIcon : IDisposable
@@ -66,6 +75,24 @@ public sealed class TrayIcon : IDisposable
     /// it for a click on the toast a <c>NIF_INFO</c> notification becomes (internal: tests post it).
     /// </summary>
     internal const uint NotificationClickEvent = WM_USER + 5;
+
+    /// <summary>
+    /// The callback event Windows sends when a notification the icon asked for appears on screen (<c>NIN_BALLOONSHOW</c>);
+    /// only logged, to tell from the log when a notification really showed (it can wait behind others, or for the user).
+    /// </summary>
+    internal const uint NotificationShownEvent = WM_USER + 2;
+
+    /// <summary>
+    /// The callback event of a notification taken off the screen for a reason other than its time or a click, such as the
+    /// icon going away (<c>NIN_BALLOONHIDE</c>); only logged.
+    /// </summary>
+    internal const uint NotificationHiddenEvent = WM_USER + 3;
+
+    /// <summary>
+    /// The callback event of a notification that timed out or that the user closed with its X (<c>NIN_BALLOONTIMEOUT</c>);
+    /// only logged. A click on it can no longer come.
+    /// </summary>
+    internal const uint NotificationTimeoutEvent = WM_USER + 4;
 
     private const uint IconId = 1;
     private const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2, NIM_SETVERSION = 4;
@@ -126,6 +153,12 @@ public sealed class TrayIcon : IDisposable
     private string? shownTag;
 
     /// <summary>
+    /// Whether this icon asked Windows for a notification since it was added: its removal then takes the notification down
+    /// first (<see cref="ClearNotification"/>). Tray thread only.
+    /// </summary>
+    private bool notificationShown;
+
+    /// <summary>
     /// A notification that came while the icon was not in the notification area, or hidden: shown the moment it is
     /// (<see cref="ShowPending"/>). Only the newest one waits. Tray thread only.
     /// </summary>
@@ -136,6 +169,12 @@ public sealed class TrayIcon : IDisposable
     /// came. Written once on the tray thread, read from any thread (<see cref="CloseRequest"/>).
     /// </summary>
     private volatile string? closeRequest;
+
+    /// <summary>
+    /// <see cref="EndSession"/> as two bits (1 = <see cref="EndSessionState.Ending"/>, 2 = <see cref="EndSessionState.AppAlone"/>),
+    /// so the UI thread can read it while the tray thread writes it. Written on the tray thread only.
+    /// </summary>
+    private int endSessionBits;
 
     /// <summary>
     /// Creates the tray icon: visible immediately, or registered but hidden (<paramref name="startHidden"/>) for a silent
@@ -207,6 +246,26 @@ public sealed class TrayIcon : IDisposable
     /// the subscriber's check for a request that came before it listened.
     /// </summary>
     public string? CloseRequest => closeRequest;
+
+    /// <summary>
+    /// What the icon's window has heard of Windows ending this app or the session (any thread): Windows asked
+    /// <c>WM_QUERYENDSESSION</c>, or announced the end, and has not called it off since. The clipboard panel weighs it with
+    /// its own window's state when its window is closed (<see cref="WindowCloseWatch.Attribute"/>).
+    /// </summary>
+    /// <remarks>
+    /// It follows the same rule as an <see cref="EndSessionWatch"/> (<see cref="EndSessionState.After"/>), noted before the
+    /// icon answers, so a window Windows closes right after this one agreed already sees it. Unlike
+    /// <see cref="CloseRequest"/>, it also records the end of the whole session (a sign-out, a shutdown), which raises no
+    /// close request: a window closed then must not be refused either.
+    /// </remarks>
+    public EndSessionState EndSession
+    {
+        get
+        {
+            int now = Volatile.Read(ref endSessionBits);
+            return new EndSessionState((now & 1) != 0, (now & 2) != 0);
+        }
+    }
 
     /// <summary>The icon's host window (internal: tests post Explorer's callback messages to it).</summary>
     internal nint HostWindow => window.Handle;
@@ -317,6 +376,8 @@ public sealed class TrayIcon : IDisposable
 
             if (added)
             {
+                // This process is about to end: a notification of its own would be orphaned (see ClearNotification).
+                ClearNotification();
                 notify(NIM_DELETE, CreateData(0));
                 added = false;
             }
@@ -335,6 +396,8 @@ public sealed class TrayIcon : IDisposable
                 KillTimer(window.Handle, RetryAddTimerId);
                 if (added)
                 {
+                    // The notification first: the delete alone leaves it on screen, orphaned (see ClearNotification).
+                    ClearNotification();
                     notify(NIM_DELETE, CreateData(0));
                     added = false;
                 }
@@ -370,6 +433,13 @@ public sealed class TrayIcon : IDisposable
             added = false;
             Add();
             return 0;
+        }
+
+        if (msg is WM_QUERYENDSESSION or WM_ENDSESSION)
+        {
+            // Noted first, before the answer goes back: Windows may close the panel's window right after this one agreed (about
+            // 2 ms later during a package update, CLAUDE.md §2.82), and the panel reads this state then (EndSession).
+            NoteEndSession(msg, wParam, lParam);
         }
 
         if (msg == WM_QUERYENDSESSION)
@@ -443,15 +513,53 @@ public sealed class TrayIcon : IDisposable
                 // One click, one answer: the tag is spent, so a second click event for the same toast does nothing.
                 var tag = shownTag;
                 shownTag = null;
+                AppLog.Info($"Tray: the notification was clicked ({DescribeTag(tag)}).");
                 if (tag is not null)
                 {
                     NotificationClicked?.Invoke(this, tag);
                 }
 
                 return 0;
+            case NotificationShownEvent:
+                // Logged so that a notification nobody could click shows in the log as shown late, or never shown at all.
+                AppLog.Info($"Tray: Windows shows the notification ({DescribeTag(shownTag)}).");
+                return 0;
+            case NotificationHiddenEvent:
+                AppLog.Info($"Tray: Windows took the notification off the screen ({DescribeTag(shownTag)}).");
+                return 0;
+            case NotificationTimeoutEvent:
+                AppLog.Info($"Tray: the notification timed out or was closed ({DescribeTag(shownTag)}).");
+                return 0;
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// Whether icon data carries a notification's text: a <c>NIF_INFO</c> call with text shows a notification, one without
+    /// takes the icon's notification down (<see cref="ClearNotification"/>). The tests' stand-in for Explorer tells the two
+    /// apart with it (their project compiles no unsafe code).
+    /// </summary>
+    /// <param name="data">The data a <c>Shell_NotifyIcon</c> call carries (a copy: a fixed buffer is read in place only off a local).</param>
+    /// <returns><see langword="true"/> when the text's first character is not the terminator.</returns>
+    internal static unsafe bool HasInfoText(NOTIFYICONDATAW data) => data.szInfo[0] != '\0';
+
+    /// <summary>A notification's tag as the log names it: the tag is a fixed word of the app's, never the notification's text.</summary>
+    /// <param name="tag">The tag, or <see langword="null"/>.</param>
+    /// <returns>For example <c>tag error-report</c>, or <c>no tag</c>.</returns>
+    private static string DescribeTag(string? tag) => tag is null ? "no tag" : "tag " + tag;
+
+    /// <summary>
+    /// Updates <see cref="EndSession"/> for one end-session message (<see cref="EndSessionState.After"/>). Tray thread; the
+    /// rule is arithmetic on two bits and never throws into the window procedure.
+    /// </summary>
+    /// <param name="msg"><c>WM_QUERYENDSESSION</c> or <c>WM_ENDSESSION</c>.</param>
+    /// <param name="wParam">Its wParam (for <c>WM_ENDSESSION</c>: nonzero when the end goes ahead).</param>
+    /// <param name="lParam">Its lParam (the <c>ENDSESSION_*</c> flags).</param>
+    private void NoteEndSession(uint msg, nint wParam, nint lParam)
+    {
+        var next = EndSession.After(msg, wParam, lParam);
+        Volatile.Write(ref endSessionBits, (next.Ending ? 1 : 0) | (next.AppAlone ? 2 : 0));
     }
 
     /// <summary>
@@ -494,7 +602,39 @@ public sealed class TrayIcon : IDisposable
 
         // Set before the call: Windows may report the click before Shell_NotifyIcon returns to this thread's next message.
         shownTag = tag;
-        notify(NIM_MODIFY, data);
+        notificationShown = true;
+        if (!notify(NIM_MODIFY, data))
+        {
+            // Nothing will show, and so nothing can be clicked: said in the log, since the caller cannot tell.
+            AppLog.Warn($"Tray: Windows refused the notification ({DescribeTag(tag)}; Shell_NotifyIcon NIM_MODIFY failed).");
+        }
+    }
+
+    /// <summary>
+    /// Takes the icon's notification off the screen, and out of Windows' queue when Windows still holds it back (tray
+    /// thread), before the icon goes: <c>NIM_MODIFY</c> with <c>NIF_INFO</c> and no text, the documented way. Nothing when
+    /// the icon showed none or is not in place.
+    /// </summary>
+    /// <remarks>
+    /// <b>Why:</b> deleting the icon alone does not do it on Windows 11. Its notification stays orphaned: it never times
+    /// out, a click on it reaches no one (it only goes away), and every newer notification waits behind it until then. The
+    /// review of 2026-12-21 clicked such orphans of copies that had exited and saw nothing happen; in a test desktop a
+    /// clean exit's delete left one, and this call cleared even one Windows had not shown yet (its notification log:
+    /// "Some toast notifications have been cleared"). A crash leaves no chance to call it (<see cref="RemoveLeftover"/>
+    /// tries afterwards).
+    /// </remarks>
+    private void ClearNotification()
+    {
+        if (!notificationShown || !added)
+        {
+            return;
+        }
+
+        notificationShown = false;
+        shownTag = null;
+
+        // CreateData leaves every text empty: with NIF_INFO, an empty text is the request to remove the notification.
+        notify(NIM_MODIFY, CreateData(NIF_INFO));
     }
 
     /// <summary>Shows the notification that waited for the icon, once the icon is in place and visible (tray thread).</summary>
@@ -565,9 +705,18 @@ public sealed class TrayIcon : IDisposable
     /// <param name="hostWindow">The crashed process's icon window as noted while it ran (<see cref="FindHostWindowOf"/>); the window itself is gone.</param>
     /// <returns><see langword="true"/> when Explorer removed an icon; <see langword="false"/> for 0, or when Explorer had none for that window.</returns>
     /// <remarks>
+    /// <para>
     /// Called right after the process ended. Explorer removes only the icon with this window and this id
     /// (<see cref="IconId"/>), and Windows hands a destroyed window's handle to a new window only after many others (each
     /// handle carries a reuse count), so the noted handle names no other program's icon by then.
+    /// </para>
+    /// <para>
+    /// The crashed copy's notification goes first, where Explorer still has the icon (see <see cref="ClearNotification"/>:
+    /// a deleted icon's notification stays orphaned, and the restarted copy's waits behind it). On the Windows 11 of the
+    /// test desktop (2026-12-21) Explorer had already dropped a killed copy's icon, refused both calls, and the orphan
+    /// stayed: a crash can still leave one, which the user's click takes away, and a launch by hand opens the reports
+    /// (CLAUDE.md §2.86).
+    /// </para>
     /// </remarks>
     internal static unsafe bool RemoveLeftover(nint hostWindow)
     {
@@ -583,6 +732,11 @@ public sealed class TrayIcon : IDisposable
             hWnd = hostWindow,
             uID = IconId,
         };
+
+        // NIF_INFO with every text empty: the notification's removal. Its answer does not matter (no icon, no notification).
+        var clear = data;
+        clear.uFlags = NIF_INFO;
+        Shell_NotifyIcon(NIM_MODIFY, clear);
         return Shell_NotifyIcon(NIM_DELETE, data);
     }
 

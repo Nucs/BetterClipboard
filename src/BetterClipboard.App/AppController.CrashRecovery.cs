@@ -147,6 +147,29 @@ public sealed partial class AppController
     /// </summary>
     private void SignalCrashWatchStop() => Volatile.Read(ref crashWatch)?.Stop();
 
+    /// <summary>
+    /// Replaces the running watcher with a new one, for a change its command line carries (the error reports' folder,
+    /// AppController.ErrorReports.cs): the old one is told to stop first, so it never takes the switch for a crash, then a new
+    /// one starts with what <see cref="NewCrashWatchLaunch"/> says now. UI thread. Nothing while crash recovery is off or not
+    /// started yet, or while the app exits: the next watcher gets the right command line anyway.
+    /// </summary>
+    /// <remarks>
+    /// The new watcher counts crashes afresh, as the one after Settings' silent restart does (§2.46): the change comes from
+    /// the user, not from a crash loop. Between the stop and the start (a few milliseconds) nothing watches the app.
+    /// </remarks>
+    /// <param name="why">Why, for the log.</param>
+    private void ReplaceCrashWatch(string why)
+    {
+        if (!crashRecoveryReady || exiting || Volatile.Read(ref crashWatch) is null)
+        {
+            return;
+        }
+
+        StopCrashRecovery();
+        AppLog.Info($"Crash recovery: the crash watcher is replaced, since {why}.");
+        StartNewCrashWatch();
+    }
+
     /// <summary>Starts a watcher of this process's own and follows it; a failure is logged and leaves crash recovery off.</summary>
     private void StartNewCrashWatch()
     {
@@ -193,7 +216,11 @@ public sealed partial class AppController
     /// and as it is put away. UI thread; does nothing while crash recovery does not run.
     /// </summary>
     /// <param name="onScreen">Whether the panel is on screen from now on.</param>
-    internal void NotePanelOnScreen(bool onScreen) => Volatile.Read(ref crashWatch)?.SetPanelOnScreen(onScreen);
+    internal void NotePanelOnScreen(bool onScreen)
+    {
+        hotkeys?.SetPanelOpen(onScreen);
+        Volatile.Read(ref crashWatch)?.SetPanelOnScreen(onScreen);
+    }
 
     /// <summary>
     /// Shows the panel once a start by the crash watcher runs, when the watcher asked for it (<see cref="CrashWatch.RestorePanelSwitch"/>:
@@ -207,7 +234,7 @@ public sealed partial class AppController
     /// </remarks>
     private void RestorePanelAfterCrash()
     {
-        if (exiting || flyout is { IsOpen: true })
+        if (ClosingDown || flyout is { IsOpen: true })
         {
             return;
         }
@@ -216,10 +243,16 @@ public sealed partial class AppController
         ShowFlyout(ForegroundContext.Capture());
     }
 
-    /// <summary>What every watcher of this process gets (see <see cref="CrashWatchLaunch"/>).</summary>
+    /// <summary>
+    /// What every watcher of this process gets (see <see cref="CrashWatchLaunch"/>), the error reports' folder included while
+    /// reports are kept (AppController.ErrorReports.cs, CLAUDE.md §2.86).
+    /// </summary>
     /// <returns>The launch.</returns>
-    private CrashWatchLaunch NewCrashWatchLaunch() =>
-        new(ExecutablePath, paths.LogDirectory, paths.InstanceName, UiText.Current.Tag, UiAccess.StartedWithUiAccess);
+    private CrashWatchLaunch NewCrashWatchLaunch()
+    {
+        var (reportsFolder, reportEdition) = ErrorReportWatchArguments();
+        return new(ExecutablePath, paths.LogDirectory, paths.InstanceName, UiText.Current.Tag, UiAccess.StartedWithUiAccess, reportsFolder, reportEdition);
+    }
 
     /// <summary>One heartbeat: the UI thread got here (see the class remarks).</summary>
     /// <param name="sender">The timer.</param>

@@ -111,6 +111,37 @@ public sealed class TrayIconTests
     }
 
     /// <summary>
+    /// Windows 11 keeps a notification on screen after its icon is deleted: orphaned, it never times out, a click on it
+    /// reaches no one, and newer notifications wait behind it (the review of 2026-12-21: "the click does nothing", after
+    /// copies that had shown one exited). So the icon's removal takes its notification down first, with <c>NIF_INFO</c>
+    /// and no text, the documented way (Windows logged it as "Some toast notifications have been cleared", also for one
+    /// it still held back); an icon that showed none goes as before, with the delete alone.
+    /// </summary>
+    [Fact]
+    public void Dispose_AfterANotification_TakesItDownFirst()
+    {
+        var shell = new FakeShell((_, _) => true);
+        var tray = new TrayIcon(NoIcon, "BC-TEST", startHidden: false, shell.Notify, retryAddInterval: TimeSpan.FromMilliseconds(30));
+        tray.ShowNotification("BC-TEST title", "BC-TEST text", "error-report");
+        Assert.True(shell.WaitFor(_ => shell.Notifications() == 1));
+
+        tray.Dispose();
+
+        // Added and set up, the notification shown, then taken down, then the icon deleted.
+        Assert.Equal([Add, SetVersion, Modify, Modify, Delete], shell.Calls());
+        Assert.Equal(1, shell.Clears());
+
+        var quiet = new FakeShell((_, _) => true);
+        var plain = new TrayIcon(NoIcon, "BC-TEST", startHidden: false, quiet.Notify, retryAddInterval: TimeSpan.FromMilliseconds(30));
+        Assert.True(quiet.WaitFor(calls => calls.Contains(SetVersion)));
+
+        plain.Dispose();
+
+        Assert.Equal([Add, SetVersion, Delete], quiet.Calls());
+        Assert.Equal(0, quiet.Clears());
+    }
+
+    /// <summary>
     /// A click on a notification shown with a tag raises that tag once (the budget warning opens Settings with it); a
     /// second click event for the same notification, and a click on one shown without a tag, raise nothing.
     /// </summary>
@@ -222,6 +253,65 @@ public sealed class TrayIconTests
         Assert.True(IsWindow(second.HostWindow));
     }
 
+    /// <summary>
+    /// What the icon's window heard of Windows ending the app or the session (<see cref="TrayIcon.EndSession"/>, CLAUDE.md
+    /// §2.82): the question for this app alone, an end called off, a shutdown's and a sign-out's question (the session, not
+    /// this app alone), and a <c>WM_CLOSE</c> that says nothing; the state is already set when
+    /// <see cref="TrayIcon.CloseRequested"/> is raised, also for an end announced without a question, so a window Windows
+    /// closes right after reads Windows' end.
+    /// </summary>
+    [Fact]
+    public void EndSession_FollowsWindowsQuestion_AndIsSetBeforeTheRequest()
+    {
+        var shell = new FakeShell((_, _) => true);
+        using var tray = new TrayIcon(NoIcon, "BC-TEST", startHidden: false, shell.Notify, retryAddInterval: TimeSpan.FromMilliseconds(30));
+        EndSessionState? duringRequest = null;
+        tray.CloseRequested += (_, _) => duringRequest = tray.EndSession;
+        Assert.Equal(default(EndSessionState), tray.EndSession);
+
+        // A package update's question: this app alone.
+        Assert.Equal(1, Send(tray.HostWindow, WM_QUERYENDSESSION, 0, ENDSESSION_CLOSEAPP));
+        Assert.Equal(new EndSessionState(true, true), tray.EndSession);
+
+        // Another app refused: called off, nothing is ending.
+        Assert.Equal(0, Send(tray.HostWindow, WM_ENDSESSION, 0, ENDSESSION_CLOSEAPP));
+        Assert.Equal(default(EndSessionState), tray.EndSession);
+
+        // A shutdown's question (lParam 0) and a sign-out's: the session ends, not this app alone; no close request.
+        Assert.Equal(1, Send(tray.HostWindow, WM_QUERYENDSESSION, 0, 0));
+        Assert.Equal(new EndSessionState(true, false), tray.EndSession);
+        Assert.Equal(0, Send(tray.HostWindow, WM_ENDSESSION, 0, 0));
+        Assert.Equal(1, Send(tray.HostWindow, WM_QUERYENDSESSION, 0, EndSessionLogoff));
+        Assert.Equal(new EndSessionState(true, false), tray.EndSession);
+        Assert.Equal(0, Send(tray.HostWindow, WM_ENDSESSION, 0, EndSessionLogoff));
+        Assert.Equal(default(EndSessionState), tray.EndSession);
+        Assert.Null(tray.CloseRequest);
+        Assert.Null(duringRequest);
+
+        // An end for this app announced without a question (Windows may skip it): set before the request is raised.
+        Assert.Equal(0, Send(tray.HostWindow, WM_ENDSESSION, 1, ENDSESSION_CLOSEAPP));
+        Assert.Equal("WM_ENDSESSION for this app alone", tray.CloseRequest);
+        Assert.Equal(new EndSessionState(true, true), duringRequest);
+
+        // A WM_CLOSE afterwards says nothing about Windows' end, and leaves the state as it was.
+        Assert.Equal(0, Send(tray.HostWindow, WM_CLOSE, 0, 0));
+        Assert.Equal(new EndSessionState(true, true), tray.EndSession);
+    }
+
+    /// <summary>
+    /// A <c>WM_CLOSE</c> to the icon's window before any question (taskkill, a script) raises the close request and leaves
+    /// <see cref="TrayIcon.EndSession"/> as it was: it is no word of Windows ending anything.
+    /// </summary>
+    [Fact]
+    public void EndSession_AClose_SaysNothing()
+    {
+        var shell = new FakeShell((_, _) => true);
+        using var tray = new TrayIcon(NoIcon, "BC-TEST", startHidden: true, shell.Notify, retryAddInterval: TimeSpan.FromMilliseconds(30));
+        Assert.Equal(0, Send(tray.HostWindow, WM_CLOSE, 0, 0));
+        Assert.Equal("WM_CLOSE", tray.CloseRequest);
+        Assert.Equal(default(EndSessionState), tray.EndSession);
+    }
+
     /// <summary>A <see cref="TrayIcon.CloseRequested"/> handler that fails, as a buggy subscriber would.</summary>
     /// <param name="sender">The icon.</param>
     /// <param name="reason">What Windows sent.</param>
@@ -279,15 +369,16 @@ public sealed class TrayIconTests
     /// <param name="answer">The answer to a command, given the command and how many times it came so far (this one included).</param>
     private sealed class FakeShell(Func<uint, int, bool> answer)
     {
-        /// <summary><c>NIF_INFO</c>: the call shows a notification.</summary>
+        /// <summary><c>NIF_INFO</c>: the call shows a notification, or with no text takes it down.</summary>
         private const uint InfoFlag = 0x10;
 
         private readonly List<uint> calls = [];
         private int notifications;
+        private int clears;
 
         /// <summary>The <c>Shell_NotifyIcon</c> stand-in; runs on the tray thread.</summary>
         /// <param name="message">The <c>NIM_*</c> command.</param>
-        /// <param name="data">The icon data: only its flags are looked at (a notification's).</param>
+        /// <param name="data">The icon data: only its flags and whether it carries a notification's text are looked at.</param>
         /// <returns>The test's answer.</returns>
         public bool Notify(uint message, NOTIFYICONDATAW data)
         {
@@ -296,7 +387,15 @@ public sealed class TrayIconTests
                 calls.Add(message);
                 if (message == Modify && (data.uFlags & InfoFlag) != 0)
                 {
-                    notifications++;
+                    // With text it shows a notification; without, it takes the icon's notification down.
+                    if (TrayIcon.HasInfoText(data))
+                    {
+                        notifications++;
+                    }
+                    else
+                    {
+                        clears++;
+                    }
                 }
 
                 return answer(message, calls.Count(m => m == message));
@@ -310,6 +409,16 @@ public sealed class TrayIconTests
             lock (calls)
             {
                 return notifications;
+            }
+        }
+
+        /// <summary>How many times a notification was taken down (<c>NIF_INFO</c> with no text).</summary>
+        /// <returns>The count.</returns>
+        public int Clears()
+        {
+            lock (calls)
+            {
+                return clears;
             }
         }
 

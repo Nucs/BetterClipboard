@@ -1,0 +1,21 @@
+before pid=3392 items=845 pins=1 protected=2 forgotten=1
+watcher stopped the simulated freeze after 58279 ms
+new pid=7180 elapsedMs=60406
+after pid=7180 items=845 pins=1 protected=2 forgotten=1
+2026-12-23T09:17:19.894Z [INF] [  2] Crash recovery: watched by process 1368, which starts BetterClipboard again after
+a crash or a freeze (Settings › App › Restart after a crash).
+2026-12-23T09:21:01.867Z [INF] [  2] Crash recovery: watched by process 1852, which starts BetterClipboard again after
+a crash or a freeze (Settings › App › Restart after a crash).
+2026-12-23T09:32:15.442Z [WRN] [  4] Crash watcher: BetterClipboard (process 2888) crashed (exit code 0xC0000005);
+starting it again (crash or freeze 1 within 10 minutes; the watcher gives up at 5). Its panel was on screen, so it is
+shown again.
+2026-12-23T09:32:18.153Z [INF] [  2] Crash recovery: started again by the crash watcher (process 1852), which goes on
+watching.
+2026-12-23T09:32:18.162Z [INF] [  2] Crash recovery: the panel was on screen when BetterClipboard went down, so it is
+shown again.
+2026-12-23T09:33:43.626Z [WRN] [  4] Crash watcher: BetterClipboard (process 3392) stopped responding and was ended
+(exit code 0xE0BC0002) after 60 s without an answer; starting it again (crash or freeze 2 within 10 minutes; the
+watcher gives up at 5). Its panel was on screen; it stays closed, since only the first crash or freeze within 10
+minutes shows it again.
+2026-12-23T09:33:46.258Z [INF] [  2] Crash recovery: started again by the crash watcher (process 1852), which goes on
+watching.

@@ -24,6 +24,10 @@ namespace BetterClipboard.Core.Prompts;
 /// a paste whose placeholder was deleted before sending (311 here) is left out, and one whose cached text is gone keeps
 /// its placeholder. <c>[Image #N]</c> and <c>[Audio #N]</c> stay as they are: their data is not in the history.
 /// </para>
+/// <para>
+/// <b>Never throws for a line.</b> What is no prompt is <see langword="null"/>, and a prompt with half an emoji in it is
+/// still one (<see cref="PromptJson"/>): an exception would keep every later line from being read.
+/// </para>
 /// </remarks>
 public static partial class ClaudeCodeHistory
 {
@@ -41,7 +45,7 @@ public static partial class ClaudeCodeHistory
     /// Returns the text kept in the paste cache for a content hash (16 hex characters), or <see langword="null"/> when it
     /// is gone or unreadable. Only called for pastes the display still refers to.
     /// </param>
-    /// <returns>The prompt, or <see langword="null"/> for a line that is not a prompt (blank, malformed, no timestamp).</returns>
+    /// <returns>The prompt, or <see langword="null"/> for a line that is not a prompt (blank, malformed, no number as its timestamp).</returns>
     /// <exception cref="ArgumentNullException"><paramref name="resolvePaste"/> is <see langword="null"/>.</exception>
     public static AgentPrompt? Parse(ReadOnlySpan<byte> line, Func<string, string?> resolvePaste)
     {
@@ -55,18 +59,17 @@ public static partial class ClaudeCodeHistory
         {
             using var document = JsonDocument.Parse(line.ToArray());
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("display", out var displayElement) || displayElement.ValueKind != JsonValueKind.String
-                || !root.TryGetProperty("timestamp", out var timeElement) || !timeElement.TryGetInt64(out long timestamp)
+            if (!PromptJson.TryGet(root, "display", out var displayElement) || displayElement.ValueKind != JsonValueKind.String
+                || !PromptJson.TryGet(root, "timestamp", out var timeElement) || !PromptJson.TryNumber(timeElement, out long timestamp)
                 || timestamp <= 0 || timestamp > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
             {
                 return null;
             }
 
-            var display = displayElement.GetString()!;
-            var session = StringOf(root, "sessionId");
-            var project = StringOf(root, "project");
-            var pastes = root.TryGetProperty("pastedContents", out var pasteElement) && pasteElement.ValueKind == JsonValueKind.Object
+            var display = PromptJson.TextOf(displayElement);
+            var session = PromptJson.StringOf(root, "sessionId");
+            var project = PromptJson.StringOf(root, "project");
+            var pastes = PromptJson.TryGet(root, "pastedContents", out var pasteElement) && pasteElement.ValueKind == JsonValueKind.Object
                 ? ReadPastes(pasteElement)
                 : new Dictionary<int, PastedText>();
             var (text, images) = Expand(display, pastes, resolvePaste);
@@ -153,28 +156,19 @@ public static partial class ClaudeCodeHistory
         {
             var value = property.Value;
             if (value.ValueKind != JsonValueKind.Object
-                || !int.TryParse(property.Name, NumberStyles.None, CultureInfo.InvariantCulture, out int id)
-                || StringOf(value, "type") is not "text")
+                || !int.TryParse(PromptJson.NameOf(property), NumberStyles.None, CultureInfo.InvariantCulture, out int id)
+                || PromptJson.StringOf(value, "type") is not "text")
             {
                 continue;
             }
 
             pastes[id] = new PastedText(
-                value.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String ? content.GetString() : null,
-                StringOf(value, "contentHash"));
+                PromptJson.TryGet(value, "content", out var content) && content.ValueKind == JsonValueKind.String ? PromptJson.TextOf(content) : null,
+                PromptJson.StringOf(value, "contentHash"));
         }
 
         return pastes;
     }
-
-    /// <summary>A string property, or <see langword="null"/> when missing, not a string, or blank.</summary>
-    /// <param name="element">The object.</param>
-    /// <param name="name">The property.</param>
-    /// <returns>The value.</returns>
-    private static string? StringOf(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text
-            ? text
-            : null;
 
     /// <summary>
     /// Claude Code's placeholder grammar (2.1.282): <c>[Pasted text #N]</c>, <c>[Pasted text #N +M lines]</c>,

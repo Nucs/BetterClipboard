@@ -153,8 +153,8 @@ public sealed partial class ClipStore
             command.Parameters.AddWithValue("$agent", (int)agent);
         }
 
-        var (fts, likes) = fuzzy
-            ? (null, [])
+        var (fts, likes, folded) = fuzzy
+            ? (null, [], [])
             : matcher is null
                 ? SearchQueryBuilder.Build(query.SearchText)
                 : SearchQueryBuilder.BuildPrefilter(query.SearchText, query.SearchOptions);
@@ -170,6 +170,7 @@ public sealed partial class ClipStore
             command.Parameters.AddWithValue($"$like{i}", likes[i]);
         }
 
+        AddFoldedTerms(command, "p.search_text", folded, predicates);
         if (query.SentSince is { } since)
         {
             predicates.Add("p.sent_utc >= $since");

@@ -1,0 +1,102 @@
+namespace BetterClipboard.Core.Presentation;
+
+/// <summary>
+/// Tells apart what the scroller of the Settings page reports: that the user scrolled, which moves the side menu's mark
+/// (<see cref="SettingsMenu.Follow"/>), and that the page went where the app itself put it (a click in the menu, the same place
+/// again at a new width), which does not: the mark says already what is to be seen there.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Why it is needed.</b> WinUI reports every move the same way, later than it happens, and without its cause. Taken for the
+/// user's, a glide marks every section it passes, and a click on a section that cannot reach the top (the page ends before) marks
+/// the last one instead.
+/// </para>
+/// <para>
+/// <b>A new width</b> is the worst of it. The page becomes shorter, the scroller cuts its offset to that and reports it while the
+/// cards still say where they were; and a window that becomes too narrow for the full menu lays the page out twice, first beside
+/// that, then beside the icons. At the page's end the mark went to places nobody had scrolled to, and the page after it (the
+/// test desktop, 2026-12-24). So from <see cref="BeginNewWidth"/>, before the page gets its width, to <see cref="EndNewWidth"/>
+/// no report counts.
+/// </para>
+/// <para>Pure, for the UI thread; the window asks it (<c>SettingsWindow.Menu.cs</c>).</para>
+/// </remarks>
+public sealed class SettingsPageMoves
+{
+    /// <summary>Offsets closer than this are the same place: the scroller rounds to the screen's pixels.</summary>
+    private const double SamePlace = 1;
+
+    /// <summary>Where the app put the page, until the user scrolls it away from there.</summary>
+    private double? put;
+
+    /// <summary>Whether the page got to <see cref="put"/>. Before that it is on its way; after it every other offset is the user's.</summary>
+    private bool arrived;
+
+    /// <summary>Whether the page is being laid out for a new width.</summary>
+    private bool newWidth;
+
+    /// <summary>Whether two offsets are the same place to the eye.</summary>
+    /// <param name="offset">One of them.</param>
+    /// <param name="other">The other.</param>
+    /// <returns><see langword="true"/> when nothing would be seen to move between them.</returns>
+    public static bool AreSame(double offset, double other) => Math.Abs(offset - other) < SamePlace;
+
+    /// <summary>
+    /// The app put the page somewhere. From now on its reports from there, and those on the way, are not the user's; the first one
+    /// from elsewhere after it arrived is.
+    /// </summary>
+    /// <param name="offset">Where it goes, or where it is when nothing moves.</param>
+    /// <param name="moves">Whether it moves at all. When not, no report will say that it arrived, so it counts as there.</param>
+    public void Put(double offset, bool moves)
+    {
+        put = offset;
+        arrived = !moves;
+    }
+
+    /// <summary>The page is about to get a new width: until <see cref="EndNewWidth"/>, no report is the user's.</summary>
+    /// <returns>
+    /// Whether this is the first word of it. The caller then has to see to <see cref="EndNewWidth"/>, once for any number of widths
+    /// that follow each other.
+    /// </returns>
+    public bool BeginNewWidth()
+    {
+        bool first = !newWidth;
+        newWidth = true;
+        return first;
+    }
+
+    /// <summary>The page has its new layout: its reports count again.</summary>
+    public void EndNewWidth() => newWidth = false;
+
+    /// <summary>Whether a report means that the user scrolled, so that the mark has to follow.</summary>
+    /// <param name="offset">How far the page is scrolled.</param>
+    /// <param name="isMoving">Whether the scroller says that it is still moving.</param>
+    /// <returns><see langword="false"/> for the app's own moves.</returns>
+    public bool IsByUser(double offset, bool isMoving)
+    {
+        if (newWidth)
+        {
+            return false;
+        }
+
+        if (put is not { } target)
+        {
+            return true;
+        }
+
+        if (AreSame(offset, target))
+        {
+            // Moving, it may only be passing through: a glide that started a hair away from its target reports that first.
+            arrived |= !isMoving;
+            return false;
+        }
+
+        if (isMoving && !arrived)
+        {
+            return false; // on its way
+        }
+
+        // At rest somewhere else (the wheel ended the glide), or moved after it had arrived.
+        put = null;
+        return true;
+    }
+}

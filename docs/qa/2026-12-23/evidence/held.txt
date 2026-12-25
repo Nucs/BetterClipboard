@@ -1,0 +1,32 @@
+case=rc shm exitDuring=False
+pending alive=True
+after release main count=1
+active=0.2.16 items=285 paused=True
+2026-12-23T09:38:59.241Z [WRN] [  2] The history cannot be opened yet (History: SQLite Error 14: 'unable to open database file'.); the start goes on once it can.
+2026-12-23T09:39:05.642Z [INF] [  2] The history opened after 6.4 s; starting.
+set aside count=0
+case=rc key exitDuring=False
+pending alive=True
+after release main count=1
+active=0.2.16 items=285 paused=True
+2026-12-23T09:38:59.241Z [WRN] [  2] The history cannot be opened yet (History: SQLite Error 14: 'unable to open database file'.); the start goes on once it can.
+2026-12-23T09:39:05.642Z [INF] [  2] The history opened after 6.4 s; starting.
+2026-12-23T09:39:11.589Z [WRN] [  2] The history cannot be opened yet (History: The process cannot access the file 'C:\QA\Repeat\stores\[VM-id]\history.key' because it is being used by another process.); the start goes on once it can.
+2026-12-23T09:39:17.951Z [INF] [  2] The history opened after 6.4 s; starting.
+set aside count=0
+case=rc settings exitDuring=True
+pending alive=True
+exit acknowledged=True inMs=178
+after release main count=0
+2026-12-23T09:39:05.642Z [INF] [  2] The history opened after 6.4 s; starting.
+2026-12-23T09:39:11.589Z [WRN] [  2] The history cannot be opened yet (History: The process cannot access the file 'C:\QA\Repeat\stores\[VM-id]\history.key' because it is being used by another process.); the start goes on once it can.
+2026-12-23T09:39:17.951Z [INF] [  2] The history opened after 6.4 s; starting.
+2026-12-23T09:39:23.242Z [WRN] [  2] Another program keeps settings.json from being read; the start waits for it, for up to 300 s.
+set aside count=0
+case=base shm exitDuring=False
+pending alive=False
+after release main count=0
+2026-12-23T09:39:34.817Z [ERR] [  2] Startup failed.
+    Microsoft.Data.Sqlite.SqliteException (0x80004005): SQLite Error 14: 'unable to open database file'.
+set aside count=0
+done

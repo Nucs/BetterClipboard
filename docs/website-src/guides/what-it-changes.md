@@ -11,8 +11,11 @@ all of it except your history (and the temporary pictures), unless you ask for t
 | Where | What |
 |---|---|
 | `%LOCALAPPDATA%\BetterClipboard\stores\<id>\history.db` | The encrypted history (every copy, pins, groups, the prompt archive). |
-| `%LOCALAPPDATA%\BetterClipboard\stores\<id>\history.key` | Its key, sealed with Windows DPAPI for your account on this PC. |
+| `%LOCALAPPDATA%\BetterClipboard\stores\<id>\history.key` | Its key, sealed with Windows DPAPI for your account on this PC. `history.key.copy` is the same file a second time. |
+| `%LOCALAPPDATA%\BetterClipboard\stores\<id>\history.db.first-page` | A second copy of the database's first page (4 KB, encrypted like the rest), for repairing a damaged one. |
+| `%LOCALAPPDATA%\BetterClipboard\stores\<id>\history.db.damaged-<time>` | Only after a repair: the damaged database as it was. *Settings › Privacy* names it with its size; delete it when you miss nothing. |
 | `%LOCALAPPDATA%\BetterClipboard\settings.json` | Your settings. |
+| `%LOCALAPPDATA%\BetterClipboard\interface-language.txt` | The interface language once more (`en`, `he`), for a start during which another program holds `settings.json`. |
 | `%LOCALAPPDATA%\BetterClipboard\logs\` | What happened (counts, versions, errors; never what you copied), kept for 14 days. |
 | `%LOCALAPPDATA%\BetterClipboard\updates\` | The update check's cached release list and, during an update, its download. |
 | `%LOCALAPPDATA%\BetterClipboard\installer.json` | What the PowerShell installer set up, so running it again and uninstalling know. |
@@ -26,7 +29,7 @@ says which.
 
 | Where | What |
 |---|---|
-| `%LOCALAPPDATA%\Programs\BetterClipboard\` | The program. |
+| `%LOCALAPPDATA%\Programs\BetterClipboard\` | The program. `BetterClipboard.files.txt` in it lists its files, so an update or the uninstall removes nothing else. |
 | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\BetterClipboard.lnk` | The Start menu shortcut. |
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `BetterClipboard` | "Start with Windows": `"<folder>\BetterClipboard.exe" --background`. |
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\BetterClipboard` | The *Installed apps* entry and its Uninstall command. |

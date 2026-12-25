@@ -28,4 +28,14 @@
   <ItemGroup>
     <InternalsVisibleTo Include="BetterClipboard.Windows.Tests" />
   </ItemGroup>
+
+  <!--
+    The Microsoft Store edition's update switch helper (CLAUDE.md §2.47): C# 5 that Windows PowerShell 5.1 compiles
+    (Add-Type) in a process outside the package, so it is never compiled into this assembly. StoreUpdateSwitch reads
+    it back by this resource name.
+  -->
+  <ItemGroup>
+    <Compile Remove="Packaging\StoreUpdateHelper.cs" />
+    <EmbeddedResource Include="Packaging\StoreUpdateHelper.cs" LogicalName="BetterClipboard.Windows.Packaging.StoreUpdateHelper.cs" />
+  </ItemGroup>
 </Project>

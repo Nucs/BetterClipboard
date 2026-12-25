@@ -1,0 +1,6 @@
+panel expected False
+At C:\QA\mainStress.ps1:60 char:83
++ ... sw.ElapsedMilliseconds -gt 2500){throw "panel expected $want"}; Start ...
++                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (panel expected False:String) [], RuntimeException
+    + FullyQualifiedErrorId : panel expected False

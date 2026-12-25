@@ -125,6 +125,21 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <summary>The WinEvent hook for desktop switches, or 0.</summary>
     private nint desktopHook;
 
+    /// <summary>
+    /// Keeps this object, and with it every hook procedure, alive while its hooks are installed, whoever else still refers to
+    /// it (hook thread: allocated when the hooks go in, freed when they come out).
+    /// </summary>
+    /// <remarks>
+    /// The hook thread does not refer to this object, and Windows holds only the procedures' function pointers. An owner that
+    /// loses an engaged instance (the panel did, on 2026-12-12: <see cref="CreateOnce"/>) would otherwise let a garbage
+    /// collection take the procedures while Windows still calls them, and .NET ends the process on the next key or click. With
+    /// the handle such an instance stays, its keys pass once the panel stops answering it (<see cref="UnresponsiveAfter"/>),
+    /// and only its thread is lost until the process ends. A disposal whose hook thread does not answer in time (see
+    /// <see cref="Dispose"/>) leaves the handle, and the object, in place on purpose: its hooks may still be installed, and a
+    /// small leak is the price of never crashing.
+    /// </remarks>
+    private GCHandle keptWhileHooked;
+
     /// <summary>The panel's window (hook thread): clicks on it, or on a window it owns, are inside.</summary>
     private nint panel;
 
@@ -134,11 +149,20 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <summary>Whether the keys are taken now (any thread: written from the panel's thread, read in the callback).</summary>
     private bool taking;
 
+    /// <summary>Bridges events already sent to the shortcut hook before this hook joined the chain.</summary>
+    private PanelTypeAhead? handoff;
+
+    /// <summary>The shortcut hook that can own an in-progress press when this hook joins the chain.</summary>
+    private HotkeyService? shortcuts;
+
     /// <summary>
     /// Whether the panel's search is empty, as the panel last said (any thread: written from the panel's thread, read in the
     /// callback). Starts <see langword="false"/>, the safe answer: Ctrl+A is taken until the panel says otherwise.
     /// </summary>
     private bool searchIsEmpty;
+
+    /// <summary>Each engagement needs the state just before its first event, including any release on the previous hook chain.</summary>
+    private bool needModifierSnapshot;
 
     /// <summary>Left and right Shift, Ctrl, Alt and Windows keys as the hook saw them (hook thread).</summary>
     private bool leftShift, rightShift, leftCtrl, rightCtrl, leftAlt, rightAlt, leftWin, rightWin;
@@ -175,6 +199,56 @@ public sealed class FocuslessPanelInput : IDisposable
         winEventPointer = Marshal.GetFunctionPointerForDelegate(winEventProcedure);
         thread = new MessageWindowThread("FocuslessPanelInput", messageOnly: true, priority: ThreadPriority.Highest);
     }
+
+    /// <summary>
+    /// The panel's one input, kept in <paramref name="field"/>: made there on first use and returned from then on. The panel
+    /// gets its input only through this, never with <c>new</c>: a second summon that runs while the first one is still
+    /// creating the input must end up with the same instance, or the one it engaged is lost with its hooks still installed.
+    /// </summary>
+    /// <param name="field">The panel's field; empty until the first summon that leaves the keyboard with the app.</param>
+    /// <param name="onKey">The panel's handler of taken keys (<see cref="FocuslessPanelInput(Action{PanelKey}, Action{FocuslessLeave, nint})"/>).</param>
+    /// <param name="onLeave">The panel's handler of leaves (as for the constructor).</param>
+    /// <returns>The instance the field holds.</returns>
+    /// <exception cref="ArgumentNullException">A callback is <see langword="null"/>.</exception>
+    /// <exception cref="Win32Exception">The first creation's hook thread could not make its window; the field stays empty.</exception>
+    /// <remarks>
+    /// <para>
+    /// <b>The crash it prevents</b> (2026-12-12 on the owner's PC; reproduced 2026-12-21 with 0.2.13, 0.2.15 and the Store's
+    /// 1.2.15.0, the likely cause of the Store's crash report of 2026-12-19). The constructor waits on the UI thread for its
+    /// hook thread's window, and a wait there lets Windows dispatch a summon queued meanwhile (Win+V pressed again while the
+    /// first summon was slow: within 15 ms on an idle test PC, up to 300 ms on a busy one, 1.1 s on the owner's PC with the
+    /// panel's memory given back). A plain <c>field ??= new FocuslessPanelInput(…)</c> then stored the first summon's instance
+    /// over the one the second summon had engaged; that one's hooks outlived every reference to it, and after the next full
+    /// garbage collection (the panel's memory cleanup) the next key or mouse move ended the process with .NET's FailFast
+    /// "a callback was made on a garbage collected delegate".
+    /// </para>
+    /// <para>
+    /// <b>How.</b> <see cref="CreateOnce"/> stores the first instance made, whoever made it; an instance made meanwhile was
+    /// never engaged, and is disposed on the pool, because its disposal waits up to 2 s for its own thread, which the UI
+    /// thread must not. The instance's own handle (<see cref="keptWhileHooked"/>) is the second layer, for any owner that still
+    /// loses one.
+    /// </para>
+    /// </remarks>
+    public static FocuslessPanelInput Shared(ref FocuslessPanelInput? field, Action<PanelKey> onKey, Action<FocuslessLeave, nint> onLeave)
+    {
+        ArgumentNullException.ThrowIfNull(onKey);
+        ArgumentNullException.ThrowIfNull(onLeave);
+        return Shared(ref field, () => new FocuslessPanelInput(onKey, onLeave));
+    }
+
+    /// <summary>
+    /// <see cref="Shared(ref FocuslessPanelInput?, Action{PanelKey}, Action{FocuslessLeave, nint})"/> with the creation
+    /// handed in: the tests make their inputs through it, to see each one made and to run a second summon at the moment the
+    /// first one is being created, as the panel's did.
+    /// </summary>
+    /// <param name="field">The field that holds the one input.</param>
+    /// <param name="create">Makes an input (on the calling thread; it may call this again before it returns).</param>
+    /// <returns>The instance the field holds.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="create"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="create"/> returned <see langword="null"/>.</exception>
+    /// <exception cref="Win32Exception">The creation failed (its hook thread could not make its window); the field stays as it was.</exception>
+    internal static FocuslessPanelInput Shared(ref FocuslessPanelInput? field, Func<FocuslessPanelInput> create) =>
+        CreateOnce.Get(ref field, create, extra => _ = Task.Run(extra.Dispose));
 
     /// <summary>
     /// Whether a key is down on the keyboard now (<c>GetAsyncKeyState</c>), whichever thread asks: what a panel without the
@@ -214,11 +288,30 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <param name="panelWindow">The panel's window.</param>
     /// <param name="targetWindow">The window the user types in (any of its windows: its root is used).</param>
     /// <returns><see langword="true"/> when the keys are taken now; <see langword="false"/> when the keyboard hook could not be installed (the panel then takes the keyboard instead).</returns>
-    public async Task<bool> EngageAsync(nint panelWindow, nint targetWindow)
+    /// <param name="typeAhead">Early keys to dispatch before this thread starts taking the next keys.</param>
+    /// <param name="shortcutService">Service to leave the repeats and key-up of an intercepted shortcut with.</param>
+    public async Task<bool> EngageAsync(nint panelWindow, nint targetWindow, PanelTypeAhead? typeAhead = null,
+        HotkeyService? shortcutService = null)
     {
         try
         {
-            return await thread.InvokeAsync(() => Engage(panelWindow, targetWindow)).ConfigureAwait(false);
+            return await thread.InvokeAsync(() =>
+            {
+                shortcuts = shortcutService;
+                bool installed = Engage(panelWindow, targetWindow);
+                // This is the new hook's own thread. Drain before returning to its pump, so the second
+                // character cannot reach the dispatcher before the first one.
+                if (installed && typeAhead is not null)
+                {
+                    handoff = typeAhead;
+                    foreach (var key in typeAhead.Take(targetWindow, Environment.TickCount64, onKey))
+                    {
+                        onKey(key with { Sequence = ++sequence });
+                    }
+                }
+
+                return installed;
+            }).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is Win32Exception or ObjectDisposedException or InvalidOperationException)
         {
@@ -232,7 +325,11 @@ public sealed class FocuslessPanelInput : IDisposable
     /// away, or the user left a pinned panel for the app. Keys typed from now on reach the app; the key-up of a key the panel
     /// took is still taken.
     /// </summary>
-    public void StopTaking() => Volatile.Write(ref taking, false);
+    public void StopTaking()
+    {
+        Volatile.Write(ref taking, false);
+        Interlocked.Exchange(ref handoff, null)?.Cancel();
+    }
 
     /// <summary>
     /// Stops taking keys at once and removes the hooks once the key-ups of the keys the panel took have come (at most
@@ -246,7 +343,7 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <returns>A task completing once the hooks are removed, or kept for a new engagement.</returns>
     public async Task DisengageAsync()
     {
-        Volatile.Write(ref taking, false);
+        StopTaking();
         try
         {
             long deadline = Environment.TickCount64 + (long)KeyUpWait.TotalMilliseconds;
@@ -334,15 +431,8 @@ public sealed class FocuslessPanelInput : IDisposable
             taken.Clear();
         }
 
-        // The modifiers as they are now (Win may still be down from Win+V), and Caps Lock's toggle, read once and then followed.
-        leftShift = IsDown(VK_LSHIFT);
-        rightShift = IsDown(VK_RSHIFT);
-        leftCtrl = IsDown(VK_LCONTROL);
-        rightCtrl = IsDown(VK_RCONTROL);
-        leftAlt = IsDown(VK_LMENU);
-        rightAlt = IsDown(VK_RMENU);
-        leftWin = IsDown(VK_LWIN);
-        rightWin = IsDown(VK_RWIN);
+        // A modifier can still be released on the old chain while this hook is being installed.
+        needModifierSnapshot = true;
         capsLock = (GetKeyState((int)VK_CAPITAL) & 1) != 0;
         RestartAcknowledgmentClock();
 
@@ -354,6 +444,12 @@ public sealed class FocuslessPanelInput : IDisposable
             {
                 AppLog.Warn($"The panel's keyboard hook could not be installed (error {Marshal.GetLastPInvokeError()}); it takes the keyboard instead.");
                 return false;
+            }
+
+            // From the first installed hook on, this object must outlive the hooks whatever its owner does (see the field).
+            if (!keptWhileHooked.IsAllocated)
+            {
+                keptWhileHooked = GCHandle.Alloc(this);
             }
 
             // Without the mouse hook a click elsewhere in the same window would leave the panel taking keys: the panel then
@@ -372,8 +468,6 @@ public sealed class FocuslessPanelInput : IDisposable
 
         Volatile.Write(ref taking, true);
         return true;
-
-        static bool IsDown(uint virtualKey) => (GetAsyncKeyState((int)virtualKey) & 0x8000) != 0;
     }
 
     /// <summary>Removes every hook and forgets the keys (hook thread). Idempotent.</summary>
@@ -418,8 +512,15 @@ public sealed class FocuslessPanelInput : IDisposable
             UnhookWinEvent(installed);
         }
 
+        // Every hook is out: no callback can come any more, so the object may go with its owner (or without one).
+        if (keptWhileHooked.IsAllocated)
+        {
+            keptWhileHooked.Free();
+        }
+
         down.Clear();
         taken.Clear();
+        shortcuts = null;
     }
 
     /// <summary>Starts the panel's answer clock anew (an engagement starts or resumes): nothing it was handed waits.</summary>
@@ -446,6 +547,24 @@ public sealed class FocuslessPanelInput : IDisposable
         }
 
         return seen < sequence && now - waitingSince > (long)UnresponsiveAfter.TotalMilliseconds;
+    }
+
+    /// <summary>
+    /// Read the modifiers once on the first callback. Low-level hooks run before the asynchronous key state is
+    /// updated for the current event, so this includes earlier releases even if Windows sent them to the previous
+    /// hook chain. Follow then applies this event and every later transition, including keys another hook consumes.
+    /// </summary>
+    private void SnapshotModifiers()
+    {
+        needModifierSnapshot = false;
+        leftShift = IsPhysicallyDown(VK_LSHIFT);
+        rightShift = IsPhysicallyDown(VK_RSHIFT);
+        leftCtrl = IsPhysicallyDown(VK_LCONTROL);
+        rightCtrl = IsPhysicallyDown(VK_RCONTROL);
+        leftAlt = IsPhysicallyDown(VK_LMENU);
+        rightAlt = IsPhysicallyDown(VK_RMENU);
+        leftWin = IsPhysicallyDown(VK_LWIN);
+        rightWin = IsPhysicallyDown(VK_RWIN);
     }
 
     /// <summary>The modifiers held now, as the hook followed them.</summary>
@@ -514,7 +633,12 @@ public sealed class FocuslessPanelInput : IDisposable
     /// thread of the app's frame was asked until 2026-12-05, and Hebrew typed over Windows 11's Notepad, whose text has a
     /// thread of its own, reached the search as Latin letters (CLAUDE.md §2.59).
     /// </remarks>
-    private unsafe string? Translate(uint virtualKey, uint scanCode, HotkeyModifiers held)
+    /// <param name="leftShift">Left Shift is down.</param>
+    /// <param name="leftCtrl">Left Control is down.</param>
+    /// <param name="rightAlt">Right Alt is down (AltGr).</param>
+    /// <param name="capsLock">Caps Lock is toggled.</param>
+    internal static unsafe string? Translate(uint virtualKey, uint scanCode, HotkeyModifiers held,
+        bool leftShift, bool leftCtrl, bool rightAlt, bool capsLock)
     {
         nint layout = SystemCaret.TypingLayout();
 
@@ -590,6 +714,31 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <returns><see langword="true"/> to take the event.</returns>
     private bool TakeKey(uint virtualKey, uint scanCode, bool isUp)
     {
+        // Windows walks a snapshot of the hook chain. Only the first event seen here proves the old
+        // chain has finished. Until then the shortcut hook forwards any in-flight press.
+        if (handoff is not null)
+        {
+            Interlocked.Exchange(ref handoff, null)?.Cancel();
+        }
+
+        if (needModifierSnapshot)
+        {
+            SnapshotModifiers();
+        }
+
+        // Win may be released before V. Taking V's repeat as search input would also take its key-up,
+        // leaving the older shortcut hook waiting for that release and swallowing the next Win+V.
+        if (shortcuts?.OwnsPress(virtualKey) == true)
+        {
+            if (isUp)
+            {
+                down.Remove(virtualKey);
+                taken.Remove(virtualKey);
+            }
+
+            return false;
+        }
+
         if (isUp)
         {
             down.Remove(virtualKey);
@@ -627,7 +776,7 @@ public sealed class FocuslessPanelInput : IDisposable
 
         string? text = virtualKey == FocuslessKeyRules.PacketKey
             ? FocuslessKeyRules.Printable([(char)scanCode])
-            : FocuslessKeyRules.MayType(virtualKey, held) ? Translate(virtualKey, scanCode, held) : null;
+            : FocuslessKeyRules.MayType(virtualKey, held) ? Translate(virtualKey, scanCode, held, leftShift, leftCtrl, rightAlt, capsLock) : null;
 
         // A key taken while Alt is held: the app saw Alt go down, and will see it go up with nothing between, which opens its
         // menu bar (and ends a rename). A tap of the mask key between them keeps that from happening (once per press).

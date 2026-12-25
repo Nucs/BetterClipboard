@@ -32,7 +32,11 @@ public enum InterceptDecision
 /// </remarks>
 public sealed class HotkeyInterceptor
 {
-    private bool swallowing;
+    /// <summary>Written by the shortcut hook and observed by the newer panel hook on its own thread.</summary>
+    private volatile bool swallowing;
+
+    /// <summary>Whether the initial press was taken and its release still belongs to this interceptor.</summary>
+    internal bool OwnsPress => swallowing;
 
     /// <summary>
     /// Creates an interceptor for <paramref name="gesture"/>.
@@ -117,6 +121,22 @@ public sealed class HotkeyInterceptorSet
     /// <summary>The intercepted gestures, in order.</summary>
     public IReadOnlyList<HotkeyGesture> Gestures => interceptors.Select(i => i.Gesture).ToArray();
 
+    /// <summary>Finds the owner of a held key even after the user has released a modifier.</summary>
+    /// <param name="virtualKey">Main key of the press.</param>
+    /// <returns>The interceptor awaiting the key-up, or null for an ordinary key.</returns>
+    internal HotkeyInterceptor? OwnerOf(uint virtualKey)
+    {
+        foreach (var interceptor in interceptors)
+        {
+            if (interceptor.Gesture.VirtualKey == virtualKey && interceptor.OwnsPress)
+            {
+                return interceptor;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// Whether any intercepted gesture uses <paramref name="virtualKey"/> as its main key (every other key passes through
     /// without reading the modifiers).
@@ -148,6 +168,12 @@ public sealed class HotkeyInterceptorSet
     public InterceptDecision OnKey(uint virtualKey, bool isKeyDown, bool isOwnInjection, HotkeyModifiers heldModifiers, out HotkeyGesture fired)
     {
         fired = default;
+        // A repeat must not start another shortcut on this key just because the modifiers changed.
+        if (OwnerOf(virtualKey) is { } owner)
+        {
+            return owner.OnKey(virtualKey, isKeyDown, isOwnInjection, heldModifiers);
+        }
+
         foreach (var interceptor in interceptors)
         {
             var decision = interceptor.OnKey(virtualKey, isKeyDown, isOwnInjection, heldModifiers);

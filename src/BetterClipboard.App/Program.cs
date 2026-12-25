@@ -23,17 +23,21 @@ public static class Program
     /// shortcuts and the tray icon over (<see cref="RestartBridge"/>, CLAUDE.md §2.46);
     /// <c>--read-console-history &lt;pid&gt;</c> is the Cmd tab's helper, <c>--set-hotkeys [--validate] SHORTCUT...</c>
     /// the installer's way to pick the shortcuts, <c>--set-update-check on|off</c> its way to install with the
-    /// automatic update check off, and <c>--apply-portable-update …</c> (<see cref="Core.Updates.PortableUpdate"/>) makes
+    /// automatic update check off, <c>--set-error-reports off|ask|automatic</c> its way to answer the error-report question
+    /// (CLAUDE.md §2.86), and <c>--apply-portable-update …</c> (<see cref="Core.Updates.PortableUpdate"/>) makes
     /// this program the helper that puts a new version into a portable copy's folder (see remarks).
     /// <c>--watch-crashes …</c> (<see cref="Core.Diagnostics.CrashWatchArguments"/>) makes it the crash watcher the app starts
     /// for itself, and <c>--crash-watch token:pid:startTicks</c> (with <c>--background</c>) is that watcher's start of the app
-    /// after a crash or a freeze (CLAUDE.md §2.85).
+    /// after a crash or a freeze (CLAUDE.md §2.85); <c>--read-frozen-stack pid:startTicks FILE</c> is the watcher's helper that
+    /// reads a frozen app's stack for its error report (CLAUDE.md §2.86).
     /// </param>
     /// <returns>
     /// Process exit code (0; <see cref="Core.Diagnostics.CrashWatch.StartupFailedExitCode"/> when the app's start failed, so
     /// that a crash watcher tries again; the helper's own codes for <c>--read-console-history</c>,
     /// <see cref="BetterClipboard.Windows.Input.HotkeySetupCommand"/>'s for <c>--set-hotkeys</c>,
     /// <see cref="Core.Updates.UpdateSetupCommand"/>'s for <c>--set-update-check</c>,
+    /// <see cref="Core.Reports.ErrorReportSetupCommand"/>'s for <c>--set-error-reports</c>,
+    /// <see cref="BetterClipboard.Windows.Diagnostics.FrozenStackCommand"/>'s for <c>--read-frozen-stack</c>,
     /// <see cref="BetterClipboard.Windows.Updates.PortableUpdateCommand"/>'s for <c>--apply-portable-update</c>, and
     /// <see cref="BetterClipboard.Windows.Diagnostics.CrashWatchCommand"/>'s for <c>--watch-crashes</c>).
     /// </returns>
@@ -51,7 +55,8 @@ public static class Program
     /// </para>
     /// <para>
     /// <c>--set-update-check</c> runs before the lock for the same reasons (<see cref="Core.Updates.UpdateSetupCommand"/>):
-    /// the installer switches the check off while the app is closed, so that not even a first request is made.
+    /// the installer switches the check off while the app is closed, so that not even a first request is made. So does
+    /// <c>--set-error-reports</c> (<see cref="Core.Reports.ErrorReportSetupCommand"/>), so that the question never shows.
     /// </para>
     /// <para>
     /// <c>--apply-portable-update</c> runs first of all, before the lock: it is the <b>new</b> version, started from its
@@ -67,6 +72,8 @@ public static class Program
     /// <b>The crash watcher</b> (<c>--watch-crashes</c>) runs right after the integrity level is lowered, before every other
     /// mode: a small process of this program that waits for the app to end and starts it again after a crash or a freeze
     /// (CLAUDE.md §2.85). It takes no lock, no COM and no XAML, so nothing it holds can keep a restarted app from starting.
+    /// Its helper that reads a frozen app's stack for the error report (<c>--read-frozen-stack</c>, CLAUDE.md §2.86) comes
+    /// right after it, for the same reasons.
     /// </para>
     /// </remarks>
     [STAThread]
@@ -84,6 +91,14 @@ public static class Program
         if (BetterClipboard.Windows.Diagnostics.CrashWatchCommand.Matches(args))
         {
             return BetterClipboard.Windows.Diagnostics.CrashWatchCommand.Run(args, SingleInstance.IsRunning);
+        }
+
+        // The crash watcher's helper that reads a frozen app's UI thread stack for its error report (CLAUDE.md §2.86): a
+        // process of its own, so a fault in the runtime's debugging library never takes the watcher down. Before the rest for
+        // the watcher's reasons: it takes no lock, no COM and no XAML.
+        if (BetterClipboard.Windows.Diagnostics.FrozenStackCommand.Matches(args))
+        {
+            return BetterClipboard.Windows.Diagnostics.FrozenStackCommand.Run(args);
         }
 
         if (BetterClipboard.Windows.Updates.PortableUpdateCommand.Matches(args))
@@ -109,6 +124,11 @@ public static class Program
             return SetUpdateCheck(args);
         }
 
+        if (Core.Reports.ErrorReportSetupCommand.Matches(args))
+        {
+            return SetErrorReports(args);
+        }
+
         var options = StartupOptions.Parse(args);
 
         // Before the single-instance lock: a process that steps aside must never hold the lock the user's own sign-in
@@ -124,6 +144,19 @@ public static class Program
         // this sets the shared folder up (a kernel32 call and, when something is to be made or moved, cmd.exe for a
         // moment; neither needs COM nor XAML).
         var paths = ResolvePaths();
+
+        // The Microsoft Store edition's update switch starts the new version through File Explorer once every activation
+        // failed (CLAUDE.md §2.47), and such a start carries no arguments: the switch's helper left them in a marker file.
+        // Taken (read and deleted) only by a start without arguments of the regular Store edition, and used only when fresh
+        // and exactly the switch's own arguments (StoreUpdateMarker.TryRead): any other start, the user's own from the Start
+        // menu or the startup task's, goes on as it is.
+        if (args.Length == 0 && BetterClipboard.Windows.Packaging.PackageIdentity.IsPackaged && paths.InstanceScope is null
+            && BetterClipboard.Windows.Packaging.StoreUpdateFiles.TakeMarker(
+                Path.Combine(paths.DataDirectory, Core.Updates.StoreUpdateMarker.FileName), DateTime.UtcNow) is { } markerArguments)
+        {
+            args = [.. markerArguments];
+            options = StartupOptions.Parse(args);
+        }
 
         // A silent restart (CLAUDE.md §2.46) first takes the shortcuts and the tray icon over from the old process, so nothing
         // goes missing while the two change places, then waits for the old one to end.
@@ -276,6 +309,20 @@ public static class Program
         Core.AppPaths.ResolveDefault(
             BetterClipboard.Windows.Packaging.PackageIdentity.FamilyName,
             BetterClipboard.Windows.Packaging.StoreDataFolderSetup.Current?.Directory);
+
+    /// <summary>
+    /// Whether this process waited its full time for a settings file another program holds before it took the lock
+    /// (<see cref="WaitForSettings"/>): the start then goes on without it at once, instead of waiting as long again.
+    /// </summary>
+    internal static bool WaitedForSettings { get; private set; }
+
+    /// <summary>
+    /// Waits for a settings file another program holds (CLAUDE.md §2.88), for the checks before the single-instance lock.
+    /// Blocks: nothing of the app exists yet.
+    /// </summary>
+    /// <param name="paths">This process's data locations.</param>
+    private static void WaitForSettings(Core.AppPaths paths) =>
+        WaitedForSettings = !Core.Startup.HeldFile.Wait(() => Core.Settings.SettingsStore.IsHeld(paths.SettingsPath), Core.Startup.HeldFile.StartWait);
 
     /// <summary>How long a newer copy waits for the older one it asked to exit (which saves its queued copies first).</summary>
     private static readonly TimeSpan TakeOverWait = TimeSpan.FromMinutes(2);
@@ -501,7 +548,9 @@ public static class Program
     /// </para>
     /// <para>
     /// It fails open: when the facts cannot be read, the process starts, as the entry asks. One BetterClipboard too many
-    /// costs a moment; none at all would cost the user's copies until they notice.
+    /// costs a moment; none at all would cost the user's copies until they notice. A settings file another program holds is
+    /// waited for first (CLAUDE.md §2.88), or a user who turned the start off would get it whenever a backup reads the file
+    /// at sign-in.
     /// </para>
     /// </remarks>
     private static bool ContinueFromAllUsersEntry()
@@ -509,6 +558,7 @@ public static class Program
         try
         {
             var paths = ResolvePaths();
+            WaitForSettings(paths);
             var settings = Core.Settings.SettingsStore.TryReadSnapshot(paths.SettingsPath);
             bool skip = settings?.SkipAllUsersStartup ?? false;
             if (Core.Startup.SignInStartup.ShouldContinueFromAllUsersEntry(BetterClipboard.Windows.Shell.StartupRegistration.ReadEntries(), skip))
@@ -549,7 +599,9 @@ public static class Program
     /// <para>
     /// Runs before the single-instance lock, before COM and before any XAML: a settings snapshot (read without the
     /// store, never setting an unreadable file aside) and a few registry reads. Settings that cannot be read count as
-    /// "no welcome yet": consent that cannot be shown is asked for again, when the user opens BetterClipboard by hand.
+    /// "no welcome yet": consent that cannot be shown is asked for again, when the user opens BetterClipboard by hand. A
+    /// file another program holds is waited for first (CLAUDE.md §2.88): held for a moment at sign-in, it used to leave the
+    /// user without BetterClipboard for the day.
     /// </para>
     /// <para>
     /// The decision is logged, content-free, so "it did not start at sign-in" can be explained afterwards. The other
@@ -559,6 +611,7 @@ public static class Program
     /// </remarks>
     private static bool ContinueStoreEditionInBackground(Core.AppPaths paths)
     {
+        WaitForSettings(paths);
         bool welcomed = Core.Settings.SettingsStore.TryReadSnapshot(paths.SettingsPath)?.StoreWelcomeAccepted == true;
         var installed = BetterClipboard.Windows.Store.OtherEditionLocator.Find(
             Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), regularInstanceHeldByAnother: false);
@@ -645,6 +698,32 @@ public static class Program
             using var stream = Console.OpenStandardOutput();
             using var output = new StreamWriter(stream, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false)) { AutoFlush = true, NewLine = "\n" };
             return Core.Updates.UpdateSetupCommand.Run(args, output, paths.SettingsPath, () => SingleInstance.IsRunning(paths.InstanceName));
+        }
+        finally
+        {
+            Core.Diagnostics.AppLog.Shutdown();
+        }
+    }
+
+    /// <summary>
+    /// Runs <c>--set-error-reports off|ask|automatic</c> against this data folder (the installer's <c>-NoErrorReports</c>,
+    /// CLAUDE.md §2.86), the way <see cref="SetUpdateCheck"/> runs its command: the same paths, log and output.
+    /// </summary>
+    /// <param name="args">The process's arguments, starting with <c>--set-error-reports</c>.</param>
+    /// <returns>The command's exit code (<see cref="Core.Reports.ErrorReportSetupCommand"/>).</returns>
+    /// <remarks>
+    /// The log is opened because what the app may send over the network changes, which belongs in the log, as for the update
+    /// check.
+    /// </remarks>
+    private static int SetErrorReports(string[] args)
+    {
+        var paths = ResolvePaths();
+        Core.Diagnostics.AppLog.Initialize(paths.LogDirectory);
+        try
+        {
+            using var stream = Console.OpenStandardOutput();
+            using var output = new StreamWriter(stream, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false)) { AutoFlush = true, NewLine = "\n" };
+            return Core.Reports.ErrorReportSetupCommand.Run(args, output, paths.SettingsPath, () => SingleInstance.IsRunning(paths.InstanceName));
         }
         finally
         {

@@ -1,0 +1,350 @@
+{
+  "build": "0.2.16+d2322455c30962e3afa20f38897c9d8c9a338ed3",
+  "startedUtc": "2026-12-23T17:44:07.3273499Z",
+  "finishedUtc": "2026-12-23T17:59:18.2790393Z",
+  "durationSec": 911.0,
+  "pids": [
+    5436
+  ],
+  "panel": {
+    "cycles": 902,
+    "openMs": {
+      "min": 0,
+      "median": 13,
+      "p95": 29,
+      "max": 823
+    },
+    "closeMs": {
+      "min": 1,
+      "median": 35,
+      "p95": 453,
+      "max": 512
+    },
+    "focusMs": {
+      "min": 0,
+      "median": 0,
+      "p95": 0,
+      "max": 0
+    },
+    "variants": {
+      "plain": {
+        "n": 128,
+        "openMs": {
+          "min": 11,
+          "median": 13,
+          "p95": 30,
+          "max": 54
+        },
+        "closeMs": {
+          "min": 1,
+          "median": 32,
+          "p95": 36,
+          "max": 48
+        }
+      },
+      "held": {
+        "n": 129,
+        "openMs": {
+          "min": 10,
+          "median": 13,
+          "p95": 31,
+          "max": 823
+        },
+        "closeMs": {
+          "min": 1,
+          "median": 32,
+          "p95": 36,
+          "max": 71
+        }
+      },
+      "typeahead": {
+        "n": 129,
+        "openMs": {
+          "min": 0,
+          "median": 12,
+          "p95": 29,
+          "max": 59
+        },
+        "closeMs": {
+          "min": 412,
+          "median": 441,
+          "p95": 461,
+          "max": 489
+        }
+      },
+      "ctrlF": {
+        "n": 129,
+        "openMs": {
+          "min": 0,
+          "median": 13,
+          "p95": 29,
+          "max": 62
+        },
+        "closeMs": {
+          "min": 417,
+          "median": 435,
+          "p95": 465,
+          "max": 512
+        }
+      },
+      "rightLeft": {
+        "n": 129,
+        "openMs": {
+          "min": 10,
+          "median": 13,
+          "p95": 36,
+          "max": 108
+        },
+        "closeMs": {
+          "min": 2,
+          "median": 32,
+          "p95": 37,
+          "max": 126
+        }
+      },
+      "downUp": {
+        "n": 129,
+        "openMs": {
+          "min": 10,
+          "median": 13,
+          "p95": 29,
+          "max": 53
+        },
+        "closeMs": {
+          "min": 1,
+          "median": 32,
+          "p95": 36,
+          "max": 46
+        }
+      },
+      "delayedWinUpCtrlF": {
+        "n": 129,
+        "openMs": {
+          "min": 0,
+          "median": 0,
+          "p95": 27,
+          "max": 28
+        },
+        "closeMs": {
+          "min": 429,
+          "median": 435,
+          "p95": 463,
+          "max": 468
+        }
+      }
+    }
+  },
+  "copies": {
+    "steady": {
+      "batches": 42,
+      "sent": 2520,
+      "stored": 2520,
+      "percent": 100.0,
+      "observedMeanMsPerWrite": 125.06,
+      "tailLookupMs": {
+        "min": 349,
+        "median": 384,
+        "p95": 428,
+        "max": 660
+      }
+    },
+    "ole": {
+      "batches": 42,
+      "sent": 2730,
+      "stored": 2730,
+      "percent": 100.0,
+      "observedMeanMsPerWrite": 96.33,
+      "tailLookupMs": {
+        "min": 357,
+        "median": 387,
+        "p95": 436,
+        "max": 459
+      }
+    },
+    "contest": {
+      "batches": 42,
+      "sent": 3150,
+      "stored": 3144,
+      "percent": 99.81,
+      "observedMeanMsPerWrite": 16.88,
+      "tailLookupMs": {
+        "min": 351,
+        "median": 390,
+        "p95": 437,
+        "max": 447
+      }
+    },
+    "fast": {
+      "batches": 42,
+      "sent": 3150,
+      "stored": 3125,
+      "percent": 99.21,
+      "observedMeanMsPerWrite": 16.62,
+      "tailLookupMs": {
+        "min": 354,
+        "median": 395,
+        "p95": 446,
+        "max": 464
+      }
+    },
+    "blast": {
+      "batches": 10,
+      "sent": 1600,
+      "stored": 888,
+      "percent": 55.5,
+      "observedMeanMsPerWrite": 3.68,
+      "tailLookupMs": {
+        "min": 364,
+        "median": 400,
+        "p95": 441,
+        "max": 441
+      }
+    }
+  },
+  "accounting": {
+    "notifications": 16469,
+    "read": 12702,
+    "captured": 12576,
+    "superseded": 3767,
+    "selfWrites": 0,
+    "lockedOut": 0,
+    "recovered": 0
+  },
+  "history": {
+    "before": {
+      "rtf": 42,
+      "excluded": 0,
+      "sentinel": 1,
+      "images": 42,
+      "files": 42
+    },
+    "after": {
+      "rtf": 42,
+      "excluded": 0,
+      "sentinel": 1,
+      "images": 42,
+      "files": 42
+    }
+  },
+  "privacyChecks": 126,
+  "probes": {
+    "samples": 451,
+    "badSamples": 0,
+    "worstGapSec": 2.03,
+    "threads": {
+      "min": 45.0,
+      "median": 47.0,
+      "p95": 49.0,
+      "max": 49.0,
+      "first": 46.0,
+      "last": 46.0,
+      "mediansByQuarter": [
+        47.0,
+        48.0,
+        46.0,
+        46.0
+      ]
+    },
+    "handles": {
+      "min": 1067.0,
+      "median": 1115.0,
+      "p95": 1127.0,
+      "max": 1134.0,
+      "first": 1067.0,
+      "last": 1117.0,
+      "mediansByQuarter": [
+        1102.0,
+        1112.0,
+        1121.0,
+        1119.0
+      ]
+    },
+    "privateMB": {
+      "min": 70.6,
+      "median": 140.7,
+      "p95": 175.8,
+      "max": 180.5,
+      "first": 70.6,
+      "last": 175.4,
+      "mediansByQuarter": [
+        100.3,
+        124.8,
+        149.4,
+        172.7
+      ]
+    },
+    "workingMB": {
+      "min": 154.0,
+      "median": 183.2,
+      "p95": 221.5,
+      "max": 230.5,
+      "first": 175.0,
+      "last": 188.2,
+      "mediansByQuarter": [
+        217.7,
+        176.2,
+        172.7,
+        186.5
+      ]
+    },
+    "cpuSec": {
+      "min": 3.2,
+      "median": 236.9,
+      "p95": 467.8,
+      "max": 493.3,
+      "first": 3.2,
+      "last": 493.3,
+      "mediansByQuarter": [
+        59.9,
+        174.6,
+        297.8,
+        428.4
+      ]
+    },
+    "statusMs": {
+      "min": 336.0,
+      "median": 389.0,
+      "p95": 445.0,
+      "max": 747.0,
+      "first": 747.0,
+      "last": 406.0,
+      "mediansByQuarter": [
+        384.0,
+        390.0,
+        389.0,
+        395.0
+      ]
+    },
+    "queryMs": {
+      "min": 332.0,
+      "median": 385.0,
+      "p95": 433.0,
+      "max": 504.0,
+      "first": 485.0,
+      "last": 400.0,
+      "mediansByQuarter": [
+        378.0,
+        380.0,
+        394.0,
+        391.0
+      ]
+    }
+  },
+  "appAlerts": 0,
+  "issues": [],
+  "focus": {
+    "cycles": 902,
+    "ctrlFForeground": 258,
+    "extraEscapes": 0
+  },
+  "delayed": {
+    "observedMs": {
+      "min": 0.0001,
+      "median": 3.0,
+      "p95": 8.0,
+      "max": 8.0001
+    },
+    "n": 129
+  },
+  "stock": {}
+}

@@ -49,7 +49,7 @@
 - **Un panel a tu medida.** Muévelo, cambia su tamaño, muestra de 1 a 40 líneas de cada texto, reordena u oculta sus pestañas y sus botones; se abre en la pestaña que usaste por última vez ([Pestañas](#tabs)).
 - <a id="groups"></a>**Anclados y grupos.** Ancla lo que reutilizas y reúne cosas en grupos con tus propios iconos. Los elementos anclados y agrupados sobreviven a todos los límites ([Grupos](https://nucs.github.io/BetterClipboard/docs/groups.html), en inglés).
 - <a id="how-it-works"></a>**Poca memoria.** Después de cada uso libera la memoria que ya no necesita y mantiene listo solo lo que necesita el próximo Win+V ([Cómo funciona](https://nucs.github.io/BetterClipboard/docs/how-it-works.html), en inglés).
-- **Lee cada copia.** Las copias separadas por 2 ms o más se guardan todas. Las más rápidas se sobrescriben unas a otras antes de que cualquier aplicación pueda leerlas: se guarda la última y las demás se cuentan ([Cómo funciona](https://nucs.github.io/BetterClipboard/docs/how-it-works.html), en inglés).
+- **Copias rápidas.** BetterClipboard lee los cambios a medida que llegan. Si una ráfaga sobrescribe una copia antes de que se pueda leer, guarda la última copia permitida y cuenta los cambios sobrescritos ([Cómo funciona](https://nucs.github.io/BetterClipboard/docs/how-it-works.html), en inglés).
 - **Privado.** Sin telemetría y sin cuenta; la única solicitud que hace por su cuenta es una comprobación diaria de actualizaciones, que un interruptor desactiva. El historial se guarda cifrado, las copias que las aplicaciones marcan como privadas y 46 administradores de contraseñas quedan fuera, y *Olvidar para siempre* deja fuera un secreto para siempre ([Privacidad](#privacy)).
 - **Una línea de comandos, `bclip`,** para scripts y agentes de IA: lista, busca, aplica grep y lee tu historial, o espera tu próxima copia, con salida en JSON ([Línea de comandos](#command-line-for-scripts-and-ai-agents)).
 - **Se instala con una línea**, por usuario y sin derechos de administrador, o para todos los usuarios de una PC ([Instalación](#install)).
@@ -103,6 +103,7 @@
 | `-UIAccess` / `-NoUIAccess` | Program Files, y el panel se abre sobre Inicio y la búsqueda (como administrador) / deshacerlo |
 | `-AddToPath` | Poner `bclip` en tu PATH (responde cuando *Línea de comandos (bclip)* está activada en la configuración) |
 | `-NoUpdateCheck` | Sin comprobación diaria de actualizaciones (*Configuración › Actualizaciones* la activa más tarde) |
+| `-NoErrorReports` | Sin informes de errores, y sin la pregunta sobre ellos (*Configuración › Privacidad* lo cambia más tarde) |
 | `-NoStartup` / `-NoShortcut` / `-NoLaunch` | Sin inicio con Windows / sin acceso directo en el menú Inicio / no abrirla ahora |
 | `-Version X.Y.Z` | Una versión distinta de la más reciente |
 | `-Package <zip>` / `-PackageSha256 <hash>` | Instalar un zip de versión desde el disco (sin conexión) / el SHA-256 que debe tener ese zip |
@@ -331,9 +332,10 @@ bclip prompts migration -a claude         # ¿qué le pregunté a Claude Code so
 <a id="privacy"></a>
 ## Privacidad
 
-**Tu portapapeles nunca sale de tu PC.** BetterClipboard no tiene telemetría ni cuenta, y no envía nada sobre ti, tu PC o tu portapapeles a nadie.
+**Tu portapapeles nunca sale de tu PC.** BetterClipboard no tiene telemetría ni cuenta, y no envía nada sobre ti, tu PC o tu portapapeles a nadie, aparte de los informes de errores que permitas.
 
 - **Una sola solicitud propia:** una vez al día pide a GitHub la lista pública de versiones de este proyecto (`https://api.github.com/repos/Nucs/BetterClipboard/releases`), indicando solo la versión de la aplicación ([declaración de privacidad de GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)). *Configuración › Actualizaciones*, o instalar con `-NoUpdateCheck`, la desactiva. La edición de Microsoft Store no hace ninguna.
+- **Informes de errores, solo con tu permiso:** cuando BetterClipboard se cierra por un error o deja de responder, puede enviar un informe a su desarrollador (a `https://reports.nucs.dev`, que funciona en Cloudflare): el tipo del error, su mensaje y en qué parte del código ocurrió, las versiones de la aplicación y de Windows, cómo se instaló, un número aleatorio de esta copia, la hora y lo que escribiste en su cuadro *¿Qué estabas haciendo?*, si escribiste algo. Pregunta una vez antes de enviar ninguno y muestra lo que contiene un informe; con *Preguntar cada vez*, cada informe se muestra antes de enviarse. Los informes se convierten en incidencias públicas de GitHub; tu portapapeles nunca se añade a uno, aunque el mensaje de un error puede nombrar un archivo o una carpeta. *Configuración › Privacidad* cambia la respuesta, e instalar con `-NoErrorReports` los desactiva. El servidor guarda un informe 90 días, y el país de tu dirección de red, nunca la dirección ([política de privacidad de Cloudflare](https://www.cloudflare.com/privacypolicy/)).
 - **Todo lo demás es tu clic:** *Comprobar ahora*, *Actualizar y reiniciar*, el instalador, un vínculo que abres.
 - **Cifrado en reposo:** el historial solo se abre para tu cuenta, en esta PC.
 - **Fuera:** las copias marcadas como privadas, 46 administradores de contraseñas y todo aquello a lo que aplicas *Olvidar para siempre*.

@@ -507,6 +507,33 @@ public sealed record AppSettings
     public int FlyoutHeight { get; init; } = DefaultFlyoutHeight;
 
     /// <summary>
+    /// The parts of a card the panel hides on every card (Settings › Panel › What cards show, CLAUDE.md §2.87; issue #20), as
+    /// <see cref="Presentation.CardPart"/> names; empty by default: every card shows everything it has. A card with nothing else
+    /// left to show keeps its content (<see cref="Presentation.CardLayout"/>).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The hidden ones are stored, not the shown ones, so a part a later version adds shows for a user who hid others, as it
+    /// does for everyone else. Applied to the panel at once, also while it shows (<c>ClipboardFlyout.ApplyCardParts</c>); it
+    /// only changes what is drawn: the text viewer's header, <c>bclip</c>, the search and a screen reader's name of a card
+    /// still know every part.
+    /// </para>
+    /// <para>
+    /// Names, read leniently (<see cref="Presentation.CardParts.TryParse"/>) and kept canonical by <see cref="Normalize"/>,
+    /// never an enum written by name, for <see cref="HiddenPanelButtons"/>'s reason. Footgun: a version from before this member
+    /// drops it when it saves the file, and the cards show everything again.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<string> HiddenCardParts { get; init; } = [];
+
+    /// <summary>
+    /// <see cref="HiddenCardParts"/> as the set every card holds: worked out at each call, so ask once per settings change, not
+    /// per card. Derived, so it is never written to the file.
+    /// </summary>
+    [JsonIgnore]
+    public Presentation.CardPartSet CardPartsShown => Presentation.CardPartSet.FromHidden(HiddenCardParts);
+
+    /// <summary>
     /// How many lines of its text each card in the panel shows before the rest is cut off with "…" (Settings › Panel ›
     /// Lines per card), <see cref="MinLinesPerCard"/> to <see cref="MaxLinesPerCard"/>; <see cref="DefaultLinesPerCard"/>
     /// until the user picks another number. A card that shows less than its whole text still gets the eye, the dotted line
@@ -1183,6 +1210,43 @@ public sealed record AppSettings
     public bool CheckForUpdates { get; init; } = true;
 
     /// <summary>
+    /// The user's answer about error reports (Settings › Privacy › Error reports, CLAUDE.md §2.86): <c>off</c>, <c>ask</c>,
+    /// <c>automatic</c>, or <c>later</c> for the question's "Not now" (<see cref="Reports.ErrorReportChoice"/>);
+    /// <see langword="null"/> while the question was never answered, which shows the question window at the next start that may
+    /// show one.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Nothing is sent without an answer that sends.</b> Until the user answers, a failure is only written down on this PC
+    /// (so the question can show it), and "Don't send" deletes what was written. <c>install.ps1 -NoErrorReports</c> answers
+    /// <c>off</c> before the first start.
+    /// </para>
+    /// <para>
+    /// A name, read leniently (<see cref="Reports.ErrorReportChoice.Parse"/>), never an enum written by name: an unknown name
+    /// would make an older version set the whole file aside. <see cref="Normalize"/> turns an unknown name into <c>off</c>, the
+    /// answer that sends and asks nothing.
+    /// </para>
+    /// <para>
+    /// A version from before this member drops it when it saves the file. The history keeps a second copy, which the next
+    /// start that finds no answer here takes back (<see cref="Reports.ErrorReportAnswerCopy"/>). Footgun: removing the member
+    /// from the file by hand therefore does not bring the question back; Settings changes the answer.
+    /// </para>
+    /// </remarks>
+    public string? ErrorReports { get; init; }
+
+    /// <summary>
+    /// This copy's random id in its error reports (16 hexadecimal digits, <see cref="Reports.ErrorReportChoice.NewInstallId"/>):
+    /// it lets the developer count PCs rather than reports, and is no name and no machine id. Made at the first report sent;
+    /// <see langword="null"/> before.
+    /// </summary>
+    /// <remarks>
+    /// Shown inside every report the window shows (its <c>install</c> field). <see cref="Normalize"/> drops a value that is not
+    /// such an id, and a new one is made at the next report. Footgun: a version from before this member drops it when it saves
+    /// the file, and the next report counts as a new PC.
+    /// </remarks>
+    public string? ErrorReportsInstallId { get; init; }
+
+    /// <summary>
     /// A release the user chose not to be reminded of ("Skip this version" in the update dialog), as its version text
     /// (<c>0.2.7</c>); empty for none.
     /// </summary>
@@ -1611,6 +1675,9 @@ public sealed record AppSettings
             FlyoutWidth = Math.Clamp(FlyoutWidth, MinFlyoutWidth, MaxFlyoutSize),
             FlyoutHeight = Math.Clamp(FlyoutHeight, MinFlyoutHeight, MaxFlyoutSize),
 
+            // Known parts only, each once, in Settings' order (a hand-edited "time" becomes "Time", a typo is dropped).
+            HiddenCardParts = Presentation.CardParts.Normalize(HiddenCardParts),
+
             // A hand-edited 0 would hide every card's text, and 1,000 lines more than any preview holds.
             LinesPerCard = Math.Clamp(LinesPerCard, MinLinesPerCard, MaxLinesPerCard),
 
@@ -1644,6 +1711,11 @@ public sealed record AppSettings
             // one spelling; whether that start makes sense is RatingPrompt's question (this method has no clock).
             RatingPromptPastes = Math.Clamp(RatingPromptPastes, 0, Presentation.RatingPrompt.MaxPastes),
             RatingPromptSinceUtc = RatingPromptSinceUtc?.ToUniversalTime(),
+
+            // One spelling of the error-report answer (a hand-edited "Automatic" becomes "automatic"; an unknown word becomes
+            // "off", which sends and asks nothing), and an install id only when it is one (a bad one is made again later).
+            ErrorReports = Reports.ErrorReportChoice.Normalize(ErrorReports),
+            ErrorReportsInstallId = Reports.ErrorReportChoice.IsInstallId(ErrorReportsInstallId) ? ErrorReportsInstallId : null,
             Placement = Enum.IsDefined(Placement) ? Placement : FlyoutPlacement.NearCaret,
             Theme = Enum.IsDefined(Theme) ? Theme : AppTheme.System,
         };

@@ -20,7 +20,8 @@ namespace BetterClipboard.Core.Services;
 /// <para>
 /// <b>Failure policy.</b> A failing work item is logged and reported to its awaiter; it never kills the
 /// worker. Live captures are fire-and-forget (<see cref="TryEnqueueCapture"/>) so a broken clipboard
-/// producer cannot back-pressure the listener.
+/// producer cannot back-pressure the listener. Damage in the history's file is repaired on the worker, and the item that met
+/// it runs again (<c>ClipHistoryService.Repair.cs</c>).
 /// </para>
 /// </remarks>
 public sealed partial class ClipHistoryService : IAsyncDisposable
@@ -36,6 +37,9 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     });
     private readonly CancellationTokenSource shutdown = new();
     private Task? worker;
+
+    /// <summary>Work items queued or under way (<see cref="IsBusy"/>). Any thread, through <see cref="Interlocked"/>.</summary>
+    private int pendingWork;
 
     /// <summary>
     /// Whether the "Forget forever" list has entries; <see langword="null"/> = not known yet (read on first
@@ -84,6 +88,12 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     public ClipStore Store => store;
 
     /// <summary>
+    /// Whether any write is queued or under way. An exit gives the queue only a few seconds, so whoever may choose the moment
+    /// (the silent restart) waits until this is <see langword="false"/>; a lowered limit can delete for half a minute.
+    /// </summary>
+    public bool IsBusy => Volatile.Read(ref pendingWork) > 0;
+
+    /// <summary>
     /// Starts the background worker. Idempotent.
     /// </summary>
     public void Start() => worker ??= Task.Run(RunAsync);
@@ -96,15 +106,20 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     public bool TryEnqueueCapture(ClipCapture capture)
     {
         ArgumentNullException.ThrowIfNull(capture);
-        return queue.Writer.TryWrite(async () =>
+        return TryQueue(async () =>
         {
             try
             {
-                await ProcessCaptureAsync(capture).ConfigureAwait(false);
+                await RunRepairingAsync(() => ProcessCapturePatientlyAsync(capture)).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                AppLog.Warn("A clipboard capture was not stored: BetterClipboard is closing.");
             }
             catch (Exception ex)
             {
                 AppLog.Error("Failed to store a clipboard capture.", ex);
+                RaiseTrouble(new HistoryTrouble(HistoryFailure.KindOf(ex), CopyLost: true));
             }
         });
     }
@@ -162,9 +177,10 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
                         anyChange |= result.Changed;
                     }
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (HistoryFailure.KindOf(ex) != HistoryFailureKind.Damaged)
                 {
-                    // One unreadable Windows item must not abort the rest of the import.
+                    // One unreadable Windows item must not abort the rest of the import. Damage in the history itself does: it
+                    // is repaired first, and the whole batch comes again (items stored before it are met as duplicates).
                     AppLog.Error("Failed to import one clipboard item.", ex);
                 }
             }
@@ -342,7 +358,7 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     /// Reads the "Forget forever" list on the thread pool (most recently forgotten first).
     /// </summary>
     /// <returns>The entries.</returns>
-    public Task<IReadOnlyList<ForgottenItem>> GetForgottenAsync() => Task.Run(store.GetForgotten);
+    public Task<IReadOnlyList<ForgottenItem>> GetForgottenAsync() => ReadAsync(store.GetForgotten);
 
     /// <summary>
     /// Which of the given "Forget forever" fingerprints are on the list, read on the thread pool. Used for content
@@ -364,7 +380,7 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     public Task<IReadOnlySet<string>> FindForgottenAsync(IReadOnlyCollection<string> fingerprints)
     {
         ArgumentNullException.ThrowIfNull(fingerprints);
-        return Task.Run<IReadOnlySet<string>>(() =>
+        return ReadAsync<IReadOnlySet<string>>(() =>
             fingerprints.Count == 0 || store.CountForgotten() == 0
                 ? new HashSet<string>(StringComparer.Ordinal)
                 : store.FindForgotten(fingerprints));
@@ -448,14 +464,14 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     /// <exception cref="SearchPatternException">The query is a regular expression that does not parse.</exception>
     /// <exception cref="SearchTooSlowException">The regular expression ran out of time on an entry (backtracking engine only).</exception>
     public Task<IReadOnlyList<ClipEntry>> QueryAsync(ClipQuery query, CancellationToken cancellationToken = default) =>
-        Task.Run(() => store.Query(query, cancellationToken), cancellationToken);
+        ReadAsync(() => store.Query(query, cancellationToken), cancellationToken);
 
     /// <summary>
     /// Reads one entry on the thread pool (does not wait behind queued writes).
     /// </summary>
     /// <param name="id">Entry id.</param>
     /// <returns>The entry, or <see langword="null"/> when it does not exist.</returns>
-    public Task<ClipEntry?> GetEntryAsync(long id) => Task.Run(() => store.GetEntry(id));
+    public Task<ClipEntry?> GetEntryAsync(long id) => ReadAsync(() => store.GetEntry(id));
 
     /// <summary>
     /// Reads the search text of the most recent entries on the thread pool, for regular-expression
@@ -465,14 +481,14 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     /// <param name="limit">Most recent entries to scan.</param>
     /// <returns>(Id, Text) pairs, most recently used first.</returns>
     public Task<IReadOnlyList<(long Id, string Text)>> GetSearchTextsAsync(ClipFilter filter, int limit) =>
-        Task.Run(() => store.GetSearchTexts(filter, limit));
+        ReadAsync(() => store.GetSearchTexts(filter, limit));
 
     /// <summary>
     /// Loads an entry's payloads on the thread pool.
     /// </summary>
     /// <param name="id">Entry id.</param>
     /// <returns>The formats in replay order (empty if the entry is gone).</returns>
-    public Task<IReadOnlyList<ClipFormatData>> GetFormatsAsync(long id) => Task.Run(() => store.GetFormats(id));
+    public Task<IReadOnlyList<ClipFormatData>> GetFormatsAsync(long id) => ReadAsync(() => store.GetFormats(id));
 
     /// <summary>
     /// Loads one payload of an entry on the thread pool: the first of <paramref name="names"/> it stores, in the order given
@@ -485,7 +501,7 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     public Task<ClipFormatData?> GetFirstFormatAsync(long id, IReadOnlyList<string> names)
     {
         ArgumentNullException.ThrowIfNull(names);
-        return Task.Run(() => store.GetFirstFormat(id, names));
+        return ReadAsync(() => store.GetFirstFormat(id, names));
     }
 
     /// <summary>
@@ -493,17 +509,19 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     /// </summary>
     /// <param name="id">Entry id.</param>
     /// <returns>PNG bytes or <see langword="null"/>.</returns>
-    public Task<byte[]?> GetThumbnailAsync(long id) => Task.Run(() => store.GetThumbnail(id));
+    public Task<byte[]?> GetThumbnailAsync(long id) => ReadAsync(() => store.GetThumbnail(id));
 
     /// <summary>
     /// Reads aggregate statistics on the thread pool.
     /// </summary>
     /// <returns>The statistics.</returns>
-    public Task<StoreStats> GetStatsAsync() => Task.Run(store.GetStats);
+    public Task<StoreStats> GetStatsAsync() => ReadAsync(store.GetStats);
 
     /// <summary>
     /// Reads aggregate statistics on the thread pool, counting the entries the panel leaves out for the tabs hidden with
-    /// their rows (<see cref="StoreStats.HiddenCount"/>, for the footer's "· N hidden").
+    /// their rows (<see cref="StoreStats.HiddenCount"/>, for the footer's "· N hidden"), without the sizes
+    /// (<see cref="StoreStats.TotalBytes"/> is 0): those are the one number that takes longer the more there is, and the
+    /// panel asks after every copy.
     /// </summary>
     /// <param name="hiddenRows">The tabs hidden with their rows; copied here, so the caller may change its list afterwards.</param>
     /// <returns>The statistics.</returns>
@@ -511,7 +529,7 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     {
         // Copied on the caller's thread: the pool runs the read later, and the caller's list may change meanwhile.
         var tabs = hiddenRows?.ToArray();
-        return Task.Run(() => store.GetStats(tabs));
+        return ReadAsync(() => store.GetStats(tabs, withBytes: false));
     }
 
     /// <summary>
@@ -521,7 +539,7 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     /// <param name="name">State name.</param>
     /// <returns>The value, or <see langword="null"/> when never set.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid state name.</exception>
-    public Task<string?> GetStateValueAsync(string name) => Task.Run(() => store.GetStateValue(name));
+    public Task<string?> GetStateValueAsync(string name) => ReadAsync(() => store.GetStateValue(name));
 
     /// <summary>
     /// Writes integration state through the worker, like every other write, so it is serialized with the
@@ -542,7 +560,7 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     /// Reads all groups (column order, with item counts) on the thread pool.
     /// </summary>
     /// <returns>The groups.</returns>
-    public Task<IReadOnlyList<ClipGroup>> GetGroupsAsync() => Task.Run(store.GetGroups);
+    public Task<IReadOnlyList<ClipGroup>> GetGroupsAsync() => ReadAsync(store.GetGroups);
 
     /// <summary>
     /// Counts the entries in at least one of several groups on the thread pool (see <see cref="ClipStore.CountInGroups"/>):
@@ -557,7 +575,7 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
 
         // Copied on the caller's thread: the caller may hand over a list it keeps changing (the panel's selection).
         long[] ids = [.. groupIds];
-        return Task.Run(() => store.CountInGroups(ids));
+        return ReadAsync(() => store.CountInGroups(ids));
     }
 
     /// <summary>
@@ -698,13 +716,15 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
 
     /// <summary>
     /// Worker loop: first looks up which of the tabs that show only with something in them have it
-    /// (<see cref="HasRunHistory"/>, <see cref="HasSnippingImages"/>), then executes queued work items strictly in order.
+    /// (<see cref="HasRunHistory"/>, <see cref="HasSnippingImages"/>), then executes queued work items strictly in order. Renews
+    /// the copy of the database's first page at its start, from time to time and at its end.
     /// </summary>
     /// <returns>A task completing when the queue is completed and drained, or cancelled.</returns>
     private async Task RunAsync()
     {
         // Before the first work item, so every change after it starts from a known answer (logs its own failures).
         FindMissingTabContent();
+        KeepFirstPage(force: true);
 
         await foreach (var work in queue.Reader.ReadAllAsync(shutdown.Token).ConfigureAwait(false))
         {
@@ -713,12 +733,36 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
             try
             {
                 await work().ConfigureAwait(false);
+                KeepFirstPage(force: false);
             }
             catch (Exception ex)
             {
                 AppLog.Error("History worker item failed.", ex);
             }
+            finally
+            {
+                Interlocked.Decrement(ref pendingWork);
+            }
         }
+
+        // Everything queued is stored: what this run added is on the page now.
+        KeepFirstPage(force: true);
+    }
+
+    /// <summary>Queues one work item for the worker and counts it as pending until it has run.</summary>
+    /// <param name="work">The item; it handles its own failures.</param>
+    /// <returns><see langword="false"/> only after shutdown began: the item never runs then.</returns>
+    private bool TryQueue(Func<Task> work)
+    {
+        // Counted first: the worker may have run the item, and taken it off the count, before the write returns.
+        Interlocked.Increment(ref pendingWork);
+        if (queue.Writer.TryWrite(work))
+        {
+            return true;
+        }
+
+        Interlocked.Decrement(ref pendingWork);
+        return false;
     }
 
     /// <summary>Queues <paramref name="work"/> and returns a task for its result.</summary>
@@ -731,11 +775,11 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
         // RunContinuationsAsynchronously: never resume awaiters inline on the worker thread, or a caller
         // awaiting inside a UI continuation could end up executing on — and blocking — the worker.
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool queued = queue.Writer.TryWrite(async () =>
+        bool queued = TryQueue(async () =>
         {
             try
             {
-                completion.TrySetResult(await work().ConfigureAwait(false));
+                completion.TrySetResult(await RunRepairingAsync(work).ConfigureAwait(false));
             }
             catch (Exception ex)
             {
@@ -793,6 +837,14 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
         {
             AppLog.Info($"Skipped a copy from ignored app '{capture.Source!.ProcessName}'.");
             return null;
+        }
+
+        // A picture file comes as its PNG and as the same picture uncompressed: 66 MB for two 4K screens side by side, whose
+        // PNG has a few. Counted together they would keep such a screenshot out of the history.
+        if (capture.TotalBytes > rules.MaxItemBytes && capture.WithoutBitmapTwin() is { } smaller && smaller.TotalBytes <= rules.MaxItemBytes)
+        {
+            AppLog.Info($"Kept a {capture.TotalBytes:N0}-byte picture without its uncompressed bitmap ({smaller.TotalBytes:N0} bytes; limit {rules.MaxItemBytes:N0}).");
+            capture = smaller;
         }
 
         if (capture.TotalBytes > rules.MaxItemBytes)

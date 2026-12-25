@@ -15,15 +15,18 @@
 
       1. A wrong checksum: refused, the copy untouched, the failure written to the result file.
       2. Options that do not go with -Update: refused before anything is read.
-      3. The real thing: the copy's folder is replaced by the package's files, the result file says so with the
-         version, this instance's installer.json gets the new version and keeps its other values, the log is
-         written, no staging folder stays behind, and nothing is started (the copy was not running).
-      4. Nothing else changed: the "start with Windows" values, the Installed-apps entry, Explorer's released
+      3. The real thing: the copy's files are replaced by the package's, a file the user put into the folder stays,
+         the result file says so with the version, this instance's installer.json gets the new version and keeps its
+         other values, the log is written, no staging folder stays behind, and nothing is started (the copy was not
+         running).
+      4. The same for a copy without a list of its files, as every installer up to 0.2.15 left it: the installer
+         recognizes every file of this very package by itself (install.ps1's Get-OwnFiles).
+      5. Nothing else changed: the "start with Windows" values, the Installed-apps entry, Explorer's released
          shortcuts and the user PATH are the same as before.
 
     Safe on any PC, a developer's own included: the "installed copy" is the package itself, extracted into a new
     folder under the temp folder, with a data folder of its own next to it. An update touches only the folder it
-    is told to replace and the records that name that folder, which is the very thing check 4 proves. CI runs it
+    is told to replace and the records that name that folder, which is the very thing check 5 proves. CI runs it
     on every push, the release job before it publishes.
 
 .PARAMETER Version
@@ -170,13 +173,21 @@ $work = Join-Path $data 'updates'
 $resultPath = Join-Path $work 'result.json'
 $logPath = Join-Path (Join-Path $data 'logs') 'betterclipboard-update.log'
 $marker = Join-Path $app 'BC-TEST-file-of-the-old-version.txt'
+$listPath = Join-Path $app 'BetterClipboard.files.txt'
+$mine = Join-Path $app 'BC-TEST-my-notes.txt'
+$mineToo = Join-Path $app 'BC-TEST-my-tool\Microsoft.Tool.dll'
 $before = Get-MachineState
 
 try {
     Write-Host "==> An installed copy to update: $zipName extracted to $app"
     New-Item -ItemType Directory -Path $work -Force | Out-Null
     Expand-Archive -LiteralPath $zip -DestinationPath $app -Force
-    Set-Content -LiteralPath $marker -Value 'A file only the old version has: an update replaces the folder, so it must be gone afterwards.'
+    Set-Content -LiteralPath $marker -Value 'A file only the old version has: an update removes it.'
+    # The list the installer leaves in every folder since 0.2.16; it names the old version's file too.
+    $packageFiles = @(Get-ChildItem -LiteralPath $app -Recurse -File | ForEach-Object { $_.FullName.Substring($app.Length + 1) } | Sort-Object)
+    [IO.File]::WriteAllLines($listPath, [string[]] (@('# test') + $packageFiles))
+    New-Item -ItemType Directory -Path (Split-Path -Parent $mineToo) | Out-Null
+    foreach ($file in $mine, $mineToo) { Set-Content -LiteralPath $file -Value 'A file the user put here: no update may touch it.' }
     # What install.ps1 records at an install; releasedKeys stands for the values an update must keep.
     [ordered]@{ version = '0.0.0-old'; installDir = $app; releasedWinV = $true; releasedKeys = 'V'; onUserPath = $false; installedUtc = '2026-01-01T00:00:00Z' } |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data 'installer.json') -Encoding UTF8
@@ -208,7 +219,8 @@ try {
     $result = Read-Result $resultPath
     Confirm-That 'the installer succeeds' ($run.ExitCode -eq 0) "exit code $($run.ExitCode): $($run.Output)"
     Confirm-That 'the result file reports success and the version' ($null -ne $result -and $result.ok -eq $true -and $result.version -eq $Version -and $result.error -eq '') "$($result | ConvertTo-Json -Compress)"
-    Confirm-That 'the folder was replaced as a whole' (-not (Test-Path -LiteralPath $marker))
+    Confirm-That 'a file only the old version had is gone' (-not (Test-Path -LiteralPath $marker))
+    Confirm-That 'the files the user put there are still there' ((Test-Path -LiteralPath $mine) -and (Test-Path -LiteralPath $mineToo) -and (Get-Content -LiteralPath $mineToo) -like 'A file the user put here*')
     $exe = Join-Path $app 'BetterClipboard.exe'
     $productVersion = if (Test-Path -LiteralPath $exe) { (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion } else { '' }
     Confirm-That 'the new files are in place' ($productVersion -like "$Version*") "product version '$productVersion'"
@@ -221,7 +233,26 @@ try {
     $started = @(Get-Process -Name BetterClipboard -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($app, [StringComparison]::OrdinalIgnoreCase) })
     Confirm-That 'nothing was started (the copy was not running)' ($started.Count -eq 0)
 
-    Write-Host '==> 4. Nothing else on this PC changed'
+    Write-Host '==> 4. A copy without a list of its files, as installers up to 0.2.15 left it'
+    Remove-Item -LiteralPath $listPath, $resultPath, $logPath -Force
+    $run = Invoke-Updater -Script $script -Arguments (@('-Update', '-Package', $zip, '-PackageSha256', $expected) + $common) -DataDirectory $data
+    Confirm-That 'the installer succeeds' ($run.ExitCode -eq 0) "exit code $($run.ExitCode): $($run.Output)"
+    $listed = @(if (Test-Path -LiteralPath $listPath) { Get-Content -LiteralPath $listPath | Where-Object { -not $_.StartsWith('#') } })
+    $found = @(Get-ChildItem -LiteralPath $app -Recurse -File | ForEach-Object { $_.FullName.Substring($app.Length + 1) } | Sort-Object)
+    $extra = @($found | Where-Object { $_ -notin $listed })
+    Confirm-That 'the folder holds the package, its list and the user''s two files, and nothing else' ($listed.Count -eq $packageFiles.Count - 1 -and ($extra -join ' | ') -eq 'BC-TEST-my-notes.txt | BC-TEST-my-tool\Microsoft.Tool.dll | BetterClipboard.files.txt') "$($listed.Count) listed; besides them: $($extra -join ' | ')"
+    $log = if (Test-Path -LiteralPath $logPath) { Get-Content -LiteralPath $logPath -Raw } else { '' }
+    Confirm-That 'the log says that they were kept' ($log -match 'Kept 2 file\(s\) and folder\(s\)') $log
+    # Without a package at hand (an uninstall) the copy's own lists and the known kinds of files must be enough.
+    Remove-Item -LiteralPath $listPath -Force
+    $tokens = $null; $parseErrors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref] $tokens, [ref] $parseErrors)
+    $parts = @($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -match '^(\$(ExeName|FileListName|OwnFilePattern|OwnFolderPattern) =|function (Write-Note|Get-OwnFiles|Get-OtherItems)\()' } | ForEach-Object { $_.Extent.Text })
+    . ([scriptblock]::Create($parts -join "`n`n"))
+    $unknown = @(Get-OtherItems -Folder $app -Own (Get-OwnFiles -Folder $app))
+    Confirm-That 'an uninstall would recognize every file of this package too' ((($unknown | Sort-Object) -join ' | ') -eq 'BC-TEST-my-notes.txt | BC-TEST-my-tool') "taken for somebody else's: $($unknown -join ' | ')"
+
+    Write-Host '==> 5. Nothing else on this PC changed'
     $after = Get-MachineState
     Confirm-That 'startup entries, the Installed-apps entry, released shortcuts and the user PATH are as before' ($after -eq $before)
 }

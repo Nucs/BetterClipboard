@@ -1,3 +1,4 @@
+using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Presentation;
 
 namespace BetterClipboard.Core.Tests;
@@ -71,6 +72,218 @@ public sealed class SettingsSearchTests
         var doc = Doc("Pause capturing", string.Empty);
         Assert.Equal([new TextSpan(6, 1)], Match("c", doc).Spans[0]);
         Assert.Null(SettingsSearch.Match(SettingsSearchQuery.Parse("u"), doc));
+    }
+
+    /// <summary>
+    /// A match says how it found each word: as written, only as initials, or only with a typo. The marks in the texts a setting
+    /// shows go by that.
+    /// </summary>
+    [Fact]
+    public void Match_SaysHowItFoundEachWord()
+    {
+        var doc = Doc("Release from Explorer", "Tells Explorer not to register your shortcuts.");
+        Assert.Equal(
+            [new("explorer", SearchWordKind.Written), new("rfe", SearchWordKind.Initials), new("shortcts", SearchWordKind.Fuzzy)],
+            Match("explorer rfe shortcts", doc).Words);
+        Assert.Empty(SettingsSearch.Match(SettingsSearchQuery.Empty, doc)!.Words);
+    }
+
+    /// <summary>
+    /// Every text the setting shows is marked where the query's words stand in it: a button, a status line, a row, with
+    /// accents and in the right place of the text as shown.
+    /// </summary>
+    [Fact]
+    public void Mark_MarksAnyTextOfTheSetting()
+    {
+        var match = Match("screenshot", Doc("ShareX screenshots", "Every screenshot ShareX saves."));
+        Assert.Equal([new TextSpan(39, 10)], SettingsSearch.Mark(match, @"Watching: C:\Users\you\Pictures\ShareX\Screenshots"));
+        Assert.Equal([new TextSpan(8, 10), new TextSpan(21, 10)], SettingsSearch.Mark(match, "Maximum screenshots (screenshot)"));
+        Assert.Empty(SettingsSearch.Mark(match, "Delete stored…"));
+        Assert.Empty(SettingsSearch.Mark(match, string.Empty));
+
+        // The accent of "é", written apart, belongs to its letter.
+        var accent = Match("cafe", Doc("Cafe\u0301", string.Empty));
+        Assert.Equal([new TextSpan(2, 5)], SettingsSearch.Mark(accent, "A cafe\u0301"));
+    }
+
+    /// <summary>
+    /// A word that stands on the card as written is marked only where it does. "to" also is the initials of "the order" and
+    /// is close to "too": neither may be painted in the other lines, or half the card is.
+    /// </summary>
+    [Fact]
+    public void Mark_AWordFoundAsWritten_MarksNoLookAlike()
+    {
+        var match = Match("pin", Doc("Show pinned items first", "Pinned items are listed before everything else."));
+        Assert.Equal(SearchWordKind.Written, match.Words[0].Kind);
+        Assert.Empty(SettingsSearch.Mark(match, "Press it now"));
+        Assert.Empty(SettingsSearch.Mark(match, "Pain"));
+    }
+
+    /// <summary>A word found only as initials or with a typo marks those, in every text that has them: nothing else says why the setting shows.</summary>
+    [Fact]
+    public void Mark_AWordFoundOnlyByLookAlikes_MarksThose()
+    {
+        var doc = Doc("Release from Explorer", string.Empty);
+        Assert.Equal([new TextSpan(0, 1), new TextSpan(8, 1), new TextSpan(13, 1)], SettingsSearch.Mark(Match("rfe", doc), "Release from Explorer"));
+        Assert.Equal([new TextSpan(5, 8)], SettingsSearch.Mark(Match("explorre", doc), "From Explorer again"));
+        Assert.Empty(SettingsSearch.Mark(Match("explorre", doc), "Give back"));
+    }
+
+    /// <summary>A section's title is marked where the words stand as written, never by initials.</summary>
+    [Fact]
+    public void Mark_ASectionTitle()
+    {
+        Assert.Equal([new TextSpan(0, 3)], SettingsSearch.Mark(SettingsSearchQuery.Parse("win tray"), "Windows clipboard"));
+        Assert.Empty(SettingsSearch.Mark(SettingsSearchQuery.Parse("wc"), "Windows clipboard"));
+        Assert.Empty(SettingsSearch.Mark(SettingsSearchQuery.Empty, "Windows clipboard"));
+    }
+
+    /// <summary>
+    /// A setting found by a search word it does not show says which one: "screenshot" finds <i>Peek on hover</i> by its
+    /// keywords, and stood among the results with nothing marked (the mock-ups of 2026-12-24).
+    /// </summary>
+    [Fact]
+    public void FoundAs_NamesTheHiddenSearchWord()
+    {
+        var doc = new SearchDocument(
+        [
+            new(SearchFieldKind.Header, "Peek on hover"),
+            new(SearchFieldKind.Description, "Rest the mouse on a picture to see all of it."),
+            new(SearchFieldKind.Section, "Panel"),
+            new(SearchFieldKind.Keywords, "preview, peek, tooltip, pop-up, picture, image, screenshot, text"),
+        ]);
+        string[] shown = ["Panel", "Peek on hover", "Rest the mouse on a picture to see all of it.", "Pictures", "After 0.45 s"];
+        Assert.Equal(["screenshot"], SettingsSearch.FoundAs(Match("screensh", doc), doc, shown));
+
+        // Marked on the card: nothing to explain. One word marked and one not: only the other is named.
+        Assert.Empty(SettingsSearch.FoundAs(Match("picture", doc), doc, shown));
+        Assert.Empty(SettingsSearch.FoundAs(Match("panel", doc), doc, shown));
+        Assert.Equal(["tooltip"], SettingsSearch.FoundAs(Match("hover tooltip", doc), doc, shown));
+        Assert.Equal(["preview", "image"], SettingsSearch.FoundAs(Match("preview image", doc), doc, shown));
+        Assert.Equal(["pop-up"], SettingsSearch.FoundAs(Match("pop up", doc), doc, shown));
+    }
+
+    /// <summary>An option of a closed list, a line of a box and the English of a translated text are named too; a long text only around the match.</summary>
+    [Fact]
+    public void FoundAs_NamesOptionsLinesAndLongTexts()
+    {
+        const string Tip = "Puts back every known password manager and authenticator that is missing from the list, then saves it.";
+        var doc = new SearchDocument(
+        [
+            new(SearchFieldKind.Header, "Ignorierte Apps"),
+            new(SearchFieldKind.Description, "Nie aufnehmen."),
+            new(SearchFieldKind.Other, "Center of the main screen"),
+            new(SearchFieldKind.Other, "1Password\r\nBitwarden\r\nKeePass"),
+            new(SearchFieldKind.Other, Tip),
+            new(SearchFieldKind.Header, "Ignored apps"),
+            new(SearchFieldKind.Description, "Never record copies from these apps."),
+        ]);
+        string[] shown = ["Ignorierte Apps", "Nie aufnehmen."];
+        Assert.Equal(["Center of the main screen"], SettingsSearch.FoundAs(Match("center", doc), doc, shown));
+        Assert.Equal(["Bitwarden"], SettingsSearch.FoundAs(Match("bitwarden", doc), doc, shown));
+        Assert.Equal(["Ignored apps"], SettingsSearch.FoundAs(Match("ignored", doc), doc, shown));
+        Assert.Equal(["Never record copies from these apps."], SettingsSearch.FoundAs(Match("record", doc), doc, shown));
+
+        var excerpt = Assert.Single(SettingsSearch.FoundAs(Match("authenticator", doc), doc, shown));
+        Assert.Equal("…password manager and authenticator that is missing from…", excerpt);
+        Assert.InRange(excerpt.Length, 1, SettingsSearch.MaxFoundAsLength + 2);
+
+        // At the ends of a long text only the other side is cut.
+        Assert.StartsWith("Puts back", Assert.Single(SettingsSearch.FoundAs(Match("puts", doc), doc, shown)), StringComparison.Ordinal);
+        Assert.EndsWith("saves it.", Assert.Single(SettingsSearch.FoundAs(Match("saves", doc), doc, shown)), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A Hebrew text is embedded right to left as a whole, by one mark at each end, and the note names a piece of it: one word of
+    /// a list, a stretch of a long text. The piece leaves the marks behind. The last word of a list once took the closing one
+    /// along, which ended the note's own embedding there: every name after it stood on the wrong side of the line.
+    /// </summary>
+    /// <param name="query">What was typed: two words, so that one name follows the other in the note.</param>
+    /// <param name="first">The first name.</param>
+    /// <param name="second">The second name.</param>
+    [Theory]
+    [InlineData("טקסט תצוגה", "טקסט", "תצוגה")]
+    [InlineData("תצוגה תמונה", "תצוגה", "תמונה")]
+    [InlineData("שומר טקסט", "…הסיסמאות שחסר ברשימה, ואז שומר אותה.", "טקסט")]
+    [InlineData("מחזיר תצוגה", "מחזיר לרשימה כל תוכנת אימות…", "תצוגה")]
+    [InlineData("במרכז טקסט", "במרכז המסך הראשי", "טקסט")]
+    public void FoundAs_OfARightToLeftText_LeavesItsMarksBehind(string query, string first, string second)
+    {
+        var doc = new SearchDocument(
+        [
+            new(SearchFieldKind.Header, "\u202Bהצצה\u202C"),
+            new(SearchFieldKind.Description, "\u202Bכל התמונה, עד שהעכבר זז.\u202C"),
+            new(SearchFieldKind.Keywords, "\u202Bתצוגה, תמונה מוקטנת, טקסט\u202C"),
+            new(SearchFieldKind.Other, "\u202Bבמרכז המסך הראשי\u202C"),
+            new(SearchFieldKind.Other, "\u202Bמחזיר לרשימה כל תוכנת אימות ומנהל הסיסמאות שחסר ברשימה, ואז שומר אותה.\u202C"),
+        ]);
+        string before = UiText.Language;
+        try
+        {
+            UiText.Language = "he";
+            var names = SettingsSearch.FoundAs(Match(query, doc), doc, ["הצצה"]);
+            Assert.Equal(2, names.Count);
+            Assert.All(names, name => Assert.DoesNotContain(name, c => c is >= '\u202A' and <= '\u202E'));
+            Assert.Equal(first, names[0]);
+            Assert.StartsWith(second, names[1], StringComparison.Ordinal);
+
+            // The note as Settings words it: one embedding from its first character to its last, with both names inside.
+            string note = UiText.Format($"Also found as: {string.Join(UiText.Translate(", "), names)}");
+            Assert.Equal(('\u202B', '\u202C'), (note[0], note[^1]));
+            Assert.DoesNotContain(note[1..^1], c => c is '\u202B' or '\u202C');
+        }
+        finally
+        {
+            UiText.Language = before;
+        }
+    }
+
+    /// <summary>
+    /// Every word of a query is explained: marked in what the setting shows, or named. For each setting of a small page and
+    /// each way to find it.
+    /// </summary>
+    /// <param name="query">What was typed.</param>
+    [Theory]
+    [InlineData("theme")]
+    [InlineData("dark mode")]
+    [InlineData("colors light")]
+    [InlineData("tehme")]
+    [InlineData("ldof")]
+    public void FoundAs_And_Mark_ExplainEveryWord(string query)
+    {
+        var doc = new SearchDocument(
+        [
+            new(SearchFieldKind.Header, "Theme"),
+            new(SearchFieldKind.Description, "Light, dark, or follow Windows."),
+            new(SearchFieldKind.Section, "Panel"),
+            new(SearchFieldKind.Keywords, "dark mode, light mode, colors, appearance"),
+            new(SearchFieldKind.Other, "Use Windows setting"),
+        ]);
+        string[] shown = ["Panel", "Theme", "Light, dark, or follow Windows.", "Use Windows setting"];
+        var match = Match(query, doc);
+        var named = SettingsSearch.FoundAs(match, doc, shown);
+        foreach (var word in match.Words)
+        {
+            var one = match with { Words = [word] };
+            Assert.True(
+                shown.Concat(named).Any(text => SettingsSearch.Mark(one, text).Count > 0),
+                $"\"{word.Word}\" of \"{query}\" is neither marked nor named.");
+        }
+    }
+
+    /// <summary>The new questions refuse a missing answer to work with.</summary>
+    [Fact]
+    public void MarkAndFoundAs_RefuseNull()
+    {
+        var doc = Doc("Theme", string.Empty);
+        var match = Match("theme", doc);
+        Assert.Throws<ArgumentNullException>(() => SettingsSearch.Mark((SettingsSearchMatch)null!, "x"));
+        Assert.Throws<ArgumentNullException>(() => SettingsSearch.Mark(match, null!));
+        Assert.Throws<ArgumentNullException>(() => SettingsSearch.Mark((SettingsSearchQuery)null!, "x"));
+        Assert.Throws<ArgumentNullException>(() => SettingsSearch.Mark(SettingsSearchQuery.Empty, null!));
+        Assert.Throws<ArgumentNullException>(() => SettingsSearch.FoundAs(null!, doc, []));
+        Assert.Throws<ArgumentNullException>(() => SettingsSearch.FoundAs(match, null!, []));
+        Assert.Throws<ArgumentNullException>(() => SettingsSearch.FoundAs(match, doc, null!));
     }
 
     /// <summary>The initials of consecutive words find their setting, each initial highlighted.</summary>

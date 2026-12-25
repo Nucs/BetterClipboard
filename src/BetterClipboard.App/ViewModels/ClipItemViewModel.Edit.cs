@@ -1,6 +1,5 @@
 using BetterClipboard.Core.Editing;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Microsoft.UI.Xaml;
 
 namespace BetterClipboard.App.ViewModels;
 
@@ -38,9 +37,5 @@ public sealed partial class ClipItemViewModel
     /// (<see cref="AppController.EditDraftsChanged"/>).
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DraftVisibility))]
     public partial bool HasDraft { get; set; }
-
-    /// <summary>The card's draft mark (a page with a pencil): shown while <see cref="HasDraft"/>.</summary>
-    public Visibility DraftVisibility => HasDraft ? Visibility.Visible : Visibility.Collapsed;
 }

@@ -1,0 +1,34 @@
+pid=4780 items=285 paused=False
+BetterClipboard processes: 4780, 10192; 10 rounds, Up x 0, memory warm.
+round  1: panel in front   22.3 ms after Win+V; after Enter: back   22.0 ms, active   23.9 ms, keys   70.6 ms, text   78.7 ms (27 characters)
+round  2: panel in front    7.0 ms after Win+V; after Enter: back    4.0 ms, active    6.1 ms, keys   46.9 ms, text   50.0 ms (27 characters)
+round  3: panel in front   12.3 ms after Win+V; after Enter: back    4.0 ms, active    5.2 ms, keys   45.4 ms, text   47.7 ms (27 characters)
+round  4: panel in front    7.0 ms after Win+V; after Enter: back    4.0 ms, active    5.1 ms, keys   45.8 ms, text   48.1 ms (27 characters)
+round  5: panel in front   26.2 ms after Win+V; after Enter: back    4.6 ms, active    5.4 ms, keys   46.2 ms, text   48.5 ms (27 characters)
+round  6: panel in front    7.2 ms after Win+V; after Enter: back    4.0 ms, active    6.1 ms, keys   44.7 ms, text   46.8 ms (27 characters)
+round  7: panel in front   10.0 ms after Win+V; after Enter: back    3.9 ms, active    6.0 ms, keys   47.0 ms, text   51.2 ms (27 characters)
+round  8: panel in front    7.0 ms after Win+V; after Enter: back    4.0 ms, active    4.3 ms, keys   44.7 ms, text   46.7 ms (27 characters)
+round  9: panel in front    8.0 ms after Win+V; after Enter: back   18.7 ms, active   20.6 ms, keys   63.7 ms, text   67.0 ms (27 characters)
+round 10: panel in front   17.3 ms after Win+V; after Enter: back    4.0 ms, active    4.6 ms, keys   45.6 ms, text   48.1 ms (27 characters)
+summon (panel in front)  median 8.0 ms, p90 22.3 ms, min 7.0 ms, max 26.2 ms (n=10)
+Enter -> stage in front   median 4.0 ms, p90 18.7 ms, min 3.9 ms, max 22.0 ms (n=10)
+Enter -> stage activated  median 5.4 ms, p90 20.6 ms, min 4.3 ms, max 23.9 ms (n=10)
+Enter -> Ctrl+V taken     median 45.8 ms, p90 63.7 ms, min 44.7 ms, max 70.6 ms (n=10)
+Enter -> text pasted      median 48.1 ms, p90 67.0 ms, min 46.7 ms, max 78.7 ms (n=10)
+paste=0
+Animation effects: False; minimize/maximize animation: False
+Panel: 386 x 553 px at (111, 170)
+round  1: foreground   14.6 ms, first   45.9 ms, complete   45.9 ms, states 1, sampled every 21.3 ms
+round  2: foreground   32.0 ms, first   78.9 ms, complete   78.9 ms, states 1, sampled every 20.7 ms
+round  3: foreground   40.4 ms, first  114.5 ms, complete  114.5 ms, states 1, sampled every 18.8 ms
+foreground  median 32.0 ms, p90 40.4 ms, min 14.6 ms, max 40.4 ms (n=3)
+first       median 78.9 ms, p90 114.5 ms, min 45.9 ms, max 114.5 ms (n=3)
+complete    median 78.9 ms, p90 114.5 ms, min 45.9 ms, max 114.5 ms (n=3)
+type-ahead    0 ms: search box 0/3, leaked into the app below 3, lost 0
+type-ahead   10 ms: search box 0/3, leaked into the app below 3, lost 0
+type-ahead   30 ms: search box 3/3, leaked into the app below 0, lost 0
+type-ahead   50 ms: search box 3/3, leaked into the app below 0, lost 0
+type-ahead  100 ms: search box 3/3, leaked into the app below 0, lost 0
+type-ahead  200 ms: search box 3/3, leaked into the app below 0, lost 0
+summon=0
+stopped=True

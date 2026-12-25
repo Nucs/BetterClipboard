@@ -103,7 +103,31 @@ public sealed class HotkeyService : IDisposable
     private readonly List<int> registeredIds = [];
     private HookProc? hookProcedure;
     private nint hookHandle;
-    private HotkeyInterceptorSet? interceptors;
+    private volatile HotkeyInterceptorSet? interceptors;
+
+    /// <summary>The panel hook runs first. Let an intercepted shortcut finish on the hook that took its press.</summary>
+    /// <param name="virtualKey">Key being considered by the panel.</param>
+    /// <returns>Whether the shortcut hook still owns its repeats and release.</returns>
+    internal bool OwnsPress(uint virtualKey) => interceptors?.OwnerOf(virtualKey) is not null;
+
+    /// <summary>Expires undelivered input even if the UI never answers the summon.</summary>
+    private const nuint HandoffTimer = 0xBC;
+
+    /// <summary>Only the panel service handles type-ahead. Probes and restart bridges leave it alone.</summary>
+    public bool ProtectPanelInput { get; init; }
+
+    /// <summary>Closing shortcuts must leave subsequent input with the application.</summary>
+    private volatile bool panelOpen;
+
+    /// <summary>Input received between the accepted shortcut and presentation.</summary>
+    private PanelTypeAhead? pending;
+
+    /// <summary>Key-ups owed after the corresponding downs went to the panel.</summary>
+    private readonly HashSet<uint> earlyDown = [];
+
+    /// <summary>Skip buffering for a closing shortcut.</summary>
+    /// <param name="open">Whether the panel is already presented.</param>
+    public void SetPanelOpen(bool open) => panelOpen = open;
 
     /// <summary>
     /// Starts the input thread. No shortcut is active until <see cref="ApplyAsync(IReadOnlyList{HotkeyGesture}, bool)"/>.
@@ -327,6 +351,7 @@ public sealed class HotkeyService : IDisposable
     /// <summary>Unregisters the hotkeys and removes the hook (input thread).</summary>
     private void ReleaseCurrent()
     {
+        EndHandoff();
         foreach (int id in registeredIds)
         {
             UnregisterHotKey(window.Handle, id);
@@ -351,14 +376,108 @@ public sealed class HotkeyService : IDisposable
     /// <returns>0 when handled, otherwise <see langword="null"/>.</returns>
     private nint? OnMessage(uint msg, nint wParam, nint lParam)
     {
+        if (msg == WM_TIMER && (nuint)wParam == HandoffTimer)
+        {
+            EndHandoff();
+            return 0;
+        }
+
         // Only ids this service registered: anything else posting WM_HOTKEY to the window is not a shortcut of ours.
         if ((msg == WM_HOTKEY && registeredIds.Contains((int)wParam)) || msg == WM_HOOK_FIRED)
         {
-            Pressed?.Invoke(this, ForegroundContext.Capture());
+            if (msg == WM_HOTKEY)
+            {
+                BeginHandoff();
+            }
+
+            Pressed?.Invoke(this, ForegroundContext.Capture() with { TypeAhead = pending });
             return 0;
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Protect the first key even if it comes before the UI sees the shortcut. RegisterHotKey needs a
+    /// temporary hook only when it fires. The takeover hook can do the same job itself.
+    /// </summary>
+    private void BeginHandoff()
+    {
+        if (!ProtectPanelInput || panelOpen)
+        {
+            return;
+        }
+
+        nint target = GetForegroundWindow();
+        if (target == 0)
+        {
+            return;
+        }
+
+        if (hookHandle == 0)
+        {
+            hookProcedure = HookCallback;
+            hookHandle = SetWindowsHookEx(WH_KEYBOARD_LL, Marshal.GetFunctionPointerForDelegate(hookProcedure), GetModuleHandle(null), 0);
+            if (hookHandle == 0)
+            {
+                return;
+            }
+        }
+
+        pending?.Cancel();
+        pending = new PanelTypeAhead(target, Environment.TickCount64);
+        SetTimer(window.Handle, HandoffTimer, PanelTypeAhead.LifetimeMilliseconds, 0);
+    }
+
+    /// <summary>Expire the buffer and unhook only if the shortcut service needed no hook of its own.</summary>
+    private void EndHandoff()
+    {
+        KillTimer(window.Handle, HandoffTimer);
+        pending?.Cancel();
+        pending = null;
+        earlyDown.Clear();
+        if (interceptors is null && hookHandle != 0)
+        {
+            UnhookWindowsHookEx(hookHandle);
+            hookHandle = 0;
+            hookProcedure = null;
+        }
+    }
+
+    /// <summary>Use the same translation and pass-through rules as the panel, over the original window only.</summary>
+    /// <param name="key">Virtual key.</param>
+    /// <param name="scan">Hardware scan code or Unicode packet.</param>
+    /// <param name="up">Whether this is a release.</param>
+    /// <returns>True for a buffered key and its matching release.</returns>
+    private bool TakeEarlyKey(uint key, uint scan, bool up)
+    {
+        if (up)
+        {
+            return earlyDown.Remove(key);
+        }
+
+        if (pending is not { } buffer || !buffer.Accepts(GetForegroundWindow(), Environment.TickCount64))
+        {
+            return false;
+        }
+
+        var held = KeyboardInput.GetHeldModifiers();
+        if (!FocuslessKeyRules.Takes(key, held))
+        {
+            return false;
+        }
+
+        string? text = key == FocuslessKeyRules.PacketKey ? FocuslessKeyRules.Printable([(char)scan])
+            : FocuslessKeyRules.MayType(key, held) ? FocuslessPanelInput.Translate(key, scan, held,
+                FocuslessPanelInput.IsPhysicallyDown(VK_LSHIFT), FocuslessPanelInput.IsPhysicallyDown(VK_LCONTROL),
+                FocuslessPanelInput.IsPhysicallyDown(VK_RMENU), (GetKeyState((int)VK_CAPITAL) & 1) != 0) : null;
+        if (!buffer.TryAdd(new PanelKey(key, held, earlyDown.Contains(key), text, 0)))
+        {
+            return false;
+        }
+
+        earlyDown.Add(key);
+        return true;
     }
 
     /// <summary>The low-level keyboard hook; keep it trivial (see class remarks).</summary>
@@ -370,16 +489,15 @@ public sealed class HotkeyService : IDisposable
     {
         try
         {
-            if (nCode >= 0 && interceptors is { } active)
+            if (nCode >= 0 && hookHandle != 0)
             {
                 var data = (KBDLLHOOKSTRUCT*)lParam;
                 uint message = (uint)wParam;
                 bool down = message is WM_KEYDOWN or WM_SYSKEYDOWN;
                 bool up = message is WM_KEYUP or WM_SYSKEYUP;
-                if ((down || up) && active.Handles(data->vkCode))
+                bool ownInjection = (data->flags & LLKHF_INJECTED) != 0 && (nint)data->dwExtraInfo == KeyboardInput.OwnInjectionMarker;
+                if ((down || up) && interceptors is { } active && active.Handles(data->vkCode))
                 {
-                    // Only our own synthetic keys are exempt (see KeyboardInput.OwnInjectionMarker).
-                    bool ownInjection = (data->flags & LLKHF_INJECTED) != 0 && (nint)data->dwExtraInfo == KeyboardInput.OwnInjectionMarker;
                     switch (active.OnKey(data->vkCode, down, ownInjection, KeyboardInput.GetHeldModifiers(), out var fired))
                     {
                         case InterceptDecision.SwallowAndFire:
@@ -390,11 +508,17 @@ public sealed class HotkeyService : IDisposable
                                 KeyboardInput.TapMaskKey();
                             }
 
+                            BeginHandoff();
                             PostMessage(window.Handle, WM_HOOK_FIRED, 0, 0);
                             return 1;
                         case InterceptDecision.Swallow:
                             return 1;
                     }
+                }
+
+                if ((down || up) && !ownInjection && pending is not null && TakeEarlyKey(data->vkCode, data->scanCode, up))
+                {
+                    return 1;
                 }
             }
         }

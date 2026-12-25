@@ -24,6 +24,19 @@ namespace BetterClipboard.Core.Security;
 /// </remarks>
 public static class MachineBinding
 {
+    /// <summary>
+    /// Why a history cannot be opened on a Windows that names neither itself nor its user properly (<c>MachineGuid</c>
+    /// deleted, or replaced by something that is no GUID, as some "privacy" tools do). It ends the start, and the user reads
+    /// it in the interface language (<see cref="MessageTemplates"/>).
+    /// </summary>
+    public const string NoIdentity = "Windows gave no valid ID for this PC (MachineGuid in the registry) or for this user, and the history opens only with both.";
+
+    /// <summary>
+    /// The reason above as a template list, for showing it in the interface language
+    /// (<see cref="Presentation.HistorySafetyText.StartFailed"/>).
+    /// </summary>
+    public static IReadOnlyList<string> MessageTemplates { get; } = [NoIdentity];
+
     /// <summary>Length of the derived binding in bytes (256 bits).</summary>
     public const int Length = 32;
 

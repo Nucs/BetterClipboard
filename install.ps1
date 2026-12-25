@@ -47,7 +47,11 @@
     Updates from inside the app: BetterClipboard 0.2.6 and newer ask GitHub once a day whether a newer release
     exists (a plain request for this project's public release list; nothing about you, your PC or your clipboard
     is sent) and light up an update button when one does. Nothing is downloaded until you approve it. Settings >
-    Updates switches the daily question off, and so does installing with -NoUpdateCheck. An approved update runs
+    Updates switches the daily question off, and so does installing with -NoUpdateCheck. Error reports (0.2.16 and
+    newer): when BetterClipboard crashes or stops responding, it can send its developer a report (the error and where
+    in its code it happened, never your clipboard), which becomes a public GitHub issue. It asks once before any is
+    sent; Settings > Privacy changes the answer, and installing with -NoErrorReports answers "Don't send" for you.
+    An approved update runs
     this script from the new release's own zip (as administrator, after Windows' consent prompt, for a copy in a folder only
     administrators may change, such as one with UI access) as:
 
@@ -66,12 +70,16 @@
     path is relative to the folder you run the installer from. Installing your copy into another folder moves it: the
     folder of the copy it replaces is removed (your history and settings are elsewhere and stay).
 
+    Name a folder for BetterClipboard alone: one that holds other files is refused. Files you put into BetterClipboard's
+    folder later are yours: updates and the uninstall leave them alone.
+
 .PARAMETER AllUsers
     Install (or with -Uninstall, remove) the copy for every user of this PC instead of one for you. Needs PowerShell as
     administrator. Picked by itself when the installer runs as SYSTEM or with an administrator's credentials on another
     user's desktop, and when an administrator's run finds a copy for every user to update. The options that set one
     person's things (-Hotkey, -TakeOverWinV, -NoTakeOverWinV) work only when the signed-in user installs; -AddToPath then
     changes the PATH of every user, and -NoUpdateCheck has nothing to do: a copy for every user never checks by itself.
+    -NoErrorReports has nothing to do either: every user answers the error-report question for themselves.
 
 .PARAMETER UIAccess
     Give BetterClipboard Windows' UI access, so its panel opens above Start and Search as Windows' own clipboard history
@@ -122,6 +130,11 @@
     Settings > Updates still has "Check now" for when you want to know, and the switch to turn the automatic check
     back on. Releases before 0.2.6 have no update check, so there the option changes nothing.
 
+.PARAMETER NoErrorReports
+    Install with error reports off: BetterClipboard then never sends a report of a crash or a freeze, and never asks
+    whether it may. Settings > Privacy > Error reports changes the answer later. Releases before 0.2.16 send no error
+    reports, so there the option changes nothing.
+
 .PARAMETER Package
     Install from this release zip on disk (BetterClipboard-<version>-win-<arch>.zip) instead of downloading one:
     an offline install, or the app's own updater, which has downloaded and checked the zip already. The version is
@@ -138,8 +151,8 @@
     Explorer restart); the Installed-apps entry and installer.json only get the new version, and only when they
     belong to that folder. Only programs running from that folder are closed, and BetterClipboard is started
     again in the background when it was running. It cannot be combined with the options that change those things
-    (-Hotkey, -TakeOverWinV, -NoTakeOverWinV, -AddToPath, -NoStartup, -NoShortcut, -NoUpdateCheck, -UIAccess,
-    -NoUIAccess); a copy with Windows' UI access keeps it.
+    (-Hotkey, -TakeOverWinV, -NoTakeOverWinV, -AddToPath, -NoStartup, -NoShortcut, -NoUpdateCheck, -NoErrorReports,
+    -UIAccess, -NoUIAccess); a copy with Windows' UI access keeps it.
 
 .PARAMETER ResultPath
     Write the outcome to this file as JSON (version, ok, error, finishedUtc), before BetterClipboard is started
@@ -256,6 +269,9 @@ param(
     [switch] $NoUpdateCheck,
 
     [Parameter(ParameterSetName = 'Install')]
+    [switch] $NoErrorReports,
+
+    [Parameter(ParameterSetName = 'Install')]
     [string] $Package,
 
     # No validation attributes in this block: `irm ... | iex` turns it into variable declarations and checks every
@@ -336,6 +352,12 @@ $script:InstallDirGiven = [bool] $InstallDir
 # - in their own sessions, or in this one under their own account - are started again for them from it once the new
 # version is in place, or the old one is back (Restart-ClosedCopies). Empty until an install or update closes copies.
 $script:CopiesBeforeClosing = @()
+# What this run closed and has not started again yet: $null, or WasRunning (whether a copy of this session was among them)
+# and Exe (the install folder's program). Set with the closing, taken back when BetterClipboard is started again - at the
+# end of the run, by Undo-FailedSwap, or by the script's last catch, so that no failure in between leaves anybody without it.
+$script:ToRestart = $null
+# Whether the new version is in the install folder: from then on it is the one to start, also after a failure.
+$script:NewVersionInPlace = $false
 
 # The first release whose BetterClipboard.exe knows --set-hotkeys, which -Hotkey and -NoTakeOverWinV need. Older
 # versions ignore unknown arguments and start normally (a plain start opens Settings), so they are never asked.
@@ -343,6 +365,9 @@ $HotkeyOptionsMinimumVersion = [version] '0.2.6'
 # The first release that checks for updates by itself and whose BetterClipboard.exe knows --set-update-check, which
 # -NoUpdateCheck runs. Older versions have no check to switch off (and would start normally on the unknown argument).
 $UpdateCheckMinimumVersion = [version] '0.2.6'
+# The first release that sends error reports (CLAUDE.md section 2.86) and whose BetterClipboard.exe knows --set-error-reports,
+# which -NoErrorReports runs. Older versions send none (and would start normally on the unknown argument).
+$ErrorReportsMinimumVersion = [version] '0.2.16'
 # The first release whose app is safe with Windows' UI access: it lowers its integrity level to the user's normal one at
 # start, opens its panel above Start and Search, and starts its own helpers and restarts the way such a program must
 # (CLAUDE.md section 2.63). -UIAccess refuses older releases; a re-run of one over a copy with UI access installs it without.
@@ -350,6 +375,17 @@ $UiAccessMinimumVersion = [version] '0.2.12'
 # The subject of the certificates this installer makes to sign BetterClipboard for UI access (New-UiAccessCertificate). Only
 # this installer gives a certificate this subject, so it finds and removes its own by it and never touches another one.
 $UiAccessCertificateSubject = 'CN=BetterClipboard UI access (this PC)'
+# What the Start menu shortcut's tooltip says.
+$ShortcutDescription = 'Persistent, searchable clipboard history (Win+V)'
+# The list of BetterClipboard's own files, which the installer writes into the install folder (Write-FileList): updates and
+# the uninstall remove these files and leave every other one alone. First written by the installer of 0.2.16.
+$FileListName = 'BetterClipboard.files.txt'
+# The files of an older copy that neither its own *.deps.json files nor the package being installed may name (Get-OwnFiles):
+# the program's own, the Windows App SDK's, and the texts and pictures beside them. As relative paths, for -match, which
+# ignores case. LICENSE is left out: a file of that name is anybody's.
+$OwnFilePattern = '^(?:(?:BetterClipboard|bclip)\.[\w.]+|Microsoft\.[\w.]+\.(?:dll|pri|winmd)|(?:CoreMessagingXP|DWriteCore|DwmSceneI|MRM|WinUIEdit|dcompi|dwmcorei|marshal|wuceffectsi|PushNotificationsLongRunningTask\.ProxyStub)\.dll|RestartAgent\.exe|THIRD-PARTY-NOTICES\.md|install\.ps1|Assets\\(?:AppIcon\d*\.png|BetterClipboard\.ico)|Microsoft\.UI\.Xaml\\Assets\\[^\\]+|[a-z]{2,3}(?:-[a-z0-9]+)*\\Microsoft\.ui\.xaml[\w.]*\.mui)$'
+# The folders an older copy keeps such files in: pictures, and one per language.
+$OwnFolderPattern = '^(?:Assets|Microsoft\.UI\.Xaml(?:\\Assets)?|[a-z]{2,3}(?:-[a-z0-9]+)*)$'
 # What -ResultPath reports: the version this run installs (known once the release or package is identified), and
 # whether the outcome was written already - it must be on disk before BetterClipboard is started again.
 $script:ResultVersion = ''
@@ -528,6 +564,25 @@ function Get-PackageInfo([string] $Path) {
     return $null
 }
 
+function Get-ZipFiles([string] $Path) {
+    <#
+    .SYNOPSIS
+        The relative paths of the files in a zip, as they will be once it is extracted. Reads its directory only.
+    .PARAMETER Path
+        The zip.
+    .OUTPUTS
+        System.String[].
+    #>
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        return @($archive.Entries | Where-Object { $_.Name } | ForEach-Object { $_.FullName.Replace('/', '\') })
+    }
+    finally {
+        $archive.Dispose()
+    }
+}
+
 function Write-InstallResult([bool] $Ok, [string] $Message) {
     <#
     .SYNOPSIS
@@ -548,8 +603,9 @@ function Write-InstallResult([bool] $Ok, [string] $Message) {
 
     $script:ResultWritten = $true
     try {
+        # Not New-Item: Windows PowerShell 5.1 refuses it for a drive's root (Switch-ToNewVersion).
         $folder = Split-Path -Parent $ResultPath
-        if ($folder) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
+        if ($folder) { [void] [IO.Directory]::CreateDirectory($folder) }
         $result = [ordered]@{
             version     = $script:ResultVersion
             ok          = $Ok
@@ -725,7 +781,7 @@ function Rename-WithRetry([string] $Path, [string] $NewName) {
     #>
     for ($attempt = 1; ; $attempt++) {
         try {
-            Rename-Item -Path $Path -NewName $NewName -ErrorAction Stop
+            Rename-Item -LiteralPath $Path -NewName $NewName -ErrorAction Stop
             return
         }
         catch {
@@ -735,12 +791,335 @@ function Rename-WithRetry([string] $Path, [string] $NewName) {
     }
 }
 
+function Get-OwnFiles([string] $Folder, [string[]] $PackageFiles = @()) {
+    <#
+    .SYNOPSIS
+        Which files in a BetterClipboard folder are BetterClipboard's own; everything else in it is somebody else's.
+    .DESCRIPTION
+        Until 0.2.15 the installer took the whole folder for its own: installing into a folder that held other files
+        renamed it to "<install>.old" and deleted it with everything in it, and so did every later update and the
+        uninstall with files added since (found and reproduced on 2026-12-22: two files of somebody else's gone). Now
+        only what this returns is ever deleted.
+
+        The list the installer wrote into the folder ($FileListName) decides when there is one. A copy from before that
+        list is told by three things together, which name every file of every release since 0.2.6: the files of the package
+        being installed, what the copy's own *.deps.json files list, and the few kinds of files neither names
+        ($OwnFilePattern).
+    .PARAMETER Folder
+        The folder; it exists.
+    .PARAMETER PackageFiles
+        The relative paths of the files of the package being installed; empty when there is none (an uninstall).
+    .OUTPUTS
+        Hashtable with two hashtables of relative paths, compared without regard to case: Files, the own files there are,
+        and Folders, every folder that holds one.
+    #>
+    $names = @{}
+    $list = Join-Path $Folder $FileListName
+    $listed = Test-Path -LiteralPath $list -PathType Leaf
+    if ($listed) {
+        $names[$FileListName] = $true
+        foreach ($line in @(Get-Content -LiteralPath $list -Encoding UTF8)) {
+            if ($line -and -not $line.StartsWith('#')) { $names[$line.Trim()] = $true }
+        }
+    }
+    else {
+        foreach ($file in $PackageFiles) { $names[$file] = $true }
+        foreach ($dependencies in @(Get-ChildItem -LiteralPath $Folder -Filter '*.deps.json' -File -Force -ErrorAction SilentlyContinue)) {
+            if ($dependencies.Name -notmatch $OwnFilePattern) { continue }
+            # Only next to a program of ours: a file of this name alone says nothing.
+            $names['LICENSE'] = $true
+            try {
+                $targets = (Get-Content -LiteralPath $dependencies.FullName -Raw -Encoding UTF8 | ConvertFrom-Json).targets
+                foreach ($library in @($targets.PSObject.Properties | ForEach-Object { $_.Value.PSObject.Properties } | ForEach-Object { $_.Value })) {
+                    foreach ($kind in 'runtime', 'native', 'resources') {
+                        if (-not $library.PSObject.Properties[$kind]) { continue }
+                        foreach ($asset in $library.$kind.PSObject.Properties) {
+                            # "lib/net10.0/Some.dll" is published as Some.dll, a language's resources as de\Some.dll.
+                            $name = $asset.Name.Substring($asset.Name.LastIndexOf('/') + 1)
+                            if ($kind -eq 'resources') { $name = "$($asset.Value.locale)\$name" }
+                            $names[$name] = $true
+                        }
+                    }
+                }
+            }
+            catch {
+                # A damaged list names nothing: what only it knew stays in the folder, which costs room and nothing else.
+                Write-Note "$($dependencies.Name) could not be read; files only it lists are left alone."
+            }
+        }
+    }
+
+    # The folders worth a look: the ones these files are in. Another one may hold a whole drive's worth of somebody's files.
+    $folders = @{}
+    foreach ($name in @($names.Keys)) {
+        for ($parent = Split-Path -Parent $name; $parent; $parent = Split-Path -Parent $parent) { $folders[$parent] = $true }
+    }
+
+    $own = @{ Files = @{}; Folders = @{} }
+    $prefix = $Folder.TrimEnd('\').Length + 1
+    # Links are not followed: what is behind one is never BetterClipboard's.
+    $pending = New-Object System.Collections.Queue
+    $pending.Enqueue($Folder)
+    while ($pending.Count -gt 0) {
+        foreach ($item in @(Get-ChildItem -LiteralPath $pending.Dequeue() -Force -ErrorAction SilentlyContinue)) {
+            $relative = $item.FullName.Substring($prefix)
+            if ($item.PSIsContainer) {
+                $isLink = [bool] ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+                if (-not $isLink -and ($folders.ContainsKey($relative) -or (-not $listed -and $relative -match $OwnFolderPattern))) { $pending.Enqueue($item.FullName) }
+            }
+            elseif ($names.ContainsKey($relative) -or (-not $listed -and $relative -match $OwnFilePattern)) {
+                $own.Files[$relative] = $true
+                for ($parent = Split-Path -Parent $relative; $parent; $parent = Split-Path -Parent $parent) { $own.Folders[$parent] = $true }
+            }
+        }
+    }
+
+    return $own
+}
+
+function Get-OtherItems([string] $Folder, [hashtable] $Own, [string] $Below = '') {
+    <#
+    .SYNOPSIS
+        What a BetterClipboard folder holds besides BetterClipboard: files, and folders with nothing of its in them as a
+        whole.
+    .PARAMETER Folder
+        The folder.
+    .PARAMETER Own
+        Get-OwnFiles' answer for it.
+    .PARAMETER Below
+        The relative path of the subfolder to look into; for the function itself.
+    .OUTPUTS
+        System.String: relative paths. Wrap the call in @(): one or none is not an array.
+    #>
+    $here = if ($Below) { Join-Path $Folder $Below } else { $Folder }
+    foreach ($item in @(Get-ChildItem -LiteralPath $here -Force)) {
+        $relative = if ($Below) { "$Below\$($item.Name)" } else { $item.Name }
+        if ($item.PSIsContainer -and $Own.Folders.ContainsKey($relative)) {
+            Get-OtherItems -Folder $Folder -Own $Own -Below $relative
+        }
+        elseif ($item.PSIsContainer -or -not $Own.Files.ContainsKey($relative)) {
+            $relative
+        }
+    }
+}
+
+function Move-OtherItems([string] $From, [string] $To, [string[]] $Items) {
+    <#
+    .SYNOPSIS
+        Moves somebody else's files and folders into the new version's folder, to the same places, and returns the ones
+        that could not be moved. Never overwrites and never deletes.
+    .PARAMETER From
+        The previous version's folder ("<install>.old").
+    .PARAMETER To
+        The new version's folder.
+    .PARAMETER Items
+        Relative paths (Get-OtherItems).
+    .OUTPUTS
+        System.String: the relative paths that are still in From. Wrap the call in @().
+    #>
+    foreach ($relative in $Items) {
+        $source = Join-Path $From $relative
+        $target = Join-Path $To $relative
+        try {
+            # .NET's own moves: Move-Item copies and deletes a folder in some cases, and follows a link inside it.
+            [void] [IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+            if (Test-Path -LiteralPath $target) {
+                # The new version ships a file of this name for the first time.
+                $target = "$target.kept-$((Get-Date).ToString('yyyyMMddHHmmss'))"
+                Write-Note "$relative was yours and is BetterClipboard's from this version on; yours is now $(Split-Path -Leaf $target)."
+            }
+
+            if (Test-Path -LiteralPath $source -PathType Container) { [IO.Directory]::Move($source, $target) } else { [IO.File]::Move($source, $target) }
+        }
+        catch {
+            Write-Note "$relative could not be moved ($($_.Exception.Message))."
+            $relative
+        }
+    }
+}
+
+function Remove-ProgramFolder([string] $Path, [string[]] $PackageFiles = @()) {
+    <#
+    .SYNOPSIS
+        Deletes BetterClipboard from a folder: the whole folder when there is nothing else in it, else its own files alone.
+        Every deletion of a program folder goes through here.
+    .PARAMETER Path
+        The folder.
+    .PARAMETER PackageFiles
+        See Get-OwnFiles.
+    .OUTPUTS
+        System.String: relative paths of what is somebody else's and stays. Wrap the call in @().
+    .NOTES
+        Throws at the first file that cannot be deleted, as Remove-Item does; the callers know what that means for them.
+    #>
+    $own = Get-OwnFiles -Folder $Path -PackageFiles $PackageFiles
+    $others = @(Get-OtherItems -Folder $Path -Own $own)
+    if ($others.Count -eq 0) {
+        Remove-Item -LiteralPath $Path -Recurse -Force
+        return
+    }
+
+    foreach ($file in @($own.Files.Keys)) { Remove-Item -LiteralPath (Join-Path $Path $file) -Force }
+    # The deepest first, and only when nothing is left in it.
+    foreach ($folder in @($own.Folders.Keys | Sort-Object -Property Length -Descending)) {
+        $full = Join-Path $Path $folder
+        if (@(Get-ChildItem -LiteralPath $full -Force).Count -eq 0) { Remove-Item -LiteralPath $full -Force }
+    }
+
+    return $others
+}
+
+function Test-ProgramFolder([string] $Path, [string[]] $PackageFiles = @()) {
+    <#
+    .SYNOPSIS
+        Whether a folder may become (or is) BetterClipboard's: it does not exist, is empty, holds a BetterClipboard, or
+        holds nothing but files of one (what an uninstall could not delete because a program had it open).
+    .DESCRIPTION
+        The folders the installer picks by itself count as BetterClipboard's whatever is in them: nobody else has a reason
+        to use them, and refusing them would leave a user with a broken copy without a way to install again. What is
+        somebody else's there is still kept.
+    .PARAMETER Path
+        The folder.
+    .PARAMETER PackageFiles
+        See Get-OwnFiles.
+    .OUTPUTS
+        System.Boolean.
+    #>
+    if (-not (Test-Path -LiteralPath $Path)) { return $true }
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return $false }
+    foreach ($sign in $ExeName, $FileListName) {
+        if (Test-Path -LiteralPath (Join-Path $Path $sign) -PathType Leaf) { return $true }
+    }
+
+    foreach ($default in (Join-Path $env:LOCALAPPDATA 'Programs\BetterClipboard'), (Join-Path (Get-ProgramFilesFolder) $AppName)) {
+        if (Test-SamePath $Path $default) { return $true }
+    }
+
+    # Explorer's own two hidden files say nothing about whose folder it is.
+    $others = @(Get-OtherItems -Folder $Path -Own (Get-OwnFiles -Folder $Path -PackageFiles $PackageFiles) | Where-Object { $_ -notin 'desktop.ini', 'Thumbs.db' })
+    return $others.Count -eq 0
+}
+
+function Confirm-InstallFolder([string] $Path) {
+    <#
+    .SYNOPSIS
+        Refuses an install folder that holds somebody else's files, or that is a whole drive, before anything is downloaded
+        or closed.
+    .DESCRIPTION
+        BetterClipboard is about 480 files: in a folder of tools they would bury what is there, and an uninstall would have
+        to pick them out again. Until 0.2.15 it was worse: the folder's other files were deleted (Get-OwnFiles says how).
+    .PARAMETER Path
+        The install folder.
+    .NOTES
+        Throws, naming a folder that works.
+    #>
+    $full = [IO.Path]::GetFullPath($Path)
+    if ($full -eq [IO.Path]::GetPathRoot($full)) {
+        throw "$Path is a whole drive, and BetterClipboard needs a folder of its own: use -InstallDir `"$(Join-Path $full $AppName)`" instead. Nothing was changed."
+    }
+
+    if (-not (Test-ProgramFolder $Path)) {
+        throw "$Path holds other files, and BetterClipboard needs a folder of its own: use -InstallDir `"$(Join-Path $Path $AppName)`" instead. Nothing was changed."
+    }
+}
+
+function Clear-SwapNames([string] $Staging, [string] $Previous, [string[]] $PackageFiles) {
+    <#
+    .SYNOPSIS
+        Makes the two names of a swap free, "<install>.new" and "<install>.old", without losing a file of anybody's.
+    .DESCRIPTION
+        They are left by a run that was cut short. One that stopped between the swap's two renames has the only copy of the
+        folder under "<install>.old": it gets its name back first. One that stopped right after the swap may still hold the
+        files that are not BetterClipboard's, which had not been moved over yet: they go where they were meant to.
+    .PARAMETER Staging
+        "<install>.new".
+    .PARAMETER Previous
+        "<install>.old".
+    .PARAMETER PackageFiles
+        The files of the package being installed.
+    .NOTES
+        Throws when a folder of that name is not an earlier install's: it is not this installer's to delete.
+    #>
+    foreach ($leftover in $Staging, $Previous) {
+        if (-not (Test-ProgramFolder $leftover -PackageFiles $PackageFiles)) {
+            throw "$leftover is in the way: it is not from an earlier install. Move or rename it, then run the installer again. Nothing was changed."
+        }
+    }
+
+    if ((Test-Path -LiteralPath $Previous) -and -not (Test-Path -LiteralPath $InstallDir)) {
+        Rename-WithRetry -Path $Previous -NewName (Split-Path $InstallDir -Leaf)
+    }
+
+    if (Test-Path -LiteralPath $Previous) {
+        $others = @(Get-OtherItems -Folder $Previous -Own (Get-OwnFiles -Folder $Previous -PackageFiles $PackageFiles))
+        Restore-OtherItems -Previous $Previous -Items $others -PackageFiles $PackageFiles
+    }
+
+    foreach ($leftover in $Staging, $Previous) { Remove-Leftover $leftover }
+}
+
+function Restore-OtherItems([string] $Previous, [string[]] $Items, [string[]] $PackageFiles) {
+    <#
+    .SYNOPSIS
+        Brings what is not BetterClipboard's from the previous version's folder into the new one. What cannot go there is
+        kept in a folder of its own next to it, "<install>.kept-<time>", which no later run touches.
+    .DESCRIPTION
+        A folder only administrators may change (a copy for every user, one with UI access) takes nothing over: a file from
+        a folder that ordinary users could write to before may be a program library planted there, which BetterClipboard
+        would then load for every user or with UI access.
+    .PARAMETER Previous
+        "<install>.old".
+    .PARAMETER Items
+        What is not BetterClipboard's in it (Get-OtherItems).
+    .PARAMETER PackageFiles
+        See Get-OwnFiles.
+    #>
+    if ($Items.Count -eq 0) { return }
+    $protected = $script:ForAllUsers -or (Test-UiAccessFolder $InstallDir)
+    $left = @(if ($protected) { $Items } else { Move-OtherItems -From $Previous -To $InstallDir -Items $Items })
+    if ($left.Count -eq 0) {
+        Write-Note "Kept $($Items.Count) file(s) and folder(s) in $InstallDir that are not BetterClipboard's."
+        return
+    }
+
+    $keptName = "$(Split-Path $InstallDir -Leaf).kept-$((Get-Date).ToString('yyyyMMddHHmmss'))"
+    try {
+        $null = @(Remove-ProgramFolder -Path $Previous -PackageFiles $PackageFiles)
+    }
+    catch {
+        # An old file still in use: it stays beside the others, in a folder that is no longer the installer's.
+        Write-Note "Some files of the previous version are still in use and stay there too ($($_.Exception.Message))."
+    }
+
+    Rename-WithRetry -Path $Previous -NewName $keptName
+    Write-Warning "$($left.Count) file(s) and folder(s) in $InstallDir are not BetterClipboard's and could not stay there; they are kept in $(Join-Path (Split-Path -Parent $InstallDir) $keptName)."
+}
+
+function Write-FileList([string] $Folder) {
+    <#
+    .SYNOPSIS
+        Writes the list of BetterClipboard's own files into its folder ($FileListName), which later updates and the uninstall
+        go by (Get-OwnFiles).
+    .PARAMETER Folder
+        The folder with nothing but the extracted package in it ("<install>.new").
+    .OUTPUTS
+        System.String[]: the relative paths of the package's files.
+    #>
+    $prefix = $Folder.TrimEnd('\').Length + 1
+    $files = @(Get-ChildItem -LiteralPath $Folder -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($prefix) } | Sort-Object)
+    $lines = @('# The files BetterClipboard''s installer put into this folder. Updates and the uninstall remove these and leave every other file alone.') + $files
+    [IO.File]::WriteAllLines((Join-Path $Folder $FileListName), [string[]] $lines)
+    return $files
+}
+
 function Remove-Leftover([string] $Path, [switch] $BestEffort) {
     <#
     .SYNOPSIS
         Removes a folder an earlier install left next to the install folder ("<install>.new" or "<install>.old"); one
         that cannot be removed is renamed aside, so its name is free for this install.
     .DESCRIPTION
+        Only for a folder that holds nothing but BetterClipboard's files: Clear-SwapNames and Restore-OtherItems see to that.
+
         A file of the previous version can stay in use long after that version closed. Found 2026-11-08 on the owner's
         PC: ShareX had loaded DWriteCore.dll from the install folder (Settings > Add bclip to PATH puts that folder on the
         user PATH, and Windows' DLL search falls back to the PATH), held it for days, and the update to 0.2.9 could not
@@ -783,7 +1162,8 @@ function Remove-StaleLeftovers {
     $leaf = Split-Path -Leaf $InstallDir
     if (-not $parent -or -not (Test-Path -LiteralPath $parent -PathType Container)) { return }
     foreach ($stale in @(Get-ChildItem -LiteralPath $parent -Directory -Filter "$leaf.*-stale-*" -ErrorAction SilentlyContinue)) {
-        Remove-Item -LiteralPath $stale.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        # An installer up to 0.2.15 set the whole old folder aside, with whatever else was in it: that stays.
+        try { $null = @(Remove-ProgramFolder -Path $stale.FullName) } catch { continue }
     }
 }
 
@@ -807,56 +1187,188 @@ function Remove-TemporaryPictures {
     }
 }
 
-function Undo-FailedSwap([string] $Staging, [string] $Previous, [bool] $WasRunning, [string] $Exe, [string] $Reason) {
+function Switch-ToNewVersion([string] $Staging, [string] $Previous, [string[]] $PackageFiles) {
+    <#
+    .SYNOPSIS
+        Puts the new version into the install folder while BetterClipboard is closed: two renames, then what is not
+        BetterClipboard's comes over from the old folder. A failure puts the previous version back and starts it again.
+    .DESCRIPTION
+        Everything that can fail between the closing and the new version being in place belongs into the try block here, with
+        Undo-FailedSwap behind it. Until 0.2.16 the steps before the first rename stood in front of it, and one of them failed
+        for every folder directly below a drive in Windows PowerShell 5.1, the one the app's update button uses: the install
+        ended, and BetterClipboard stayed closed (found 2026-12-22). An install folder the account may not list did the same.
+    .PARAMETER Staging
+        The new version's folder ("<install>.new"), extracted and with its list of files (Write-FileList).
+    .PARAMETER Previous
+        The name the old folder gets meanwhile ("<install>.old"); free (Clear-SwapNames).
+    .PARAMETER PackageFiles
+        Write-FileList's answer.
+    .NOTES
+        Throws when the new version is not in place; the previous one is then where it was, and runs again if it ran.
+    #>
+    $renaming = $false
+    try {
+        # Not New-Item: Windows PowerShell 5.1 refuses it for a drive's root ("D:\", the parent of D:\BetterClipboard), also
+        # with -Force and with nothing to make.
+        [void] [IO.Directory]::CreateDirectory((Split-Path -Parent $InstallDir))
+        # What somebody else put into the folder, by the list of the version that is there now: it goes along (below).
+        $others = @(if (Test-Path -LiteralPath $InstallDir) { Get-OtherItems -Folder $InstallDir -Own (Get-OwnFiles -Folder $InstallDir -PackageFiles $PackageFiles) })
+        # Each rename retries while another process briefly holds the folder.
+        $renaming = $true
+        if (Test-Path -LiteralPath $InstallDir) { Rename-WithRetry -Path $InstallDir -NewName (Split-Path -Leaf $Previous) }
+        Rename-WithRetry -Path $Staging -NewName (Split-Path -Leaf $InstallDir)
+    }
+    catch {
+        Undo-FailedSwap -Staging $Staging -Previous $Previous -Reason $_.Exception.Message -InUse $renaming
+    }
+
+    # A failure from here on starts the new version, except when the caller asked for no start at all: BetterClipboard is
+    # installed, and -NoLaunch says that whoever runs this starts it.
+    $script:NewVersionInPlace = $true
+    if ($NoLaunch) { $script:ToRestart = $null }
+
+    # What is not BetterClipboard's comes over first; then a file of the old version that another program still holds only
+    # sets the old folder aside under a name of its own, so the next install or update does not trip over it
+    # (Remove-Leftover). Neither is a reason to end the install: the old folder is then left as it is, with everything of
+    # somebody else's still in it, and the next run brings it over (Clear-SwapNames).
+    try {
+        Restore-OtherItems -Previous $Previous -Items $others -PackageFiles $PackageFiles
+        Remove-Leftover $Previous -BestEffort
+    }
+    catch {
+        Write-Warning "What is not BetterClipboard's could not be brought over from the previous version's folder ($($_.Exception.Message)). It is still in $Previous, and the next install or update brings it over."
+    }
+}
+
+function Undo-FailedSwap([string] $Staging, [string] $Previous, [string] $Reason, [bool] $InUse) {
     <#
     .SYNOPSIS
         Leaves the installed version as it was after a swap that failed, starts it again for everyone it was running for
-        (this account, and every other user whose copy this run closed: Restart-ClosedCopies), and throws.
+        (Restart-AfterFailure), and throws.
     .PARAMETER Staging
         The new version's folder ("<install>.new"): removed.
     .PARAMETER Previous
         The old version's backup name ("<install>.old"): renamed back when the old folder was moved already.
-    .PARAMETER WasRunning
-        Whether BetterClipboard ran before the update (Stop-RunningApp's answer).
-    .PARAMETER Exe
-        The installed BetterClipboard.exe, to start again.
     .PARAMETER Reason
-        The rename's error message, quoted in the thrown error.
+        The error message of what failed, quoted in the thrown error.
+    .PARAMETER InUse
+        Whether it was a rename that failed for 10 seconds: a program holds the folder, and the message says what to close.
     #>
-    if ((Test-Path $Previous) -and -not (Test-Path $InstallDir)) {
-        Rename-WithRetry -Path $Previous -NewName (Split-Path $InstallDir -Leaf)
+    if ((Test-Path -LiteralPath $Previous) -and -not (Test-Path -LiteralPath $InstallDir)) {
+        try {
+            Rename-WithRetry -Path $Previous -NewName (Split-Path -Leaf $InstallDir)
+        }
+        catch {
+            # Its only copy, under the name the next run looks for first (Clear-SwapNames). Said instead of the bare error.
+            $Reason = "$Reason The previous version is still in $Previous ($($_.Exception.Message)); the next run of the installer puts it back."
+        }
     }
 
-    Remove-Item $Staging -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $Staging -Recurse -Force -ErrorAction SilentlyContinue
 
-    $failure = "The install folder $InstallDir stayed in use by another program for 10 s, so it was not updated; the installed version is unchanged."
-    # After the app's own update the way back is its update button, not an installer the user never ran.
-    $retry = if ($Update) { 'then update again' } else { 'then run the installer again' }
-    $advice = "Close programs that use that folder (a terminal or File Explorer window open in it), $retry. ($Reason)"
+    $outcome = if (Test-Path -LiteralPath $InstallDir) { 'so it was not updated; the installed version is unchanged.' } else { 'so nothing was installed.' }
+    if ($InUse) {
+        $failure = "The install folder $InstallDir stayed in use by another program for 10 s, $outcome"
+        # After the app's own update the way back is its update button, not an installer the user never ran.
+        $retry = if ($Update) { 'then update again' } else { 'then run the installer again' }
+        $advice = "Close programs that use that folder (a terminal or File Explorer window open in it), $retry. ($Reason)"
+    }
+    else {
+        $failure = "BetterClipboard could not be put into $InstallDir, $outcome"
+        $advice = "($Reason)"
+    }
 
     # Before the app is started again: it reads the result at its start, to tell the user the update failed.
     Write-InstallResult $false "$failure $advice"
+    throw "$failure$(Restart-AfterFailure) $advice"
+}
 
-    # The update stopped the app; leaving it stopped would leave the user without their clipboard history until sign-in.
-    # After the app's own update it comes back the way it ran, in the background (a plain start opens Settings).
-    # Only this account's own copy is started here, and only when this account is the signed-in user's: from another
-    # account (SYSTEM, an administrator's credentials on a user's desktop) it would run as that account, on its history.
+function Restart-AfterFailure {
+    <#
+    .SYNOPSIS
+        Starts BetterClipboard again for everyone this run closed it for, after something failed, and says so in a sentence
+        for the error message. Does it once: a second call has nothing left to start.
+    .DESCRIPTION
+        An install or update stops the app, and leaving it stopped would leave the user without their clipboard history until
+        their next sign-in. What comes back is what is there: the new version once it is in place, else the copy that ran,
+        which an install may have closed in another folder than the one it installs into (-InstallDir on a PC with a copy in
+        %LOCALAPPDATA%\Programs; until 0.2.16 only the install folder was looked at, and that copy stayed closed).
+
+        After the app's own update it comes back the way it ran, in the background; after an install by a plain start, which
+        opens Settings. Only this account's own copy is started here, and only when this account is the signed-in user's:
+        from another account (SYSTEM, an administrator's credentials on a user's desktop) it would run as that account, on
+        its history. Every other user whose copy this run closed gets theirs back too, whatever -NoLaunch says: it is what
+        they ran (Restart-ClosedCopies).
+    .OUTPUTS
+        System.String: '' when nothing was started, else a sentence with a space in front.
+    .NOTES
+        Never throws: the caller is about to report the failure that matters.
+    #>
+    if ($null -eq $script:ToRestart) { return '' }
+    $closed = $script:ToRestart
+    $script:ToRestart = $null
+
     $restarted = $false
     $ownCopy = -not $script:ForAllUsers -or $script:ForDesktopUser
-    if ($WasRunning -and $ownCopy -and (Test-Path $Exe)) {
-        if ($Update) { Start-AppAfterUpdate $Exe } else { Start-AppUnelevated $Exe }
-        $restarted = $true
+    try {
+        $program = if ($closed.WasRunning -and $ownCopy) { Get-ProgramToRestart -Before $script:CopiesBeforeClosing -Exe $closed.Exe } else { '' }
+        if ($program) {
+            if ($Update) { Start-AppAfterUpdate $program } else { Start-AppUnelevated $program }
+            $restarted = $true
+        }
+    }
+    catch {
+        Write-Warning "BetterClipboard was closed and could not be started again ($($_.Exception.Message)). Start it from the Start menu."
     }
 
-    # Every other user whose copy this run closed gets the previous version back too, whatever -NoLaunch says: it is what
-    # they ran, and nothing was installed (Restart-ClosedCopies).
-    $forOthers = Restart-ClosedCopies -Before $script:CopiesBeforeClosing -Exe $Exe
+    $forOthers = Restart-ClosedCopies -Before $script:CopiesBeforeClosing -Exe $closed.Exe
+    if ($restarted -and $forOthers -gt 0) { return " BetterClipboard was started again, and for $forOthers other user(s)." }
+    if ($restarted) { return ' BetterClipboard was started again.' }
+    if ($forOthers -gt 0) { return " BetterClipboard was started again for $forOthers user(s)." }
+    return ''
+}
 
-    $again = if ($restarted -and $forOthers -gt 0) { " BetterClipboard was started again, and for $forOthers other user(s)." }
-    elseif ($restarted) { ' BetterClipboard was started again.' }
-    elseif ($forOthers -gt 0) { " BetterClipboard was started again for $forOthers user(s)." }
-    else { '' }
-    throw "$failure$again $advice"
+function Get-ProgramToRestart([object[]] $Before, [string] $Exe) {
+    <#
+    .SYNOPSIS
+        Which BetterClipboard this account gets back after a run that closed it and then failed.
+    .PARAMETER Before
+        Get-RunningCopies' answer from before this run closed anything.
+    .PARAMETER Exe
+        The BetterClipboard.exe of the install folder; it need not exist.
+    .OUTPUTS
+        System.String: the full path of a program that is there, or '' when there is none to start: none was closed, it is
+        gone, or it runs again already (a second start would only open its window).
+    .NOTES
+        A copy of the Microsoft Store edition is never named: started by its path it would run without its package, on
+        another history (Restart-ClosedCopies). Its user finds it in the Start menu.
+    #>
+    $before = @($Before | Where-Object { $_ -and $_.Path })
+    $now = @(Get-RunningCopies | Where-Object { $_ -and $_.Path })
+    if ($Update -or $script:NewVersionInPlace -or $before.Count -eq 0) {
+        # An update closes only what runs from its own folder. Once the new version is in place, it is the one to start. And
+        # when Windows could not say what ran, the install folder's own is the best guess.
+        $candidates = @($Exe)
+    }
+    else {
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $session = (Get-Process -Id $PID).SessionId
+        # Closed means that its process (the same id and start time) is gone: one that could not be stopped still runs.
+        $closed = @($before | Where-Object {
+                $copy = $_
+                $copy.Session -eq $session -and $copy.Sid -eq $me -and $copy.Path -notlike '*\WindowsApps\*' -and
+                    @($now | Where-Object { $_.Id -eq $copy.Id -and $_.Started -eq $copy.Started }).Count -eq 0
+            } | ForEach-Object { [string] $_.Path })
+        # Of several, the one in the folder this run is about: the others may be test copies with a data folder of their own.
+        $candidates = @($closed | Where-Object { Test-SamePath $_ $Exe }) + @($closed | Where-Object { -not (Test-SamePath $_ $Exe) })
+    }
+
+    foreach ($candidate in $candidates) {
+        if (@($now | Where-Object { Test-SamePath $_.Path $candidate }).Count -gt 0) { return '' }
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+
+    return ''
 }
 
 function Restart-Explorer {
@@ -1120,7 +1632,8 @@ function Read-InstallerState {
     }
 
     try {
-        return Get-Content $StatePath -Raw | ConvertFrom-Json
+        # Named, since only Windows PowerShell's own files begin with a mark: PowerShell 7 writes it without one.
+        return Get-Content -LiteralPath $StatePath -Raw -Encoding UTF8 | ConvertFrom-Json
     }
     catch {
         Write-Note 'Ignoring an unreadable installer.json from a previous install.'
@@ -1610,6 +2123,142 @@ function Resolve-InstallScope {
     }
 }
 
+function Initialize-ShortcutFile {
+    <#
+    .SYNOPSIS
+        Loads the code that writes and reads shortcuts (.lnk) through Windows' own Unicode interface (IShellLinkW), once per
+        run.
+    .DESCRIPTION
+        Windows' scripting object for shortcuts (WScript.Shell) knows only the letters of one language. A folder with others in
+        its name - every folder of a user called David in Hebrew letters - it refuses, and one it can come close to becomes
+        another folder: Lukasz for a name that begins with the Polish L with a stroke. Found 2026-12-22: such an install ended
+        at the Start menu shortcut, and an update with administrator rights left BetterClipboard closed.
+
+        The program is named by its place in the shell's own terms (an item list), not by its path: a path with the name of a
+        variable between two percent signs would be read as that variable's value.
+    #>
+    if ('BetterClipboardInstaller.ShortcutFile' -as [type]) {
+        return
+    }
+
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+
+namespace BetterClipboardInstaller
+{
+    /// <summary>Writes and reads shortcut files, whatever the letters in their names and targets.</summary>
+    public static class ShortcutFile
+    {
+        // The order of the methods is the interface's own; the ones not used here keep the others in their places.
+        [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellLink
+        {
+            void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int length, IntPtr findData, uint flags);
+            void GetIDList(out IntPtr items);
+            void SetIDList(IntPtr items);
+            void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int length);
+            void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+            void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder folder, int length);
+            void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string folder);
+            void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder arguments, int length);
+            void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string arguments);
+            void GetHotkey(out short key);
+            void SetHotkey(short key);
+            void GetShowCmd(out int command);
+            void SetShowCmd(int command);
+            void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int length, out int index);
+            void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string file, int index);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+        private static extern void SHParseDisplayName(string name, IntPtr context, out IntPtr items, uint asked, IntPtr answered);
+
+        private static IShellLink New()
+        {
+            return (IShellLink)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
+        }
+
+        /// <summary>Writes a shortcut in place of one that is there. The program must exist. Throws when it cannot be written.</summary>
+        public static void Save(string path, string program, string arguments, string folder, string icon, string description)
+        {
+            IShellLink link = New();
+            if (System.IO.File.Exists(path))
+            {
+                // What a user set on the one that is there (a key, the window's size) stays, as with the scripting object.
+                try { ((IPersistFile)link).Load(path, 2); } catch (Exception) { link = New(); }
+            }
+
+            IntPtr items;
+            SHParseDisplayName(program, IntPtr.Zero, out items, 0, IntPtr.Zero);
+            try
+            {
+                link.SetIDList(items);
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(items);
+            }
+
+            link.SetArguments(arguments);
+            link.SetDescription(description);
+            link.SetWorkingDirectory(folder);
+            link.SetIconLocation(icon, 0);
+            ((IPersistFile)link).Save(path, true);
+        }
+
+        /// <summary>The program a shortcut opens, or an empty text when it opens something else. Throws when it cannot be read.</summary>
+        public static string GetTarget(string path)
+        {
+            IShellLink link = New();
+            ((IPersistFile)link).Load(path, 0);
+            StringBuilder target = new StringBuilder(32768);
+            link.GetPath(target, target.Capacity, IntPtr.Zero, 0);
+            return target.ToString();
+        }
+    }
+}
+'@
+}
+
+function Save-Shortcut([string] $Path, [string] $Target, [string] $Arguments = '', [string] $Description = '') {
+    <#
+    .SYNOPSIS
+        Writes a shortcut (.lnk) to a program, in place of one that is there, whatever the folders of both are called
+        (Initialize-ShortcutFile says why that needs a word).
+    .PARAMETER Path
+        The shortcut file.
+    .PARAMETER Target
+        The program, which exists; its folder is the shortcut's working folder, its icon the shortcut's.
+    .PARAMETER Arguments
+        The program's arguments.
+    .PARAMETER Description
+        The text of the shortcut's tooltip.
+    .NOTES
+        Throws when the file cannot be written.
+    #>
+    $folder = Split-Path -Parent $Target
+    # Plain English letters, digits and signs without a percent sign, as in most folders: the scripting object, which needs no
+    # code of the installer's own and is there also where a policy forbids that.
+    if ("$Path|$Target" -match '^[\x20-\x24\x26-\x7e]+$') {
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+        $link.TargetPath = $Target
+        $link.Arguments = $Arguments
+        $link.WorkingDirectory = $folder
+        $link.IconLocation = "$Target,0"
+        $link.Description = $Description
+        $link.Save()
+        return
+    }
+
+    Initialize-ShortcutFile
+    # Windows would put a variable's value into these two; without them the program starts in its own folder, with its own icon.
+    $plain = $Target -notlike '*%*'
+    [BetterClipboardInstaller.ShortcutFile]::Save($Path, $Target, $Arguments, $(if ($plain) { $folder } else { '' }), $(if ($plain) { $Target } else { '' }), $Description)
+}
+
 function Get-ShortcutTarget([string] $Path) {
     <#
     .SYNOPSIS
@@ -1625,10 +2274,12 @@ function Get-ShortcutTarget([string] $Path) {
     # Test-Path refuses an empty path outright (an account without a Start menu folder has no shortcut path).
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return '' }
     try {
-        return [string] (New-Object -ComObject WScript.Shell).CreateShortcut($Path).TargetPath
+        Initialize-ShortcutFile
+        return [BetterClipboardInstaller.ShortcutFile]::GetTarget($Path)
     }
     catch {
-        return ''
+        # Where a policy keeps the installer's own code from loading, Windows' scripting object still reads most names.
+        try { return [string] (New-Object -ComObject WScript.Shell).CreateShortcut($Path).TargetPath } catch { return '' }
     }
 }
 
@@ -1989,6 +2640,27 @@ function Remove-FromMachinePath([string] $Directory) {
     return $true
 }
 
+function Get-UninstallShell {
+    <#
+    .SYNOPSIS
+        The PowerShell an Installed-apps entry uninstalls BetterClipboard with, as it stands in the entry's command.
+    .DESCRIPTION
+        Windows PowerShell, as always: it is part of Windows, so it is still there when somebody uses the entry a year from
+        now. A PC without it (removed or locked away, with PowerShell 7 alone, whose program is pwsh.exe) gets the PowerShell
+        that runs this installer, by its full path; the entry could not start anything there until 0.2.16.
+    .OUTPUTS
+        System.String: powershell.exe, or a full path in quotes.
+    #>
+    if (Test-Path -LiteralPath (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe') -PathType Leaf) {
+        return 'powershell.exe'
+    }
+
+    # Another program can host PowerShell and run this script (a management agent): its path would not take the arguments.
+    $running = [string] (Get-Process -Id $PID).Path
+    if ((Split-Path -Leaf $running) -like 'pwsh*.exe') { return "`"$running`"" }
+    return 'pwsh.exe'
+}
+
 function Invoke-ElevatedUninstall {
     <#
     .SYNOPSIS
@@ -2124,6 +2796,44 @@ function Set-UpdateCheck([string] $Exe, [bool] $Enabled) {
 
     # An exit code of 0 with nothing printed means the program never ran the command.
     if ($code -ne 0 -or @($lines | Where-Object { $_ -eq "update-check: $value" }).Count -eq 0) {
+        $reasons = @($lines | ForEach-Object { $_ -replace '^error:\s*', '' })
+        if ($reasons.Count -eq 0) { $reasons = @("exit code $code") }
+        throw ($reasons -join ' ')
+    }
+}
+
+function Set-ErrorReports([string] $Exe, [string] $Answer) {
+    <#
+    .SYNOPSIS
+        Runs "BetterClipboard.exe --set-error-reports off|ask|automatic", which saves the answer to the error-report
+        question in the app's own settings, so the question never shows (CLAUDE.md section 2.86).
+    .DESCRIPTION
+        Like Set-UpdateCheck: the app's settings store writes the file (it refuses while that BetterClipboard runs, so
+        call this while the app is closed), and Start-Process redirects the GUI program's standard output to a temp file.
+    .PARAMETER Exe
+        The installed BetterClipboard.exe (0.2.16 or newer: older versions start normally on the unknown argument).
+    .PARAMETER Answer
+        'off', 'ask' or 'automatic'.
+    #>
+    $outFile = [IO.Path]::GetTempFileName()
+    try {
+        $process = Start-Process -FilePath $Exe -ArgumentList @('--set-error-reports', $Answer) -WorkingDirectory (Split-Path -Parent $Exe) -NoNewWindow -PassThru -RedirectStandardOutput $outFile
+        # Windows PowerShell reports no exit code for a process whose handle was never taken while it ran.
+        $null = $process.Handle
+        if (-not $process.WaitForExit(60000)) {
+            $process.Kill()
+            throw "$ExeName did not answer within 60 s."
+        }
+
+        $lines = @([IO.File]::ReadAllLines($outFile) | Where-Object { $_ })
+        $code = $process.ExitCode
+    }
+    finally {
+        Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
+    }
+
+    # An exit code of 0 with nothing printed means the program never ran the command.
+    if ($code -ne 0 -or @($lines | Where-Object { $_ -eq "error-reports: $Answer" }).Count -eq 0) {
         $reasons = @($lines | ForEach-Object { $_ -replace '^error:\s*', '' })
         if ($reasons.Count -eq 0) { $reasons = @("exit code $code") }
         throw ($reasons -join ' ')
@@ -2592,12 +3302,7 @@ function Start-AppThroughExplorer([string] $Exe, [string] $Arguments) {
     #>
     $link = Join-Path ([IO.Path]::GetTempPath()) "BetterClipboard-start-$([Guid]::NewGuid().ToString('N')).lnk"
     $before = @(Get-Process -Name $AppName -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-    $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut($link)
-    $shortcut.TargetPath = $Exe
-    $shortcut.Arguments = $Arguments
-    $shortcut.WorkingDirectory = Split-Path -Parent $Exe
-    $shortcut.Save()
+    Save-Shortcut -Path $link -Target $Exe -Arguments $Arguments
     try {
         Start-Process -FilePath explorer.exe -ArgumentList "`"$link`""
         $deadline = (Get-Date).AddSeconds(20)
@@ -2658,11 +3363,7 @@ function Start-AppAsUser([string] $Exe, [string] $Sid) {
             }
 
             $link = Join-Path $folder "$AppName.lnk"
-            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-            $shortcut.TargetPath = $Exe
-            $shortcut.Arguments = '--background'
-            $shortcut.WorkingDirectory = Split-Path -Parent $Exe
-            $shortcut.Save()
+            Save-Shortcut -Path $link -Target $Exe -Arguments '--background'
 
             $action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'explorer.exe') -Argument "`"$link`""
             # Interactive: the user's own token in their session, which needs no password and runs only while they are
@@ -2817,9 +3518,13 @@ function Complete-Update([string] $Exe, [string] $Semver, [bool] $WasRunning) {
     # On disk before the app starts: it reads the result at its start.
     Write-InstallResult $true ''
 
+    # From here on this function starts what the run closed; a failure in it must not start it twice.
+    $script:ToRestart = $null
     if ($WasRunning -and -not $NoLaunch) {
         Write-Step 'Starting BetterClipboard'
-        Start-AppAfterUpdate $Exe
+        # The update is done and reported: a start that fails must not make a failed one of it.
+        try { Start-AppAfterUpdate $Exe }
+        catch { Write-Warning "BetterClipboard was updated and could not be started again ($($_.Exception.Message)). Start it from the Start menu." }
     }
 
     # A copy of this folder that runs under another account in this session (an administrator's own update of a copy a
@@ -2903,6 +3608,7 @@ function Install-BetterClipboard {
         if ($NoStartup) { $given += '-NoStartup' }
         if ($NoShortcut) { $given += '-NoShortcut' }
         if ($NoUpdateCheck) { $given += '-NoUpdateCheck' }
+        if ($NoErrorReports) { $given += '-NoErrorReports' }
         if ($UIAccess) { $given += '-UIAccess' }
         if ($NoUIAccess) { $given += '-NoUIAccess' }
         if ($given.Count -gt 0) {
@@ -2957,6 +3663,9 @@ function Install-BetterClipboard {
             $movedFrom = $recordedCopy
         }
     }
+
+    # Before anything is looked up, downloaded or closed (an update replaces a copy that is there, checked above).
+    if (-not $Update) { Confirm-InstallFolder $InstallDir }
 
     $arch = Get-OsArchitecture
     if ($Package) {
@@ -3082,9 +3791,7 @@ function Install-BetterClipboard {
         # What earlier runs could not remove: gone now if nothing holds it any more. Then this run's two names must be
         # free; a leftover still in use is set aside instead of stopping the install (Remove-Leftover says why).
         Remove-StaleLeftovers
-        foreach ($leftover in @($staging, $previous)) {
-            Remove-Leftover $leftover
-        }
+        Clear-SwapNames -Staging $staging -Previous $previous -PackageFiles (Get-ZipFiles $zip)
 
         if ($script:ForAllUsers) {
             # The rights first, so every extracted file inherits them: no ordinary user may replace what every user runs.
@@ -3098,6 +3805,9 @@ function Install-BetterClipboard {
         if (-not (Test-Path (Join-Path $staging $ExeName))) {
             throw "The archive does not contain $ExeName at its root."
         }
+
+        # While the folder holds nothing but the package: from now on it says which files are BetterClipboard's.
+        $packageFiles = @(Write-FileList $staging)
 
         if ($null -ne $requested) {
             # Checked by the new version's own parser before the running app is closed: a typo fails with nothing changed.
@@ -3129,7 +3839,10 @@ function Install-BetterClipboard {
         $script:CopiesBeforeClosing = @(Get-RunningCopies)
         # An update closes only what runs from the folder it replaces; an install closes every BetterClipboard of the
         # session, since it is about to register this copy as the one that runs.
+        # Said before the closing, not after it: it closes one copy after the other, and may fail between two.
+        $script:ToRestart = [pscustomobject]@{ WasRunning = $script:CopiesBeforeClosing.Count -gt 0; Exe = $exe }
         $wasRunning = if ($Update) { Stop-InstalledApp $exe } else { Stop-RunningApp $exe }
+        $script:ToRestart = [pscustomobject]@{ WasRunning = $wasRunning; Exe = $exe }
         if ($script:ForAllUsers) {
             # The copy for every user may run in other users' sessions too, and each of those keeps the folder in use.
             $stoppedElsewhere = Stop-AllUsersCopyElsewhere $InstallDir
@@ -3141,19 +3854,8 @@ function Install-BetterClipboard {
 
         Write-Step "Installing $tag to $InstallDir"
         # Swap via renames: if the new files cannot be moved in, the previous version is put back - and started again
-        # when it ran before (Undo-FailedSwap). Each rename retries while another process briefly holds the folder.
-        New-Item -ItemType Directory -Path (Split-Path $InstallDir -Parent) -Force | Out-Null
-        try {
-            if (Test-Path $InstallDir) { Rename-WithRetry -Path $InstallDir -NewName (Split-Path $previous -Leaf) }
-            Rename-WithRetry -Path $staging -NewName (Split-Path $InstallDir -Leaf)
-        }
-        catch {
-            Undo-FailedSwap -Staging $staging -Previous $previous -WasRunning $wasRunning -Exe $exe -Reason $_.Exception.Message
-        }
-
-        # The new version is in place: a file of the old one that another program still holds only sets the old folder
-        # aside under a name of its own, so the next install or update does not trip over it (Remove-Leftover).
-        Remove-Leftover $previous -BestEffort
+        # when it ran before.
+        Switch-ToNewVersion -Staging $staging -Previous $previous -PackageFiles $packageFiles
     }
     finally {
         Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue
@@ -3203,6 +3905,27 @@ function Install-BetterClipboard {
         }
     }
 
+    # Error reports, answered "Don't send" on request while the app is still closed, so the question never shows.
+    $hasErrorReports = $null -ne $comparableVersion -and $comparableVersion -ge $ErrorReportsMinimumVersion
+    if ($NoErrorReports -and $script:ForAllUsers) {
+        # The answer lives in each user's own settings, which an installation for every user does not write.
+        Write-Note 'Every user of a copy for every user answers the error-report question for themselves, so -NoErrorReports has nothing to set.'
+    }
+    elseif ($NoErrorReports) {
+        if (-not $hasErrorReports) {
+            Write-Note "BetterClipboard $semver sends no error reports, so there is nothing to turn off."
+        }
+        else {
+            Write-Step 'Turning error reports off'
+            try {
+                Set-ErrorReports -Exe $exe -Answer 'off'
+            }
+            catch {
+                Write-Warning "Error reports were not turned off ($($_.Exception.Message)). Turn them off in Settings > Privacy > Error reports."
+            }
+        }
+    }
+
     # After every step above that runs the new program directly, which Windows refuses for one that asks for UI access.
     $uiAccessGranted = Update-UiAccess -Exe $exe -Give $giveUiAccess -Previous $previousSigner
 
@@ -3217,13 +3940,8 @@ function Install-BetterClipboard {
         }
         else {
             Write-Step 'Adding the Start menu shortcut for every user'
-            $shell = New-Object -ComObject WScript.Shell
-            $link = $shell.CreateShortcut($AllUsersShortcutPath)
-            $link.TargetPath = $exe
-            $link.WorkingDirectory = $InstallDir
-            $link.IconLocation = "$exe,0"
-            $link.Description = 'Persistent, searchable clipboard history (Win+V)'
-            $link.Save()
+            try { Save-Shortcut -Path $AllUsersShortcutPath -Target $exe -Description $ShortcutDescription }
+            catch { Write-Warning "The Start menu shortcut could not be added ($($_.Exception.Message)). BetterClipboard is in $InstallDir." }
         }
     }
     elseif (-not $NoShortcut -and -not $ShortcutPath) {
@@ -3231,13 +3949,9 @@ function Install-BetterClipboard {
     }
     elseif (-not $NoShortcut) {
         Write-Step 'Adding the Start menu shortcut'
-        $shell = New-Object -ComObject WScript.Shell
-        $link = $shell.CreateShortcut($ShortcutPath)
-        $link.TargetPath = $exe
-        $link.WorkingDirectory = $InstallDir
-        $link.IconLocation = "$exe,0"
-        $link.Description = 'Persistent, searchable clipboard history (Win+V)'
-        $link.Save()
+        # No reason to end here: what follows makes it start with Windows and lets it be uninstalled.
+        try { Save-Shortcut -Path $ShortcutPath -Target $exe -Description $ShortcutDescription }
+        catch { Write-Warning "The Start menu shortcut could not be added ($($_.Exception.Message)). BetterClipboard is in $InstallDir." }
     }
 
     # A re-run over this very copy is an update: it keeps what was chosen in Settings since the earlier install (Start with
@@ -3283,7 +3997,7 @@ function Install-BetterClipboard {
         # (Invoke-ElevatedUninstall), since Settings > Apps starts it with the user's normal ones.
         Write-Step 'Registering in Settings > Apps > Installed apps, for every user'
         $sizeKb = [int] ((Get-ChildItem -Path $InstallDir -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1KB)
-        $uninstallCommand = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'install.ps1')`" -Uninstall -AllUsers -InstallDir `"$InstallDir`""
+        $uninstallCommand = "$(Get-UninstallShell) -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'install.ps1')`" -Uninstall -AllUsers -InstallDir `"$InstallDir`""
         Set-MachineUninstallEntry -Strings @{
             DisplayName          = $AppName
             DisplayVersion       = $semver
@@ -3300,7 +4014,7 @@ function Install-BetterClipboard {
         Write-Step 'Registering in Settings > Apps > Installed apps'
         $sizeKb = [int] ((Get-ChildItem -Path $InstallDir -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1KB)
         Confirm-RegistryKey $UninstallKeyPath
-        $uninstallCommand = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'install.ps1')`" -Uninstall -InstallDir `"$InstallDir`""
+        $uninstallCommand = "$(Get-UninstallShell) -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'install.ps1')`" -Uninstall -InstallDir `"$InstallDir`""
         $values = @{
             DisplayName          = $AppName
             DisplayVersion       = $semver
@@ -3342,7 +4056,8 @@ function Install-BetterClipboard {
         Write-Step "Removing the copy this one replaces ($movedFrom)"
         $movedSigner = Get-UiAccessSigner (Join-Path $movedFrom $ExeName)
         try {
-            Remove-Item -LiteralPath $movedFrom -Recurse -Force
+            $stays = @(Remove-ProgramFolder -Path $movedFrom -PackageFiles $packageFiles)
+            if ($stays.Count -gt 0) { Write-Note "$($stays.Count) file(s) and folder(s) there are not BetterClipboard's and stay." }
         }
         catch {
             Write-Warning "Could not delete $movedFrom ($($_.Exception.Message)). Close any window or console open in that folder and delete it manually."
@@ -3419,7 +4134,7 @@ function Install-BetterClipboard {
     # user by another account (SYSTEM): it released nothing of anyone's, and its profile is nobody's who uses the app.
     if (-not $script:ForAllUsers -or $script:ForDesktopUser) {
         $releasedKeys = -join @(@($recorded) + @($released) | Where-Object { $givenBack -notcontains $_ } | Select-Object -Unique)
-        New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
+        [void] [IO.Directory]::CreateDirectory($DataDir)
         $newState = [ordered]@{
             version      = $semver
             installDir   = $InstallDir
@@ -3433,7 +4148,9 @@ function Install-BetterClipboard {
     }
 
     # Every other user whose copy this run closed (other sessions; the desktop user's under an administrator's
-    # credentials) gets it back now, as it ran, in the notification area; -NoLaunch asks for no start at all.
+    # credentials) gets it back now, as it ran, in the notification area; -NoLaunch asks for no start at all. From here on
+    # the run starts what it closed by itself, so the script's last catch must not start it a second time.
+    $script:ToRestart = $null
     $restartedForOthers = if ($NoLaunch) { 0 } else { Restart-ClosedCopies -Before $script:CopiesBeforeClosing -Exe $exe }
 
     if (-not $NoLaunch -and $script:ForAllUsers -and -not $script:ForDesktopUser) {
@@ -3497,7 +4214,17 @@ function Install-BetterClipboard {
         Write-Note 'switches that off; so does installing with -NoUpdateCheck.'
     }
 
-    if ($hasUpdateCheck) {
+    # The error reports, which go only with the user's answer: said where it is installed, with the way to turn them off.
+    if ($hasErrorReports -and $NoErrorReports -and -not $script:ForAllUsers) {
+        Write-Note 'Error reports are off: BetterClipboard never sends a report of a crash or a freeze, and never asks.'
+    }
+    elseif ($hasErrorReports) {
+        Write-Note 'If BetterClipboard crashes or stops responding, it can send its developer a report (the error and where in'
+        Write-Note 'its code it happened, never your clipboard), which becomes a public GitHub issue. It asks you once before'
+        Write-Note 'any is sent; Settings > Privacy changes the answer, and installing with -NoErrorReports turns them off.'
+    }
+
+    if ($hasUpdateCheck -or $hasErrorReports) {
         Write-Note "Privacy: https://github.com/$Repository#privacy"
     }
 }
@@ -3610,7 +4337,8 @@ function Uninstall-BetterClipboard {
     Remove-Item -Path $StatePath -Force -ErrorAction SilentlyContinue
     if (Test-Path $InstallDir) {
         try {
-            Remove-Item -Path $InstallDir -Recurse -Force
+            $stays = @(Remove-ProgramFolder -Path $InstallDir)
+            if ($stays.Count -gt 0) { Write-Note "$($stays.Count) file(s) and folder(s) there are not BetterClipboard's and stay." }
         }
         catch {
             # Everything else is already undone; only the files remain. Say so plainly instead of failing
@@ -3633,7 +4361,9 @@ function Uninstall-BetterClipboard {
     # What updates left next to it: an interrupted swap's folders, and old versions set aside while another program held
     # a file of theirs (Remove-Leftover). Best effort: one still in use stays, as the install folder itself would.
     foreach ($leftover in @("$InstallDir.new", "$InstallDir.old")) {
-        Remove-Item -LiteralPath $leftover -Recurse -Force -ErrorAction SilentlyContinue
+        # Somebody else's folder of that name is left alone, and so is what an interrupted update had not moved back.
+        if (-not (Test-Path -LiteralPath $leftover) -or -not (Test-ProgramFolder $leftover)) { continue }
+        try { $null = @(Remove-ProgramFolder -Path $leftover) } catch { continue }
     }
 
     Remove-StaleLeftovers
@@ -3790,7 +4520,8 @@ function Uninstall-BetterClipboardForAllUsers {
 
     if (Test-Path $InstallDir) {
         try {
-            Remove-Item -Path $InstallDir -Recurse -Force
+            $stays = @(Remove-ProgramFolder -Path $InstallDir)
+            if ($stays.Count -gt 0) { Write-Note "$($stays.Count) file(s) and folder(s) there are not BetterClipboard's and stay." }
         }
         catch {
             Write-Warning "Could not delete $InstallDir ($($_.Exception.Message)). Close any window or console open in that folder and delete it manually."
@@ -3862,7 +4593,7 @@ if (-not $InstallDir) {
 $transcribing = $false
 if ($LogPath) {
     try {
-        New-Item -ItemType Directory -Path (Split-Path -Parent $LogPath) -Force | Out-Null
+        [void] [IO.Directory]::CreateDirectory((Split-Path -Parent $LogPath))
         Start-Transcript -LiteralPath $LogPath -Force | Out-Null
         $transcribing = $true
     }
@@ -3889,8 +4620,11 @@ try {
     }
 }
 catch {
-    # The report first (the app that asked for this update reads it), then the error goes on to the caller.
+    # The report first (the app that asked for this update reads it at its start), then the start this run still owes for
+    # what it closed, then the error goes on to the caller.
     Write-InstallResult $false $_.Exception.Message
+    $again = Restart-AfterFailure
+    if ($again) { Write-Note $again.Trim() }
     if ($transcribing) {
         # PowerShell prints an uncaught error only after the script ended, which is after the transcript stopped.
         Write-Host "Failed: $($_.Exception.Message)"

@@ -1,0 +1,12 @@
+items         : 845
+pinned        : 1
+forgotten     : 1
+capturePaused : False
+ForgetMe count=0 ok=False reason=not_found
+AfterForget count=1 ok=True reason=
+ManualPauseControl count=0 ok=False reason=not_found
+burstSlow count=80 ok=True reason=
+burstMid count=249 ok=True reason=
+burstFast count=247 ok=True reason=
+burstFlood count=105 ok=True reason=
+BC-TEST-churn- count=150 ok=True reason=

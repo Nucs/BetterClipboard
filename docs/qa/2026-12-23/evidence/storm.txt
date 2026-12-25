@@ -1,0 +1,25 @@
+round=1 firstPid=5824 survivor=5824 main=1 watchers=1 firstPidPeak=2 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=451
+round=2 firstPid=2004 survivor=2004 main=1 watchers=1 firstPidPeak=2 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=437
+round=3 firstPid=8332 survivor=8332 main=1 watchers=1 firstPidPeak=2 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=421
+round=4 firstPid=1216 survivor=1216 main=1 watchers=1 firstPidPeak=2 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=437
+round=5 firstPid=8720 survivor=8720 main=1 watchers=1 firstPidPeak=2 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=419
+round=6 firstPid=7520 survivor=7520 main=1 watchers=1 firstPidPeak=2 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=420
+round=7 firstPid=7876 survivor=7876 main=1 watchers=1 firstPidPeak=2 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=451
+round=8 firstPid=5788 survivor=8716 main=1 watchers=1 firstPidPeak=0 shown=2 responds=True
+alive=True panelAfter20=2
+exitMs=456
+done

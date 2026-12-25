@@ -9,6 +9,8 @@ after: privacy
 powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\BetterClipboard\install.ps1" -Uninstall
 ```
 
+Files of your own in BetterClipboard's program folder stay there.
+
 Your history stays in `%LOCALAPPDATA%\BetterClipboard` unless you add `-RemoveData`, which also deletes the pictures
 *Save to temp and* left in `%TEMP%\BetterClipboard`; the Microsoft Store edition uses that history too, and the
 uninstall warns you before `-RemoveData` empties it. Win+V, and every other

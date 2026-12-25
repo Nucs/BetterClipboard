@@ -933,5 +933,5 @@ public sealed class CliCommandProcessor
     /// <param name="filter">The name given.</param>
     /// <returns>The response.</returns>
     private static CliResponse BadFilter(string? filter) =>
-        CliResponse.Fail(CliErrorCodes.BadRequest, $"Unknown filter '{filter}' (use all, pinned, text, images, links, files, run, sharex, everything, pwsh, cmd, claude or codex).");
+        CliResponse.Fail(CliErrorCodes.BadRequest, CliArguments.UnknownFilter(filter));
 }

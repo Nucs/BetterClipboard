@@ -4,14 +4,16 @@ namespace BetterClipboard.Core.Storage;
 
 /// <summary>
 /// Translates a user's search box text into an FTS5 trigram <c>MATCH</c> expression plus <c>LIKE</c>
-/// patterns for terms too short for trigrams.
+/// patterns, or words for .NET to look for, for terms too short for trigrams.
 /// </summary>
 /// <remarks>
 /// The trigram tokenizer gives substring semantics ("board" finds "clipboard"), which is what users
 /// expect from a clipboard search, but it cannot match anything shorter than three characters — those
-/// terms become <c>LIKE '%x%'</c> filters instead. Every term is quoted as an FTS5 string so operators
-/// (<c>AND</c>, <c>NEAR</c>, <c>*</c>, <c>:</c>, <c>-</c>) typed by the user are treated literally and can
-/// never produce an FTS syntax error.
+/// terms become <c>LIKE '%x%'</c> filters instead. The index ignores case in every script; <c>LIKE</c> does
+/// so for ASCII letters only, so a short term with another letter that has two cases ("як", "ö") is handed
+/// back as a word for .NET (<see cref="ClipStore"/>'s <c>bc_contains_folded</c>). Every term is quoted as an
+/// FTS5 string so operators (<c>AND</c>, <c>NEAR</c>, <c>*</c>, <c>:</c>, <c>-</c>) typed by the user are
+/// treated literally and can never produce an FTS syntax error.
 /// </remarks>
 internal static class SearchQueryBuilder
 {
@@ -26,20 +28,22 @@ internal static class SearchQueryBuilder
     /// </summary>
     /// <param name="search">Raw search text; <see langword="null"/> or blank means "no search".</param>
     /// <returns>
-    /// The FTS expression (<see langword="null"/> when no term is long enough) and the LIKE patterns
-    /// (already wrapped in <c>%</c> and escaped with <see cref="LikeEscape"/>).
+    /// The FTS expression (<see langword="null"/> when no term is long enough), the LIKE patterns
+    /// (already wrapped in <c>%</c> and escaped with <see cref="LikeEscape"/>), and the short words <c>LIKE</c> would miss
+    /// in another case, as typed. All of them must match.
     /// </returns>
-    public static (string? FtsExpression, IReadOnlyList<string> LikePatterns) Build(string? search)
+    public static (string? FtsExpression, IReadOnlyList<string> LikePatterns, IReadOnlyList<string> FoldedTerms) Build(string? search)
     {
         if (string.IsNullOrWhiteSpace(search))
         {
-            return (null, []);
+            return (null, [], []);
         }
 
         var terms = SplitTerms(search, matchCase: false);
 
         var fts = new StringBuilder();
         var likes = new List<string>();
+        var folded = new List<string>();
         foreach (var term in terms)
         {
             // Count text elements rather than UTF-16 units so a single emoji (2 units) is not treated as
@@ -48,13 +52,17 @@ internal static class SearchQueryBuilder
             {
                 AppendFtsTerm(fts, term);
             }
-            else
+            else if (IsCaseSafeForLike(term))
             {
                 likes.Add("%" + EscapeLike(term) + "%");
             }
+            else
+            {
+                folded.Add(term);
+            }
         }
 
-        return (fts.Length > 0 ? fts.ToString() : null, likes);
+        return (fts.Length > 0 ? fts.ToString() : null, likes, folded);
     }
 
     /// <summary>
@@ -77,12 +85,15 @@ internal static class SearchQueryBuilder
     /// </remarks>
     /// <param name="search">Raw search text; <see langword="null"/> or blank means "no search".</param>
     /// <param name="options">The search box's toggles (not <see cref="SearchOptions.None"/>: that is <see cref="Build"/>).</param>
-    /// <returns>The FTS expression (<see langword="null"/> when none applies) and the escaped LIKE patterns.</returns>
-    public static (string? FtsExpression, IReadOnlyList<string> LikePatterns) BuildPrefilter(string? search, SearchOptions options)
+    /// <returns>
+    /// The FTS expression (<see langword="null"/> when none applies) and the escaped LIKE patterns, in <see cref="Build"/>'s
+    /// shape; never a word for .NET, which the matcher tests anyway.
+    /// </returns>
+    public static (string? FtsExpression, IReadOnlyList<string> LikePatterns, IReadOnlyList<string> FoldedTerms) BuildPrefilter(string? search, SearchOptions options)
     {
         if (string.IsNullOrWhiteSpace(search) || options.HasFlag(SearchOptions.Regex))
         {
-            return (null, []);
+            return (null, [], []);
         }
 
         bool matchCase = options.HasFlag(SearchOptions.MatchCase);
@@ -100,7 +111,7 @@ internal static class SearchQueryBuilder
             }
         }
 
-        return (fts.Length > 0 ? fts.ToString() : null, likes);
+        return (fts.Length > 0 ? fts.ToString() : null, likes, []);
     }
 
     /// <summary>

@@ -33,6 +33,11 @@ namespace BetterClipboard.Windows.Integrations;
 /// high-water mark). Codex session files of threads that are not the user's are read up to their first line, once.
 /// </para>
 /// <para>
+/// <b>When the history cannot store</b> (a full drive, a repair), the checkpoint stays where it was, and every file is looked at
+/// again after a while, longer each time, until all of it is stored (<see cref="HistoryRest"/>). A first import is over only
+/// then. Until 2026-12-23 a refusal at its end stopped the reading until BetterClipboard's next start.
+/// </para>
+/// <para>
 /// <b>Cost.</b> All reading happens on one thread in Windows' background mode (lower CPU, I/O and memory priority), one file
 /// at a time; writes go through the history worker in slices (<see cref="ClipHistoryService.PromptSliceSize"/>). Nothing
 /// is ever written to the agents' folders, and no log line names a file or quotes a prompt (counts only).
@@ -52,11 +57,20 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
     /// <summary>The quiet time after a change before reading: an agent's write arrives as several notifications.</summary>
     public static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(200);
 
+    /// <summary>
+    /// How many files in a row may be refused before a pass ends: one may have a reason of its own, and must not cost the
+    /// others their turn; so many mean that the history stores nothing, and reading the others would lead nowhere.
+    /// </summary>
+    private const int MostRefusals = 3;
+
     private readonly ClipHistoryService history;
     private readonly AgentPromptSource source;
     private readonly TimeProvider time;
 
-    /// <summary>Guards the request state (<see cref="dirty"/>, the flags, the pass counters, <see cref="waiters"/>) and <see cref="watchers"/>.</summary>
+    /// <summary>
+    /// Guards the request state (<see cref="dirty"/>, the flags, the pass counters, <see cref="waiters"/>). Held for moments
+    /// only, never while a file or folder is asked: the panel takes it too, as the tab opens.
+    /// </summary>
     private readonly object gate = new();
 
     /// <summary>Paths a watcher reported since the last pass.</summary>
@@ -71,6 +85,24 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
     /// <summary>Wakes the worker.</summary>
     private readonly AutoResetEvent wake = new(false);
 
+    /// <summary>How long the history is left alone after it could not store. The worker's own, like the five below.</summary>
+    private readonly HistoryRest rest;
+
+    /// <summary>Why the history could not store something in this pass; <see langword="null"/> when it could.</summary>
+    private string? refusal;
+
+    /// <summary>How many files it refused in a row (<see cref="MostRefusals"/>).</summary>
+    private int refusedInARow;
+
+    /// <summary>Whether it stored anything in this pass.</summary>
+    private bool hasStored;
+
+    /// <summary>Whether this pass looked at every file there is.</summary>
+    private bool hasSeenAll;
+
+    /// <summary>The files whose unforeseen failure is in the log already (<see cref="ProcessSafely"/>).</summary>
+    private readonly HashSet<string> broken = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// One <see cref="SetEnabledAsync"/> at a time. Two can overlap — Settings' <em>Delete stored…</em> stops the reader
     /// for its deletion while "Also turn off" is still stopping it through the setting — and both then saw the worker
@@ -79,12 +111,17 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
     /// </summary>
     private readonly SemaphoreSlim toggling = new(1, 1);
 
-    private readonly List<FileSystemWatcher> watchers = [];
     private bool reconcileRequested;
     private bool hotRequested;
     private long requestedPass;
     private long completedPass;
     private Thread? worker;
+
+    /// <summary>
+    /// A worker that was told to stop and did not end in time: it waits for a drive that does not answer (or for the history),
+    /// and ends as soon as that does. The next one waits for it (<see cref="Start"/>), and the token it still asks is left to it.
+    /// </summary>
+    private Thread? leaving;
     private CancellationTokenSource? stop;
     private Timer? hotTimer;
     private Timer? reconcileTimer;
@@ -94,7 +131,7 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
     private volatile int addedThisSession;
     private volatile int importDone;
     private volatile int importTotal;
-    private bool disposed;
+    private volatile bool disposed;
 
     /// <summary>
     /// Creates the integration; nothing runs until <see cref="SetEnabledAsync"/>.
@@ -108,6 +145,7 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
         this.history = history ?? throw new ArgumentNullException(nameof(history));
         this.source = source ?? throw new ArgumentNullException(nameof(source));
         this.time = time ?? TimeProvider.System;
+        rest = new HistoryRest($"{PromptAgents.NameOf(source.Agent)} prompts", this.time);
     }
 
     /// <summary>
@@ -115,6 +153,12 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
     /// added; Settings refreshes its status line, the panel its tab.
     /// </summary>
     public event EventHandler? StatusChanged;
+
+    /// <summary>
+    /// How long turning the reading off waits for the reader to end: it may be storing a slice, or wait for a drive. Tests take
+    /// less.
+    /// </summary>
+    internal TimeSpan StopPatience { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>The agent.</summary>
     public PromptAgent Agent => source.Agent;
@@ -174,7 +218,7 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
             }
             else if (!enabled && worker is not null)
             {
-                await StopAsync();
+                await StopAsync(StopPatience);
                 AppLog.Info($"{PromptAgents.NameOf(Agent)} prompts: reading stopped (the stored prompts stay).");
             }
 
@@ -231,7 +275,11 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
         wake.Set();
     }
 
-    /// <summary>Stops reading and waits for the worker (exit keeps everything, like "off").</summary>
+    /// <summary>
+    /// Stops reading and waits a moment for the worker (exit keeps everything, like "off"). One that is storing a slice need
+    /// not be waited for: the slice is in the history's queue, prompts and checkpoint together, and the exit works that off.
+    /// One that waits for a drive must not be: the history stores its last copies within the same few seconds.
+    /// </summary>
     /// <returns>A task completing when stopped.</returns>
     public async ValueTask DisposeAsync()
     {
@@ -241,25 +289,54 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
         }
 
         disposed = true;
-        await StopAsync();
-        wake.Dispose();
+
+        // After a switch that is under way: one that turns the reading on right now would leave a reader behind this. If it
+        // takes so long, it turns it off, and waits for the same reader: it was told to stop already.
+        if (!await toggling.WaitAsync(ShareXIntegration.ExitPatience))
+        {
+            return;
+        }
+
+        try
+        {
+            await StopAsync(ShareXIntegration.ExitPatience);
+        }
+        finally
+        {
+            toggling.Release();
+        }
     }
 
-    /// <summary>Creates the watchers, timers and the worker thread (the first pass is requested before it runs).</summary>
+    /// <summary>
+    /// Creates the timers and the worker thread (the first pass is requested before it runs). The watchers are the worker's own
+    /// and its first pass's first step: a folder on a slow drive keeps it waiting, not the thread that turned the reading on.
+    /// </summary>
     private void Start()
     {
         stop = new CancellationTokenSource();
         lock (gate)
         {
+            // The last stop let everybody go who waited, as if every pass there will ever be were over.
+            completedPass = requestedPass;
             reconcileRequested = true;
             requestedPass++;
         }
 
-        EnsureWatchers();
         hotTimer = new Timer(_ => RequestHot(), null, HotPollInterval, HotPollInterval);
         reconcileTimer = new Timer(_ => RequestReconcile(), null, ReconcileInterval, ReconcileInterval);
         var token = stop.Token;
-        worker = new Thread(() => Run(token))
+        var before = leaving;
+        leaving = null;
+        worker = new Thread(() =>
+        {
+            // Never two at once: they work on the same notes about the agent's files. Told to stop meanwhile, there is
+            // nothing to begin.
+            before?.Join();
+            if (!token.IsCancellationRequested)
+            {
+                Run(token);
+            }
+        })
         {
             IsBackground = true,
             Name = $"{PromptAgents.NameOf(Agent)} prompts",
@@ -271,9 +348,10 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
         AppLog.Info($"{PromptAgents.NameOf(Agent)} prompts: reading started.");
     }
 
-    /// <summary>Stops the worker (it finishes the file it is reading, then exits), the timers and the watchers.</summary>
-    /// <returns>A task completing when stopped.</returns>
-    private async Task StopAsync()
+    /// <summary>Stops the timers and the worker, which finishes the file it is reading, ends its watchers and exits.</summary>
+    /// <param name="patience">How long to wait for the worker; one that takes longer is <see cref="leaving"/> then.</param>
+    /// <returns>A task completing when stopped, or when the time is over.</returns>
+    private async Task StopAsync(TimeSpan patience)
     {
         var thread = worker;
         if (thread is null)
@@ -294,20 +372,19 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
         }
 
         hotTimer = reconcileTimer = null;
-        lock (gate)
-        {
-            foreach (var watcher in watchers)
-            {
-                watcher.Dispose();
-            }
-
-            watchers.Clear();
-        }
 
         // The worker may be waiting on the history worker (a slice being stored): give it time, on the pool.
-        await Task.Run(() => thread.Join(TimeSpan.FromSeconds(10)));
+        if (await Task.Run(() => thread.Join(patience)))
+        {
+            stop?.Dispose();
+        }
+        else
+        {
+            leaving = thread;
+            AppLog.Info($"{PromptAgents.NameOf(Agent)} prompts: the reader is still busy (a drive that does not answer, or the history); it ends by itself.");
+        }
+
         worker = null;
-        stop?.Dispose();
         stop = null;
         importing = false;
         ReleaseWaiters(long.MaxValue);
@@ -333,9 +410,12 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
     private void Run(CancellationToken token)
     {
         bool background = NativeMethods.SetThreadPriority(NativeMethods.GetCurrentThread(), NativeMethods.THREAD_MODE_BACKGROUND_BEGIN);
+
+        // Nobody else's: made here, looked at here and ended here, so they need no protection.
+        var watchers = new List<FolderWatch>();
         try
         {
-            LoadTracks();
+            bool isLoaded = false;
             while (!token.IsCancellationRequested)
             {
                 WaitHandle.WaitAny([wake, token.WaitHandle]);
@@ -350,18 +430,28 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
                     break;
                 }
 
-                bool reconcile, hot;
+                bool reconcile, hot, isAwaited;
                 long pass;
                 List<string> paths;
+                bool isRested = rest.IsOwed && rest.Left == TimeSpan.Zero;
                 lock (gate)
                 {
-                    (reconcile, hot, pass) = (reconcileRequested, hotRequested, requestedPass);
+                    // After the rest, which the next poll finds over, every file is looked at: which of them is missing
+                    // something, only its checkpoint knows.
+                    (reconcile, hot, pass) = (reconcileRequested || isRested, hotRequested, requestedPass);
                     reconcileRequested = hotRequested = false;
                     paths = [.. dirty];
                     dirty.Clear();
+                    isAwaited = waiters.Count > 0;
                 }
 
-                RunPass(reconcile, hot, paths, token);
+                // During the rest a mere poll would read the same lines again for nothing. A new prompt is worth a try, and so
+                // is somebody who opens the tab.
+                if (!rest.IsOwed || reconcile || paths.Count > 0 || isAwaited)
+                {
+                    isLoaded = RunGuarded(watchers, isLoaded, reconcile, hot, paths, token);
+                }
+
                 ReleaseWaiters(pass);
             }
         }
@@ -376,6 +466,11 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
         }
         finally
         {
+            foreach (var watcher in watchers)
+            {
+                watcher.Dispose();
+            }
+
             if (background)
             {
                 NativeMethods.SetThreadPriority(NativeMethods.GetCurrentThread(), NativeMethods.THREAD_MODE_BACKGROUND_END);
@@ -383,17 +478,80 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
         }
     }
 
-    /// <summary>One pass: a full reconcile, or the hot files and the paths the watchers reported.</summary>
+    /// <summary>
+    /// One pass, from which nothing but the end comes out: whatever goes wrong, the reader goes on, and what is missing comes
+    /// again after a rest.
+    /// </summary>
+    /// <param name="watchers">The worker's watches.</param>
+    /// <param name="isLoaded">Whether the notes about the agent's files were loaded; the first pass that can does it.</param>
     /// <param name="reconcile">Check every file.</param>
     /// <param name="hot">Check the files being written.</param>
     /// <param name="paths">Paths from watcher events.</param>
     /// <param name="token">Stops between files.</param>
-    private void RunPass(bool reconcile, bool hot, List<string> paths, CancellationToken token)
+    /// <returns>Whether the notes are loaded now.</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
+    private bool RunGuarded(List<FolderWatch> watchers, bool isLoaded, bool reconcile, bool hot, List<string> paths, CancellationToken token)
+    {
+        refusal = null;
+        refusedInARow = 0;
+        hasStored = hasSeenAll = false;
+        try
+        {
+            if (!isLoaded)
+            {
+                LoadTracks();
+                isLoaded = true;
+            }
+
+            RunPass(watchers, reconcile, hot, paths, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            refusal = ex.GetType().Name;
+            if (ex is not (Microsoft.Data.Sqlite.SqliteException or InvalidOperationException) && !rest.IsOwed)
+            {
+                // Nothing the history does: shown once with where it came from, or nobody could ever find it.
+                AppLog.Error($"{PromptAgents.NameOf(Agent)} prompts: a look at the files failed.", ex);
+            }
+        }
+
+        if (token.IsCancellationRequested)
+        {
+            return isLoaded; // the history may be closed by now, which is no trouble
+        }
+
+        if (refusal is not null)
+        {
+            rest.Refused(refusal);
+        }
+        else if (hasSeenAll)
+        {
+            rest.Settled(); // and nothing is missing
+        }
+        else if (hasStored)
+        {
+            rest.End(); // it stores again: the look at every file need not wait any longer
+        }
+
+        return isLoaded;
+    }
+
+    /// <summary>One pass: a full reconcile, or the hot files and the paths the watchers reported.</summary>
+    /// <param name="watchers">The worker's watches.</param>
+    /// <param name="reconcile">Check every file.</param>
+    /// <param name="hot">Check the files being written.</param>
+    /// <param name="paths">Paths from watcher events.</param>
+    /// <param name="token">Stops between files.</param>
+    private void RunPass(List<FolderWatch> watchers, bool reconcile, bool hot, List<string> paths, CancellationToken token)
     {
         int added = addedThisSession;
         if (reconcile)
         {
-            Reconcile(token);
+            Reconcile(watchers, token);
         }
         else
         {
@@ -415,7 +573,7 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
                 }
             }
 
-            foreach (var (file, verify) in files.Values)
+            foreach (var (file, verify) in files.Values.TakeWhile(_ => refusedInARow < MostRefusals))
             {
                 token.ThrowIfCancellationRequested();
                 ProcessSafely(file, verify, token);
@@ -430,12 +588,14 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
 
     /// <summary>
     /// Checks every file of the agent (and re-creates watchers for folders that appeared). The pass of a first import marks
-    /// the agent imported when it completes, so later prompts follow the pause rule.
+    /// the agent imported when it completes and all of it is stored, so later prompts follow the pause rule.
     /// </summary>
+    /// <param name="watchers">The worker's watches.</param>
     /// <param name="token">Stops between files.</param>
-    private void Reconcile(CancellationToken token)
+    private void Reconcile(List<FolderWatch> watchers, CancellationToken token)
     {
-        EnsureWatchers();
+        // Watch before looking: what is written in between is then told, and read in the next pass.
+        EnsureWatchers(watchers);
         List<AgentFile> files;
         try
         {
@@ -457,7 +617,7 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
         }
 
         int added = addedThisSession;
-        foreach (var file in files)
+        foreach (var file in files.TakeWhile(_ => refusedInARow < MostRefusals))
         {
             token.ThrowIfCancellationRequested();
             ProcessSafely(file, verify: true, token);
@@ -473,7 +633,10 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
             }
         }
 
-        if (firstImport)
+        hasSeenAll = true;
+
+        // Not while something of it is missing: what comes after the import follows the pause, which would throw it away.
+        if (firstImport && refusal is null)
         {
             history.SetStateValueAsync(PromptArchiveState.ImportedStateName(Agent), PromptArchiveState.FormatImported(time.GetUtcNow())).GetAwaiter().GetResult();
             importing = false;
@@ -528,8 +691,19 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
         }
         catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
         {
-            // Storing failed (or the history is shutting down): the checkpoint did not move, so the read is repeated.
-            AppLog.Warn($"{PromptAgents.NameOf(Agent)} prompts: storing what a {file.Kind} file holds failed ({ex.GetType().Name}).");
+            // Storing failed (or the history is shutting down): the checkpoint did not move, so the file is read again after
+            // the rest. One line in the log for all of them (HistoryRest).
+            refusal = ex.GetType().Name;
+            refusedInARow++;
+        }
+        catch (Exception ex)
+        {
+            // Something nobody thought of, about this one file: it must not cost the others their turn, every time again. In
+            // the log once, with where it came from.
+            if (broken.Add(file.Key))
+            {
+                AppLog.Error($"{PromptAgents.NameOf(Agent)} prompts: a {file.Kind} file could not be read, and is left out.", ex);
+            }
         }
     }
 
@@ -545,27 +719,50 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
     /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
     private void ProcessFile(AgentFile file, bool verify, CancellationToken token)
     {
+        // First read, then close, then store: the history may take its time (an import, a repair), and all of it the agent
+        // could not rename a new file over this one (PromptFileAccess).
+        Action? store;
+        using (var stream = PromptFileAccess.WithLockRetries(() => PromptFileAccess.OpenShared(file.Path), token))
+        {
+            store = ReadFile(file, stream, verify, token);
+        }
+
+        if (store is not null)
+        {
+            store();
+            hasStored = true;
+            refusedInARow = 0;
+        }
+    }
+
+    /// <summary>Reads what is new in an open file.</summary>
+    /// <param name="file">The file.</param>
+    /// <param name="stream">The file, open.</param>
+    /// <param name="verify">Check fingerprints even when length and id did not change.</param>
+    /// <param name="token">Stops the read between chunks.</param>
+    /// <returns>What stores it, for when the file is closed; <see langword="null"/> when there is nothing to store.</returns>
+    /// <exception cref="IOException">The file could not be read.</exception>
+    /// <exception cref="ZstdException">A compressed session file is corrupt.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
+    private Action? ReadFile(AgentFile file, FileStream stream, bool verify, CancellationToken token)
+    {
         tracks.TryGetValue(file.Key, out var track);
-        using var stream = PromptFileAccess.WithLockRetries(() => PromptFileAccess.OpenShared(file.Path), token);
         var state = PromptFileAccess.StateOf(stream);
         bool samePath = track is not null && string.Equals(track.Path, file.Path, StringComparison.OrdinalIgnoreCase);
 
         // A thread that is not the user's: its first line was read once; only its size is followed, never its lines.
         if (track?.Thread is { IsUserThread: false } excluded)
         {
-            if (!samePath || track.Checkpoint.Length != state.Length || track.Checkpoint.FileId != state.FileId)
-            {
-                StoreExcluded(file, state, excluded);
-            }
-
-            return;
+            return samePath && track.Checkpoint.Length == state.Length && track.Checkpoint.FileId == state.FileId
+                ? null
+                : () => StoreExcluded(file, state, excluded);
         }
 
         // A poll: same length, same file, same place — nothing was appended (a rewrite to the same length and the same id
         // is something no agent does; the reconcile pass verifies the fingerprints anyway).
         if (!verify && track is not null && samePath && track.Checkpoint.Length == state.Length && track.Checkpoint.FileId == state.FileId)
         {
-            return;
+            return null;
         }
 
         var content = PromptFileAccess.ContentOf(stream, file.Compressed);
@@ -577,8 +774,7 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
                 thread = CodexSessions.ReadThread(PromptFileAccess.ReadFirstLine(content), Path.GetFileName(file.Path));
                 if (!thread.IsUserThread)
                 {
-                    StoreExcluded(file, state, thread);
-                    return;
+                    return () => StoreExcluded(file, state, thread);
                 }
 
                 // Back to the start for the read below: a plain file is seeked by the reader itself, a decompressing
@@ -591,7 +787,7 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
                 }
             }
 
-            ReadAndStore(file, state, track, thread, content, token);
+            return ReadPrompts(file, state, track, thread, content, token);
         }
         finally
         {
@@ -602,31 +798,58 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
         }
     }
 
-    /// <summary>Reads the new lines of a file (or all of it after a rewrite) and stores the prompts with the new checkpoint.</summary>
+    /// <summary>Reads the new lines of a file, or all of it after a rewrite.</summary>
     /// <param name="file">The file.</param>
     /// <param name="state">Its state from the open handle.</param>
     /// <param name="track">What was known about it, or <see langword="null"/>.</param>
     /// <param name="thread">Its Codex thread, or <see langword="null"/>.</param>
     /// <param name="content">The content stream.</param>
     /// <param name="token">Stops the read between chunks.</param>
+    /// <returns>What stores the prompts with the new checkpoint; <see langword="null"/> when nothing is new.</returns>
     /// <exception cref="IOException">Reading failed.</exception>
-    private void ReadAndStore(AgentFile file, TailFileState state, FileTrack? track, CodexThread? thread, Stream content, CancellationToken token)
+    private Action? ReadPrompts(AgentFile file, TailFileState state, FileTrack? track, CodexThread? thread, Stream content, CancellationToken token)
     {
         var prompts = new List<AgentPrompt>();
+        int unreadable = 0;
+        string? why = null;
         var result = JsonlTail.Read(content, state, track?.Checkpoint, line =>
         {
-            if (source.ParseLine(file, line, thread) is { } prompt)
+            try
             {
-                prompts.Add(prompt);
+                if (source.ParseLine(file, line, thread) is { } prompt)
+                {
+                    prompts.Add(prompt);
+                }
+            }
+            catch (Exception ex) when (ex is not (OperationCanceledException or IOException or UnauthorizedAccessException))
+            {
+                // The parsers throw for no line, but if one ever does, that line is left out. Out of here, the exception would
+                // end the read before its checkpoint moves: the same line would stop every later read, and every prompt after
+                // it would be missing for good. A failure to read a file is another matter: it is tried again.
+                unreadable++;
+                why = ex.GetType().Name;
             }
         }, token);
-
-        bool samePath = track is not null && string.Equals(track.Path, file.Path, StringComparison.OrdinalIgnoreCase);
-        if (result.Change == TailChange.Unchanged && track is not null && samePath && result.Checkpoint.Length == track.Checkpoint.Length)
+        if (unreadable > 0)
         {
-            return;
+            AppLog.Warn($"{PromptAgents.NameOf(Agent)} prompts: {unreadable:N0} line(s) of a {file.Kind} file could not be read ({why}) and were left out.");
         }
 
+        bool samePath = track is not null && string.Equals(track.Path, file.Path, StringComparison.OrdinalIgnoreCase);
+        return result.Change == TailChange.Unchanged && track is not null && samePath && result.Checkpoint.Length == track.Checkpoint.Length
+            ? null
+            : () => StorePrompts(file, track, thread, prompts, result);
+    }
+
+    /// <summary>Stores the prompts read from a file with the checkpoint up to which it was read, in one step.</summary>
+    /// <param name="file">The file.</param>
+    /// <param name="track">What was known about it, or <see langword="null"/>.</param>
+    /// <param name="thread">Its Codex thread, or <see langword="null"/>.</param>
+    /// <param name="prompts">The prompts.</param>
+    /// <param name="result">How the reading went.</param>
+    /// <exception cref="InvalidOperationException">The history is shutting down: the checkpoint did not move, so the read is repeated.</exception>
+    private void StorePrompts(AgentFile file, FileTrack? track, CodexThread? thread, List<AgentPrompt> prompts, TailReadResult result)
+    {
         var batch = new PromptBatch
         {
             Agent = Agent,
@@ -711,65 +934,49 @@ public sealed class AgentPromptsIntegration : IAsyncDisposable
     }
 
     /// <summary>
-    /// Watches every watched folder that exists and is not watched yet. A folder created later (Codex's archive folder) is
-    /// picked up by the next reconcile pass.
+    /// Watches every folder of the agent, also one that is not there yet (Codex's archive folder), and has the watches that
+    /// run look whether their paths still lead to the folders they watch (<see cref="FolderWatch.Check"/>). Setting a watch up
+    /// may wait for a drive.
     /// </summary>
-    private void EnsureWatchers()
+    /// <param name="watchers">The worker's watches; missing ones are added.</param>
+    private void EnsureWatchers(List<FolderWatch> watchers)
     {
-        lock (gate)
+        foreach (var running in watchers)
         {
-            if (stop is null || stop.IsCancellationRequested)
+            running.Check();
+        }
+
+        foreach (var watch in source.Watches)
+        {
+            if (watchers.Any(w => string.Equals(w.Folder, watch.Folder, StringComparison.OrdinalIgnoreCase) && w.Recursive == watch.Recursive))
             {
-                return;
+                continue;
             }
 
-            foreach (var watch in source.Watches)
+            try
             {
-                if (!Directory.Exists(watch.Folder)
-                    || watchers.Any(w => string.Equals(w.Path, watch.Folder, StringComparison.OrdinalIgnoreCase) && w.IncludeSubdirectories == watch.Recursive))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    var watcher = new FileSystemWatcher(watch.Folder, watch.Filter)
+                // A file created, changed or renamed (moved into an archive folder, compressed, renamed over): its name now
+                // is queued for the next pass. Lost events are answered with a look at every file.
+                var watcher = new FolderWatch(
+                    watch.Folder,
+                    new FolderWatchOptions($"A folder of {PromptAgents.NameOf(Agent)}'s prompts")
                     {
-                        IncludeSubdirectories = watch.Recursive,
-                        NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.CreationTime,
-
-                        // A burst of new session files and their writes fits; an overflow is answered with a reconcile.
-                        InternalBufferSize = 64 * 1024,
-                    };
-                    watcher.Changed += OnFileEvent;
-                    watcher.Created += OnFileEvent;
-                    watcher.Renamed += OnRenamed;
-                    watcher.Error += (_, e) =>
-                    {
-                        AppLog.Warn($"{PromptAgents.NameOf(Agent)} prompts: a folder watcher lost events ({e.GetException().GetType().Name}); checking every file.");
-                        RequestReconcile();
-                    };
-                    watcher.EnableRaisingEvents = true;
-                    watchers.Add(watcher);
-                }
-                catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
-                {
-                    // The folder vanished between the check and the watch, or cannot be watched: the polls still cover it.
-                    AppLog.Warn($"{PromptAgents.NameOf(Agent)} prompts: watching a folder failed ({ex.GetType().Name}).");
-                }
+                        Filter = watch.Filter,
+                        Recursive = watch.Recursive,
+                        Notify = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.CreationTime,
+                    },
+                    e => QueuePath(e.FullPath),
+                    _ => RequestReconcile());
+                watchers.Add(watcher);
+                watcher.Start();
+            }
+            catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException)
+            {
+                // A path nobody can watch: the polls still cover it.
+                AppLog.Warn($"{PromptAgents.NameOf(Agent)} prompts: watching a folder failed ({ex.GetType().Name}).");
             }
         }
     }
-
-    /// <summary>A file was created or changed (watcher thread): queue it for the next pass.</summary>
-    /// <param name="sender">The watcher.</param>
-    /// <param name="e">The event.</param>
-    private void OnFileEvent(object sender, FileSystemEventArgs e) => QueuePath(e.FullPath);
-
-    /// <summary>A file was renamed (moved into an archive folder, compressed, renamed over): queue its new name.</summary>
-    /// <param name="sender">The watcher.</param>
-    /// <param name="e">The event.</param>
-    private void OnRenamed(object sender, RenamedEventArgs e) => QueuePath(e.FullPath);
 
     /// <summary>Queues a path for the next pass and wakes the worker.</summary>
     /// <param name="path">The path.</param>

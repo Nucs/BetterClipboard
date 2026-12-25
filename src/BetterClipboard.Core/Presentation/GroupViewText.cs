@@ -100,13 +100,16 @@ public static class GroupViewText
         return groups.Count == 1 || (groups.Count <= MaxNamedGroups && groups.Sum(g => g.Name.Length) <= MaxNamedLength);
     }
 
-    /// <summary>Names joined as an English list: "A", "A or B", "A, B or C".</summary>
+    /// <summary>
+    /// Names joined as a list of the interface language: "A", "A or B", "A, B or C", in Chinese "A、B 或 C". The separator is
+    /// the catalogs' own; English's comma would stand out between the names of any language that has another.
+    /// </summary>
     /// <param name="groups">The groups (at least one).</param>
-    /// <param name="conjunction">"or" or "and", placed before the last name.</param>
+    /// <param name="conjunction">"or" or "and" in the interface language, placed before the last name.</param>
     /// <returns>The list.</returns>
     private static string Sentence(IReadOnlyList<ClipGroup> groups, string conjunction) => groups.Count == 1
         ? groups[0].Name
-        : $"{string.Join(", ", groups.Take(groups.Count - 1).Select(g => g.Name))} {conjunction} {groups[^1].Name}";
+        : $"{string.Join(UiText.Translate(", "), groups.Take(groups.Count - 1).Select(g => g.Name))} {conjunction} {groups[^1].Name}";
 
     /// <summary>"4 groups" with grouped digits.</summary>
     /// <param name="count">How many groups (more than one in practice: one group is always named).</param>

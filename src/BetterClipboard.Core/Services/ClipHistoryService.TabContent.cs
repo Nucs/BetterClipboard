@@ -137,6 +137,7 @@ public sealed partial class ClipHistoryService
             {
                 // Content-free: the tab and the error only.
                 AppLog.Warn($"Checking whether the {tab.Filter} tab has entries failed: {ex.Message}");
+                NoteFailure(ex);
             }
 
             Publish(tab);
@@ -164,6 +165,7 @@ public sealed partial class ClipHistoryService
         catch (Exception ex)
         {
             AppLog.Warn($"Looking up the {tab.Filter} tab's entries failed: {ex.Message}");
+            NoteFailure(ex);
         }
     }
 

@@ -1,0 +1,104 @@
+==> PowerShell 5.1.26100.7019
+==> 1. Which folders it accepts
+  PASS  a folder that does not exist
+  PASS  an empty folder
+  PASS  a folder with nothing but Explorer's desktop.ini
+  PASS  not a folder with somebody else's file, and the message names one that works
+  PASS  and the file is still there
+  PASS  not a folder with a lone LICENSE, which may be anybody's
+  PASS  not a folder with somebody else's empty folder
+  PASS  what an uninstall could not delete, because a program had it open
+  PASS  a folder with a BetterClipboard in it, whatever else is there
+  PASS  not a file
+  PASS  not a whole drive, and the message names a folder on it
+  PASS  a folder directly below a drive, as that message proposes
+==> 2. An update of a copy from before the list: everything of somebody else's stays, everything of the old version goes
+    Kept 6 file(s) and folder(s) in %TEMP%\BetterClipboard-folder-test-b166afee13344b9d9bd1fa808a14334c\old copy that are not BetterClipboard's.
+  PASS  the folder holds the new version and what was somebody else's
+  PASS  the files kept their content
+  PASS  an empty folder stays too
+  PASS  what is behind a link was not touched
+  PASS  nothing is left next to it
+==> 3. An update of a copy with the list goes by the list alone
+    notes.txt was yours and is BetterClipboard's from this version on; yours is now notes.txt.kept-20261223113757.
+    Kept 9 file(s) and folder(s) in %TEMP%\BetterClipboard-folder-test-b166afee13344b9d9bd1fa808a14334c\old copy that are not BetterClipboard's.
+  PASS  files only named like BetterClipboard's stay
+  PASS  a file this release no longer has is gone
+  PASS  a file of yours whose name the release now uses is kept under another name
+    Kept 9 file(s) and folder(s) in %TEMP%\BetterClipboard-folder-test-b166afee13344b9d9bd1fa808a14334c\old copy that are not BetterClipboard's.
+  PASS  a folder a release brought goes with the release
+==> 4. An uninstall, or the folder of a copy that moved
+  PASS  only what is not BetterClipboard's is left
+  PASS  and is what it names
+  PASS  what is behind a link was not touched
+  PASS  a folder with nothing else in it goes as a whole
+==> 5. A run that was cut short loses nobody's files
+    Kept 1 file(s) and folder(s) in %TEMP%\BetterClipboard-folder-test-b166afee13344b9d9bd1fa808a14334c\interrupted that are not BetterClipboard's.
+  PASS  stopped between the two renames
+    Kept 2 file(s) and folder(s) in %TEMP%\BetterClipboard-folder-test-b166afee13344b9d9bd1fa808a14334c\interrupted that are not BetterClipboard's.
+    Kept 3 file(s) and folder(s) in %TEMP%\BetterClipboard-folder-test-b166afee13344b9d9bd1fa808a14334c\interrupted that are not BetterClipboard's.
+  PASS  stopped before the other files had been moved over
+  PASS  a folder of that name that is not from an install stops it
+  PASS  a folder an older installer set aside loses BetterClipboard's files only
+==> 6. What cannot stay in the folder is kept beside it
+  PASS  a folder only administrators may change takes nothing over
+  PASS  its other files are in a folder of their own
+    open.log was yours and is BetterClipboard's from this version on; yours is now open.log.kept-20261223113801.
+    Kept 2 file(s) and folder(s) in %TEMP%\BetterClipboard-folder-test-b166afee13344b9d9bd1fa808a14334c\in use that are not BetterClipboard's.
+  PASS  a file whose place the package needs is kept under another name
+==> 7. A run that fails after it closed BetterClipboard gives back the copy that ran
+  PASS  one that ran in another folder than the new one
+  PASS  one that is still there, not one that is gone
+  PASS  of two, the one in the install folder
+  PASS  the one that ran, not an older one that lies in the install folder
+  PASS  the install folder's, when Windows could not say which one ran
+  PASS  nothing when it could not be closed and still runs
+  PASS  nothing when somebody started it again meanwhile
+  PASS  nothing of another user's, of another session's or of the Store edition's
+  PASS  and the message counts the other users who got theirs back
+  PASS  nothing from an account that is not the signed-in user's
+  PASS  an update starts its own folder's in the background, whatever else runs
+  PASS  also after a failure that is not about the folder being in use
+  PASS  and the new version's folder is gone again
+  PASS  only once: the script's last catch asks again
+  PASS  that catch reports the failure first: the app reads the report at its start
+==> 8. A failure once the new version is in place
+  PASS  files that cannot be brought over do not end the install, and are named
+  PASS  the new version is in place, and the files wait in the old folder
+  PASS  it is the new version that is started after a later failure
+  PASS  and nothing at all with -NoLaunch
+  PASS  the next run brings the files over
+==> 9. An undo that fails too
+  PASS  says where the previous version is
+  PASS  and the next run does
+==> 10. The PowerShell in the Installed-apps entry
+  PASS  Windows' own, where there is one
+  PASS  else PowerShell 7, by the full path of the one that runs
+==> 11. Shortcuts, whatever the folders are called
+  PASS  in and to a folder with a plain name
+  PASS    and the installer reads it back
+  PASS  in and to a folder with an accent
+  PASS    and the installer reads it back
+  PASS  in and to a folder with Hebrew
+  PASS    and the installer reads it back
+  PASS  in and to a folder with Cyrillic
+  PASS    and the installer reads it back
+  PASS  in and to a folder with Chinese
+  PASS    and the installer reads it back
+  PASS  in and to a folder with Polish
+  PASS    and the installer reads it back
+  PASS  in and to a folder with an emoji
+  PASS    and the installer reads it back
+  PASS  in and to a folder with a variable's name
+  PASS    and the installer reads it back
+  PASS  one that is there is replaced as a whole
+  PASS  none is no error
+  PASS  a user's key and window size stay (a plain name)
+  PASS  a user's key and window size stay (another alphabet)
+==> 12. The record of an earlier install, whichever PowerShell wrote it
+  PASS  a re-run knows its own copy again (PowerShell 7)
+  PASS  a re-run knows its own copy again (Windows PowerShell)
+    Ignoring an unreadable installer.json from a previous install.
+  PASS  a damaged record is none
+  PASS  and so is a missing one
+install.ps1 deletes nothing but BetterClipboard's own files, and gives back what it closed.

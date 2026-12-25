@@ -14,9 +14,10 @@ namespace BetterClipboard.Windows.Integrations;
 /// <remarks>
 /// <para>
 /// <b>Never in the agents' way.</b> Files are opened for reading with <see cref="FileShare.ReadWrite"/> |
-/// <see cref="FileShare.Delete"/>: an agent can append, rewrite, rename over or delete the file while it is open, and the
-/// handle is closed as soon as the read ends. No lock is ever taken — neither Claude Code's lock folder nor Codex's file
-/// lock.
+/// <see cref="FileShare.Delete"/>: an agent can append, rewrite, rename or delete the file while it is open. The one thing it
+/// cannot do is rename another file over it: Windows refuses that while anybody has the file open, whatever is shared
+/// (measured 2026-12-23). So the handle is closed as soon as the read ends, before anything is stored. No lock is ever
+/// taken — neither Claude Code's lock folder nor Codex's file lock.
 /// </para>
 /// <para>
 /// <b>Codex's write lock.</b> Codex appends its CLI history under <c>File::try_lock</c>, which on Windows is a mandatory
@@ -55,11 +56,12 @@ internal static class PromptFileAccess
     /// <typeparam name="T">The read's result.</typeparam>
     /// <param name="read">The read (opens and closes the file itself; repeated from scratch on a retry).</param>
     /// <param name="cancellationToken">Stops waiting between retries.</param>
+    /// <param name="attempts">How often it is tried at most, <see cref="LockRetryDelay"/> apart.</param>
     /// <returns>The read's result.</returns>
-    /// <exception cref="IOException">Still blocked after <see cref="LockRetries"/> attempts, or another I/O failure.</exception>
+    /// <exception cref="IOException">Still blocked after that many attempts, or another I/O failure.</exception>
     /// <exception cref="UnauthorizedAccessException">Access was denied.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
-    public static T WithLockRetries<T>(Func<T> read, CancellationToken cancellationToken)
+    public static T WithLockRetries<T>(Func<T> read, CancellationToken cancellationToken, int attempts = LockRetries)
     {
         for (int attempt = 1; ; attempt++)
         {
@@ -67,7 +69,7 @@ internal static class PromptFileAccess
             {
                 return read();
             }
-            catch (IOException ex) when (IsLockConflict(ex) && attempt < LockRetries)
+            catch (IOException ex) when (IsLockConflict(ex) && attempt < attempts)
             {
                 // Codex's history write holds its lock for microseconds; anything longer is someone else, still harmless.
                 cancellationToken.WaitHandle.WaitOne(LockRetryDelay);

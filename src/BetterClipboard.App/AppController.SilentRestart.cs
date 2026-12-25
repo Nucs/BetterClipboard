@@ -29,8 +29,8 @@ namespace BetterClipboard.App;
 /// <list type="number">
 /// <item>The new process is started with Windows' launch feedback off (<see cref="QuietProcess"/>: no busy pointer), told
 /// whom it replaces and the last clipboard state this process handled. A copy that runs with UI access is started through
-/// the shell instead (<see cref="QuietProcess.StartThroughShell"/>, CLAUDE.md §2.63), which shows no busy pointer either
-/// while BetterClipboard has no window in front.</item>
+/// the shell instead (<see cref="QuietProcess.StartThroughShellAsync"/>, CLAUDE.md §2.63), which shows no busy pointer
+/// either while BetterClipboard has no window in front; that start runs on a thread of its own, never the UI thread.</item>
 /// <item>It adds its tray icon hidden and holds the shortcuts with a keyboard hook (<see cref="RestartBridge"/>), then
 /// says so through a named event; this process waits for that up to 3 s.</item>
 /// <item>If the panel, Settings or the language picker opened meanwhile, or an update began, the restart is called off:
@@ -96,7 +96,7 @@ public sealed partial class AppController
     private void ScheduleSilentRestart()
     {
         settingsClosedAt = Environment.TickCount64;
-        if (exiting || silentRestartGivenUp || !settingsUsedSinceStart)
+        if (ClosingDown || silentRestartGivenUp || !settingsUsedSinceStart)
         {
             return;
         }
@@ -110,6 +110,16 @@ public sealed partial class AppController
         }
 
         silentRestartTimer.Start();
+    }
+
+    /// <summary>
+    /// Wants the same unseen restart without Settings having been open: for a history that only a new start can set aside
+    /// (<see cref="OnHistoryTrouble"/>). It happens at the next quiet moment, by the same rules.
+    /// </summary>
+    private void RestartWhenQuiet()
+    {
+        settingsUsedSinceStart = true;
+        ScheduleSilentRestart();
     }
 
     /// <summary>One check: restart now, keep waiting, or stop asking.</summary>
@@ -142,12 +152,17 @@ public sealed partial class AppController
         return new SilentRestartState
         {
             SettingsUsed = settingsUsedSinceStart && !silentRestartGivenUp,
-            Exiting = exiting,
+            Exiting = ClosingDown,
             LanguageWouldBeAsked = current is null || LanguageChoice.ShouldAsk(current.LanguageChosen, current.InterfaceLanguage),
+            ErrorReportQuestionWouldBeAsked = ErrorReportQuestionWouldBeAsked,
+            ErrorReportWindowOpen = errorReportWindow is not null,
             SettingsOpen = settingsWindow is not null,
             LanguagePickerOpen = languageWindow is not null,
             PanelOpen = flyout?.IsOpen == true,
             UpdateInProgress = UpdateStatus?.IsInstalling == true,
+            HistoryBusy = history?.IsBusy == true,
+            DataFileHeld = Core.Settings.SettingsStore.IsHeld(paths.SettingsPath),
+            SettingsUnsaved = settings?.HasUnsavedChanges == true,
             CommandLineRequests = commandLine?.ActiveConnections ?? 0,
             SinceSettingsClosed = settingsClosedAt is { } closed ? TimeSpan.FromMilliseconds(Environment.TickCount64 - closed) : TimeSpan.Zero,
             SinceInput = UserActivity.SinceLastInput(),
@@ -162,7 +177,7 @@ public sealed partial class AppController
     /// <returns>A task completing when this process exits, or when the restart was called off or failed.</returns>
     private async Task RestartSilentlyAsync()
     {
-        if (exiting || silentRestartInProgress)
+        if (ClosingDown || silentRestartInProgress)
         {
             return;
         }
@@ -191,8 +206,11 @@ public sealed partial class AppController
             // A copy that runs with UI access (CLAUDE.md §2.63) asks for it in its manifest, and CreateProcess refuses such a
             // program (740): the shell starts it, through Windows' AppInfo service, with UI access again. It shows no busy
             // pointer either, since BetterClipboard has no window in front now (QuietProcess.StartThroughShell says why).
+            // The shell's start runs on a thread of its own and is awaited here: it waits for the AppInfo service in a message
+            // loop that would run the app's own queued work in its middle on this thread (CLAUDE.md §4), and an exit that
+            // begins meanwhile calls the restart off below (CallOffReason reads ClosingDown). CreateProcess pumps nothing.
             process = UiAccess.StartedWithUiAccess
-                ? QuietProcess.StartThroughShell(ExecutablePath, arguments, AppContext.BaseDirectory)
+                ? await QuietProcess.StartThroughShellAsync(ExecutablePath, arguments, AppContext.BaseDirectory).ConfigureAwait(true)
                 : QuietProcess.Start(ExecutablePath, arguments, AppContext.BaseDirectory);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or ArgumentException)
@@ -287,7 +305,7 @@ public sealed partial class AppController
                 AppLog.Info(bridge.HoldsShortcuts
                     ? $"Silent restart: the shortcuts were held during the switch; {presses} press(es) caught."
                     : "Silent restart: the shortcuts were not held during the switch (keyboard hook not allowed or not installed).");
-                if (pending is { } context && !exiting)
+                if (pending is { } context && !ClosingDown)
                 {
                     OnHotkey(context);
                 }

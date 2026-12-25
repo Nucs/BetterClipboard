@@ -1,3 +1,5 @@
+using BetterClipboard.Core.Services;
+
 namespace BetterClipboard.Windows.Clipboard;
 
 /// <summary>
@@ -6,6 +8,9 @@ namespace BetterClipboard.Windows.Clipboard;
 /// </summary>
 public sealed record CaptureOptions
 {
+    /// <summary>Privacy rules checked before opening the clipboard, including retries and watchdog recovery.</summary>
+    public CaptureRules Rules { get; init; } = new();
+
     /// <summary>Copy app-private formats too (see <c>AppSettings.PreserveAllFormats</c>).</summary>
     public bool PreserveAllFormats { get; init; }
 

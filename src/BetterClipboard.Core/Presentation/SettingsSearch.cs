@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using BetterClipboard.Core.Localization;
 
 namespace BetterClipboard.Core.Presentation;
 
@@ -112,6 +113,27 @@ public sealed class SearchDocument
     internal IReadOnlyList<FoldedText> Folded { get; }
 }
 
+/// <summary>How one word of a query was found in a setting. It decides what is marked for that word in the setting's texts.</summary>
+public enum SearchWordKind
+{
+    /// <summary>As written, in at least one text: every place it stands is marked, in every text.</summary>
+    Written,
+
+    /// <summary>
+    /// Only as the initials of consecutive words ("rfe" for "Release from Explorer"): those initials are marked. While a word
+    /// stands somewhere as written, look-alike initials in the other texts are a coincidence and stay unmarked.
+    /// </summary>
+    Initials,
+
+    /// <summary>Only by its letters in order or with a typo: the look-alikes are marked, since nothing else says why the setting shows.</summary>
+    Fuzzy,
+}
+
+/// <summary>One word of a query and how a setting was found by it (<see cref="SettingsSearchMatch.Words"/>).</summary>
+/// <param name="Word">The word, folded like the texts.</param>
+/// <param name="Kind">How it was found.</param>
+public readonly record struct SearchWordMatch(string Word, SearchWordKind Kind);
+
 /// <summary>How a query matched one setting: a score, what to highlight in each field, and whether it took a fuzzy match.</summary>
 /// <param name="Score">
 /// Higher is a better match: the sum over the query's words of their best match, a title counting three times as much as
@@ -127,7 +149,15 @@ public sealed class SearchDocument
 /// whole word, a word's start, inside a word, or initials). Such a match shows only while no setting matches every word
 /// as written (<see cref="SettingsSearch.Shown"/>).
 /// </param>
-public sealed record SettingsSearchMatch(double Score, IReadOnlyList<IReadOnlyList<TextSpan>> Spans, bool IsFuzzy);
+public sealed record SettingsSearchMatch(double Score, IReadOnlyList<IReadOnlyList<TextSpan>> Spans, bool IsFuzzy)
+{
+    /// <summary>
+    /// The query's words and how the setting was found by each, in typed order; empty for the empty query. For marking the texts
+    /// the setting shows (<see cref="SettingsSearch.Mark(SettingsSearchMatch, string)"/>) and naming the ones it does not
+    /// (<see cref="SettingsSearch.FoundAs"/>): both go by the whole setting, never by one text alone.
+    /// </summary>
+    public IReadOnlyList<SearchWordMatch> Words { get; init; } = [];
+}
 
 /// <summary>
 /// The fuzzy matching of the Settings page's search box (the owner's request, 2026-11-09: "search to settings which
@@ -210,6 +240,12 @@ public static class SettingsSearch
     internal const int MaxTypoWordLength = 32;
 
     /// <summary>
+    /// The longest text <see cref="FoundAs"/> names whole; of a longer one (a tooltip, an English description) it gives the words
+    /// around the match, so that the note stays one line under the setting.
+    /// </summary>
+    internal const int MaxFoundAsLength = 60;
+
+    /// <summary>
     /// Matches a query against one setting.
     /// </summary>
     /// <param name="query">The parsed query.</param>
@@ -232,19 +268,24 @@ public static class SettingsSearch
 
         double score = 0;
         bool fuzzy = false;
+        var words = new List<SearchWordMatch>(query.Tokens.Count);
         foreach (var token in query.Tokens)
         {
             double best = 0;
+            bool written = false;
             for (int i = 0; i < fieldCount; i++)
             {
                 // Every field is searched, not only until the first hit: a word found in the description is highlighted
                 // there even when the title already matched it better.
-                var hit = MatchAsWritten(token, document.Folded[i], spans[i]);
+                var hit = MatchAsWritten(token, document.Folded[i], spans[i], out bool occurs);
                 if (hit > 0)
                 {
                     best = Math.Max(best, hit * WeightOf(document.Fields[i].Kind));
+                    written |= occurs;
                 }
             }
+
+            var kind = written ? SearchWordKind.Written : SearchWordKind.Initials;
 
             if (best <= 0)
             {
@@ -265,12 +306,197 @@ public static class SettingsSearch
                 }
 
                 fuzzy = true;
+                kind = SearchWordKind.Fuzzy;
             }
 
             score += best;
+            words.Add(new SearchWordMatch(token, kind));
         }
 
-        return new SettingsSearchMatch(score, spans.Select(Merge).ToArray(), fuzzy);
+        return new SettingsSearchMatch(score, spans.Select(Merge).ToArray(), fuzzy) { Words = words };
+    }
+
+    /// <summary>
+    /// What to mark in one text a found setting shows: a button, an option, a status line, a row of its list (the owner,
+    /// 2026-12-24: "we highlight matches in settings page everywhere").
+    /// </summary>
+    /// <remarks>
+    /// Judged by the whole setting, not by this text: a word that stands somewhere on the card as written is marked only where it
+    /// stands as written, so a look-alike in another line is never painted beside it.
+    /// </remarks>
+    /// <param name="match">How the setting was found (<see cref="Match"/>).</param>
+    /// <param name="text">The text as shown.</param>
+    /// <returns>The stretches, sorted and disjoint; empty when no word of the query is in this text.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="match"/> or <paramref name="text"/> is <see langword="null"/>.</exception>
+    public static IReadOnlyList<TextSpan> Mark(SettingsSearchMatch match, string text)
+    {
+        ArgumentNullException.ThrowIfNull(match);
+        ArgumentNullException.ThrowIfNull(text);
+        var folded = FoldedText.Fold(text);
+        var spans = new List<TextSpan>();
+        foreach (var word in match.Words)
+        {
+            AddMarks(word, folded, spans);
+        }
+
+        return Merge(spans);
+    }
+
+    /// <summary>
+    /// What to mark in a section's title, which belongs to no single setting: the query's words where they stand as written.
+    /// </summary>
+    /// <param name="query">The query.</param>
+    /// <param name="text">The title as shown.</param>
+    /// <returns>The stretches, sorted and disjoint; empty when none of the words is in it.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="query"/> or <paramref name="text"/> is <see langword="null"/>.</exception>
+    public static IReadOnlyList<TextSpan> Mark(SettingsSearchQuery query, string text)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(text);
+        var folded = FoldedText.Fold(text);
+        var spans = new List<TextSpan>();
+        foreach (var token in query.Tokens)
+        {
+            MatchOccurrences(token, folded, spans);
+        }
+
+        return Merge(spans);
+    }
+
+    /// <summary>
+    /// Why a setting was found, for the words that nothing it shows explains: the search word, closed option, tooltip or English
+    /// text that has them ("Also found as: screenshot"; the owner's choice of 2026-12-24, "Say why it matched").
+    /// </summary>
+    /// <remarks>
+    /// Without it, a setting found by one of its hidden search words stood among the results with nothing marked, which reads as a
+    /// wrong result. Each word of the query is either marked in a shown text or named here.
+    /// </remarks>
+    /// <param name="match">How the setting was found (<see cref="Match"/>).</param>
+    /// <param name="document">The setting's texts, the hidden ones included.</param>
+    /// <param name="shown">The texts the user can see on the setting now, with its section's title.</param>
+    /// <returns>
+    /// The phrases, each once, in the order of the query's words, fit to stand in a sentence of the interface language
+    /// (<see cref="UiText.Piece(string)"/>); empty when every word is marked somewhere.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    public static IReadOnlyList<string> FoundAs(SettingsSearchMatch match, SearchDocument document, IReadOnlyCollection<string> shown)
+    {
+        ArgumentNullException.ThrowIfNull(match);
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(shown);
+        var visible = shown.Select(FoldedText.Fold).ToArray();
+        var phrases = new List<string>();
+        foreach (var word in match.Words)
+        {
+            if (visible.Any(text => AddMarks(word, text, [])))
+            {
+                continue;
+            }
+
+            // A translator's search word says it best and shortest; a description's English is the last resort.
+            var field = Enumerable.Range(0, document.Fields.Count)
+                .Where(i => AddMarks(word, document.Folded[i], []))
+                .OrderBy(i => document.Fields[i].Kind switch
+                {
+                    SearchFieldKind.Keywords => 0,
+                    SearchFieldKind.Header => 1,
+                    SearchFieldKind.Section => 2,
+                    SearchFieldKind.Other => 3,
+                    _ => 4,
+                })
+                .Select(i => document.Fields[i])
+                .FirstOrDefault();
+            // Cut out of its text, so without the marks that hold the whole text right to left: one of them alone would turn the
+            // rest of the note around.
+            if (field is not null && UiText.Piece(PhraseFor(word, field)) is { Length: > 0 } phrase && !phrases.Contains(phrase, StringComparer.Ordinal))
+            {
+                phrases.Add(phrase);
+            }
+        }
+
+        return phrases;
+    }
+
+    /// <summary>Adds what to mark for one word in one text, by how the setting was found by it.</summary>
+    /// <param name="word">The word and how it was found.</param>
+    /// <param name="text">The folded text.</param>
+    /// <param name="spans">Receives the stretches of the original text.</param>
+    /// <returns>Whether there was anything to mark.</returns>
+    private static bool AddMarks(SearchWordMatch word, FoldedText text, List<TextSpan> spans)
+    {
+        switch (word.Kind)
+        {
+            case SearchWordKind.Written:
+                return MatchOccurrences(word.Word, text, spans) > 0;
+            case SearchWordKind.Initials:
+                if (Acronym(word.Word, text) is { } initials)
+                {
+                    spans.AddRange(initials.Spans);
+                    return true;
+                }
+
+                return false;
+            default:
+                return MatchFuzzy(word.Word, text, spans) > 0;
+        }
+    }
+
+    /// <summary>What to call a hidden text in the note: the one search word that matched, or the text, cut to the words around the match.</summary>
+    /// <param name="word">The word the text has.</param>
+    /// <param name="field">The text and what it is.</param>
+    /// <returns>The phrase, trimmed.</returns>
+    private static string PhraseFor(SearchWordMatch word, SearchField field)
+    {
+        if (field.Kind == SearchFieldKind.Keywords)
+        {
+            // The words of one setting are a list with commas in every catalog; only the one that matched is meant.
+            foreach (var entry in field.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (AddMarks(word, FoldedText.Fold(entry), []))
+                {
+                    return entry;
+                }
+            }
+        }
+
+        var spans = new List<TextSpan>();
+        AddMarks(word, FoldedText.Fold(field.Text), spans);
+        return spans.Count == 0 ? string.Empty : Excerpt(field.Text, Merge(spans)[0]);
+    }
+
+    /// <summary>
+    /// The line of a text a match stands in (a list of apps has one per line), or, of a line longer than
+    /// <see cref="MaxFoundAsLength"/>, the whole words around the match with "…" where it was cut.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="span">The match in it.</param>
+    /// <returns>The excerpt, trimmed.</returns>
+    private static string Excerpt(string text, TextSpan span)
+    {
+        int start = span.Start == 0 ? 0 : text.LastIndexOfAny(['\r', '\n'], span.Start - 1) + 1;
+        int lineEnd = text.IndexOfAny(['\r', '\n'], span.Start);
+        int end = lineEnd < 0 ? text.Length : lineEnd;
+        if (end - start <= MaxFoundAsLength)
+        {
+            return text[start..end].Trim();
+        }
+
+        // As much on each side of the match as the length allows, then back to where a word begins or ends.
+        int spanEnd = Math.Min(span.Start + span.Length, end);
+        int room = Math.Max(0, (MaxFoundAsLength - (spanEnd - span.Start)) / 2);
+        int from = Math.Max(start, span.Start - room);
+        int to = Math.Min(end, spanEnd + room);
+        while (from > start && from < span.Start && !char.IsWhiteSpace(text[from - 1]))
+        {
+            from++;
+        }
+
+        while (to < end && to > spanEnd && !char.IsWhiteSpace(text[to]))
+        {
+            to--;
+        }
+
+        return (from > start ? "…" : string.Empty) + text[from..to].Trim() + (to < end ? "…" : string.Empty);
     }
 
     /// <summary>
@@ -303,18 +529,21 @@ public static class SettingsSearch
     /// <param name="token">The folded word (never empty).</param>
     /// <param name="text">The folded field.</param>
     /// <param name="spans">Receives the original-text stretches to highlight.</param>
+    /// <param name="occurs">Whether the word itself stands in this text; <see langword="false"/> when only initials spell it.</param>
     /// <returns>
     /// <see cref="ExactScore"/>, <see cref="PrefixScore"/>, <see cref="AcronymScore"/> or <see cref="SubstringScore"/>
     /// (before the field's weight), 0 when the word is not found as written here.
     /// </returns>
-    private static double MatchAsWritten(string token, FoldedText text, List<TextSpan> spans)
+    private static double MatchAsWritten(string token, FoldedText text, List<TextSpan> spans, out bool occurs)
     {
+        occurs = false;
         if (text.Folded.Length == 0)
         {
             return 0;
         }
 
         double best = MatchOccurrences(token, text, spans);
+        occurs = best > 0;
         if (best >= PrefixScore)
         {
             return best; // a whole word or a word start: initials cannot beat it

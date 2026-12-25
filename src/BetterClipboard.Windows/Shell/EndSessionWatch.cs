@@ -47,6 +47,28 @@ public readonly record struct EndSessionState(bool Ending, bool AppAlone)
         WM_ENDSESSION => new EndSessionState(true, (lParam & ENDSESSION_CLOSEAPP) != 0),
         _ => this,
     };
+
+    /// <summary>
+    /// What two windows of one app heard together: this state when it heard Windows end something, otherwise
+    /// <paramref name="other"/>'s.
+    /// </summary>
+    /// <param name="other">What another window of the app heard (the tray icon's hidden window, for the clipboard panel).</param>
+    /// <returns>
+    /// This state while <see cref="Ending"/>; otherwise <paramref name="other"/>, unchanged (so its
+    /// <see cref="AppAlone"/> comes with it).
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// <b>Why merge.</b> Windows asks the question of each top-level window in turn, and may close one window before it asked
+    /// it: during a package update the clipboard panel's close came about 2 ms after the tray icon's window had answered
+    /// [verified 2026-12-13, CLAUDE.md §2.82]. Whichever window heard it first speaks for the app.
+    /// </para>
+    /// <para>
+    /// <b>This one first.</b> When both heard something, the closing window's own state wins: it is the newest word on that
+    /// window, and the two can differ only while one window has not heard yet.
+    /// </para>
+    /// </remarks>
+    public EndSessionState Or(EndSessionState other) => Ending ? this : other;
 }
 
 /// <summary>

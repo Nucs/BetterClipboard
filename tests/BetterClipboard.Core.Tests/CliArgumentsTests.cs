@@ -1,4 +1,5 @@
 using BetterClipboard.Core.Cli;
+using BetterClipboard.Core.Storage;
 
 namespace BetterClipboard.Core.Tests;
 
@@ -45,6 +46,34 @@ public sealed class CliArgumentsTests
         }
 
         Assert.EndsWith("4 other error.\n", CliArguments.Help(null), StringComparison.Ordinal);
+    }
+
+    /// <summary>Every stored integration can be discovered from both help and bad-filter feedback.</summary>
+    [Fact]
+    public void FilterNames_CoverAllHistoryFiltersInEveryUsageScreen()
+    {
+        var filters = new Dictionary<string, ClipFilter>
+        {
+            ["all"] = ClipFilter.All, ["pinned"] = ClipFilter.Pinned, ["text"] = ClipFilter.Text,
+            ["images"] = ClipFilter.Images, ["links"] = ClipFilter.Links, ["files"] = ClipFilter.Files,
+            ["run"] = ClipFilter.Run, ["sharex"] = ClipFilter.ShareX, ["snipping"] = ClipFilter.Snipping,
+            ["notepad++"] = ClipFilter.NotepadPlusPlus, ["everything"] = ClipFilter.Everything,
+            ["pwsh"] = ClipFilter.PowerShell, ["cmd"] = ClipFilter.Cmd,
+            ["claude"] = ClipFilter.ClaudeCode, ["codex"] = ClipFilter.Codex,
+        };
+        Assert.Equal(Enum.GetValues<ClipFilter>(), filters.Values.Order());
+        var error = Parse("list", "-f", "BC-TEST-invalid").Error;
+        Assert.NotNull(error);
+        foreach (var (name, filter) in filters)
+        {
+            Assert.True(CliCommandProcessor.TryParseFilter(name, out var parsed));
+            Assert.Equal(filter, parsed);
+            Assert.Contains(name, error, StringComparison.Ordinal);
+            foreach (var topic in new[] { null, CliCommands.List, CliCommands.Search, CliCommands.Grep })
+            {
+                Assert.Contains(name, CliArguments.Help(topic), StringComparison.Ordinal);
+            }
+        }
     }
 
     /// <summary>Options in short, long and <c>--name=value</c> form, anywhere after the command.</summary>

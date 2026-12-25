@@ -72,6 +72,12 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     private int focuslessGeneration;
 
+    /// <summary>Keys already consumed by the hook before Ctrl+F completed still belong to that search.</summary>
+    private int? transferredSearch;
+
+    /// <summary>Activate can dispatch its own activation event before focus has reached the search editor.</summary>
+    private bool transferringSearch;
+
     /// <summary>Whether this session logged the mode once (content-free).</summary>
     private bool focuslessLogged;
 
@@ -124,6 +130,7 @@ public sealed partial class ClipboardFlyout
     /// <param name="context">Where the user was when pressing the shortcut.</param>
     private void BeginSummonMode(ForegroundContext context)
     {
+        transferredSearch = null;
         bool leave = ShouldLeaveFocus(context);
 
         // A summon over a panel that still shows without the keyboard (the tray's "Open clipboard" while it is up) ends that
@@ -155,7 +162,7 @@ public sealed partial class ClipboardFlyout
             AppLog.Info("The panel opens without taking the keyboard: the app keeps it, and the panel takes the keys it acts on (Settings › Panel).");
         }
 
-        EngageFocuslessHooks(context.TargetWindow);
+        EngageFocuslessHooks(context.TargetWindow, context.TypeAhead);
     }
 
     /// <summary>
@@ -165,17 +172,23 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     /// <param name="target">The window the user types in.</param>
     /// <remarks><c>async void</c>: started and awaited by nobody; it catches everything itself.</remarks>
-    private async void EngageFocuslessHooks(nint target)
+    /// <param name="typeAhead">Keys typed before this panel could engage its hook.</param>
+    private async void EngageFocuslessHooks(nint target, PanelTypeAhead? typeAhead = null)
     {
         try
         {
-            focuslessInput ??= new FocuslessPanelInput(OnFocuslessKey, OnFocuslessLeave);
+            // Created once for the panel's life, and only through Shared (a source test holds the panel to it). The constructor
+            // waits for its hook thread's window, and that wait lets this thread run a second summon meanwhile (Win+V pressed
+            // again while the first one is still being prepared), which then creates its own: the one stored first is kept, the
+            // other was never engaged and is disposed on the pool. A plain ??= let the later assignment replace an engaged
+            // instance, whose hooks then outlived its hook procedures (the crash of 2026-12-12, FocuslessPanelInput.Shared).
+            var input = FocuslessPanelInput.Shared(ref focuslessInput, OnFocuslessKey, OnFocuslessLeave);
 
             // Whether Ctrl+A may go on to the app, before the first key comes: a hook created just now knows nothing yet
             // (ClipboardFlyout.SearchCaret.cs keeps it current from here on).
-            focuslessInput.SearchIsEmpty = string.IsNullOrEmpty(ViewModel.SearchText);
+            input.SearchIsEmpty = string.IsNullOrEmpty(ViewModel.SearchText);
             int generation = ++focuslessGeneration;
-            bool engaged = await focuslessInput.EngageAsync(hwnd, target);
+            bool engaged = await input.EngageAsync(hwnd, target, typeAhead, controller.PanelHotkeys);
             if (!engaged && generation == focuslessGeneration && focusless && presented)
             {
                 TakeKeyboard("the key hook could not be installed");
@@ -217,6 +230,7 @@ public sealed partial class ClipboardFlyout
     /// <summary>The panel goes away (<see cref="PutAway"/>): the mode ends with it; the next summon decides anew.</summary>
     private void EndFocusless()
     {
+        transferredSearch = null;
         if (!focusless)
         {
             return;
@@ -229,6 +243,88 @@ public sealed partial class ClipboardFlyout
         // A selection made with Ctrl+A belongs to this use; the next summon starts with an empty search anyway.
         ForgetSearchSelection();
         LeaveKeysToApp();
+    }
+
+    /// <summary>
+    /// Ctrl+F transfers search to the real editor (including IME input). Keep the hook until both foreground and
+    /// focus are confirmed. If activation is refused, typing still searches via the existing focusless path.
+    /// </summary>
+    private async Task FocusSearchFromHookAsync()
+    {
+        if (transferringSearch)
+        {
+            return;
+        }
+
+        if (!focusless || besideSurface)
+        {
+            TakeKeyboard("Ctrl+F");
+            SearchBox.Focus(FocusState.Keyboard);
+            return;
+        }
+
+        transferringSearch = true;
+        int generation = focuslessGeneration;
+        try
+        {
+            WindowInterop.SetNoActivate(hwnd, false);
+            Activate();
+            bool activated = ForegroundHelper.Activate(hwnd) && SearchBox.Focus(FocusState.Keyboard);
+            // Activation can temporarily report success while Windows is still switching input queues.
+            // Keep taking search keys through that switch, and verify again on the next UI turn.
+            await Task.Yield();
+            if (generation != focuslessGeneration || !presented || !focusless || closingForExit)
+            {
+                return;
+            }
+
+            if (!activated || !ForegroundHelper.IsForeground(hwnd) || SearchFocusTarget() is Control { FocusState: FocusState.Unfocused })
+            {
+                WindowInterop.SetNoActivate(hwnd, true);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Focusing search failed: {ex.Message}");
+            return;
+        }
+        finally
+        {
+            transferringSearch = false;
+        }
+
+        // Do not invalidate this generation. The hook may have already swallowed the next few
+        // key-downs and enqueued them right behind Ctrl+F. EndFocusless invalidates them on close.
+        transferredSearch = focuslessGeneration;
+        focusless = false;
+        ForgetSearchSelection();
+        if (focuslessInput is { } input)
+        {
+            _ = input.DisengageAsync();
+        }
+
+        QueueSearchCaretUpdate(restartBlink: false);
+    }
+
+    /// <summary>Apply input from the shortcut interval directly to the panel, never replay it into another app.</summary>
+    /// <param name="context">The target and input of this summon.</param>
+    private void ApplyEarlySearch(ForegroundContext context)
+    {
+        if (context.TypeAhead is not { } early)
+        {
+            return;
+        }
+
+        foreach (var key in early.Take(context.TargetWindow, Environment.TickCount64))
+        {
+            if (!presented || !ForegroundHelper.IsForeground(hwnd))
+            {
+                break;
+            }
+
+            HandleKeyWithoutFocus(key);
+        }
     }
 
     /// <summary>
@@ -329,7 +425,7 @@ public sealed partial class ClipboardFlyout
     /// <returns><see langword="true"/> when the panel now has the keyboard and the usual handling should run.</returns>
     private bool KeyboardTakenByActivation(WindowActivationState state)
     {
-        if (state == WindowActivationState.Deactivated || !presented || !ForegroundHelper.IsForeground(hwnd))
+        if (transferringSearch || state == WindowActivationState.Deactivated || !presented || !ForegroundHelper.IsForeground(hwnd))
         {
             return false;
         }
@@ -398,9 +494,14 @@ public sealed partial class ClipboardFlyout
     {
         try
         {
-            if (generation == focuslessGeneration && focusless && presented && !closingForExit)
+            if (generation == focuslessGeneration && presented && !closingForExit &&
+                (focusless || (transferredSearch == generation && ForegroundHelper.IsForeground(hwnd))))
             {
                 HandleKeyWithoutFocus(key);
+                if (transferredSearch == generation && key.Text is not null && SearchFocusTarget() is TextBox editor)
+                {
+                    editor.Select(editor.Text.Length, 0);
+                }
             }
         }
         catch (Exception ex)
@@ -551,9 +652,7 @@ public sealed partial class ClipboardFlyout
 
                 break;
             case VirtualKey.F when ctrl:
-                // The search box with a caret: the keyboard the usual way.
-                TakeKeyboard("Ctrl+F");
-                SearchBox.Focus(FocusState.Keyboard);
+                _ = FocusSearchFromHookAsync();
                 break;
             case VirtualKey.G when ctrl:
                 SetGroupsPane(!groupsPaneOpen);

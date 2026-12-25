@@ -1,0 +1,22 @@
+appPid=3992 targetPid=6476
+delay=50 actual=50 round=1 correct=True decoy=False leakedQ=False targetLength=22
+delay=50 actual=50 round=2 correct=True decoy=False leakedQ=False targetLength=22
+delay=50 actual=50 round=3 correct=True decoy=False leakedQ=False targetLength=22
+delay=50 actual=50 round=4 correct=True decoy=False leakedQ=False targetLength=22
+delay=0 actual=1.15 round=1 correct=False decoy=True leakedQ=True targetLength=19
+delay=0 actual=1.71 round=2 correct=False decoy=True leakedQ=True targetLength=19
+delay=0 actual=2.29 round=3 correct=False decoy=True leakedQ=True targetLength=19
+delay=0 actual=1.78 round=4 correct=False decoy=True leakedQ=True targetLength=19
+delay=2 actual=2 round=1 correct=False decoy=True leakedQ=True targetLength=19
+delay=2 actual=2 round=2 correct=False decoy=True leakedQ=True targetLength=19
+delay=2 actual=2 round=3 correct=False decoy=True leakedQ=True targetLength=19
+delay=2 actual=2 round=4 correct=False decoy=True leakedQ=True targetLength=19
+delay=5 actual=5 round=1 correct=True decoy=False leakedQ=False targetLength=22
+delay=5 actual=5 round=2 correct=True decoy=False leakedQ=False targetLength=22
+delay=5 actual=5 round=3 correct=True decoy=False leakedQ=False targetLength=22
+delay=5 actual=5 round=4 correct=True decoy=False leakedQ=False targetLength=22
+delay=15 actual=15 round=1 correct=True decoy=False leakedQ=False targetLength=22
+delay=15 actual=15 round=2 correct=True decoy=False leakedQ=False targetLength=22
+delay=15 actual=15 round=3 correct=True decoy=False leakedQ=False targetLength=22
+delay=15 actual=15 round=4 correct=True decoy=False leakedQ=False targetLength=22
+done

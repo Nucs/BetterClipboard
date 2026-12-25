@@ -18,16 +18,14 @@ after: command-line-for-scripts-and-ai-agents
   itself: the new copy holds the shortcuts and takes over the tray icon before the old one exits, and reads any copy
   made in between. On a test machine without a graphics card, it needed about 53 MB of private memory at rest after a
   start (87 MB in 0.2.10), and Task Manager's *Memory* column showed 32 to 52 MB.
-- **Capture.** BetterClipboard listens with `AddClipboardFormatListener` — the same change notification
-  Windows' own clipboard-history service uses (there is no "atomic, never miss" clipboard API in
-  Windows; every consumer reads the clipboard right after being told it changed). It reads each change
-  immediately on a high-priority thread.
-  - **What was measured:** copies 2 ms apart or more are all captured, and at 1 ms nearly all. A program
-    that copies in a tight loop overwrites its intermediate copies before anyone, Win+V included, can
-    read them.
-  - **What happens then:** BetterClipboard still gets the last copy and keeps an exact tally of the
-    overwritten ones, shown in Settings › Capture reliability.
-  - **Safety net:** a watchdog re-arms the listener if Windows ever stops delivering.
+- **Capture.** Windows sends a change notification through `AddClipboardFormatListener`. The listener reads
+  the current clipboard on a high-priority thread. It skips paused and ignored sources before requesting
+  content. An app using OLE may still be writing the copy, so BetterClipboard gives it time to finish.
+  - During a rapid burst, a later copy can replace an earlier one before the listener runs. There is no
+    fixed interval that guarantees every intermediate copy on every machine.
+  - The listener retries the latest eligible copy if the clipboard is busy. *Settings › Capture reliability*
+    counts superseded notifications. One copy published in several stages can generate several notifications.
+  - A watchdog re-arms the listener if Windows stops delivering notifications.
 - **Privacy markers.** Copies flagged by apps as private (`ExcludeClipboardContentFromMonitorProcessing`,
   `CanIncludeInClipboardHistory = 0`, `Clipboard Viewer Ignore` — used by password managers) are never
   recorded. Many managers, Electron-based ones especially, don't set these flags. The ignored-apps list
@@ -58,7 +56,19 @@ after: command-line-for-scripts-and-ai-agents
   name is a UUIDv5 computed from the same binding. Result: the history opens only for BetterClipboard, on
   this Windows installation, signed in as you. It protects the data at rest — stolen disks, backups,
   other accounts — but, like every DPAPI-based app, not against malware already running as you.
-  A history that can no longer be decrypted (e.g. after reinstalling Windows) is set aside, never deleted.
+  A history that can no longer be decrypted (e.g. after reinstalling Windows) is set aside, never deleted. The key file is
+  kept twice, both sealed alike, so a damaged one does not take the history with it.
+- **A damaged history.** Every page of the database carries a checksum, so a page that a power cut or a failing drive
+  ruined is noticed. BetterClipboard then copies everything that can still be read into a new database, checks it, and puts
+  it in the damaged one's place in one step, at the start or while it runs; copies made meanwhile wait and are stored
+  after it. One bad page usually costs nothing, because texts and file lists are stored twice in the file. A notification
+  says what was saved, and the damaged file stays beside the new one (`history.db.damaged-<time>`). The database's first
+  page, without which nothing else can be decrypted, is kept a second time in `history.db.first-page`.
+- **Files another program holds.** A backup or a virus scanner can keep `settings.json` or the history from being opened for
+  a moment. A start waits for them, and says so on its tray icon: as long as it takes for the history, up to 5 minutes for
+  the settings. After that it runs on the default settings with capturing paused: it deletes and imports nothing, reads
+  no other app and leaves your file untouched. It speaks your language all the while, from a copy in
+  `interface-language.txt`. Your settings apply as soon as the file can be read, with whatever you changed meanwhile.
 - **Updates.** The check reads GitHub's release list and keeps a copy with its entity tag, so an unchanged list
   costs one "not modified" answer a day. A failed check is tried again after 1, 2, 4 … hours, and never before a
   rate limit ends. An approved update is downloaded only from this repository's release downloads, and its
@@ -78,10 +88,13 @@ after: command-line-for-scripts-and-ai-agents
   language keeps the left-to-right layout, and its text is embedded right to left so each sentence reads in its own
   order. Logs and `bclip`'s output stay English. See [docs/localization.md](https://github.com/Nucs/BetterClipboard/blob/main/docs/localization.md).
 
+Limits you change in *Settings › History* apply when you close Settings; until then a line under the box says how many
+items the new number deletes.
+
 Data lives in `%LOCALAPPDATA%\BetterClipboard` (`stores\<id>\history.db` + `history.key`, `settings.json`,
-`logs\`, `updates\`), for every kind of install, the Microsoft Store edition included (where Windows does not let it
-write that folder for real, it uses `%LOCALAPPDATA%\Packages\<its package>\LocalState\BetterClipboard`). Logs never
-contain clipboard content.
+`interface-language.txt`, `logs\`, `updates\`), for every kind of install, the Microsoft Store edition included (where
+Windows does not let it write that folder for real, it uses
+`%LOCALAPPDATA%\Packages\<its package>\LocalState\BetterClipboard`). Logs never contain clipboard content.
 
 The research behind all this — how Win+V is built (service `cbdhsvc`, the `TextInputHost` panel,
 Explorer's hotkey), why it forgets, its on-disk format for pins, and the measurements quoted above — is

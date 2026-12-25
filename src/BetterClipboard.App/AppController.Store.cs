@@ -278,7 +278,10 @@ public sealed partial class AppController
                     EditionSetupStep.CloseRunning => await CloseRunningAsync(model, edition!),
                     _ => await ImportDataAsync(model, data),
                 };
-                if (!goOn || exiting)
+
+                // ClosingDown, not exiting alone: the setup's window closed from outside (Windows, Task Manager) queues the
+                // exit (SetupClosedFromOutside), and the next step must not show its page first.
+                if (!goOn || ClosingDown)
                 {
                     await QuitSetupAsync();
                     return;
@@ -307,10 +310,11 @@ public sealed partial class AppController
             {
                 setupWindow.Conceal();
 
-                // Not on to the welcome past a picker that Windows closed (an update or removal while it showed): no tray
-                // icon exists yet, and the picker asked for the exit itself; it is queued, so nothing else may show first.
+                // Not on to the welcome past a picker that Windows closed (an update or removal while it showed), or another
+                // program (Task Manager's End task): no tray icon exists yet, and the picker asked for the exit itself; it is
+                // queued, so nothing else may show first (ClosingDown, not exiting alone).
                 bool goOn = await PickLanguageAsync(afterUpdate: historyExisted || dataBroughtOver);
-                if (!goOn || exiting)
+                if (!goOn || ClosingDown)
                 {
                     return;
                 }
@@ -322,7 +326,9 @@ public sealed partial class AppController
                 return;
             }
 
-            if (exiting)
+            // Not started past an exit that is under way or queued (a close request taken while the welcome showed): the
+            // app would start, then be torn down at once.
+            if (ClosingDown)
             {
                 return;
             }
@@ -330,7 +336,7 @@ public sealed partial class AppController
             var window = setupWindow;
             setupWindow = null;
             window?.CloseWhenDone();
-            StartCore(historyExisted || dataBroughtOver, preopenedStore);
+            OpenHistoryThenStart(historyExisted || dataBroughtOver, preopenedStore);
         }
         catch (Exception ex)
         {
@@ -343,7 +349,8 @@ public sealed partial class AppController
     /// <summary>
     /// The language and the theme of the setup's windows before this edition's settings are loaded: its own saved
     /// choices when there are some, else those of the copy that is being replaced (its settings are about to become
-    /// this edition's), else Windows' language and theme.
+    /// this edition's), else the language that was kept beside settings nobody can read now
+    /// (<see cref="InterfaceLanguageCopy"/>), else Windows' language and theme.
     /// </summary>
     private void ApplySetupLook()
     {
@@ -354,7 +361,7 @@ public sealed partial class AppController
         var own = File.Exists(paths.SettingsPath) ? SettingsStore.TryReadSnapshot(paths.SettingsPath) : null;
         var other = own is null && File.Exists(otherPath) ? SettingsStore.TryReadSnapshot(otherPath) : null;
         var known = own ?? other;
-        UiText.Language = known?.InterfaceLanguage ?? UiText.SystemSelection;
+        UiText.Language = known?.InterfaceLanguage ?? InterfaceLanguageCopy.Read(paths.InterfaceLanguagePath) ?? UiText.SystemSelection;
         ApplyLanguageToWindowsText(UiText.Current);
         setupTheme = known?.Theme ?? AppTheme.System;
     }
@@ -373,11 +380,20 @@ public sealed partial class AppController
             // The other copy stays: what was copied from it must not count as this edition's history at the next start.
             await DiscardUnfinishedMoveAsync();
             TryDeleteDirectory(SetupWorkDirectory);
-            if (closedCopyProgram is { } program && File.Exists(program) && !exiting)
+            // Not while the app is closing down for another reason (--exit, Windows ending the app or the session, another
+            // program closing the setup's window): starting a program then would race Windows' own end, or the end the other
+            // program brings; after a Store update Windows starts this edition again, and the setup looks at the PC anew.
+            if (closedCopyProgram is { } program && File.Exists(program) && !ClosingDown)
             {
-                // The lock goes first: a copy that starts into the tray and finds BetterClipboard running ends at once.
+                // The lock goes first: a copy that starts into the tray and finds BetterClipboard running ends at once. Let
+                // go here, on the UI thread, which took it at the start: a mutex is released only by the thread that owns it.
                 instance.StepDown();
-                using var started = Process.Start(new ProcessStartInfo(program, StartupRegistration.BackgroundSwitch) { UseShellExecute = true });
+                // The start itself from a thread-pool thread: a start through the shell runs Windows' own message loop, which
+                // must not run on the UI thread (CLAUDE.md §4). Its failures come back through the await, to the catch below.
+                await Task.Run(() =>
+                {
+                    using var started = Process.Start(new ProcessStartInfo(program, StartupRegistration.BackgroundSwitch) { UseShellExecute = true });
+                }).ConfigureAwait(true);
                 AppLog.Info("Microsoft Store edition setup: the copy that was closed for the move was started again.");
             }
         }
@@ -435,7 +451,9 @@ public sealed partial class AppController
         var waited = Stopwatch.StartNew();
         while (!instance.TryBecomePrimary())
         {
-            if (waited.Elapsed > timeout || exiting)
+            // ClosingDown, not exiting alone: a close request taken meanwhile (the setup's window closed from outside) has
+            // its exit queued, and waiting on would only hold that exit back.
+            if (waited.Elapsed > timeout || ClosingDown)
             {
                 return false;
             }
@@ -603,14 +621,43 @@ public sealed partial class AppController
     }
 
     /// <summary>
+    /// Whether a step of the setup that changes the PC may begin (a copy, the uninstall, removing the old folder): not
+    /// once the app is closing down, because Windows or another program closed the setup's window
+    /// (<see cref="SetupClosedFromOutside"/>, CLAUDE.md §2.82). Its exit is queued then, and would only cut the step
+    /// off; an uninstall begun now would run on in its own process while Windows updates or removes this edition.
+    /// </summary>
+    /// <param name="step">The step that would begin (content-free, English), for the log line a stop writes.</param>
+    /// <returns><see langword="true"/> to begin it; <see langword="false"/> when the app is closing down.</returns>
+    /// <remarks>
+    /// A step that does not begin leaves what was done so far marked unfinished: the setup's way out settles it
+    /// (<see cref="QuitSetupAsync"/>, when its continuation still runs before the exit), or else the next start, as after
+    /// a power loss (CLAUDE.md §2.47). The caller goes on as if the step had succeeded: the setup's loop asks
+    /// <see cref="ClosingDown"/> right after every step, and quits.
+    /// </remarks>
+    private bool SetupStepMayBegin(string step)
+    {
+        if (!ClosingDown)
+        {
+            return true;
+        }
+
+        AppLog.Info($"Microsoft Store edition setup: {step} did not begin, because BetterClipboard is closing down; what was done so far is settled by the setup's way out or at the next start.");
+        return false;
+    }
+
+    /// <summary>
     /// The move itself: close the other copy, copy and check its history, uninstall it, remove its old folder. Stops at
-    /// the first failure and says what happened; the copy is undone when the user then quits or tries again.
+    /// the first failure and says what happened; the copy is undone when the user then quits or tries again. No step
+    /// after the first begins once the app is closing down (<see cref="SetupStepMayBegin"/>).
     /// </summary>
     /// <param name="model">The setup window's content.</param>
     /// <param name="edition">The copy being replaced.</param>
     /// <param name="data">What its data folder holds.</param>
     /// <param name="bringsData">Whether its history is brought over.</param>
-    /// <returns><see langword="false"/> when the user chose the way out after a failure; <see langword="true"/> otherwise.</returns>
+    /// <returns>
+    /// <see langword="false"/> when the user chose the way out after a failure; <see langword="true"/> otherwise, also
+    /// when a step did not begin because the app is closing down (the caller asks <see cref="ClosingDown"/> next).
+    /// </returns>
     private async Task<bool> RunMoveAsync(StoreSetupViewModel model, OtherEdition edition, EditionData data, bool bringsData)
     {
         model.ShowPage(
@@ -641,14 +688,15 @@ public sealed partial class AppController
                 closeRow.State = SetupRowState.Ok;
             }
 
-            // 2 and 3. Copy, then prove the copy.
-            if (failure is null && bringsData)
+            // 2 and 3. Copy, then prove the copy. This step and every later one begin only while the app is not closing
+            // down (SetupStepMayBegin): a close from outside queued the exit meanwhile.
+            if (failure is null && bringsData && SetupStepMayBegin("copying the history"))
             {
                 failure = await BringDataOverAsync(model, copyRow!, checkRow!);
             }
 
             // 4. Uninstall, with the installer script this package carries; proven by the copy being gone.
-            if (failure is null)
+            if (failure is null && SetupStepMayBegin("the uninstall of the installer copy"))
             {
                 uninstallRow.State = SetupRowState.Running;
                 var result = await EditionUninstaller.UninstallAsync(edition, SetupWorkDirectory, SetupLogPath, CancellationToken.None);
@@ -668,7 +716,7 @@ public sealed partial class AppController
             }
 
             // 5. Only now, with a proven copy and the other program gone, does the old folder go.
-            if (failure is null && bringsData)
+            if (failure is null && bringsData && SetupStepMayBegin("removing the old history folder"))
             {
                 await RemoveOldDataAsync(cleanupRow!, data.Directory);
             }
@@ -960,7 +1008,11 @@ public sealed partial class AppController
     /// </summary>
     /// <param name="model">The setup window's content.</param>
     /// <param name="data">What the old data folder holds.</param>
-    /// <returns><see langword="false"/> when the user chose the way out after a failure; <see langword="true"/> otherwise.</returns>
+    /// <returns>
+    /// <see langword="false"/> when the user chose the way out after a failure; <see langword="true"/> otherwise, also
+    /// when the old folder's removal did not begin because the app is closing down (the caller asks
+    /// <see cref="ClosingDown"/> next).
+    /// </returns>
     private async Task<bool> ImportDataAsync(StoreSetupViewModel model, EditionData data)
     {
         model.ShowPage(
@@ -978,7 +1030,10 @@ public sealed partial class AppController
         try
         {
             failure = await BringDataOverAsync(model, copyRow, checkRow);
-            if (failure is null)
+
+            // Not once the app is closing down (SetupStepMayBegin): the copy then stays marked unfinished, and the setup's
+            // way out, or the next start, settles it.
+            if (failure is null && SetupStepMayBegin("removing the old history folder"))
             {
                 await RemoveOldDataAsync(cleanupRow, data.Directory);
             }
@@ -1018,9 +1073,11 @@ public sealed partial class AppController
         var startup = await PackagedStartup.GetStateAsync();
         static bool IsWinV(string hotkey) => AppSettings.SameHotkeyText(hotkey, "Win+V");
 
+        // "Without your OK": opt-in error reports are the one thing that can leave the PC (CLAUDE.md §2.86), the listing says
+        // the same ("Nothing leaves it without your OK", docs/store-listing.md), and the two must change together.
         model.ShowPage(
             UiText.Translate("Welcome to BetterClipboard"),
-            UiText.Translate("Everything you copy, kept and searchable. Encrypted on this PC; nothing leaves it."),
+            UiText.Translate("Everything you copy, kept and searchable. Encrypted on this PC; nothing leaves it without your OK."),
             welcome: true);
         bool hadWinV = current.OpenHotkeys.Any(IsWinV);
         model.UseWinV = hadWinV;
@@ -1112,7 +1169,7 @@ public sealed partial class AppController
         // A detail this app worded itself (an exit code, PowerShell not answering) is translated through the uninstaller's
         // template list; outside text (Windows' error message, the uninstaller's own report) matches none and stays as it came.
         return result.Detail is { Length: > 0 } detail
-            ? UiText.JoinLine(" ", [text, UiText.TranslateFormatted(detail, EditionUninstaller.DetailTemplates)])
+            ? UiText.JoinSentences([text, UiText.TranslateFormatted(detail, EditionUninstaller.DetailTemplates)])
             : text;
     }
 
@@ -1157,8 +1214,11 @@ public sealed partial class AppController
         return UiText.Format($"This account is not allowed to change what the uninstall has to change: {list}.");
     }
 
-    /// <summary>Opens Windows' Installed apps page, where a copy that is not from the Store is uninstalled.</summary>
-    private static void OpenInstalledApps() => OpenWindowsSettingsPage("appsfeatures");
+    /// <summary>
+    /// Opens Windows' Installed apps page, where a copy that is not from the Store is uninstalled. Not awaited: the page is
+    /// the user's from then on, and a failure is logged.
+    /// </summary>
+    private static void OpenInstalledApps() => _ = OpenWindowsSettingsPageAsync("appsfeatures");
 
     /// <summary>
     /// Opens a page of Windows' Settings app: what the Microsoft Store edition leaves to Windows (the Startup apps
@@ -1169,23 +1229,36 @@ public sealed partial class AppController
     /// The page's name after <c>ms-settings:</c> (<c>appsfeatures</c>, <c>startupapps</c>, <c>clipboard</c>). Fixed
     /// names from this app's own code only: the text becomes part of an address that Windows opens.
     /// </param>
-    /// <returns>Whether Windows took the request; a failure is logged.</returns>
-    /// <exception cref="ArgumentException"><paramref name="page"/> is null or blank.</exception>
-    public static bool OpenWindowsSettingsPage(string page)
+    /// <returns>A task giving whether Windows took the request; a failure is logged.</returns>
+    /// <exception cref="ArgumentException"><paramref name="page"/> is null or blank (thrown at once, not through the task).</exception>
+    /// <remarks>
+    /// Opened from a thread-pool thread (<see cref="OpenShellAddress"/> runs on the calling thread): Windows' Settings is
+    /// a packaged app, which the shell activates with a message loop of its own, and that loop must not run inside a
+    /// XAML event on the UI thread (CLAUDE.md §4; the crash of §2.49 came from exactly such an activation).
+    /// </remarks>
+    public static Task<bool> OpenWindowsSettingsPageAsync(string page)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(page);
-        return OpenShellAddress($"ms-settings:{page}", "A page of Windows' Settings");
+        return Task.Run(() => OpenShellAddress($"ms-settings:{page}", "A page of Windows' Settings"));
     }
 
     /// <summary>
     /// Opens this app's page in the Microsoft Store app (release notes, reviews, and the Store's own "Update" button).
     /// Only the Store edition knows its page: the address is built from its package family name.
     /// </summary>
-    /// <returns>Whether Windows took the request; <see langword="false"/> also for a copy that is not from the Store.</returns>
-    public static bool OpenStorePage() =>
-        PackageIdentity.FamilyName is { } family && OpenShellAddress($"ms-windows-store://pdp/?PFN={Uri.EscapeDataString(family)}", "The Microsoft Store page");
+    /// <returns>
+    /// A task giving whether Windows took the request; <see langword="false"/> also for a copy that is not from the Store.
+    /// </returns>
+    /// <remarks>Opened from a thread-pool thread, for the reason <see cref="OpenWindowsSettingsPageAsync"/> gives.</remarks>
+    public static Task<bool> OpenStorePageAsync() =>
+        PackageIdentity.FamilyName is { } family
+            ? Task.Run(() => OpenShellAddress($"ms-windows-store://pdp/?PFN={Uri.EscapeDataString(family)}", "The Microsoft Store page"))
+            : Task.FromResult(false);
 
-    /// <summary>Hands an address to Windows to open with whatever app owns its scheme.</summary>
+    /// <summary>
+    /// Hands an address to Windows to open with whatever app owns its scheme. Runs the start on the calling thread: call it
+    /// from a thread-pool thread, never the UI thread (<see cref="OpenWindowsSettingsPageAsync"/> says why).
+    /// </summary>
     /// <param name="address">The address (<c>ms-settings:…</c>, <c>ms-windows-store://…</c>).</param>
     /// <param name="what">What it is, for the log line of a failure.</param>
     /// <returns>Whether Windows took the request.</returns>

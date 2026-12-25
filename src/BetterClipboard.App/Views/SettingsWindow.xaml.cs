@@ -19,7 +19,12 @@ namespace BetterClipboard.App.Views;
 /// </summary>
 public sealed partial class SettingsWindow : Window
 {
-    private const double WidthDip = 940;
+    /// <summary>
+    /// The width the window opens with: the page's column with its margins, as before the side menu (940), and the menu beside
+    /// it (the owner's "Open wider", 2026-12-24), so that no card became narrower. A smaller screen gets what it has room for,
+    /// and the menu folds to icons there (<see cref="Core.Presentation.SettingsMenu.LayoutFor"/>).
+    /// </summary>
+    private const double WidthDip = 940 + Core.Presentation.SettingsMenu.FullWidth;
     private const double HeightDip = 880;
 
     private readonly AppController controller;
@@ -72,6 +77,7 @@ public sealed partial class SettingsWindow : Window
         Title = "BetterClipboard";
         AppWindow.SetIcon(AppController.IconPath);
         SystemBackdrop = new MicaBackdrop();
+        AppController.ApplyTextLanguage(Root);
         controller.ApplyTheme(Root);
         ApplyCaptionTheme();
         Root.ActualThemeChanged += Root_ActualThemeChanged;
@@ -90,11 +96,13 @@ public sealed partial class SettingsWindow : Window
         controller.ForgottenChanged += OnForgottenChanged;
         controller.UpdateStatusChanged += OnUpdateStatusChanged;
         controller.FontsChanged += OnFontsChanged;
+        controller.CopiedTextFontsChanged += OnCopiedTextFontsChanged;
         controller.Settings.Changed += OnSettingsChanged;
         Closed += OnClosed;
         Activated += OnActivated;
         BuildHotkeyPresetsMenu();
         InitializeSearch();
+        InitializeMenu();
         InitializeStoredRefresh();
 
         // The update dialog opens under its button (over it when there is no room below), left edges aligned: the card's
@@ -143,7 +151,8 @@ public sealed partial class SettingsWindow : Window
     /// <summary>
     /// Brings the size budget's card into view, with its bar, its "Now:" line and its warning: the budget warning's
     /// notification opens Settings here (CLAUDE.md §2.60, "Please visit settings and consider your next move"). A search that
-    /// hides the card is cleared first.
+    /// hides the card is cleared first. The card is shown as a click in the side menu shows it, marked there and with the ring that
+    /// points it out (CLAUDE.md §2.93), but without gliding past everything above it.
     /// </summary>
     /// <remarks>
     /// Queued at low priority: right after <see cref="Present"/> the page may not be laid out yet (a window opened just now),
@@ -157,8 +166,11 @@ public sealed partial class SettingsWindow : Window
 
         DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            Scroller.UpdateLayout();
-            HistoryBudgetCard.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.15, AnimationDesired = false });
+            if (!closed && menuPlaces.TryGetValue(HistoryBudgetCard, out var place))
+            {
+                Scroller.UpdateLayout();
+                GoTo(place, glides: false);
+            }
         });
     }
 
@@ -182,10 +194,17 @@ public sealed partial class SettingsWindow : Window
         WindowInterop.SetDarkTitleBar(hwnd, dark);
     }
 
-    /// <summary>The content's theme changed (the theme setting, or Windows' app mode): the title bar follows.</summary>
+    /// <summary>
+    /// The content's theme changed (the theme setting, or Windows' app mode): the title bar follows, and so do the marks of a
+    /// search that shows, which keep the color their text had when they were set.
+    /// </summary>
     /// <param name="sender">The window's root element.</param>
     /// <param name="args">Nothing.</param>
-    private void Root_ActualThemeChanged(FrameworkElement sender, object args) => ApplyCaptionTheme();
+    private void Root_ActualThemeChanged(FrameworkElement sender, object args)
+    {
+        ApplyCaptionTheme();
+        MarkSearchStale();
+    }
 
     /// <summary>Sizes the window for the current monitor's DPI and centers it in the work area.</summary>
     private void SizeAndCenter()
@@ -236,9 +255,11 @@ public sealed partial class SettingsWindow : Window
         controller.ForgottenChanged -= OnForgottenChanged;
         controller.UpdateStatusChanged -= OnUpdateStatusChanged;
         controller.FontsChanged -= OnFontsChanged;
+        controller.CopiedTextFontsChanged -= OnCopiedTextFontsChanged;
         controller.Settings.Changed -= OnSettingsChanged;
         Activated -= OnActivated;
         CloseSearch();
+        CloseMenu();
         CloseStoredRefresh();
 
         // A Background transparency level the slider showed but had not saved yet is saved now, and the view model lets go of
@@ -343,8 +364,14 @@ public sealed partial class SettingsWindow : Window
         wantListening = true;
         try
         {
-            recorder ??= CreateRecorder();
-            await recorder.StartAsync();
+            // Made once for the window, through CreateOnce: the recorder's constructor waits on this thread for its hook
+            // thread's window, and that wait lets the other of this method's two callers run inside it (a click into the box
+            // of an inactive window raises the activation and the focus together). With ??= that second call made a recorder
+            // of its own, which the first one's assignment then replaced: still hooked and listening, and stopped by nobody,
+            // it went on taking the Ctrl, Alt and Win shortcuts typed anywhere in Settings once the box lost focus, so they did
+            // nothing, until the process ended (HookOwnerSourceTests).
+            var active = BetterClipboard.Windows.Interop.CreateOnce.Get(ref recorder, CreateRecorder, extra => _ = Task.Run(extra.Dispose));
+            await active.StartAsync();
             if (wantListening)
             {
                 ViewModel.BeginHotkeyListening();
@@ -352,7 +379,7 @@ public sealed partial class SettingsWindow : Window
             else
             {
                 // Focus or activation went away while the hook was being installed: take it out again.
-                await recorder.StopAsync();
+                await active.StopAsync();
             }
         }
         catch (Exception ex)
@@ -489,6 +516,11 @@ public sealed partial class SettingsWindow : Window
     /// <param name="e">Unused.</param>
     private void OnFontsChanged(object? sender, EventArgs e) => ViewModel.RefreshTextFonts();
 
+    /// <summary>The cards' font changed (a pick here, or a font installed or removed): What cards show's samples take it.</summary>
+    /// <param name="sender">Controller.</param>
+    /// <param name="e">Unused.</param>
+    private void OnCopiedTextFontsChanged(object? sender, EventArgs e) => ViewModel.RefreshCardSampleFonts();
+
     /// <summary>The Screenshots folder watch started or stopped, the folder or Snipping Tool changed, or a screenshot came in: refresh its card.</summary>
     /// <param name="sender">Controller.</param>
     /// <param name="e">Event data.</param>
@@ -569,10 +601,10 @@ public sealed partial class SettingsWindow : Window
     /// <param name="e">Event data.</param>
     private void OnCommandLineStatusChanged(object? sender, EventArgs e) => ViewModel.RefreshCommandLineStatus();
 
-    /// <summary>"Add to PATH" on the command-line card.</summary>
+    /// <summary>"Add to PATH" on the command-line card (the change runs on a thread-pool thread: the view model says why).</summary>
     /// <param name="sender">Button.</param>
     /// <param name="e">Event data.</param>
-    private void AddCommandLineToPath_Click(object sender, RoutedEventArgs e) => ViewModel.AddCommandLineToPath();
+    private async void AddCommandLineToPath_Click(object sender, RoutedEventArgs e) => await ViewModel.AddCommandLineToPathAsync();
 
     /// <summary>
     /// Shortcuts re-applied: refresh the rows, and re-install the recorder's hook while the box listens — the shortcuts'
@@ -910,6 +942,7 @@ public sealed partial class SettingsWindow : Window
             CloseButtonText = UiText.Translate("Cancel"),
             DefaultButton = ContentDialogButton.Close,
             RequestedTheme = Root.ActualTheme,
+            Language = Root.Language,
         };
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }

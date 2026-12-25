@@ -1,0 +1,42 @@
+{
+  "ok": true,
+  "status": {
+    "version": "0.2.16",
+    "protocolVersion": 1,
+    "items": 4,
+    "pinned": 0,
+    "totalBytes": 198,
+    "forgotten": 0,
+    "capturePaused": false,
+    "prompts": 0,
+    "capture": {
+      "notifications": 6,
+      "read": 6,
+      "captured": 6,
+      "superseded": 0,
+      "selfWrites": 0,
+      "lockedOut": 0,
+      "recovered": 0
+    },
+    "budget": {
+      "usedBytes": 198,
+      "budgetBytes": 17179869184,
+      "percentUsed": 0,
+      "countedItems": 4,
+      "protectedItems": 0,
+      "protectedBytes": 0,
+      "largestItemBytes": 72,
+      "databaseBytes": 180224
+    }
+  }
+}
+id kind pinned sourceApp
+-- ---- ------ ---------
+ 4 text  False
+ 1 text  False
+ 3 link  False
+ 2 text  False
+  Id Handles      CPU Responding
+  -- -------      --- ----------
+1368     247  0.28125       True
+7480    1683 9.171875       True

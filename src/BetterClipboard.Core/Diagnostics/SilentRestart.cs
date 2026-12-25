@@ -23,6 +23,15 @@ public sealed record SilentRestartState
     /// </summary>
     public bool LanguageWouldBeAsked { get; init; }
 
+    /// <summary>
+    /// A new process would show the error-report question (CLAUDE.md §2.86: never answered yet), which, like the language
+    /// picker, is a window: so no restart happens at all until it is answered.
+    /// </summary>
+    public bool ErrorReportQuestionWouldBeAsked { get; init; }
+
+    /// <summary>The error-report window is open (the question, or a report offered after a failure).</summary>
+    public bool ErrorReportWindowOpen { get; init; }
+
     /// <summary>Settings is open (again): its memory is in use.</summary>
     public bool SettingsOpen { get; init; }
 
@@ -34,6 +43,25 @@ public sealed record SilentRestartState
 
     /// <summary>An approved update downloads, is verified or installed: its installer owns the next restart.</summary>
     public bool UpdateInProgress { get; init; }
+
+    /// <summary>
+    /// The history still has work queued or under way. Limits changed in Settings are applied right after it closes, and
+    /// deleting thousands of items takes seconds: an exit in the middle would only make the next start begin them again
+    /// (CLAUDE.md §2.60).
+    /// </summary>
+    public bool HistoryBusy { get; init; }
+
+    /// <summary>
+    /// Another program keeps <c>settings.json</c> from being read right now: the new process would have to wait for it, for
+    /// minutes and without the panel (CLAUDE.md §2.88).
+    /// </summary>
+    public bool DataFileHeld { get; init; }
+
+    /// <summary>
+    /// A changed setting is not on the drive yet (<see cref="Settings.SettingsStore.HasUnsavedChanges"/>): the new process
+    /// would read the old file and undo what the user just chose.
+    /// </summary>
+    public bool SettingsUnsaved { get; init; }
 
     /// <summary>Command-line requests being served (a <c>bclip wait</c> would lose its answer).</summary>
     public int CommandLineRequests { get; init; }
@@ -75,9 +103,11 @@ public enum SilentRestartDecision
 /// key is in the middle of something; the restart waits for the next short pause.
 /// </para>
 /// <para>
-/// <b>Never</b> while Settings, the language picker or the panel shows, while an update installs (its installer
-/// restarts the app itself), or while a command-line request is served. And never when the new process would ask for a
-/// language: that would open a window.
+/// <b>Never</b> while Settings, the language picker, the error-report window or the panel shows, while an update installs
+/// (its installer restarts the app itself), while the history still works off what Settings changed, or while a command-line
+/// request is served. And never when the new process would ask for a language or about error reports: that would open a
+/// window; nor while another program holds the settings file, which the new process would have to wait for, or a changed
+/// setting is not saved, which it would not know.
 /// </para>
 /// </remarks>
 public static class SilentRestartRules
@@ -113,7 +143,7 @@ public static class SilentRestartRules
     public static string? WaitingFor(SilentRestartState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (!state.SettingsUsed || state.Exiting || state.LanguageWouldBeAsked)
+        if (!state.SettingsUsed || state.Exiting || state.LanguageWouldBeAsked || state.ErrorReportQuestionWouldBeAsked)
         {
             return NotNeededReason;
         }
@@ -121,8 +151,12 @@ public static class SilentRestartRules
         // Ordered from the most to the least lasting reason, so the log names what really holds the restart back.
         return state.SettingsOpen ? "Settings is open"
             : state.LanguagePickerOpen ? "the language picker is open"
+            : state.ErrorReportWindowOpen ? "the error report window is open"
             : state.PanelOpen ? "the panel is open"
             : state.UpdateInProgress ? "an update is being installed"
+            : state.DataFileHeld ? "another program holds settings.json"
+            : state.SettingsUnsaved ? "a changed setting could not be saved yet"
+            : state.HistoryBusy ? "the history is still being written"
             : state.CommandLineRequests > 0 ? "a command-line request is being served"
             : state.SinceSettingsClosed < AfterSettingsClosed ? "Settings closed only a moment ago"
             : state.KeysOrButtonsHeld ? "a key or mouse button is held down"
@@ -144,8 +178,14 @@ public static class SilentRestartRules
         return state.Exiting ? "the app is exiting"
             : state.SettingsOpen ? "Settings opened"
             : state.LanguagePickerOpen ? "the language picker opened"
+
+            // It opens by itself after a failure (CLAUDE.md §2.86): exiting under it would close it unanswered, and the new
+            // process of a silent restart never offers a kept report.
+            : state.ErrorReportWindowOpen ? "the error report window opened"
             : state.PanelOpen ? "the panel opened"
             : state.UpdateInProgress ? "an update began"
+            : state.DataFileHeld ? "another program took settings.json"
+            : state.SettingsUnsaved ? "a changed setting could not be saved"
             : state.CommandLineRequests > 0 ? "a command-line request came in"
             : null;
     }

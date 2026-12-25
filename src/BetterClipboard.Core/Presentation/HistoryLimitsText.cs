@@ -1,6 +1,7 @@
 using System.Globalization;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Services;
+using BetterClipboard.Core.Settings;
 using BetterClipboard.Core.Storage;
 
 namespace BetterClipboard.Core.Presentation;
@@ -145,7 +146,7 @@ public static class HistoryLimitsText
             ? UiText.Translate("The size budget is full: BetterClipboard now removes the items you used least recently to make room for new copies, so your history is no longer kept for good. Pinned items and items in groups stay.")
             : UiText.Translate("Once the size budget is full, BetterClipboard removes the items you used least recently to make room for new copies, so your history is no longer kept for good. Pinned items and items in groups stay.");
         var advice = UiText.Translate("To keep more, raise the budget below, delete what you no longer need, or let an AI assistant such as Claude Code or Codex clean up with bclip: turn on Command line in Settings, then ask it to free space. bclip status shows the budget, bclip list --sort size the largest items, and bclip delete removes the ones you pick.");
-        return UiText.JoinLine(" ", [lead, advice]);
+        return UiText.JoinSentences([lead, advice]);
     }
 
     /// <summary>
@@ -174,6 +175,26 @@ public static class HistoryLimitsText
         }
 
         return Now(pieces);
+    }
+
+    /// <summary>
+    /// The line under a limit that was changed and applies when Settings closes (<see cref="PendingLimits"/>): what it will
+    /// delete then, so that a number typed or turned by mistake shows before it costs anything.
+    /// </summary>
+    /// <param name="preview">
+    /// What the limit alone would delete now (<see cref="ClipStore.PreviewPrune"/>), or <see langword="null"/> while it is not
+    /// counted yet and for limits of other lists.
+    /// </param>
+    /// <returns>The line.</returns>
+    public static string PendingNote(RetentionPreview? preview)
+    {
+        if (preview is not { Items: > 0 and var items, Bytes: var bytes })
+        {
+            return UiText.Translate("Applies when you close Settings.");
+        }
+
+        var size = ByteSizeText.Format(bytes);
+        return UiText.Plural(items, $"Closing Settings deletes {items:N0} item ({size}).", $"Closing Settings deletes {items:N0} items ({size}).");
     }
 
     /// <summary>

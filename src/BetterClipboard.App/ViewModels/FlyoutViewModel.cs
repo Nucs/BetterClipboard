@@ -105,14 +105,15 @@ public sealed partial class FlyoutViewModel : ObservableObject
     private (ViewKey View, int HistoryVersion)? loadedState;
 
     /// <summary>
-    /// Creates the view model, with the search toggles as the user last left them and its cards showing the lines the
-    /// settings ask for, in the font they ask for.
+    /// Creates the view model, with the search toggles as the user last left them and its cards showing the parts and the
+    /// lines the settings ask for, in the font they ask for.
     /// </summary>
     /// <param name="controller">App controller (history access, settings).</param>
     public FlyoutViewModel(AppController controller)
     {
         this.controller = controller;
         ApplySavedSearchOptions();
+        ApplyCardParts(controller.Settings.Current.CardPartsShown);
         ApplyLinesPerCard(controller.Settings.Current.LinesPerCard);
         ApplyCardTitles(controller.Settings.Current.BoldCardTitles);
         ApplyTextFonts(controller.CopiedTextFonts);
@@ -134,6 +135,25 @@ public sealed partial class FlyoutViewModel : ObservableObject
 
     /// <summary>The visible cards.</summary>
     public ObservableCollection<ClipItemViewModel> Items { get; } = [];
+
+    /// <summary>
+    /// Makes every card show <paramref name="parts"/> and nothing else (Settings › Panel › What cards show, CLAUDE.md §2.87): the
+    /// cards made from now on (<see cref="ClipItemViewModel.DefaultParts"/>) and the ones listed now, in place. UI thread only.
+    /// Nothing is loaded again but a picture that shows for the first time.
+    /// </summary>
+    /// <remarks>
+    /// Idempotent, as <see cref="ApplyLinesPerCard"/> is, and with its consequence: cards that grow or shrink move the rows below
+    /// them.
+    /// </remarks>
+    /// <param name="parts">The parts to show (<see cref="Core.Settings.AppSettings.CardPartsShown"/>).</param>
+    public void ApplyCardParts(Core.Presentation.CardPartSet parts)
+    {
+        ClipItemViewModel.DefaultParts = parts;
+        foreach (var item in Items)
+        {
+            item.ApplyParts(parts);
+        }
+    }
 
     /// <summary>
     /// Makes every card show <paramref name="lines"/> lines of its text (Settings › Panel › Lines per card, CLAUDE.md
@@ -413,7 +433,11 @@ public sealed partial class FlyoutViewModel : ObservableObject
     [ObservableProperty]
     public partial GroupSelection GroupSelection { get; set; } = GroupSelection.None;
 
-    /// <summary>Header text after "Clipboard": "› Work" or "› Work + Home" in a group view, empty otherwise.</summary>
+    /// <summary>
+    /// The names of the groups shown, "Work" or "Work + Home", for the header's "Clipboard › Work"; empty exactly in the regular
+    /// view, which <see cref="IsPromptView"/> and <see cref="IsShellView"/> read from it (a group always has a name). The arrow
+    /// belongs to the header's XAML: in one text with a Hebrew name it would change sides.
+    /// </summary>
     [ObservableProperty]
     public partial string GroupTitle { get; set; } = string.Empty;
 
@@ -1249,22 +1273,14 @@ public sealed partial class FlyoutViewModel : ObservableObject
             return;
         }
 
-        try
+        controller.Settings.Update(s => s with
         {
-            controller.Settings.Update(s => s with
-            {
-                SearchMatchCase = MatchCase,
-                SearchWholeWord = WholeWord,
-                SearchUseRegex = UseRegex,
-                SearchFuzzy = Fuzzy,
-                SearchFuzzyBlend = FuzzyBlend,
-            });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The store keeps the change in memory; it only fails to reach the next start.
-            AppLog.Warn($"Saving the search toggles failed: {ex.Message}");
-        }
+            SearchMatchCase = MatchCase,
+            SearchWholeWord = WholeWord,
+            SearchUseRegex = UseRegex,
+            SearchFuzzy = Fuzzy,
+            SearchFuzzyBlend = FuzzyBlend,
+        });
 
         if (!string.IsNullOrWhiteSpace(SearchText))
         {
@@ -1314,14 +1330,14 @@ public sealed partial class FlyoutViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Header suffix and search placeholder for the current view: every group shown in the header ("› Work + Home",
+    /// Header names and search placeholder for the current view: every group shown in the header ("Work + Home",
     /// trimmed by the header), a short name in the placeholder ("Search in Work + Home…", or "Search in 4 groups…"
     /// when the names would not fit; see <see cref="GroupViewText"/>).
     /// </summary>
     private void UpdateGroupTexts()
     {
         var groups = SelectedGroups;
-        GroupTitle = groups.Count == 0 ? string.Empty : "› " + GroupViewText.Title(groups);
+        GroupTitle = GroupViewText.Title(groups);
         SearchPlaceholder = groups.Count > 0 ? UiText.Format($"Search in {GroupViewText.ShortName(groups)}…")
             : IsEverythingView ? UiText.Translate(EverythingSearchPlaceholder)
             : IsShellView ? UiText.Translate(ShellSearchPlaceholder)
@@ -1601,7 +1617,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
         else if (Filter == ClipFilter.Files)
         {
             EmptyTitle = UiText.Translate("No files or paths yet");
-            EmptyMessage = @"Copy files in Explorer, or copy a path such as C:\folder\file.txt, /var/log/syslog or src/app.cs.";
+            EmptyMessage = UiText.Translate(@"Copy files in Explorer, or copy a path such as C:\folder\file.txt, /var/log/syslog or src/app.cs.");
         }
         else if (Filter == ClipFilter.Run)
         {

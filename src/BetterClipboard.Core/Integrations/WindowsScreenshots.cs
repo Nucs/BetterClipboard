@@ -124,7 +124,8 @@ public static partial class WindowsScreenshots
     /// <summary>
     /// Whether an image file's bytes are complete, decided from the bytes alone, so that the reader never has to lock
     /// the writer out to find out: PNG ends with its IEND chunk, JPEG with its end-of-image marker, GIF with its
-    /// trailer, and BMP is as long as its header says.
+    /// trailer, and BMP is as long as its header says. Whatever lies behind that end does not matter (<see cref="PictureEnd"/>).
+    /// One that is not built as its format says is judged by its last bytes.
     /// </summary>
     /// <param name="bytes">The file as read so far (the whole file).</param>
     /// <param name="fileName">Its name (the extension picks the check when the bytes do not tell).</param>
@@ -137,19 +138,17 @@ public static partial class WindowsScreenshots
     {
         if (bytes.Length >= 8 && bytes[..8].SequenceEqual((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
         {
-            return bytes.EndsWith(PngEnd);
+            return PictureEnd.IsInPng(bytes) ?? bytes.EndsWith(PngEnd);
         }
 
         if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8)
         {
-            // Encoders end with FFD9; anything after it (rare) would make a complete file look incomplete until the
-            // caller's timeout, which is the safe direction.
-            return bytes.Length >= 4 && bytes[^2] == 0xFF && bytes[^1] == 0xD9;
+            return PictureEnd.IsInJpeg(bytes) ?? (bytes.Length >= 4 && bytes[^2] == 0xFF && bytes[^1] == 0xD9);
         }
 
         if (bytes.Length >= 6 && bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F')
         {
-            return bytes[^1] == 0x3B;
+            return PictureEnd.IsInGif(bytes) ?? bytes[^1] == 0x3B;
         }
 
         if (bytes.Length >= 14 && bytes[0] == (byte)'B' && bytes[1] == (byte)'M')

@@ -170,6 +170,64 @@ public sealed class LocalBuildFeedTests
         Assert.Equal("- Fix (abc)\n", Assert.Single(LocalBuildFeed.Read(temp.Path, "x64")).Notes);
     }
 
+    /// <summary>
+    /// However many older builds the folder keeps, a read finds the newest: it opens the <see cref="LocalBuildFeed.MaxBuilds"/>
+    /// newest by the version their names carry, not the first ones in the folder's own order. By name, every
+    /// <c>0.2.10-…</c> comes before <c>0.2.16-…</c>, and <c>0.2.9-…</c> after both. A folder of 66 builds hid 0.2.16-dev.8
+    /// and dev.9 from 0.2.15 that way (2026-12-16). The read still opens no more than the cap.
+    /// </summary>
+    [Fact]
+    public void Read_FindsTheNewestBuilds_HoweverManyOlderOnesTheFolderKeeps()
+    {
+        using var temp = new TempDirectory();
+        var devBuilds = temp.Path;
+        var package = LocalBuildFixture.Package(length: 64);
+
+        // More old builds than a read opens, all ahead of the new ones by name (and by creation), one even older that comes
+        // last by name, then the two new ones.
+        var published = new List<string>();
+        for (int n = 1; n <= LocalBuildFeed.MaxBuilds + 4; n++)
+        {
+            published.Add(Path.GetFileName(LocalBuildFixture.Publish(devBuilds, $"0.2.10-dev.{n}.g{n:x7}", package)));
+        }
+
+        published.Add(Path.GetFileName(LocalBuildFixture.Publish(devBuilds, "0.2.9-dev.99.gaaaaaaa", package)));
+        published.Add(Path.GetFileName(LocalBuildFixture.Publish(devBuilds, "0.2.16-dev.8.ga258448", package)));
+        published.Add(Path.GetFileName(LocalBuildFixture.Publish(devBuilds, "0.2.16-dev.9.g843a086", package)));
+
+        var builds = LocalBuildFeed.Read(devBuilds, "x64");
+
+        // Exactly the newest MaxBuilds by version, newest first: both new builds lead, and the oldest fell out.
+        var expected = published.Select(UpdateTestData.Version).OrderByDescending(version => version).Take(LocalBuildFeed.MaxBuilds).Select(version => version.ToString());
+        Assert.Equal(expected, builds.Select(build => build.Version.ToString()));
+        Assert.Equal("0.2.16-dev.9.g843a086", builds[0].Version.ToString());
+        Assert.Equal("0.2.16-dev.8.ga258448", builds[1].Version.ToString());
+        Assert.DoesNotContain(builds, build => build.Version.ToString() == "0.2.9-dev.99.gaaaaaaa");
+    }
+
+    /// <summary>
+    /// Folders whose names are not versions take no place among the ones a read opens: more of them than a read opens,
+    /// ahead of the build by name (dot-folders such as an archive of old builds, and other names), still leave the build
+    /// found.
+    /// </summary>
+    [Fact]
+    public void Read_FoldersThatAreNotVersions_TakeNoPlace()
+    {
+        using var temp = new TempDirectory();
+        var devBuilds = temp.Path;
+        for (int n = 0; n <= LocalBuildFeed.MaxBuilds / 2; n++)
+        {
+            // '.' and '-' both come before '.2' of "0.2.16-…" by name, so all of these come first in the folder's own order.
+            Directory.CreateDirectory(Path.Combine(devBuilds, $".superseded-{n:D3}"));
+            Directory.CreateDirectory(Path.Combine(devBuilds, $"0-old-{n:D3}"));
+        }
+
+        LocalBuildFixture.Publish(devBuilds, "0.2.16-dev.9.g843a086", LocalBuildFixture.Package(length: 64));
+
+        Assert.True(Directory.GetDirectories(devBuilds).Length > LocalBuildFeed.MaxBuilds);
+        Assert.Equal("0.2.16-dev.9.g843a086", Assert.Single(LocalBuildFeed.Read(devBuilds, "x64")).Version.ToString());
+    }
+
     /// <summary>The copy writes the package where the updater wants it, hashes it on the way and reports its progress.</summary>
     /// <returns>A task for the test.</returns>
     [Fact]

@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Model;
+using BetterClipboard.Core.Services;
 using BetterClipboard.Windows.Clipboard;
+using BetterClipboard.Windows.Imaging;
 using BetterClipboard.Windows.Interop;
 
 namespace BetterClipboard.Windows.Tests;
@@ -20,6 +22,140 @@ public sealed class ClipboardCaptureTests : IDisposable
 
     /// <summary>Restores the process window station.</summary>
     public void Dispose() => isolation.Dispose();
+
+    /// <summary>Only a second message from the same OLE publication can skip the delayed-render grace period.</summary>
+    /// <param name="before">Initial owner.</param>
+    /// <param name="first">Sequence at the first notification.</param>
+    /// <param name="after">Owner at the next notification.</param>
+    /// <param name="second">Sequence at the next notification.</param>
+    /// <param name="flush">Whether the notification can complete a flush.</param>
+    [Theory]
+    [InlineData(0, 0u, 10, 2u, false)]
+    [InlineData(1, 12u, 2, 14u, false)]
+    [InlineData(1, 12u, 1, 12u, true)]
+    [InlineData(1, 12u, 1, 14u, true)]
+    [InlineData(1, 189694u, 1, 189695u, true)]
+    [InlineData(1, uint.MaxValue, 1, 0u, true)]
+    [InlineData(1, 12u, 2, 13u, false)]
+    [InlineData(1, 12u, 1, 15u, false)]
+    [InlineData(1, 12u, 1, 20u, false)]
+    [InlineData(1, uint.MaxValue, 1, 1u, true)]
+    public void FlushHasToBelongToThePendingOleCopy(int before, uint first, int after, uint second, bool flush) =>
+        Assert.Equal(flush, ClipboardMonitor.ObserveOlePublication((before, first), after, second, announced: true).Owner == 0);
+
+    /// <summary>A timer can see the middle of a flush before the final update arrives on the same thread.</summary>
+    /// <param name="first">Initial sequence, including the wraparound case.</param>
+    [Theory]
+    [InlineData(58033u)]
+    [InlineData(uint.MaxValue)]
+    public void RetryDuringOleFlush_PreservesFirstNotification(uint first)
+    {
+        var pending = ClipboardMonitor.ObserveOlePublication(default, 1, first, announced: true);
+        var retry = ClipboardMonitor.ObserveOlePublication(pending, 1, unchecked(first + 1), announced: false);
+        Assert.Equal(pending, retry);
+        var complete = ClipboardMonitor.ObserveOlePublication(retry, 1, unchecked(first + 2), announced: true);
+        Assert.Equal(0, complete.Owner);
+    }
+
+    /// <summary>The first update can be processed after the first of the flush's two sequence changes.</summary>
+    [Fact]
+    public void FirstUpdateDuringOleFlush_OnlyTheSecondUpdateAllowsARead()
+    {
+        var pending = ClipboardMonitor.ObserveOlePublication(default, 1, 189694, announced: true);
+        var retry = ClipboardMonitor.ObserveOlePublication(pending, 1, 189695, announced: false);
+        Assert.Equal(pending, retry);
+        var complete = ClipboardMonitor.ObserveOlePublication(retry, 1, 189695, announced: true);
+        Assert.Equal(0, complete.Owner);
+    }
+
+    /// <summary>A retry that sees another publication cannot count as either of its notifications.</summary>
+    /// <param name="nextOwner">Same or different producer.</param>
+    /// <param name="nextSequence">Sequence seen while the next copy is being written.</param>
+    [Theory]
+    [InlineData(2, 14u)]
+    [InlineData(1, 21u)]
+    public void RetrySeeingAnotherOleCopy_StillRequiresTwoNotifications(int nextOwner, uint nextSequence)
+    {
+        var pending = ClipboardMonitor.ObserveOlePublication(default, 1, 12, announced: true);
+        var retry = ClipboardMonitor.ObserveOlePublication(pending, nextOwner, nextSequence, announced: false);
+        Assert.Equal(nextOwner, retry.Owner);
+        Assert.Null(retry.Sequence);
+        var first = ClipboardMonitor.ObserveOlePublication(retry, nextOwner, nextSequence, announced: true);
+        Assert.Equal(nextOwner, first.Owner);
+        var complete = ClipboardMonitor.ObserveOlePublication(first, nextOwner, nextSequence + 2, announced: true);
+        Assert.Equal(0, complete.Owner);
+    }
+
+    /// <summary>Pause and app exclusions must prevent even a request for delayed data. A later copy is eligible again.</summary>
+    /// <param name="pause">Use Pause or the producer's ignored process name.</param>
+    /// <returns>A task completing once the next allowed state is read.</returns>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PrivateSource_NeverAsksTheProducerToRender(bool pause)
+    {
+        var rules = new CaptureRules
+        {
+            IsPaused = pause,
+            IgnoredProcessNames = pause ? new HashSet<string>() :
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFileNameWithoutExtension(Environment.ProcessPath!) },
+        };
+        using var monitor = new ClipboardMonitor(() => new CaptureOptions { Rules = Volatile.Read(ref rules) }, new SourceAppResolver())
+        {
+            IsolatedDesktop = isolation.Desktop,
+        };
+        monitor.Start();
+        using var producer = new ClipboardProducer(isolation);
+        await producer.PromiseAsync("BC-TEST private");
+        await WaitUntil(monitor, () => monitor.Statistics.Read == 1);
+        Assert.Equal(0, producer.RendersServed);
+        Assert.Equal(0, monitor.Statistics.Captured);
+        Assert.Equal(NativeMethods.GetClipboardSequenceNumber(), monitor.LastHandledSequence);
+
+        monitor.SkipCurrentOnResume();
+        Volatile.Write(ref rules, new CaptureRules());
+        await producer.PromiseAsync("BC-TEST permitted");
+        await WaitUntil(monitor, () => monitor.Statistics.Captured == 1);
+        Assert.Equal(1, producer.RendersServed);
+        Assert.True(Balanced(monitor.Statistics));
+    }
+
+    /// <summary>A late watchdog recovery after Resume must not read a copy from the paused interval.</summary>
+    /// <returns>A task completing once the listener is restored and the following live write arrives.</returns>
+    [Fact]
+    public async Task Resuming_SkipsTheCurrentStateEvenAfterAListenerOutage()
+    {
+        using var monitor = StartMonitor(watchdogMilliseconds: 100);
+        using var producer = new ClipboardProducer(isolation);
+        await monitor.SimulateListenerLossAsync();
+        await producer.PromiseAsync("BC-TEST paused");
+        monitor.SkipCurrentOnResume();
+        await WaitUntil(monitor, () => monitor.Statistics.Recovered == 1 && Balanced(monitor.Statistics));
+        Assert.Equal(0, producer.RendersServed);
+        await producer.WriteBurstAsync(["BC-TEST after"]);
+        await WaitUntil(monitor, () => captured.Count == 1);
+        Assert.Equal("BC-TEST after", captured.Single());
+    }
+
+    /// <summary>After many rapid overwrites, a final copy is kept, each read belongs to the burst and counters balance.</summary>
+    /// <param name="milliseconds">Requested gap for the test producer.</param>
+    /// <returns>A task completing after the final notification.</returns>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(5)]
+    public async Task MaterializedTextBurst_PreservesOrderAndTheFinalState(int milliseconds)
+    {
+        using var monitor = StartMonitor();
+        using var producer = new ClipboardProducer(isolation);
+        var texts = Enumerable.Range(0, 100).Select(i => $"BC-TEST burst {i}").ToArray();
+        await producer.WriteBurstAsync(texts, TimeSpan.FromMilliseconds(milliseconds));
+        await WaitUntil(monitor, () => monitor.Statistics.Notifications == texts.Length && Balanced(monitor.Statistics)
+            && captured.LastOrDefault() == texts[^1]);
+        var seen = captured.ToArray();
+        Assert.Equal(texts[^1], seen.Last());
+        Assert.Equal(texts.Where(seen.Contains), seen);
+        Assert.Equal(texts.Length, monitor.Statistics.Superseded + seen.Length);
+    }
 
     /// <summary>
     /// 25 copies 20 ms apart — three times faster than the old 60 ms debounce, which merged them into
@@ -144,6 +280,39 @@ public sealed class ClipboardCaptureTests : IDisposable
         await WaitUntil(monitor, () => captured.Count == 1);
 
         Assert.Equal(["copied by another app"], captured.ToArray());
+    }
+
+    /// <summary>
+    /// A picture kept as its PNG alone (its bitmap was too large) goes onto the clipboard with the bitmap made again, so
+    /// programs that know no PNG paste it too, and it is still our own write. A copy that has a text is left as it was: its
+    /// picture is an extra of the program it came from.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task OwnWrite_OfAPngAlone_CarriesItsBitmap()
+    {
+        using var monitor = StartMonitor();
+
+        // "Another application": a second listener of its own, which reads what the first one wrote.
+        var seen = new ConcurrentQueue<ClipCapture>();
+        using var reader = new ClipboardMonitor(() => new CaptureOptions(), new SourceAppResolver()) { IsolatedDesktop = isolation.Desktop };
+        reader.Captured += (_, capture) => seen.Enqueue(capture);
+        reader.Start();
+        var dib = DibImage.CreateDibV5([.. Enumerable.Range(0, 30 * 20 * 4).Select(i => i % 4 == 3 ? (byte)255 : (byte)i)], 30, 20);
+        var png = await ImageCodec.ToPngAsync(DibImage.ToBmpFile(dib), TestContext.Current.CancellationToken);
+
+        await monitor.WriteAsync([new ClipFormatData(ClipFormatNames.Png, png)]);
+        await WaitUntil(monitor, () => monitor.Statistics.SelfWrites == 1 && seen.Count == 1);
+        Assert.True(seen.TryDequeue(out var picture));
+        Assert.Equal([ClipFormatNames.Png, ClipFormatNames.DibV5], picture.Formats.Select(f => f.Name));
+        Assert.Equal(png, picture.Formats[0].Data.Take(png.Length));
+        Assert.Equal(dib, picture.Formats[1].Data.Take(dib.Length));
+
+        await monitor.WriteAsync([new ClipFormatData(ClipFormatNames.UnicodeText, UnicodeTextCodec.Encode("BC-TEST")), new ClipFormatData(ClipFormatNames.Png, png)]);
+        await WaitUntil(monitor, () => monitor.Statistics.SelfWrites == 2 && seen.Count == 1);
+        Assert.True(seen.TryDequeue(out var mixed));
+        Assert.Equal([ClipFormatNames.UnicodeText, ClipFormatNames.Png], mixed.Formats.Select(f => f.Name));
+        Assert.Empty(captured);
     }
 
     /// <summary>

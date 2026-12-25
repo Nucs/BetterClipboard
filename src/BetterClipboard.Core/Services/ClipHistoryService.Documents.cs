@@ -40,8 +40,8 @@ public sealed partial class ClipHistoryService
 
     /// <summary>
     /// Records several versions in one queue slot — a first activation's import, or a start's catch-up — with one
-    /// <see cref="ClipChangeKind.Reset"/> when anything changed instead of an event per document. One document that fails is
-    /// logged and skipped; the rest are still recorded.
+    /// <see cref="ClipChangeKind.Reset"/> when anything changed instead of an event per document. One document that cannot be
+    /// stored is told as such (<see cref="TrackedDocumentOutcomeKind.Failed"/>); the rest are still recorded.
     /// </summary>
     /// <param name="documents">The documents (each its own transaction).</param>
     /// <param name="isImport">
@@ -58,6 +58,7 @@ public sealed partial class ClipHistoryService
         {
             var outcomes = new List<TrackedDocumentOutcome>(documents.Count);
             bool anyChange = false;
+            Exception? trouble = null;
             foreach (var document in documents)
             {
                 try
@@ -69,9 +70,24 @@ public sealed partial class ClipHistoryService
                 }
                 catch (Exception ex)
                 {
-                    // One unreadable document must not cost the others; content-free like every log line.
-                    AppLog.Error("Failed to record one tracked document.", ex);
-                    outcomes.Add(TrackedDocumentOutcome.Skipped);
+                    // One that cannot be stored must not cost the others.
+                    trouble ??= ex;
+                    outcomes.Add(TrackedDocumentOutcome.Failed);
+                }
+            }
+
+            if (trouble is not null)
+            {
+                // One line for all of them, content-free like every log line: on a full drive each of them fails, and they come
+                // again and again. Only what nobody expects shows where it came from.
+                string what = $"{outcomes.Count(outcome => outcome.Kind == TrackedDocumentOutcomeKind.Failed)} of {documents.Count} tracked document(s) could not be stored";
+                if (trouble is Microsoft.Data.Sqlite.SqliteException)
+                {
+                    AppLog.Warn($"{what} ({trouble.Message}).");
+                }
+                else
+                {
+                    AppLog.Error($"{what}.", trouble);
                 }
             }
 
@@ -114,7 +130,7 @@ public sealed partial class ClipHistoryService
     /// <summary>Reads a scope's document mappings on the thread pool (see <see cref="ClipStore.GetDocuments"/>).</summary>
     /// <param name="scope">The integration's scope.</param>
     /// <returns>The mappings.</returns>
-    public Task<IReadOnlyList<TrackedDocumentMapping>> GetDocumentsAsync(string scope) => Task.Run(() => store.GetDocuments(scope));
+    public Task<IReadOnlyList<TrackedDocumentMapping>> GetDocumentsAsync(string scope) => ReadAsync(() => store.GetDocuments(scope));
 
     /// <summary>Forgets documents' mappings through the worker; their entries stay (see <see cref="ClipStore.RemoveDocuments"/>).</summary>
     /// <param name="scope">The integration's scope.</param>

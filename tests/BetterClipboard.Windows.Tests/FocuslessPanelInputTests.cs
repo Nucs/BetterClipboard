@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using BetterClipboard.Windows.Input;
 using BetterClipboard.Windows.Interop;
@@ -234,6 +235,91 @@ public sealed class FocuslessPanelInputTests
         Assert.Equal(expected, FocuslessKeyRules.Printable(typed));
 
     /// <summary>
+    /// A modifier down while the hook is installed can be released on the previous chain. Use Ctrl and the
+    /// paste helper's tagged release to put Windows in exactly that state without opening the Start menu.
+    /// The hook ignores its own injection, so its first observed event is the F24 press.
+    /// </summary>
+    /// <param name="released">Whether the modifier went up unseen before the first key.</param>
+    /// <returns>A task completing when the first key has passed through the real hook chain.</returns>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FirstPanelKey_UsesModifiersAtHandoff(bool released)
+    {
+        SkipUnlessHooksAllowed();
+        using var observer = await KeyObserver.StartAsync(F24);
+        Assert.SkipUnless(observer is not null, "No interactive keyboard hook.");
+        var keys = new ConcurrentQueue<PanelKey>();
+        using var input = new FocuslessPanelInput(keys.Enqueue, (_, _) => { });
+        Type(NativeMethods.VK_LCONTROL, up: false);
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() => FocuslessPanelInput.IsPhysicallyDown(NativeMethods.VK_LCONTROL), 3000));
+            Assert.True(await input.EngageAsync(0, 0));
+            if (released)
+            {
+                Assert.True(KeyboardInput.ReleaseCtrl());
+                Assert.True(SpinWait.SpinUntil(() => !FocuslessPanelInput.IsPhysicallyDown(NativeMethods.VK_LCONTROL), 3000));
+            }
+
+            Type(F24, up: false);
+            Type(F24, up: true);
+            Type(Sentinel, up: false);
+            Type(Sentinel, up: true);
+            Assert.True(observer.WaitFor(Sentinel, up: true, count: 1));
+            var key = Assert.Single(keys);
+            Assert.Equal(F24, key.VirtualKey);
+            Assert.Equal(released ? HotkeyModifiers.None : HotkeyModifiers.Control, key.Modifiers);
+        }
+        finally
+        {
+            Type(NativeMethods.VK_LCONTROL, up: true);
+        }
+    }
+
+    /// <summary>
+    /// Recreate the two-hook Win+V handoff with F24 as a harmless stand-in for the held main key.
+    /// Its repeat after the modifiers are released must not type into search or strand its key-up.
+    /// </summary>
+    /// <returns>A task completing once both separate presses have fired.</returns>
+    [Fact]
+    public async Task HeldShortcut_RepeatThroughTheNewPanelHook_DoesNotSuppressNextSummon()
+    {
+        SkipUnlessHooksAllowed();
+        using var observer = await KeyObserver.StartAsync(F24);
+        Assert.SkipUnless(observer is not null, "No interactive keyboard hook.");
+        using var shortcuts = new HotkeyService();
+        var presses = new SemaphoreSlim(0);
+        shortcuts.Pressed += (_, _) => presses.Release();
+        await shortcuts.HoldWithHookAsync([new HotkeyGesture(HotkeyModifiers.None, F24)]);
+        var keys = new ConcurrentQueue<PanelKey>();
+        using var input = new FocuslessPanelInput(keys.Enqueue, (_, _) => { });
+        var cancellation = TestContext.Current.CancellationToken;
+        Type(F24, up: false);
+        try
+        {
+            Assert.True(await presses.WaitAsync(TimeSpan.FromSeconds(3), cancellation));
+            Assert.True(await input.EngageAsync(0, 0, shortcutService: shortcuts));
+            Type(F24, up: false);
+        }
+        finally
+        {
+            Type(F24, up: true);
+        }
+
+        Type(Sentinel, up: false);
+        Type(Sentinel, up: true);
+        Assert.True(observer.WaitFor(Sentinel, up: true, count: 1));
+        Assert.DoesNotContain(keys, key => key.VirtualKey == F24);
+        Assert.False(shortcuts.OwnsPress(F24));
+        await input.DisengageAsync();
+        Type(F24, up: false);
+        Type(F24, up: true);
+        Assert.True(await presses.WaitAsync(TimeSpan.FromSeconds(3), cancellation));
+        Assert.Equal(0, observer.Count(F24, up: true));
+    }
+
+    /// <summary>
     /// While engaged, the hook takes a key the panel acts on, with its key-up, and hands the key-down over once, numbered;
     /// stopped, it lets keys pass to the app again. Opt-in outside CI: it takes the session's keys for a moment.
     /// </summary>
@@ -399,6 +485,234 @@ public sealed class FocuslessPanelInputTests
             // Ctrl never stays down for the panel's hook, whatever failed above.
             Type(NativeMethods.VK_LCONTROL, up: true);
         }
+    }
+
+    /// <summary>
+    /// An engaged input that nothing refers to any more keeps its hooks working through a full garbage collection and still
+    /// takes a key afterwards: its hook procedures stay alive while the hooks are installed, so a panel that loses track of
+    /// one (the crash of 2026-12-12, two instances made by a re-entrant summon) can no longer end the process with "a callback
+    /// was made on a garbage collected delegate". Once disposed, nothing keeps it, and a collection takes it. Opt-in outside
+    /// CI: it takes the session's keys for a moment.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Settled before each collection.</b> Right after an <c>await</c> the frames and queued continuations of the input's
+    /// own asynchronous steps (its engage, its disengage) may still refer to it for a moment: measured in a probe, an input
+    /// that nothing kept survived a collection made at once and had no root a moment later. Collected unsettled, an engaged
+    /// input could survive without its own handle, and this test would not notice the regression it is for.
+    /// </para>
+    /// <para>
+    /// Were the input collected while hooked, the next key event would end the test process: a regression shows as a failed
+    /// assertion here, and as a crash of the run at the next key any test types, which is what it would be for the app too.
+    /// </para>
+    /// </remarks>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task AnEngagedInputNothingRefersTo_KeepsItsHooksThroughACollection()
+    {
+        SkipUnlessHooksAllowed();
+        using var observer = await KeyObserver.StartAsync();
+        Assert.SkipUnless(observer is not null, "No low-level keyboard hook here (no interactive window station).");
+        var keys = new ConcurrentQueue<PanelKey>();
+        var weak = await EngageUnreferencedAsync(keys);
+        Assert.SkipUnless(weak is not null, "No low-level keyboard hook here (no interactive window station).");
+
+        // Only the input's own handle may keep it now, through several full collections.
+        await SettleAsync();
+        for (int round = 0; round < 3; round++)
+        {
+            CollectEverything();
+            Assert.True(IsAlive(weak), "The engaged input was collected while its hooks were installed.");
+            await SettleAsync();
+        }
+
+        // Its keyboard hook still answers after the collection: the key is taken and handed over, its key-up taken too.
+        Type(F24, up: false);
+        Type(F24, up: true);
+        Type(Sentinel, up: false);
+        Type(Sentinel, up: true);
+        Assert.True(observer.WaitFor(Sentinel, up: true, count: 1), "The sentinel key never reached the observer.");
+        Assert.Equal(0, observer.Count(F24, up: false));
+        Assert.Equal(0, observer.Count(F24, up: true));
+        Assert.Contains(keys, key => key.VirtualKey == F24);
+
+        // Disposed: its hooks are out and its handle freed, so nothing keeps it any more and a collection takes it (no leak).
+        // Also the control for the check above: what kept it alive there was its handle, not the test's own references.
+        Assert.True(DisposeIfAlive(weak));
+        Assert.True(await IsCollectedSoonAsync(weak), "The input stayed alive after its hooks were removed.");
+    }
+
+    /// <summary>
+    /// The crash of 2026-12-12 as it happened, with the panel's own way of getting its input
+    /// (<see cref="FocuslessPanelInput.Shared(ref FocuslessPanelInput?, Action{PanelKey}, Action{FocuslessLeave, nint})"/>):
+    /// Win+V pressed again while the first summon is still creating the input. Both summons engage what they got, and
+    /// afterwards exactly one input is engaged, the one the panel's field holds; every other input made was never engaged.
+    /// The Microsoft Store's crash report for 1.2.15.0 of 2026-12-19 is most likely this crash (reproduced 2026-12-21 with
+    /// 0.2.13, 0.2.15 and the Store's own 1.2.15.0 package). Opt-in outside CI: it installs real low-level hooks.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Where the second summon runs.</b> In the app it is dispatched by the UI thread's wait inside the first input's
+    /// constructor, which waits for its hook thread's window: the crash's dump held two <c>FocuslessPanelInput</c> threads,
+    /// and a worker test desktop made it with two presses 3 to 15 ms apart on an idle PC and up to 300 ms apart on a busy one.
+    /// A unit test cannot make Windows slow enough for that wait to pump (measured: on an idle PC the hook thread's window
+    /// exists before the wait blocks, so nothing is dispatched), so the second summon starts at that same point, inside the
+    /// first creation, before it returns to the panel's helper.
+    /// </para>
+    /// <para>
+    /// <b>What failed before.</b> With the panel's <c>field ??= new FocuslessPanelInput(…)</c> (0.2.12 to 0.2.15) the first
+    /// summon stored its input over the one the second summon had engaged. That one stayed engaged with nothing referring to
+    /// it, and the next full collection (the panel's memory cleanup) and the next key or mouse move ended the process with
+    /// .NET's FailFast "a callback was made on a garbage collected delegate". The test holds every input it made until its
+    /// end, so that failure shows here as an assertion, never as a crash of the test run.
+    /// </para>
+    /// </remarks>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task ASecondSummonDuringTheInputsCreation_LeavesOneEngagedInput_TheOneThePanelHolds()
+    {
+        SkipUnlessHooksAllowed();
+        var made = new List<FocuslessPanelInput>();
+        FocuslessPanelInput? field = null;
+        bool secondPressed = false;
+        Task<bool>? secondSummon = null;
+
+        // What the panel's summon does with its input: get the panel's one input, then engage it over the app in front.
+        Task<bool> Summon() => FocuslessPanelInput.Shared(ref field, Create).EngageAsync(0, 0);
+
+        // The input's creation, as the panel's helper runs it; the first one lets the second Win+V's summon run inside it.
+        FocuslessPanelInput Create()
+        {
+            var input = new FocuslessPanelInput(_ => { }, (_, _) => { });
+            made.Add(input);
+            if (!secondPressed)
+            {
+                secondPressed = true;
+                secondSummon = Summon();
+            }
+
+            return input;
+        }
+
+        try
+        {
+            bool firstEngaged = await Summon();
+            Assert.NotNull(secondSummon);
+            bool secondEngaged = await secondSummon;
+            Assert.SkipUnless(firstEngaged && secondEngaged, "No low-level keyboard hook here (no interactive window station).");
+
+            // Nothing of the session's typing is taken while the test looks: the hooks stay in, the keys pass.
+            foreach (var input in made)
+            {
+                input.StopTaking();
+            }
+
+            // Two summons made two inputs: the second one really ran while the first one's input was being created.
+            Assert.Equal(2, made.Count);
+            Assert.NotNull(field);
+            Assert.Contains(field, made);
+            Assert.True(field.IsEngaged, "The input the panel holds is not engaged.");
+            var lost = made.Where(input => !ReferenceEquals(input, field) && input.IsEngaged).ToList();
+            Assert.True(
+                lost.Count == 0,
+                "An input the panel no longer holds is engaged: its hooks outlive every reference to it, and after the next full "
+                + "garbage collection the next key or click ends the app (the crash of 2026-12-12; the Store's 1.2.15.0 report).");
+        }
+        finally
+        {
+            // Every input made, engaged or not, goes with the test: no hook of it outlives the run. (The panel's helper also
+            // disposes the one it discarded, on the pool; a second disposal only logs, and the log is off in tests.)
+            foreach (var input in made)
+            {
+                input.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Lets the asynchronous steps that just ended unwind: their frames and queued continuations may refer to the input for a
+    /// moment after an <c>await</c> returned (see the test's remarks).
+    /// </summary>
+    /// <returns>A task completing a little later, on a fresh stack.</returns>
+    /// <exception cref="OperationCanceledException">The test run was cancelled.</exception>
+    private static async Task SettleAsync()
+    {
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Task.Yield();
+    }
+
+    /// <summary>
+    /// Collects until the input behind <paramref name="weak"/> is gone, for at most three seconds: what still refers to it
+    /// for a moment after its disposal (the steps that ended it) lets go on its own.
+    /// </summary>
+    /// <param name="weak">The weak reference to the disposed input; it never keeps the input alive itself.</param>
+    /// <returns><see langword="true"/> once it was collected; <see langword="false"/> when it was still alive after three seconds.</returns>
+    /// <exception cref="OperationCanceledException">The test run was cancelled.</exception>
+    private static async Task<bool> IsCollectedSoonAsync(WeakReference<FocuslessPanelInput> weak)
+    {
+        long deadline = Environment.TickCount64 + 3000;
+        while (true)
+        {
+            await SettleAsync();
+            CollectEverything();
+            if (!IsAlive(weak))
+            {
+                return true;
+            }
+
+            if (Environment.TickCount64 > deadline)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Engages an input over no window and keeps no reference to it, only the weak reference returned: what keeps it alive
+    /// from then on is the input itself, as for an instance its panel lost.
+    /// </summary>
+    /// <param name="keys">Where its taken keys go.</param>
+    /// <returns>The weak reference, or <see langword="null"/> when no low-level hook can be installed here (the input is disposed then).</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task<WeakReference<FocuslessPanelInput>?> EngageUnreferencedAsync(ConcurrentQueue<PanelKey> keys)
+    {
+        var input = new FocuslessPanelInput(keys.Enqueue, (_, _) => { });
+        if (!await input.EngageAsync(0, 0))
+        {
+            input.Dispose();
+            return null;
+        }
+
+        return new WeakReference<FocuslessPanelInput>(input);
+    }
+
+    /// <summary>Whether the input behind a weak reference still exists (in a frame of its own, so no local keeps it alive).</summary>
+    /// <param name="weak">The weak reference.</param>
+    /// <returns><see langword="true"/> while it exists.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool IsAlive(WeakReference<FocuslessPanelInput> weak) => weak.TryGetTarget(out _);
+
+    /// <summary>Disposes the input behind a weak reference when it still exists (in a frame of its own, as <see cref="IsAlive"/>).</summary>
+    /// <param name="weak">The weak reference.</param>
+    /// <returns><see langword="true"/> when it existed and was disposed.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool DisposeIfAlive(WeakReference<FocuslessPanelInput> weak)
+    {
+        if (!weak.TryGetTarget(out var input))
+        {
+            return false;
+        }
+
+        input.Dispose();
+        return true;
+    }
+
+    /// <summary>A full, blocking and compacting collection, then the finalizers, then another collection for what they freed.</summary>
+    private static void CollectEverything()
+    {
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
     }
 
     /// <summary>Types Ctrl+A (left Ctrl down, A down and up, Ctrl up), then the sentinel key, which marks that their fate is decided.</summary>

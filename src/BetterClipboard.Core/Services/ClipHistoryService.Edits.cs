@@ -58,7 +58,7 @@ public sealed partial class ClipHistoryService
     public Task<bool> MustSaveEditAsCopyAsync(ClipEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        return Task.Run(() => ClipEdits.MustSaveAsCopy(entry, entry.Id > 0 && store.IsTracked(entry.Id)));
+        return ReadAsync(() => ClipEdits.MustSaveAsCopy(entry, entry.Id > 0 && store.IsTracked(entry.Id)));
     }
 
     /// <summary>Saves an edit on the worker (see <see cref="SaveEditAsync"/>).</summary>

@@ -1,0 +1,20 @@
+2026-12-23T17:59:41.2033255Z pretest version=0.2.16+d2322455c30962e3afa20f38897c9d8c9a338ed3 appEventsBeforeInducedFailure=0
+2026-12-23T17:59:42.7757200Z ready pid=1648 statusMs=782
+2026-12-23T17:59:44.5625744Z history before rtf=42 excluded=0 sentinel=1 images=42 files=42
+2026-12-23T17:59:44.9519692Z loadedAfterSoak=12534
+2026-12-23T17:59:45.3473934Z holderMs=200 attempt=1 acquired=False visibleAfterReleaseMs=377
+2026-12-23T17:59:45.9485512Z holderMs=200 attempt=2 acquired=True visibleAfterReleaseMs=386
+2026-12-23T17:59:47.6580900Z holderMs=1350 attempt=1 acquired=True visibleAfterReleaseMs=355
+2026-12-23T17:59:51.3815324Z holderMs=3350 attempt=1 acquired=True visibleAfterReleaseMs=372
+2026-12-23T17:59:53.3561744Z controlled process failure with panel visible, pid=1648 records=12539
+2026-12-23T17:59:55.4916893Z restarted pid=4640 elapsedMs=2132
+2026-12-23T17:59:56.2830199Z ready pid=4640 statusMs=791
+2026-12-23T17:59:56.4886453Z restored panel elapsedMs=3130
+2026-12-23T17:59:58.9356760Z history restored rtf=42 excluded=0 sentinel=1 images=42 files=42
+2026-12-23T17:59:59.7210995Z before=12539 restored=12539 withNewCopy=12540
+2026-12-23T18:00:00.0532969Z exit pid=4640 code=0 ms=312
+2026-12-23T18:00:00.8405705Z ready pid=7900 statusMs=775
+2026-12-23T18:00:01.8835574Z after clean restart=12540 markerHits=1
+2026-12-23T18:00:02.0734033Z exit pid=7900 code=0 ms=187
+2026-12-23T18:00:02.0734033Z PASS
+2026-12-23T18:00:02.1190384Z appEventsDuringInducedTest=0

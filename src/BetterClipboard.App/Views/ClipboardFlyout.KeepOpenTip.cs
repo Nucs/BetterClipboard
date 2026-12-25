@@ -326,11 +326,57 @@ public sealed partial class ClipboardFlyout
         // The pin's own tooltip would open over the tip's tail, flush on the button (its default place): under the button
         // meanwhile. Set back when the tip is off the screen for good (SettleKeepOpenTip).
         ToolTipService.SetPlacement(KeepOpenButton, PlacementMode.Bottom);
-        KeepOpenTip.IsOpen = true;
+        OpenTip(KeepOpenTip);
         if (!keepOpenTipShowLogged)
         {
             keepOpenTipShowLogged = true;
             AppLog.Info("The pin's tip shows: it says how pinning works while the panel is pinned, until the user closes it.");
+        }
+    }
+
+    /// <summary>
+    /// Opens a teaching tip whose words name the panel's language. Every tip of the panel opens through here: set to open by
+    /// itself, it would show a Chinese interface in Windows' Japanese font beside a panel that shows it in a Chinese one.
+    /// </summary>
+    /// <remarks>
+    /// WinUI's tip makes its popup itself, without a parent it could inherit from (<see cref="AppController.ApplyTextLanguage"/>),
+    /// and only in the next frame: until then there is nothing to give the language to. It keeps that popup for its next
+    /// openings, so the language stays, also when WinUI turned this opening down.
+    /// </remarks>
+    /// <param name="tip">The tip, with its words, target and placement set.</param>
+    private void OpenTip(TeachingTip tip)
+    {
+        tip.IsOpen = true;
+
+        // WinUI added its handler for the next frame in the line above and opens the popup in it. This one is added after it,
+        // so it runs after it, in the same frame, before anything of the tip was drawn.
+        EventHandler<object>? onRendering = null;
+        onRendering = (_, _) => UiCallbacks.Run(() =>
+        {
+            // First of all: XAML renders every frame for as long as a handler is attached.
+            CompositionTarget.Rendering -= onRendering;
+            ApplyLanguageToOpenPopups();
+        });
+        CompositionTarget.Rendering += onRendering;
+    }
+
+    /// <summary>
+    /// Names the panel's language to every popup that is open and names another. The popups WinUI builds for the panel's menus
+    /// and tooltips name it already; what is left is the popup of a teaching tip (<see cref="OpenTip"/>).
+    /// </summary>
+    private void ApplyLanguageToOpenPopups()
+    {
+        if (Root.XamlRoot is not { } root)
+        {
+            return;
+        }
+
+        foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
+        {
+            if (popup.Language != Root.Language)
+            {
+                popup.Language = Root.Language;
+            }
         }
     }
 
@@ -367,19 +413,9 @@ public sealed partial class ClipboardFlyout
     /// <param name="how">How it was closed, for the log line; content-free.</param>
     private void DismissKeepOpenTip(string how)
     {
-        try
-        {
-            // The settings change makes the controller apply the header again (ApplyHeaderButtons), which closes the tip
-            // through UpdateKeepOpenTip now that it is no longer due.
-            controller.Settings.Update(s => s with { KeepOpenTipDismissed = true });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Held for this session (the store keeps it in memory) and written with the next save; no change event comes,
-            // so the tip is closed below either way.
-            AppLog.Warn($"Saving that the pin's tip was closed failed: {ex.Message}");
-        }
-
+        // The settings change makes the controller apply the header again (ApplyHeaderButtons), which closes the tip
+        // through UpdateKeepOpenTip now that it is no longer due. That is queued, so the tip is closed below at once.
+        controller.Settings.Update(s => s with { KeepOpenTipDismissed = true });
         AppLog.Info($"The pin's tip was closed with {how}; it does not show again.");
         CloseKeepOpenTip();
 

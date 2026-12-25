@@ -59,6 +59,16 @@ internal static class ClipboardReader
         }
 
         bool hasUnicode = available.Exists(f => f.Id == ClipboardFormatRegistry.CF_UNICODETEXT);
+        long budget = options.MaxItemBytes;
+        if (hasUnicode && available.TrueForAll(static f => f.Id is ClipboardFormatRegistry.CF_UNICODETEXT
+            or ClipboardFormatRegistry.CF_TEXT or ClipboardFormatRegistry.CF_OEMTEXT or ClipboardFormatRegistry.CF_LOCALE))
+        {
+            // Text and its synthesized twins are the common burst case. Preserve the privacy, size and
+            // Unicode checks without allocating a priority list or sorting a single format.
+            var text = TryCopy(ClipboardFormatRegistry.CF_UNICODETEXT, ClipFormatNames.UnicodeText, ref budget);
+            return new ClipboardReadResult(text is null ? [] : [text], ExcludedByProducer: false);
+        }
+
         bool hasHDrop = available.Exists(f => f.Id == ClipboardFormatRegistry.CF_HDROP);
 
         // Whichever DIB flavor comes first is the producer's original; the second is synthesized by the
@@ -67,7 +77,6 @@ internal static class ClipboardReader
             .Select(f => (uint?)f.Id).FirstOrDefault();
 
         var chosen = new List<(int Order, ClipFormatData Data)>();
-        long budget = options.MaxItemBytes;
 
         // Pass 1: portable formats, in priority order (text first — it is what most pastes use).
         foreach (var (order, format) in Prioritized(available, hasHDrop, dibFlavor, options))

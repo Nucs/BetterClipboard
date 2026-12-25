@@ -100,11 +100,14 @@ public sealed partial class AppController
     {
         // The Microsoft Store updates its edition (CLAUDE.md §2.47): no update service, so no request to GitHub, no update
         // button in the panel, and a card in Settings that says where updates come from. What this edition does instead
-        // is ask Windows to start it again after the Store closed it for an update.
+        // is ask Windows to start it again after the Store closed it for an update (Windows older than 11 24H2), and, where
+        // Windows holds an update back while it runs, restart itself into that update at a quiet moment
+        // (AppController.StoreUpdate.cs).
         if (IsStoreEdition)
         {
             AppLog.Info("Updates: this copy is the Microsoft Store edition; the Store updates it, and BetterClipboard itself asks nobody about updates.");
             RegisterRestartAfterStoreUpdate();
+            StartStoreUpdates();
             return;
         }
 
@@ -128,6 +131,11 @@ public sealed partial class AppController
                 AppLog.Info($"Updates: removed {removed} backup folder(s) an earlier update left in this copy's folder.");
             }
 
+            if (kind == UpdateInstallKind.Portable && PortableUpdateCommand.CountPreviousFiles(appDirectory) is > 0 and var notPutBack)
+            {
+                AppLog.Warn($"Updates: an update of this copy did not finish; {notPutBack} file(s) of the version before it are still in its folder ({PortableUpdate.PreviousFilesFolderPrefix}-…), so it may be a mix of two versions. The next update that succeeds removes them.");
+            }
+
             // Only a copy that can install a build by itself reads the dev-builds folder: the others could only point at
             // a download page, and a local build has none.
             var localBuilds = kind == UpdateInstallKind.Installer ? paths.DevBuildsDirectory : null;
@@ -141,7 +149,10 @@ public sealed partial class AppController
                     InstallDirectory = appDirectory,
                     WorkDirectory = paths.UpdatesDirectory,
                     InstallerLogPath = UpdateLogPath,
-                    Settings = () => Settings.Current,
+
+                    // While the user's settings could not be read (CLAUDE.md §2.88), nobody knows whether they want the app to
+                    // ask GitHub by itself: it does not, and the check follows their switch once the file is back.
+                    Settings = () => Settings.HasUnreadFile ? Settings.Current with { CheckForUpdates = false } : Settings.Current,
 
                     // Chocolatey updates its own copy, and an administrator the copy installed for every user (whose users
                     // may not be able to install anything). An isolated instance stays silent unless a test gave it a feed.
@@ -313,14 +324,7 @@ public sealed partial class AppController
             return;
         }
 
-        try
-        {
-            Settings.Update(s => s with { SkippedUpdateVersion = skip ? offered! : string.Empty });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            AppLog.Error("Saving the skipped update failed.", ex);
-        }
+        Settings.Update(s => s with { SkippedUpdateVersion = skip ? offered! : string.Empty });
     }
 
     /// <summary>
@@ -389,17 +393,7 @@ public sealed partial class AppController
             }
         }
 
-        ui.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
-        {
-            try
-            {
-                Settings.Update(s => next.ApplyTo(s));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                AppLog.Warn($"Saving the update tip's reminder days failed: {ex.Message}");
-            }
-        });
+        ui.TryEnqueueGuarded(DispatcherQueuePriority.Low, () => Settings.Update(s => next.ApplyTo(s)));
         return true;
     }
 
@@ -407,11 +401,22 @@ public sealed partial class AppController
     /// Opens a web link from the update dialog (a release page, a link inside release notes) in the default browser.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Only http and https: release notes are text from the network, and a link in them must never start a program or
     /// open a local file. The Markdown parser already keeps other schemes out; this is the second lock on the same door.
+    /// </para>
+    /// <para>
+    /// The browser is started from a thread-pool thread and not awaited: a start through the shell runs Windows' own
+    /// message loop, which must not run inside a XAML event on the UI thread (CLAUDE.md §4), and a browser that is slow
+    /// to answer the shell must not hold the panel or Settings. Any thread may call this: the update tip calls it from
+    /// the pool already. The rights to bring the browser forward are the process's, so its window still comes to the front.
+    /// </para>
     /// </remarks>
     /// <param name="link">The link.</param>
-    /// <returns><see langword="true"/> when the link was handed to Windows.</returns>
+    /// <returns>
+    /// <see langword="true"/> when the link is a web link and its start was queued (a failure is logged);
+    /// <see langword="false"/> for anything else.
+    /// </returns>
     public bool OpenWebLink(Uri? link)
     {
         if (link is not { IsAbsoluteUri: true } || (link.Scheme != Uri.UriSchemeHttps && link.Scheme != Uri.UriSchemeHttp))
@@ -419,16 +424,21 @@ public sealed partial class AppController
             return false;
         }
 
-        try
+        string address = link.AbsoluteUri;
+        _ = Task.Run(() =>
         {
-            Process.Start(new ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true })?.Dispose();
-            return true;
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            AppLog.Warn($"Opening a link in the browser failed: {ex.Message}");
-            return false;
-        }
+            try
+            {
+                Process.Start(new ProcessStartInfo(address) { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                // Content-free: the reason Windows gave, never the address. Nothing awaits this start, so every failure
+                // is caught here; one that escaped would reach only the unobserved-task log.
+                AppLog.Warn($"Opening a link in the browser failed: {ex.Message}");
+            }
+        });
+        return true;
     }
 
     /// <summary>
@@ -457,12 +467,24 @@ public sealed partial class AppController
     /// <summary>Opens the panel with the update dialog showing (the tray menu's "Update…" entry).</summary>
     public void ShowUpdate()
     {
-        if (exiting || updates is null)
+        if (ClosingDown || updates is null)
         {
             return;
         }
 
-        var window = EnsureFlyout();
+        // The first start's language picker comes before the panel, whose labels would be in a language not chosen yet: brought
+        // forward instead, as for Win+V (ShowFlyout).
+        if (languageWindow is not null)
+        {
+            languageWindow.Present();
+            return;
+        }
+
+        if (!TryGetPanel(ShowUpdate, out var window))
+        {
+            return;
+        }
+
         if (window.IsOpen)
         {
             // A pinned panel may wait behind another app (CLAUDE.md §2.55): it takes the keyboard first, so its dialog opens

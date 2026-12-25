@@ -1,0 +1,34 @@
+Release 3f0c225
+BETTERCLIPBOARD_CLIPBOARD_TESTS=1
+BETTERCLIPBOARD_HOOK_TESTS=0
+dotnet test --solution BetterClipboard.sln -c Release
+skipped BetterClipboard.Windows.Tests.PasteKeyGuardTests.Watchdog_ReleasesAnEngagementNobodyReleased (0ms)
+  Set BETTERCLIPBOARD_HOOK_TESTS=1 to install a real keyboard hook here (CI runs it).
+skipped BetterClipboard.Windows.Tests.PasteKeyGuardTests.EngageAndRelease_InstallAndRemoveTheHook (0ms)
+  Set BETTERCLIPBOARD_HOOK_TESTS=1 to install a real keyboard hook here (CI runs it).
+skipped BetterClipboard.Windows.Tests.RealEverythingTests.PrivateInstance_PicksLive_ThenFromTheSavedFile (0ms)
+  Set BETTERCLIPBOARD_EVERYTHING_EXE to a portable Everything.exe to run this.
+skipped BetterClipboard.Windows.Tests.PackageRegistrationTests.BelowBuild26100_WindowsIsNotAsked (0ms)
+  This Windows defers registrations (build 26100 or later): the refusal below it cannot be seen here.
+skipped BetterClipboard.Core.Tests.EditionTests.ResolveDefault_UsesThePackageFolderForAPackagedProcess (0ms)
+  The data folder override is set in this environment.
+skipped BetterClipboard.Windows.Tests.FocuslessPanelInputTests.APanelThatDoesNotAnswer_GetsNoMoreKeys (0ms)
+  Set BETTERCLIPBOARD_HOOK_TESTS=1 to install a real keyboard hook here (CI runs it).
+skipped BetterClipboard.Windows.Tests.FocuslessPanelInputTests.AnEngagedInputNothingRefersTo_KeepsItsHooksThroughACollection (0ms)
+  Set BETTERCLIPBOARD_HOOK_TESTS=1 to install a real keyboard hook here (CI runs it).
+skipped BetterClipboard.Windows.Tests.FocuslessPanelInputTests.ASecondSummonDuringTheInputsCreation_LeavesOneEngagedInput_TheOneThePanelHolds (0ms)
+  Set BETTERCLIPBOARD_HOOK_TESTS=1 to install a real keyboard hook here (CI runs it).
+skipped BetterClipboard.Windows.Tests.FocuslessPanelInputTests.Engaged_TakesTheKeyWithItsKeyUp_AndStoppedLetsKeysPass (0ms)
+  Set BETTERCLIPBOARD_HOOK_TESTS=1 to install a real keyboard hook here (CI runs it).
+skipped BetterClipboard.Windows.Tests.FocuslessPanelInputTests.Disengage_WaitsForTheKeyUpOfATakenKey_AndTakesIt (0ms)
+  Set BETTERCLIPBOARD_HOOK_TESTS=1 to install a real keyboard hook here (CI runs it).
+skipped BetterClipboard.Windows.Tests.FocuslessPanelInputTests.CtrlA_IsThePanelsOnlyWhileTheSearchHoldsText (0ms)
+  Set BETTERCLIPBOARD_HOOK_TESTS=1 to install a real keyboard hook here (CI runs it).
+skipped BetterClipboard.Windows.Tests.ClipboardCaptureTests.CaptureRate_BySpeedOfCopying (0ms)
+  Not run (due to explicit test filtering)
+Test run summary: Passed!
+  total: 4980
+  failed: 0
+  succeeded: 4968
+  skipped: 12
+  duration: 2m 04s 377ms

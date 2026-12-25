@@ -1,0 +1,19 @@
+2026-12-23T09:32:18.070Z [INF] [  2] Notepad++: version unknown (BETTERCLIPBOARD_NOTEPADPP_DIR), 1 settings folder(s).
+2026-12-23T09:32:18.075Z [INF] [ 12] Following Notepad++'s unsaved tabs (catching up).
+2026-12-23T09:32:18.097Z [INF] [ 12] Watching for files opened in Notepad++.
+2026-12-23T09:33:46.188Z [INF] [ 13] Notepad++: version unknown (BETTERCLIPBOARD_NOTEPADPP_DIR), 1 settings folder(s).
+2026-12-23T09:33:46.270Z [INF] [ 13] Following Notepad++'s unsaved tabs (catching up).
+2026-12-23T09:33:46.283Z [INF] [ 13] Watching for files opened in Notepad++.
+2026-12-23T09:39:46.576Z [INF] [  2] Stopped following Notepad++'s unsaved tabs.
+2026-12-23T09:39:46.577Z [INF] [  2] Stopped watching for files opened in Notepad++.
+2026-12-23T09:39:47.068Z [INF] [ 15] Notepad++: version unknown (BETTERCLIPBOARD_NOTEPADPP_DIR), 1 settings folder(s).
+2026-12-23T09:39:47.157Z [INF] [ 15] Following Notepad++'s unsaved tabs (catching up).
+2026-12-23T09:39:47.175Z [INF] [ 15] Watching for files opened in Notepad++.
+LastTab                 : ShareX
+LeaveFocusInApp         : True
+KeepNotepadPlusPlusTabs : True
+RestartAfterCrash       : True
+  Id Responding Handles
+  -- ---------- -------
+2376       True    1051
+8876       True     249

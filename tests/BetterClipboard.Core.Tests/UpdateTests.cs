@@ -1065,6 +1065,35 @@ public sealed class UpdateTextTests
     }
 
     /// <summary>
+    /// The lines of Settings › Updates and Settings › History in Chinese: sentences and times that the code puts together leave no
+    /// hole in them. With typed spaces the first reads "已发布。 当前版本：0.2.6。发布于 昨天 12:00。".
+    /// </summary>
+    [Fact]
+    public void LinesOfSentences_InChinese_HaveNoHoles()
+    {
+        string previous = Localization.UiText.Language;
+        try
+        {
+            Localization.UiText.Language = "zh-Hans";
+            var offered = Running() with { Offer = Offer(), LastChecked = Now };
+            string[] lines =
+            [
+                UpdateText.SettingsStatus(offered, Now.AddDays(1), TimeZoneInfo.Utc, Culture),
+                UpdateText.SettingsStatus(Running() with { LastChecked = Now }, Now, TimeZoneInfo.Utc, Culture),
+                UpdateText.SettingsStatus(Running() with { Phase = UpdatePhase.Checking }, Now, TimeZoneInfo.Utc, Culture),
+                UpdateText.TipName(offered),
+                HistoryLimitsText.WarningMessage(94),
+                HistoryLimitsText.WarningMessage(100),
+            ];
+            Assert.All(lines, line => Assert.DoesNotMatch("[\u3400-\u9FFF。：，…] [\u3400-\u9FFF（]", line));
+
+            // The second sentence is there, right behind the first one's stop.
+            Assert.Contains("。当前版本", lines[0], StringComparison.Ordinal);
+        }
+        finally { Localization.UiText.Language = previous; }
+    }
+
+    /// <summary>
     /// A release's heading words its date like every other date (the catalog's pattern, the interface language's month
     /// names), and the progress without a known size takes the language's unit (2026-11-16: English's pattern in Windows'
     /// culture, and "MB", in every language before).

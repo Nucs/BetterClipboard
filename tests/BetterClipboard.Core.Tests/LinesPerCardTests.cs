@@ -268,6 +268,15 @@ public sealed class LinesPerCardTests : IDisposable
         Assert.True(ContentClassifier.IsCutPreview(ClipKind.Files, ContentClassifier.DescribeFiles([.. Enumerable.Range(1, 41).Select(i => $"f{i}")])));
         Assert.False(ContentClassifier.IsCutPreview(ClipKind.Files, ContentClassifier.DescribeFiles([.. Enumerable.Range(1, 40).Select(i => $"f{i}")])));
         Assert.False(ContentClassifier.IsCutPreview(ClipKind.Files, "one more"));
+
+        // A name that reads like the line is no cut: only a full list of names has one.
+        Assert.False(ContentClassifier.IsCutPreview(ClipKind.Files, "a\n+b\nno more"));
+        Assert.False(ContentClassifier.IsCutPreview(ClipKind.Files, "a\n+3 more"));
+        Assert.Equal(38, ContentClassifier.FilesLeftOut("a\nb\nc\nd\ne\n+38 more"));
+        Assert.Equal(0, ContentClassifier.FilesLeftOut("a\nb\nc\nd\ne\n+x more"));
+        Assert.Equal(0, ContentClassifier.FilesLeftOut("a\nb\nc\nd\ne\n+ more"));
+        Assert.Equal(0, ContentClassifier.FilesLeftOut(string.Empty));
+        Assert.Throws<ArgumentNullException>(() => ContentClassifier.FilesLeftOut(null!));
         Assert.Throws<ArgumentNullException>(() => ContentClassifier.IsCutPreview(ClipKind.Text, null!));
     }
 

@@ -14,8 +14,8 @@ namespace BetterClipboard.Core.Settings;
 /// so every settings file, old or new, reads 0 for them.
 /// </para>
 /// <para>
-/// A lowered limit applies at once to the lists BetterClipboard keeps (the oldest entries go); a raised or lifted one
-/// cannot bring back what an earlier, smaller cap already dropped.
+/// A lowered limit applies to the lists BetterClipboard keeps (the oldest entries go) once Settings closes
+/// (<see cref="PendingLimits"/>); a raised or lifted one cannot bring back what an earlier, smaller cap already dropped.
 /// </para>
 /// </remarks>
 public static class ListLimit

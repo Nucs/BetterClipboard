@@ -58,6 +58,52 @@ public sealed class EndSessionWatchTests
     }
 
     /// <summary>
+    /// What two windows of one app heard together (<see cref="EndSessionState.Or"/>): the first state while it heard Windows
+    /// end something, else the second, unchanged; so whichever window heard the question speaks for the app (the clipboard
+    /// panel's close came about 2 ms after the tray icon's window answered, CLAUDE.md §2.82).
+    /// </summary>
+    /// <param name="ending">The first state's <see cref="EndSessionState.Ending"/> (the closing window's own).</param>
+    /// <param name="appAlone">The first state's <see cref="EndSessionState.AppAlone"/>.</param>
+    /// <param name="otherEnding">The second state's <see cref="EndSessionState.Ending"/> (another window's).</param>
+    /// <param name="otherAppAlone">The second state's <see cref="EndSessionState.AppAlone"/>.</param>
+    /// <param name="endingAfter">The expected merged <see cref="EndSessionState.Ending"/>.</param>
+    /// <param name="appAloneAfter">The expected merged <see cref="EndSessionState.AppAlone"/>.</param>
+    [Theory]
+    [MemberData(nameof(OrRows))]
+    public void Or_TheWindowThatHeardSpeaksForTheApp(
+        bool ending, bool appAlone, bool otherEnding, bool otherAppAlone, bool endingAfter, bool appAloneAfter)
+    {
+        var own = new EndSessionState(ending, appAlone);
+        var other = new EndSessionState(otherEnding, otherAppAlone);
+        Assert.Equal(new EndSessionState(endingAfter, appAloneAfter), own.Or(other));
+    }
+
+    /// <summary>The rows of <see cref="Or_TheWindowThatHeardSpeaksForTheApp"/>, each with the case it stands for.</summary>
+    public static TheoryData<bool, bool, bool, bool, bool, bool> OrRows => new()
+    {
+        // Neither window heard anything: nothing is ending.
+        { false, false, false, false, false, false },
+
+        // Only the closing window heard (the question reached it first): its own state.
+        { true, true, false, false, true, true },
+        { true, false, false, false, true, false },
+
+        // Only the other window heard (the tray icon answered first, the panel was closed before it was asked).
+        { false, false, true, true, true, true },
+        { false, false, true, false, true, false },
+
+        // Both heard: the closing window's own state, its newest word, wins, also when the two differ.
+        { true, false, true, true, true, false },
+        { true, true, true, false, true, true },
+        { true, true, true, true, true, true },
+
+        // AppAlone without Ending never comes from After; it counts as nothing heard, and the other state passes unchanged.
+        { false, true, false, false, false, false },
+        { false, true, true, false, true, false },
+        { false, false, false, true, false, true },
+    };
+
+    /// <summary>
     /// On a real top-level window: the question is noted before the window's own procedure sees it (the order a WinUI window
     /// that closes on the message relies on), the window's answer passes through unchanged, an end called off is noted, a
     /// <c>WM_CLOSE</c> is no question, and after <see cref="EndSessionWatch.Dispose"/> nothing more is noted.

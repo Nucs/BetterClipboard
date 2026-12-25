@@ -84,6 +84,26 @@ public sealed class HotkeyTakeoverTests : IDisposable
         Assert.Equal(InterceptDecision.PassThrough, set.OnKey(V, false, false, HotkeyModifiers.None, out _));
     }
 
+    /// <summary>Releasing Alt and then Win while V repeats leaves the entire press with the first shortcut.</summary>
+    [Fact]
+    public void HeldV_StaysWithItsOwnerUntilReleaseAndRearmsForTheNextWinV()
+    {
+        var winV = new HotkeyGesture(HotkeyModifiers.Win, V);
+        var other = new HotkeyGesture(HotkeyModifiers.Win | HotkeyModifiers.Alt, V);
+        var set = new HotkeyInterceptorSet([winV, other]);
+        Assert.Equal(InterceptDecision.SwallowAndFire, set.OnKey(V, true, false, other.Modifiers, out _));
+        Assert.Equal(other, set.OwnerOf(V)?.Gesture);
+        Assert.Null(set.OwnerOf(C));
+        Assert.Equal(InterceptDecision.Swallow, set.OnKey(V, true, false, HotkeyModifiers.Win, out _));
+        Assert.Equal(InterceptDecision.Swallow, set.OnKey(V, true, false, HotkeyModifiers.None, out _));
+        Assert.Equal(InterceptDecision.PassThrough, set.OnKey(V, false, true, HotkeyModifiers.None, out _));
+        Assert.Equal(other, set.OwnerOf(V)?.Gesture);
+        Assert.Equal(InterceptDecision.Swallow, set.OnKey(V, false, false, HotkeyModifiers.None, out _));
+        Assert.Null(set.OwnerOf(V));
+        Assert.Equal(InterceptDecision.SwallowAndFire, set.OnKey(V, true, false, HotkeyModifiers.Win, out var fired));
+        Assert.Equal(winV, fired);
+    }
+
     /// <summary>Our own injected keys pass every interceptor, and a gesture listed twice is intercepted once.</summary>
     [Fact]
     public void InterceptorSet_IgnoresOwnInjection_AndRepeats()
@@ -263,6 +283,48 @@ public sealed class HotkeyTakeoverTests : IDisposable
         Assert.False(HotkeySetupCommand.Matches([]));
         Assert.True(HotkeySetupCommand.IsValidateOnly(["--set-hotkeys", "Win+V", "--VALIDATE"]));
         Assert.False(HotkeySetupCommand.IsValidateOnly(["--validate"]));
+    }
+
+    /// <summary>
+    /// A settings file another program holds (CLAUDE.md §2.88) is never written over with the defaults and the new shortcuts,
+    /// not even when that program would let it be replaced: the command says so and ends like a save that failed.
+    /// </summary>
+    [Fact]
+    public void SetHotkeys_SettingsHeld_LeavesThemAndSaysSo()
+    {
+        const string Own = """{ "SchemaVersion": 2, "Theme": "Dark", "OpenHotkey": "Win+V" }""";
+        Directory.CreateDirectory(dataDirectory);
+        File.WriteAllText(SettingsPath, Own);
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.Delete))
+        {
+            using var output = new StringWriter();
+            Assert.Equal(HotkeySetupCommand.ExitSaveFailed, HotkeySetupCommand.Run(["--set-hotkeys", "Alt+Win+V"], output, SettingsPath, () => false, TimeSpan.Zero));
+            Assert.StartsWith("error: ", output.ToString(), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(Own, File.ReadAllText(SettingsPath));
+    }
+
+    /// <summary>
+    /// A settings file that can be read but not replaced (a backup has it open): the shortcuts are not on the drive, so the
+    /// command, whose process ends now, says that they were not saved; once the file is free they are.
+    /// </summary>
+    [Fact]
+    public void SetHotkeys_SettingsNotWritable_SaysSo()
+    {
+        const string Own = """{ "SchemaVersion": 2, "Theme": "Dark", "OpenHotkey": "Win+V" }""";
+        Directory.CreateDirectory(dataDirectory);
+        File.WriteAllText(SettingsPath, Own);
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            using var output = new StringWriter();
+            Assert.Equal(HotkeySetupCommand.ExitSaveFailed, HotkeySetupCommand.Run(["--set-hotkeys", "Alt+Win+V"], output, SettingsPath, () => false, TimeSpan.Zero));
+            Assert.StartsWith("error: the settings could not be saved: ", output.ToString(), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(Own, File.ReadAllText(SettingsPath));
+        Assert.Equal(HotkeySetupCommand.ExitOk, HotkeySetupCommand.Run(["--set-hotkeys", "Alt+Win+V"], TextWriter.Null, SettingsPath, () => false, TimeSpan.Zero));
+        Assert.Equal(["Alt+Win+V"], SettingsStore.TryReadSnapshot(SettingsPath)!.OpenHotkeys);
     }
 
     /// <summary>The settings file in this test's data folder.</summary>

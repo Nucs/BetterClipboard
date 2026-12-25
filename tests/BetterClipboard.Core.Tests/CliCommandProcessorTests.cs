@@ -59,7 +59,9 @@ public sealed class CliCommandProcessorTests : IAsyncLifetime
         Assert.Single((await Run(new CliRequest { Command = CliCommands.List, Limit = 1 })).Items!);
         Assert.Equal(2, (await Run(new CliRequest { Command = CliCommands.List, Since = TestData.Now.AddHours(-2) })).Items!.Count);
         Assert.Equal("newest line\nsecond line", (await Run(new CliRequest { Command = CliCommands.List, Limit = 1, Full = true })).Items!.Single().Text);
-        Assert.Equal(CliErrorCodes.BadRequest, (await Run(new CliRequest { Command = CliCommands.List, Filter = "videos" })).ErrorCode);
+        var badFilter = await Run(new CliRequest { Command = CliCommands.List, Filter = "videos" });
+        Assert.Equal(CliErrorCodes.BadRequest, badFilter.ErrorCode);
+        Assert.Equal(CliArguments.Parse(["list", "-f", "videos"], TestData.Now).Error, badFilter.Error);
     }
 
     /// <summary>The sharex filter lists ShareX screenshots and ShareX copies, labelled by origin.</summary>

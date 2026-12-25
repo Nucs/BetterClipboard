@@ -33,11 +33,19 @@ public sealed partial class AppController
 
     /// <summary>
     /// A notification shown with a tag was clicked (UI thread): the budget warning's opens Settings at the budget's card,
-    /// where its warning lists every way to make room.
+    /// where its warning lists every way to make room; a failure's opens the error-report window with its report
+    /// (AppController.ErrorReports.cs).
     /// </summary>
     /// <param name="tag">The notification's tag.</param>
     private void OnNotificationClicked(string tag)
     {
+        // A failure's notification opens its report (AppController.ErrorReports.cs, CLAUDE.md §2.86).
+        if (!exiting && tag == ErrorReportNotificationTag)
+        {
+            _ = OfferKeptErrorReportsAsync();
+            return;
+        }
+
         if (exiting || tag != BudgetNotificationTag)
         {
             return;

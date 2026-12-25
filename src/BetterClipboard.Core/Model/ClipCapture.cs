@@ -67,6 +67,34 @@ public sealed class ClipCapture
         return null;
     }
 
+    /// <summary>
+    /// This capture without its picture's uncompressed bitmap, when the picture is there as a PNG too: the same pixels at a
+    /// tenth of the size or less. For a capture that is too large with both (<c>ClipHistoryService</c>); the bitmap is made
+    /// again when the entry goes back onto the clipboard.
+    /// </summary>
+    /// <returns>The smaller capture; <see langword="null"/> when there is nothing to leave out, or only the bitmap has the picture.</returns>
+    public ClipCapture? WithoutBitmapTwin()
+    {
+        if (!Formats.Any(f => f.Name is ClipFormatNames.Png or ClipFormatNames.PngMime) || !Formats.Any(IsBitmap))
+        {
+            return null;
+        }
+
+        // Every member by hand (a test compares them all): this type is no record, whose equality would compare payloads.
+        return new ClipCapture
+        {
+            Formats = [.. Formats.Where(f => !IsBitmap(f))],
+            CapturedAtUtc = CapturedAtUtc,
+            Source = Source,
+            Origin = Origin,
+            SourceTitle = SourceTitle,
+            File = File,
+            Pin = Pin,
+        };
+
+        static bool IsBitmap(ClipFormatData format) => format.Name is ClipFormatNames.Dib or ClipFormatNames.DibV5;
+    }
+
     /// <summary>Total payload size across all formats, in bytes (what the entry will cost on disk).</summary>
     public long TotalBytes
     {

@@ -60,8 +60,8 @@ but it remembers everything, survives restarts, searches instantly, and keeps it
   and grouped items outlive every limit ([Groups](https://nucs.github.io/BetterClipboard/docs/groups.html)).
 - <a id="how-it-works"></a>**Light on memory.** After each use it frees the memory it no longer needs and keeps just
   what the next Win+V needs ready ([How it works](https://nucs.github.io/BetterClipboard/docs/how-it-works.html)).
-- **Reads every copy.** Copies 2 ms apart or more are all kept. Faster ones overwrite each other before any app can
-  read them: the last one is kept and the rest are counted
+- **Rapid copies.** BetterClipboard reads changes as they arrive. If a burst overwrites a copy before Windows lets
+  the app read it, BetterClipboard keeps the latest eligible copy and counts the superseded changes
   ([How it works](https://nucs.github.io/BetterClipboard/docs/how-it-works.html)).
 - **Private.** No telemetry and no account; the only request it makes by itself is a daily update check, which a
   switch turns off. The history is encrypted at rest, copies that apps mark as private and 46 password managers stay
@@ -120,6 +120,7 @@ but it remembers everything, survives restarts, searches instantly, and keeps it
 | `-UIAccess` / `-NoUIAccess` | Program Files, and the panel opens above Start and Search (as administrator) / take that away again |
 | `-AddToPath` | Put `bclip` on your PATH (it answers once *Command line (bclip)* is on in Settings) |
 | `-NoUpdateCheck` | No daily update check (*Settings › Updates* turns it on later) |
+| `-NoErrorReports` | No error reports, and no question about them (*Settings › Privacy* changes it later) |
 | `-NoStartup` / `-NoShortcut` / `-NoLaunch` | No start with Windows / no Start menu shortcut / don't start it now |
 | `-Version X.Y.Z` | A release other than the latest |
 | `-Package <zip>` / `-PackageSha256 <hash>` | Install a release zip from disk (offline) / the SHA-256 that zip must have |
@@ -409,12 +410,21 @@ bclip prompts migration -a claude         # what did I ask Claude Code about the
 ## Privacy
 
 **Your clipboard never leaves your PC.** BetterClipboard has no telemetry and no account, and sends nothing about
-you, your PC or your clipboard to anyone.
+you, your PC or your clipboard to anyone, apart from the error reports you allow.
 
 - **One request of its own:** once a day it asks GitHub for this project's public release list
   (`https://api.github.com/repos/Nucs/BetterClipboard/releases`), naming only the app's version
   ([GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)).
   *Settings › Updates*, or installing with `-NoUpdateCheck`, turns it off. The Microsoft Store edition makes none.
+- **Error reports, only with your OK:** when BetterClipboard crashes or stops responding, it can send its developer a
+  report (to `https://reports.nucs.dev`, which runs on Cloudflare): the error's type, message and where in the code it
+  happened, the app's and Windows' versions, how it was installed, a random number for this copy, the time, and what
+  you typed into its *What were you doing?* box, if anything. It asks once before any is sent, showing what a report
+  holds; with *Ask each time*, each report is shown before it goes. Reports become public GitHub issues; your
+  clipboard is never added to one, though an error's message can name a file or folder. *Settings › Privacy* changes
+  the answer, and installing with `-NoErrorReports` turns them off. The server keeps a report 90 days, and the country
+  of your network address, never the address
+  ([Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/)).
 - **Everything else is your click:** *Check now*, *Update and restart*, the installer, a link you open.
 - **Encrypted at rest:** the history opens only for your account, on this PC.
 - **Kept out:** copies marked private, 46 password managers, and anything you *Forget forever*.

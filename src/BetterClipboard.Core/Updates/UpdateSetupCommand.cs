@@ -1,5 +1,6 @@
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Settings;
+using BetterClipboard.Core.Startup;
 
 namespace BetterClipboard.Core.Updates;
 
@@ -38,7 +39,7 @@ public static class UpdateSetupCommand
     /// <summary>Exit code: BetterClipboard runs with this data folder, so nothing was saved.</summary>
     public const int ExitAppRunning = 3;
 
-    /// <summary>Exit code: the settings file could not be written.</summary>
+    /// <summary>Exit code: the settings file could not be written, or could not be read first.</summary>
     public const int ExitSaveFailed = 4;
 
     /// <summary>Whether <paramref name="args"/> start this command.</summary>
@@ -58,10 +59,14 @@ public static class UpdateSetupCommand
     /// <param name="output">Where the answer or the <c>error:</c> line goes.</param>
     /// <param name="settingsPath">The data folder's <c>settings.json</c>.</param>
     /// <param name="isAppRunning">Whether BetterClipboard runs with that data folder (asked only before saving).</param>
+    /// <param name="heldFileWait">
+    /// How long to wait for a settings file another program holds; <see langword="null"/> for <see cref="HeldFile.CommandWait"/>.
+    /// Still held then, nothing is saved: the defaults would replace settings nobody has read (CLAUDE.md §2.88).
+    /// </param>
     /// <returns><see cref="ExitOk"/>, <see cref="ExitInvalid"/>, <see cref="ExitAppRunning"/> or <see cref="ExitSaveFailed"/>.</returns>
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="args"/> does not start with <see cref="Switch"/>, or <paramref name="settingsPath"/> is blank.</exception>
-    public static int Run(IReadOnlyList<string> args, TextWriter output, string settingsPath, Func<bool> isAppRunning)
+    public static int Run(IReadOnlyList<string> args, TextWriter output, string settingsPath, Func<bool> isAppRunning, TimeSpan? heldFileWait = null)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsPath);
@@ -91,8 +96,20 @@ public static class UpdateSetupCommand
             // Load first: the change keeps every other setting, and a corrupt file is set aside exactly as the app would
             // do at its next start.
             var store = new SettingsStore(settingsPath);
-            store.Load();
+            if (!store.TryLoad(heldFileWait ?? HeldFile.CommandWait))
+            {
+                output.WriteLine("error: the settings could not be saved: another program keeps settings.json from being read.");
+                return ExitSaveFailed;
+            }
+
             store.Update(s => s with { CheckForUpdates = enabled });
+
+            // The change applies in this process alone, which ends now: saved or not is all that counts here.
+            if (store.SaveFailure is { } failure)
+            {
+                output.WriteLine($"error: the settings could not be saved: {failure.Message}");
+                return ExitSaveFailed;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

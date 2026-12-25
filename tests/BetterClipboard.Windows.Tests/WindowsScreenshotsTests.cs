@@ -205,7 +205,10 @@ public sealed class WindowsScreenshotWatcherTests : IDisposable
         Assert.Equal(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero), Assert.Single(handled));
     }
 
-    /// <summary>Catch-up imports only image files written after the marker, oldest first, capped to the newest N — whatever their age.</summary>
+    /// <summary>
+    /// A look for missed files imports only images written after the marker, oldest first, capped to the newest N — whatever
+    /// their age; what the cap left out stays out, and nothing comes twice, however often it looks.
+    /// </summary>
     /// <returns>A task.</returns>
     [Fact]
     public async Task CatchUp_NewerThanMarker_OldestFirst_Capped()
@@ -220,17 +223,93 @@ public sealed class WindowsScreenshotWatcherTests : IDisposable
 
         await File.WriteAllTextAsync(Path.Combine(folder, "notes.txt"), "BC-TEST", TestContext.Current.CancellationToken);
 
-        using var watcher = CreateWatcher();
-        int imported = await watcher.CatchUpAsync(new DateTimeOffset(now.AddHours(-3.5), TimeSpan.Zero), 2, TestContext.Current.CancellationToken);
-        Assert.Equal(2, imported);
+        int limit = 2;
+        var since = new DateTimeOffset(now.AddHours(-3.5), TimeSpan.Zero);
+        var ledger = new FileLedger(since);
+        using var watcher = CreateWatcher(ledger: ledger, limit: () => limit);
+        watcher.LookFrom(since);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => ledger.Read().Mark.UtcDateTime == now.AddHours(-1));
         Assert.Equal([now.AddHours(-2), now.AddHours(-1)], delivered.Select(c => c.CapturedAtUtc.UtcDateTime));
 
-        // Again with a larger cap: the two already handled are skipped; only the one the cap left out arrives.
-        Assert.Equal(1, await watcher.CatchUpAsync(new DateTimeOffset(now.AddHours(-3.5), TimeSpan.Zero), 10, TestContext.Current.CancellationToken));
-        Assert.Equal(now.AddHours(-3), delivered.Last().CapturedAtUtc.UtcDateTime);
+        // Again without a cap: the two are known, and so is the one the cap left out. Only the one that is new arrives.
+        limit = 0;
+        var fresh = Path.Combine(folder, "BC-TEST Screenshot (20).png");
+        await File.WriteAllBytesAsync(fresh, await ShareXScreenshotWatcherTests.PngAsync(8, 8, 20), TestContext.Current.CancellationToken);
+        File.SetLastWriteTimeUtc(fresh, now.AddMinutes(-1));
+        watcher.LookFrom(since);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => ledger.Read().Mark.UtcDateTime == now.AddMinutes(-1));
+        Assert.Equal([now.AddHours(-2), now.AddHours(-1), now.AddMinutes(-1)], delivered.Select(c => c.CapturedAtUtc.UtcDateTime));
+        Assert.Equal(0, ledger.HoldCount);
     }
 
-    /// <summary>A folder that does not exist yet is not watched; once it exists, <see cref="WindowsScreenshotWatcher.Update"/> starts watching it.</summary>
+    /// <summary>
+    /// A screenshot that another program holds costs the others nothing, and comes as soon as it is let go. It is a new one
+    /// however long that took: what counts is how old it was at its event. Here it was just young enough then, and is too old
+    /// by the clock on the wall when it can be read.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Watch_AHeldFile_HoldsUpNobody_AndIsStillNewOnceItIsFree()
+    {
+        var ledger = new FileLedger(DateTimeOffset.UtcNow.AddMinutes(-5));
+        using var watcher = CreateWatcher(ledger: ledger, readTimeout: TimeSpan.FromSeconds(1));
+        watcher.Start();
+        var path = Path.Combine(folder, "BC-TEST Screenshot (30).png");
+        using (SaveHeldJustYoungEnough())
+        {
+            var saved = DateTime.UtcNow;
+            await SaveAsync(folder, 31);
+            await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 1);
+            Assert.InRange(DateTime.UtcNow - saved, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+            Assert.Single(handled);
+            Assert.True(ledger.Read().Mark < new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+            await ShareXScreenshotWatcherTests.WaitUntilAsync(() => !WindowsScreenshots.IsFresh(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero), DateTimeOffset.UtcNow));
+        }
+
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 2 && handled.Count == 2);
+        Assert.Equal(path, delivered.Last().File!.Path);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => ledger.HoldCount == 0);
+        Assert.Empty(ledger.Read().Beyond);
+
+        FileStream SaveHeldJustYoungEnough() => ShareXScreenshotWatcherTests.SaveHeld(
+            path,
+            ShareXScreenshotWatcherTests.PngAsync(12, 12, 30).GetAwaiter().GetResult(),
+            DateTime.UtcNow - WindowsScreenshots.FreshWriteWindow + TimeSpan.FromSeconds(3));
+    }
+
+    /// <summary>
+    /// A file of a format without an end marker is taken once it stopped changing; one that stays broken is given up after its
+    /// time and counts as dealt with.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Watch_KnowsWhenAFileIsAllThere_OrNeverWillBe()
+    {
+        var ledger = new FileLedger(DateTimeOffset.UtcNow.AddMinutes(-1));
+        using var watcher = CreateWatcher(ledger: ledger, readTimeout: TimeSpan.FromSeconds(1));
+        watcher.Start();
+        var png = await ShareXScreenshotWatcherTests.PngAsync(12, 12, 33);
+
+        // No picture at all, but in a format whose files do not say where they end: it is read once it holds still, and only
+        // then found to be none.
+        var endless = Path.Combine(folder, "BC-TEST Screenshot.tif");
+        await File.WriteAllBytesAsync(endless, new byte[200], TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => handled.Count == 1);
+        Assert.Empty(delivered);
+
+        var broken = Path.Combine(folder, "BC-TEST Screenshot (33).png");
+        await File.WriteAllBytesAsync(broken, png[..(png.Length / 2)], TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => handled.Count == 2 && ledger.HoldCount == 0);
+        Assert.Empty(delivered);
+        Assert.Equal(new DateTimeOffset(File.GetLastWriteTimeUtc(broken), TimeSpan.Zero), ledger.Read().Mark);
+        await File.WriteAllBytesAsync(broken, png, TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 1);
+    }
+
+    /// <summary>
+    /// A folder that does not exist yet, nor the one above it, is not watched; once it exists it is, by itself, and the first
+    /// screenshot in it comes too. <see cref="WindowsScreenshotWatcher.Update"/> says whether it is another folder.
+    /// </summary>
     /// <returns>A task.</returns>
     [Fact]
     public async Task Update_PicksUpTheFolderOnceItExists()
@@ -243,19 +322,244 @@ public sealed class WindowsScreenshotWatcherTests : IDisposable
         Assert.False(watcher.Update(waiting));
 
         Directory.CreateDirectory(later);
-        Assert.True(watcher.Update(waiting));
-        Assert.Equal(later, watcher.WatchedFolder);
+        await File.WriteAllBytesAsync(Path.Combine(later, "BC-TEST Screenshot (1).png"), await ShareXScreenshotWatcherTests.PngAsync(8, 8, 20), TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => watcher.WatchedFolder == later && delivered.Count == 1);
         Assert.False(watcher.Update(waiting));
 
-        await File.WriteAllBytesAsync(Path.Combine(later, "BC-TEST Screenshot (1).png"), await ShareXScreenshotWatcherTests.PngAsync(8, 8, 20), TestContext.Current.CancellationToken);
+        // The user moves the folder elsewhere: what is saved there before anybody watches is found, and then it is watched.
+        await SaveAsync(outside, 41);
+        Assert.True(watcher.Update(location with { Folder = outside }));
+        Assert.Equal(outside, watcher.WatchedFolder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 2);
+        await SaveAsync(outside, 42);
+        await SaveAsync(later, 43);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 3);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.Equal(3, delivered.Count);
+    }
+
+    /// <summary>
+    /// The finding: the folder is deleted, renamed away, or replaced by another one of its name while it is watched. Windows
+    /// keeps the watch on the folder that is gone (or ends it), and nobody noticed: no screenshot reached the history until
+    /// the next start. The new folder is watched by itself now, and the integration is told to look for what was saved there
+    /// before.
+    /// </summary>
+    /// <param name="how">What happens to the folder.</param>
+    /// <returns>A task.</returns>
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("renamed away")]
+    [InlineData("replaced")]
+    public async Task Watch_FollowsThePath_WhateverHappensToTheFolder(string how)
+    {
+        int lost = 0;
+        using var watcher = CreateWatcher();
+        watcher.EventsLost += (_, _) => Interlocked.Increment(ref lost);
+        watcher.Start();
+        await SaveAsync(folder, 1);
         await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 1);
+
+        await ShareXScreenshotWatcherTests.ChangeFolderAsync(folder, outside, how);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => Volatile.Read(ref lost) > 0 && watcher.WatchedFolder == folder);
+        await SaveAsync(folder, 2);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 2);
+
+        // What happens to the old folder is nobody's business any more.
+        if (how != "deleted")
+        {
+            await SaveAsync(Path.Combine(outside, "Old"), 3);
+            await Task.Delay(600, TestContext.Current.CancellationToken);
+            Assert.Equal(2, delivered.Count);
+        }
+    }
+
+    /// <summary>
+    /// While the folder is gone nothing is watched, and the watcher says so; once it is there again it is watched, without
+    /// anyone asking. A folder that never existed is picked up the same way.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Watch_WaitsForAMissingFolder()
+    {
+        using var watcher = CreateWatcher();
+        watcher.Start();
+        Directory.Delete(folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => watcher.WatchedFolder is null);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.Null(watcher.WatchedFolder);
+        Directory.CreateDirectory(folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => watcher.WatchedFolder == folder);
+        await SaveAsync(folder, 1);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 1);
+
+        var first = Path.Combine(root, "First");
+        using var waiting = CreateWatcher(location with { Folder = first });
+        waiting.Start();
+        Assert.Null(waiting.WatchedFolder);
+        Directory.CreateDirectory(first);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => waiting.WatchedFolder == first);
+        await SaveAsync(first, 2);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 2);
+    }
+
+    /// <summary>
+    /// A redirected Pictures folder (a junction) is pointed at another drive or folder, taken away and made again. The path
+    /// is the same and leads elsewhere: that is followed by itself, where the regular look, minutes later, found out before.
+    /// A link further up is still that look's (<see cref="WindowsScreenshotWatcher.Update"/>).
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AnotherFolderUnderTheSamePath_IsFollowed()
+    {
+        var pictures = Path.Combine(root, "Pictures");
+        var before = Directory.CreateDirectory(Path.Combine(root, "Before", "Screenshots")).FullName;
+        var after = Directory.CreateDirectory(Path.Combine(root, "After", "Screenshots")).FullName;
+        MakeJunction(pictures, Path.GetDirectoryName(before)!);
+        var there = location with { Folder = Path.Combine(pictures, "Screenshots") };
+        int lost = 0;
+        using var watcher = CreateWatcher(there);
+        watcher.EventsLost += (_, _) => Interlocked.Increment(ref lost);
+        watcher.Start();
+        Assert.Equal(there.Folder, watcher.WatchedFolder);
+
+        Directory.Delete(pictures);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => watcher.WatchedFolder is null);
+        MakeJunction(pictures, Path.GetDirectoryName(after)!);
+        await SaveAsync(after, 1);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => watcher.WatchedFolder == there.Folder && delivered.Count == 1);
+        await SaveAsync(after, 2);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 2);
+
+        // Pointed back in one go, and what is saved at the other place is nobody's business any more.
+        int told = Volatile.Read(ref lost);
+        Directory.Delete(pictures);
+        MakeJunction(pictures, Path.GetDirectoryName(before)!);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => Volatile.Read(ref lost) > told && watcher.WatchedFolder == there.Folder);
+        await SaveAsync(before, 3);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 3);
+        await SaveAsync(after, 4);
+        await Task.Delay(400, TestContext.Current.CancellationToken);
+        Assert.Equal(3, delivered.Count);
+        watcher.Dispose();
+        Directory.Delete(pictures);
+    }
+
+    /// <summary>
+    /// The one thing no watch can see: a link two levels above the folder leads elsewhere now. The look that comes every five
+    /// minutes finds it, and so does one that is asked for.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Update_SeesALinkFurtherUp()
+    {
+        var drive = Path.Combine(root, "Drive");
+        var before = Directory.CreateDirectory(Path.Combine(root, "Before", "Pictures", "Screenshots")).FullName;
+        var after = Directory.CreateDirectory(Path.Combine(root, "After", "Pictures", "Screenshots")).FullName;
+        MakeJunction(drive, Path.Combine(root, "Before"));
+        var there = location with { Folder = Path.Combine(drive, "Pictures", "Screenshots") };
+        using var watcher = CreateWatcher(there);
+        watcher.Start();
+        Directory.Delete(drive);
+        MakeJunction(drive, Path.Combine(root, "After"));
+        await SaveAsync(after, 1);
+        Assert.False(watcher.Update(there));
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 1);
+        await SaveAsync(after, 2);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 2);
+        await SaveAsync(before, 3);
+        await Task.Delay(400, TestContext.Current.CancellationToken);
+        Assert.Equal(2, delivered.Count);
+        watcher.Dispose();
+        Directory.Delete(drive);
+    }
+
+    /// <summary>Makes a junction, which needs no rights (a symbolic link does).</summary>
+    /// <param name="link">Its path.</param>
+    /// <param name="target">The folder it leads to.</param>
+    private static void MakeJunction(string link, string target)
+    {
+        using var made = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+        made.WaitForExit();
+        Assert.True(Directory.Exists(link));
+    }
+
+    /// <summary>
+    /// The folder comes and goes while the watcher is stopped or stops: no exception on any thread, and nothing is watched
+    /// afterwards.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Stop_WhileTheFolderComesAndGoes_IsFinal()
+    {
+        for (int i = 0; i < 20; i++)
+        {
+            var watcher = CreateWatcher();
+            watcher.Start();
+            var churn = Task.Run(() =>
+            {
+                for (int n = 0; n < 5; n++)
+                {
+                    ShareXScreenshotWatcherTests.DeleteFolder(folder);
+                    Directory.CreateDirectory(folder);
+                }
+            }, TestContext.Current.CancellationToken);
+            Thread.SpinWait(i * 100_000);
+            watcher.Dispose();
+            await churn;
+            Assert.Null(watcher.WatchedFolder);
+        }
+
+        await SaveAsync(folder, 1);
+        await Task.Delay(400, TestContext.Current.CancellationToken);
+        Assert.Empty(delivered);
+    }
+
+    /// <summary>Saves a small screenshot of its own picture.</summary>
+    /// <param name="target">The folder.</param>
+    /// <param name="seed">Varies the picture and the name.</param>
+    /// <returns>A task.</returns>
+    private static async Task SaveAsync(string target, byte seed) =>
+        await File.WriteAllBytesAsync(Path.Combine(target, $"BC-TEST Screenshot ({100 + seed}).png"), await ShareXScreenshotWatcherTests.PngAsync(12, 12, (byte)(100 + seed)), TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// Windows saves its screenshots in another folder now, and BetterClipboard heard of it some minutes later, after a newer
+    /// one was saved in the old folder: the one saved in the new folder meanwhile is found, although it is older. The look for
+    /// it used to begin at the newest screenshot.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Update_FindsWhatWasSavedWhileTheFolderWasUnknown()
+    {
+        var clock = new ManualClock(DateTimeOffset.UtcNow.AddMinutes(-20));
+        var other = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "BetterClipboard.Tests", Guid.NewGuid().ToString("N"))).FullName;
+        using var watcher = CreateWatcher(ledger: new FileLedger(clock.GetUtcNow(), null, clock), time: clock);
+        watcher.Start();
+        clock.Advance(TimeSpan.FromMinutes(10));
+        var now = clock.GetUtcNow();
+        await ShareXScreenshotWatcherTests.SaveAsAsync(Path.Combine(other, "unknown.png"), 1, now.AddMinutes(-4));
+        await ShareXScreenshotWatcherTests.SaveAsAsync(Path.Combine(other, "from before.png"), 2, now.AddMinutes(-30));
+        await ShareXScreenshotWatcherTests.SaveAsAsync(Path.Combine(location.Folder!, "known.png"), 3, now.AddSeconds(-10));
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 1);
+
+        Assert.True(watcher.Update(location with { Folder = other }));
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => delivered.Count == 2);
+        Assert.False(watcher.Update(location with { Folder = other }));
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.Equal(["known.png", "unknown.png"], delivered.Select(c => Path.GetFileName(c.File!.Path)).Order());
+        watcher.Dispose();
+        ShareXScreenshotWatcherTests.DeleteFolder(other);
     }
 
     /// <summary>Creates a watcher that records deliveries and handled times.</summary>
     /// <param name="target">Location (default: the test folder).</param>
     /// <param name="accept">What the fake history answers.</param>
+    /// <param name="ledger">Which files are dealt with (default: everything up to now).</param>
+    /// <param name="limit">The catch-up limit (default: none).</param>
+    /// <param name="readTimeout">How long an incomplete file is tried (default: 10 s).</param>
+    /// <param name="time">The clock (default: the system's).</param>
     /// <returns>The watcher (not started).</returns>
-    private WindowsScreenshotWatcher CreateWatcher(WindowsScreenshotsLocation? target = null, bool accept = true)
+    private WindowsScreenshotWatcher CreateWatcher(
+        WindowsScreenshotsLocation? target = null, bool accept = true, FileLedger? ledger = null, Func<int>? limit = null, TimeSpan? readTimeout = null, TimeProvider? time = null)
     {
         var watcher = new WindowsScreenshotWatcher(
             target ?? location,
@@ -268,10 +572,13 @@ public sealed class WindowsScreenshotWatcherTests : IDisposable
 
                 return Task.FromResult(accept);
             },
-            () => 64L * 1024 * 1024)
+            () => 64L * 1024 * 1024,
+            time,
+            ledger)
         {
             SettleDelay = TimeSpan.FromMilliseconds(50),
-            ReadTimeout = TimeSpan.FromSeconds(10),
+            ReadTimeout = readTimeout ?? TimeSpan.FromSeconds(10),
+            CatchUpLimit = limit ?? (() => 0),
         };
         watcher.Handled += (_, when) => handled.Enqueue(when);
         return watcher;
@@ -433,12 +740,72 @@ public sealed class WindowsScreenshotsIntegrationTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// A Screenshots folder that does not exist yet is waited for; the refresh that finds it starts the watch and catches up
-    /// on the screenshot that created it.
+    /// A screenshot of two 4K screens side by side: 7,680 × 2,160 pixels are 66 MB uncompressed, which leaves no room for
+    /// its own PNG under the default limit of 64 MB. It is kept as the file's PNG, byte for byte, with its size and its
+    /// thumbnail; a screenshot of one screen keeps both forms as ever.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
-    public async Task MissingFolder_IsPickedUpByTheRefresh()
+    public async Task ScreenshotOfTwo4KScreens_IsKept()
+    {
+        await using var integration = new WindowsScreenshotsIntegration(history, () => long.MaxValue, () => location);
+        await integration.StartAsync(enable: true);
+
+        // A part of it is noise, as a photo or a wallpaper is to a PNG: the file has some megabytes, like a real one.
+        var pixels = OpaquePixels(7680, 2160);
+        new Random(1).NextBytes(pixels.AsSpan(0, 4_000_000));
+        for (int alpha = 3; alpha < 4_000_000; alpha += 4)
+        {
+            pixels[alpha] = 255;
+        }
+
+        var wide = await ImageCodec.ToPngAsync(DibImage.ToBmpFile(DibImage.CreateDibV5(pixels, 7680, 2160)), TestContext.Current.CancellationToken);
+        Assert.InRange(wide.Length, 2_000_000, 20_000_000);
+        await File.WriteAllBytesAsync(Path.Combine(folder, "BC-TEST Screenshot (1).png"), wide, TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => integration.ImportedThisSession == 1);
+        var entry = Assert.Single(await SnippingItemsAsync());
+        Assert.Equal((7680, 2160, true), (entry.ImageWidth, entry.ImageHeight, entry.HasThumbnail));
+        Assert.Equal(wide, Assert.Single(await history.GetFormatsAsync(entry.Id)).Data);
+
+        var single = await ImageCodec.ToPngAsync(DibImage.ToBmpFile(DibImage.CreateDibV5(OpaquePixels(3840, 2160), 3840, 2160)), TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(folder, "BC-TEST Screenshot (2).png"), single, TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => integration.ImportedThisSession == 2);
+        var second = (await SnippingItemsAsync()).Single(e => e.ImageWidth == 3840);
+        Assert.Equal([ClipFormatNames.Png, ClipFormatNames.DibV5], (await history.GetFormatsAsync(second.Id)).Select(f => f.Name));
+    }
+
+    /// <summary>
+    /// The Screenshots folder is deleted and made again with a screenshot in it already: that one is imported by the
+    /// catch-up, the next one live, and Settings hears that the folder went and came back.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task FolderMadeAnew_NothingIsMissed()
+    {
+        await using var integration = new WindowsScreenshotsIntegration(history, () => long.MaxValue, () => location);
+        await integration.StartAsync(enable: true);
+        Assert.True(integration.IsWatching);
+        int told = 0;
+        integration.StatusChanged += (_, _) => Interlocked.Increment(ref told);
+
+        var made = Directory.CreateDirectory(Path.Combine(temp, "Made elsewhere")).FullName;
+        await File.WriteAllBytesAsync(Path.Combine(made, "BC-TEST Screenshot (1).png"), await ShareXScreenshotWatcherTests.PngAsync(16, 16, 61), TestContext.Current.CancellationToken);
+        ShareXScreenshotWatcherTests.DeleteFolder(folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => !integration.IsWatching && Volatile.Read(ref told) > 0);
+        Directory.Move(made, folder);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => integration.IsWatching && integration.ImportedThisSession == 1);
+
+        await File.WriteAllBytesAsync(Path.Combine(folder, "BC-TEST Screenshot (2).png"), await ShareXScreenshotWatcherTests.PngAsync(16, 16, 62), TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => integration.ImportedThisSession == 2);
+    }
+
+    /// <summary>
+    /// A Screenshots folder that does not exist yet, nor the one above it, is waited for; once it is there it is watched, and
+    /// the screenshot that created it is in, without anybody asking.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task MissingFolder_IsPickedUpByItself()
     {
         var later = Path.Combine(temp, "Pictures", "Screenshots");
         var waiting = location with { Folder = later };
@@ -449,10 +816,10 @@ public sealed class WindowsScreenshotsIntegrationTests : IAsyncLifetime
 
         Directory.CreateDirectory(later);
         await File.WriteAllBytesAsync(Path.Combine(later, "BC-TEST Screenshot (1).png"), await ShareXScreenshotWatcherTests.PngAsync(8, 8, 6), TestContext.Current.CancellationToken);
+        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => integration.IsWatching && SnippingItemsAsync().Result.Count == 1);
+        Assert.Equal(later, integration.WatchedFolder);
         await integration.RefreshAsync();
         Assert.True(integration.IsWatching);
-        Assert.Equal(later, integration.WatchedFolder);
-        await ShareXScreenshotWatcherTests.WaitUntilAsync(() => SnippingItemsAsync().Result.Count == 1);
     }
 
     /// <summary>

@@ -98,7 +98,7 @@ Publishing hold: publish as soon as it passes certification.
 **Restricted capabilities: why runFullTrust** (at most 500 characters)
 
 ```text
-BetterClipboard is a clipboard history manager, a classic desktop app (WinUI 3). It needs runFullTrust for Win32 APIs an AppContainer app cannot use: it listens for clipboard changes of every app (AddClipboardFormatListener), answers a global shortcut (RegisterHotKey; for Win+V a keyboard hook, only with the user's consent, only while it runs), pastes into the window the user came from (SendInput) and shows a tray icon. Its data stays on the device, encrypted. The app makes no network requests.
+BetterClipboard is a clipboard history manager, a classic desktop app (WinUI 3). It needs runFullTrust for Win32 APIs an AppContainer app cannot use: it listens for clipboard changes of every app (AddClipboardFormatListener), answers a global shortcut (RegisterHotKey; for Win+V a keyboard hook, only with the user's consent, only while it runs), pastes into the window the user came from (SendInput) and shows a tray icon. Its data stays on the device, encrypted. It sends nothing without consent.
 ```
 
 ### Additional testing information
@@ -110,8 +110,9 @@ This block goes to two places, and both must say it, true for the version being 
 - **The page above**, which belongs to the product (`/products/9PHL574X9BF9/suppinfo/additionaltestinginfo`, headed
   "Notes for Certification", a text box of at most 6,000 characters). It lives outside every submission: the testers
   of every later submission read what it holds, saving it starts no submission, and only a person changes it. After
-  any change of this block, paste it there before the next tag. It holds this block since 2026-11-20 (until then the
-  v0.2.11 text, which said the history leaves with the app).
+  any change of this block, paste it there before the next tag. It holds this block since 2026-12-22 (read back
+  after a reload: 1,985 characters, SHA-256 6a62cfa7…18dc); from 2026-11-20 until then the 0.2.12 text, which said
+  the app makes no network requests, and before that the v0.2.11 text, which said the history leaves with the app.
 - **The submission's own field**, `notesForCertification`, which the Store's API sets: every release sends this
   block there by itself (`tools/release/submit-store.ps1`, since 2026-11-20). The API does not show the page: the
   published submission's field read empty while the page held 1,770 characters.
@@ -122,19 +123,19 @@ itself takes 6,000); `check-store-listing.py` and the script both refuse more.
 **Notes for certification**
 
 ```text
-BetterClipboard is a clipboard history manager, a full-trust desktop app. No account, no sign-in and no network connection are needed; the app makes no network requests.
+BetterClipboard is a clipboard history manager, a full-trust desktop app. No account, no sign-in and no network connection are needed. Its only network request is an opt-in error report (an error's stack, never clipboard content) to https://reports.nucs.dev, sent only if the user agreed when asked.
 
 How to test:
-1. Start the app. It asks for the interface language, then shows a welcome window. Nothing is recorded and no keyboard shortcut is taken until "Start" is pressed there.
+1. Start the app. It asks for the interface language, then shows a welcome window. Nothing is recorded and no keyboard shortcut is taken until "Start" is pressed there. It then asks about error reports; any answer works.
 2. Copy some text in any app (for example Notepad), a few times.
-3. Press Win+V. BetterClipboard's panel opens instead of Windows' own clipboard history. Type to search, use the arrow keys, press Enter to paste the selected item into the app you came from, Esc to close the panel.
+3. Press Win+V. BetterClipboard's panel opens instead of Windows' own clipboard history. Type to search, arrows to move, Enter pastes the selected item into the app you came from, Esc closes the panel.
 4. The app's icon in the notification area opens Settings and exits the app. After "Exit", Win+V opens Windows' own clipboard history again.
 
-Consent and Windows settings (policy 10.2.8, 10.5.5): Win+V is answered only after the user left "Open with Win+V" switched on in the welcome window, only through a low-level keyboard hook, and only while the app runs. No Windows setting is changed. "Start with Windows" uses the package's startup task and is enabled only from the welcome window or the app's Settings; the user can overrule it in Windows' Startup apps list.
+Consent and Windows settings (policy 10.2.8, 10.5.5): Win+V is answered only if "Open with Win+V" was left on in the welcome window, only through a low-level keyboard hook, only while the app runs. No Windows setting is changed. "Start with Windows" is the package's startup task, turned on only in the welcome window or Settings; Windows' Startup apps list overrules it.
 
-Other copies of the same product: BetterClipboard is also distributed outside the Store (GitHub). All copies share one history folder, %LOCALAPPDATA%\BetterClipboard (created with cmd.exe if missing; if the app's writes do not reach it, its package folder is used). If another copy is installed for the same user, the Store edition says so at its first start and offers to take its place. Only after "Move to this edition" does it run that copy's uninstaller (its PowerShell script; a copy is inside this package), which keeps the history. Nothing is downloaded.
+Other copies of the same product: BetterClipboard is also on GitHub. All copies share one history folder, %LOCALAPPDATA%\BetterClipboard (made with cmd.exe if missing, or the package's folder if writes do not reach it). If another copy is installed for the same user, the Store edition offers at its first start to take its place; only after "Move to this edition" does it run that copy's uninstaller (its PowerShell script; a copy is inside this package), which keeps the history. Nothing is downloaded.
 
-Uninstall: Windows removes the package and its folders. The history folder stays, as for every other kind of install; Settings > Data folder says so and opens it, Settings > Clear history empties it.
+Uninstall: Windows removes the package and its folders. The history folder stays, as for every other kind of install; Settings > Data folder says so and opens it.
 ```
 
 ## 2. Screenshots and logos
@@ -149,7 +150,11 @@ Uninstall: Windows removes the package and its folders. The history folder stays
   owner chose these ten ("set A"), drawn from 0.2.14: fuzzy search took the regular-expression search's place, and
   card titles and the editor were added. The Store takes PNG of 1366 × 768 or larger, at most 50 MB each, up to ten;
   at least one per language, four or more recommended. All five listings show the same ten uploads. **Uploaded on
-  2026-12-07** in Submission 5 (§4, "Replacing the pictures"), live since 08:39 UTC that day.
+  2026-12-07** in Submission 5 (§4, "Replacing the pictures"), live since 08:39 UTC that day. **Waiting since
+  2026-12-22:** 09-settings and 10-welcome, retaken on 0.2.16 (09-settings once more on 2026-12-24, with Settings'
+  side menu), and every language's Description bullet and fifth
+  feature ("Nothing leaves … without your OK"), for an import of their own after 0.2.16 is published (the owner's
+  "Release first, listing after"); the listing then live still says the app makes no network requests.
 - **Headline frames**: the headline and the line of each picture are in the block below, in the pictures' order,
   each after the picture's file name. The headlines stay English in every listing. `tools/readme/store-frames.py
   draw` reads the block and draws the pictures from it.
@@ -165,15 +170,18 @@ Uninstall: Windows removes the package and its folders. The history folder stays
 06-editor   | Fix a copy before you paste it      | Save it in place, or as a new card
 07-picture  | Screenshots keep their file         | Zoom in, copy the path, open the folder
 08-prompts  | What you did in other apps          | Claude Code and Codex prompts, Win+R, PowerShell, screenshots
-09-settings | Private by design                   | Encrypted on your PC. Nothing is sent anywhere.
+09-settings | Private by design                   | Encrypted on your PC. Nothing leaves it without your OK.
 10-welcome  | Nothing is kept until you say Start | Win+V goes back to Windows when you close it
 ```
 
 - **How they were made** (repeat it when the panel, Settings or the welcome change visibly; the plain screenshots
   were retaken on 0.2.11 on 2026-11-13, the frames' captures on 0.2.13 on 2026-12-02 and on 0.2.14 on 2026-12-07,
-  all but the image viewer's, which had not changed): the released Store package,
-  test-signed with a certificate made for the Store's own publisher (so it installs with the Store's identity), in a
-  claude-desktops Windows desktop at 3840 × 2160, dark theme, never the owner's screen; at 200 % for the panel,
+  all but the image viewer's, which had not changed; 09-settings and 10-welcome again on 0.2.16 on 2026-12-22, from
+  the release branch's package, for Settings' *Error reports* card and the welcome's "without your OK", and 09-settings
+  on 2026-12-24 for Settings' side menu: a window 2418 × 1219 with its frame, and the key 6 for *Privacy*): the
+  released Store package, test-signed with a certificate made for the Store's own publisher (so it installs with the
+  Store's identity), in a claude-desktops Windows desktop at 3840 × 2160, dark theme, never the owner's screen; at
+  200 % for the panel,
   Settings and the welcome, which then enter their frames at about their own size, and at 300 % for the two viewers,
   which fill most of the screen and would otherwise be drawn too small. What they show is the demo data in
   [`tools/readme/demo-data.zip`](../tools/readme/demo-data.zip) (the owner's own history, screened by hand, and
@@ -238,7 +246,7 @@ Works with
 • Password managers: copies they mark as private are never kept.
 
 Private by design
-• Encrypted on your PC and bound to your Windows account. The app makes no network requests.
+• Encrypted on your PC and bound to your Windows account. Nothing leaves your PC without your OK.
 • Well-known password managers are ignored from the start, and Forget forever keeps a text out for good.
 • Nothing is recorded until you press Start, and Win+V goes back to Windows the moment you close the app.
 • The Store lists it as "Uses all system resources": a clipboard manager has to see every copy and answer Win+V, which only a full desktop app can do.
@@ -257,7 +265,7 @@ Keeps every copy after a restart, with no item limit
 Opens with Win+V next to your text cursor: type to search, Enter to paste
 Works with ShareX, Everything, Notepad++, PowerShell, Claude Code and Codex
 Keeps Snipping Tool and Win+PrtScn screenshots, and Command Prompt and Win+R commands
-Encrypted on your PC; the app makes no network requests
+Encrypted on your PC; nothing leaves it without your OK
 Pin items, sort them into groups, or keep the panel open to paste one after another
 Give any copy a title of your own, and edit it before you paste
 Search with match case, whole word and regular expressions
@@ -331,7 +339,7 @@ Windows 自带的剪贴板历史只保留 25 项，每次重启都会清空。Be
 • 密码管理器：它们标记为私密的复制内容绝不会保存。
 
 注重隐私
-• 加密保存在你的电脑上，并与你的 Windows 账户绑定。应用不发出任何网络请求。
+• 加密保存在你的电脑上，并与你的 Windows 账户绑定。未经你的同意，任何内容都不会离开你的电脑。
 • 常见的密码管理器默认被忽略，“永久忘记”可以让某段内容永远不再被记录。
 • 在你按下“开始”之前不会记录任何内容；关闭应用后，Win+V 立即回到 Windows 手中。
 • 应用商店将它标为“使用全部系统资源”：剪贴板管理器必须看到每一次复制并响应 Win+V，只有完整的桌面应用才能做到。
@@ -350,7 +358,7 @@ Windows 自带的剪贴板历史只保留 25 项，每次重启都会清空。Be
 按 Win+V 在文本光标旁打开：输入即搜索，按 Enter 粘贴
 配合 ShareX、Everything、Notepad++、PowerShell、Claude Code 和 Codex
 保留截图工具和 Win+PrtScn 的截图，以及命令提示符和 Win+R 的命令
-加密保存在你的电脑上；应用不发出任何网络请求
+加密保存在你的电脑上；未经你的同意，任何内容都不会离开它
 固定条目、整理到分组中，或让面板保持打开以逐个粘贴
 给任何复制内容加上自己的标题，并在粘贴前编辑
 支持区分大小写、全字匹配和正则表达式的搜索
@@ -420,7 +428,7 @@ BetterClipboard — менеджер буфера обмена, который �
 • Менеджеры паролей: копии, которые они помечают как личные, никогда не сохраняются.
 
 Конфиденциальность прежде всего
-• Зашифровано на вашем компьютере и привязано к вашей учётной записи Windows. Приложение не делает сетевых запросов.
+• Зашифровано на вашем компьютере и привязано к вашей учётной записи Windows. Без вашего согласия ничто не покидает ваш компьютер.
 • Известные менеджеры паролей игнорируются с самого начала, а «Забыть навсегда» больше никогда не даст сохранить выбранный текст.
 • Ничего не записывается, пока вы не нажмёте «Начать», а Win+V возвращается к Windows, как только вы закроете приложение.
 • Магазин указывает «Использует все системные ресурсы»: менеджер буфера обмена должен видеть каждую копию и отвечать на Win+V, а это под силу только полноценному настольному приложению.
@@ -439,7 +447,7 @@ BetterClipboard — менеджер буфера обмена, который �
 Открывается по Win+V рядом с текстовым курсором: печатайте для поиска, Enter вставляет
 Работает с ShareX, Everything, Notepad++, PowerShell, Claude Code и Codex
 Сохраняет снимки экрана «Ножниц» и Win+PrtScn, команды командной строки и Win+R
-Зашифровано на вашем компьютере; приложение не делает сетевых запросов
+Зашифровано на вашем компьютере; без вашего согласия ничто его не покидает
 Закрепляйте элементы, раскладывайте их по группам или оставьте панель открытой, чтобы вставлять один за другим
 Собственный заголовок для любой копии и правка перед вставкой
 Поиск с учётом регистра, по слову целиком и с регулярными выражениями
@@ -509,7 +517,7 @@ Funciona con
 • Gestores de contraseñas: las copias que marcan como privadas nunca se guardan.
 
 Privado por diseño
-• Cifrado en tu PC y ligado a tu cuenta de Windows. La aplicación no hace ninguna solicitud de red.
+• Cifrado en tu PC y ligado a tu cuenta de Windows. Nada sale de tu PC sin tu permiso.
 • Los gestores de contraseñas conocidos se ignoran desde el principio, y Olvidar para siempre impide que un texto vuelva a guardarse.
 • No se registra nada hasta que pulses Empezar, y Win+V vuelve a Windows en cuanto cierras la aplicación.
 • Microsoft Store indica «Usa todos los recursos del sistema»: un gestor de portapapeles tiene que ver cada copia y responder a Win+V, algo que solo puede hacer una aplicación de escritorio completa.
@@ -528,7 +536,7 @@ Conserva cada copia tras reiniciar, sin límite de elementos
 Se abre con Win+V junto al cursor de texto: escribe para buscar y pulsa Enter para pegar
 Funciona con ShareX, Everything, Notepad++, PowerShell, Claude Code y Codex
 Guarda las capturas de Recortes y Win+PrtScn, y los comandos del Símbolo del sistema y Win+R
-Cifrado en tu PC; la aplicación no hace ninguna solicitud de red
+Cifrado en tu PC; nada sale de él sin tu permiso
 Ancla elementos, ordénalos en grupos o deja el panel abierto para pegar uno tras otro
 Ponle un título propio a cualquier copia y edítala antes de pegarla
 Búsqueda con mayúsculas y minúsculas, palabras completas y expresiones regulares
@@ -598,7 +606,7 @@ BetterClipboard הוא מנהל לוח שמשתלט על Win+V ולא שוכח �
 • מנהלי סיסמאות: העתקות שהם מסמנים כפרטיות לעולם אינן נשמרות.
 
 פרטיות מהיסוד
-• מוצפן במחשב שלכם וקשור לחשבון ה-Windows שלכם. האפליקציה לא שולחת שום בקשת רשת.
+• מוצפן במחשב שלכם וקשור לחשבון ה-Windows שלכם. שום דבר לא יוצא מהמחשב שלכם בלי הסכמתכם.
 • מנהלי סיסמאות מוכרים מוחרגים מראש, ו״שכח לצמיתות״ מונע מטקסט להישמר שוב.
 • שום דבר לא נרשם עד שלוחצים על ״התחל״, ו-Win+V חוזר ל-Windows ברגע שסוגרים את האפליקציה.
 • החנות מציגה ״משתמש בכל משאבי המערכת״: מנהל לוח חייב לראות כל העתקה ולענות ל-Win+V, ורק אפליקציית שולחן עבודה מלאה יכולה לעשות זאת.
@@ -617,7 +625,7 @@ BetterClipboard הוא מנהל לוח שמשתלט על Win+V ולא שוכח �
 נפתח עם Win+V ליד סמן הטקסט: מקלידים כדי לחפש, Enter כדי להדביק
 עובד עם ShareX, Everything, Notepad++, PowerShell, Claude Code ו-Codex
 שומר צילומי מסך של כלי החיתוך ו-Win+PrtScn, ופקודות של שורת הפקודה ו-Win+R
-מוצפן במחשב שלכם; האפליקציה לא שולחת שום בקשת רשת
+מוצפן במחשב שלכם; שום דבר לא יוצא ממנו בלי הסכמתכם
 הצמדת פריטים, מיון לקבוצות, או חלונית שנשארת פתוחה להדבקה של פריט אחרי פריט
 כותרת משלכם לכל העתקה, ועריכה לפני ההדבקה
 חיפוש עם התאמת רישיות, מילה שלמה וביטויים רגולריים
@@ -652,9 +660,10 @@ Win+V פותח את כל היסטוריית הלוח, בדיוק במקום שב
 
 A listing is a promise. When a release changes what the app does, change the listing in the same submission:
 a new tab or kind of item goes into the description and the features; a new data source also goes into the README's
-*Privacy* section, which is the privacy policy the listing points at. The Store edition makes no network request;
-if that ever changes, the description's and the features' "The app makes no network requests", the frame "Nothing is
-sent anywhere" (§2) and the certification notes must change first. The description names every app the Store edition
+*Privacy* section, which is the privacy policy the listing points at. The Store edition makes no network request but
+the opt-in error reports (README, *Privacy*); if that ever changes, the description's and the features' "Nothing
+leaves your PC without your OK", the frame "Nothing leaves it without your OK" (§2) and the certification notes must
+change first. The description names every app the Store edition
 works with in its second paragraph, so that all of them show before "Read more": a new integration joins that
 sentence, its tab's line under *Works with*, and the third feature when it is another maker's app.
 The notes for certification reach the Store's API with the release itself and the product's notes page by hand

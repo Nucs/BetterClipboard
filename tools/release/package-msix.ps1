@@ -411,6 +411,12 @@ function Get-ManifestStoreProblems {
           - that application's one execution alias is the console alias bclip.exe, started from bclip.exe (Windows
             allows one windows.appExecutionAlias extension per application, which MakeAppx does enforce; this check
             is about the one that is there being the command line's).
+
+        It also refuses a package that lets Windows close a running BetterClipboard for an update: Properties must hold
+        uap17:UpdateWhileInUse with the value "defer", and uap17 must be ignorable. Without "defer" the Store and
+        winget end a running copy that cannot answer (one Modern Standby keeps suspended) about 30 s into an update,
+        and the Store counts each such end as a hang (CLAUDE.md §2.82). Without the ignorable prefix Windows older than
+        11 24H2 would refuse to install the package at all. Neither mistake shows anywhere before users meet it.
     .PARAMETER Manifest
         The parsed AppxManifest.xml of a built package (Read-PackageManifest).
     .OUTPUTS
@@ -423,6 +429,8 @@ function Get-ManifestStoreProblems {
     $namespaces.AddNamespace('uap', 'http://schemas.microsoft.com/appx/manifest/uap/windows10')
     $namespaces.AddNamespace('uap5', 'http://schemas.microsoft.com/appx/manifest/uap/windows10/5')
     $namespaces.AddNamespace('desktop4', 'http://schemas.microsoft.com/appx/manifest/desktop/windows10/4')
+    $uap17 = 'http://schemas.microsoft.com/appx/manifest/uap/windows10/17'
+    $namespaces.AddNamespace('uap17', $uap17)
 
     $found = @()
     $applications = @($Manifest.SelectNodes('/m:Package/m:Applications/m:Application', $namespaces))
@@ -450,6 +458,24 @@ function Get-ManifestStoreProblems {
         if ($alias.GetAttribute('Executable') -ine 'bclip.exe') { $found += "the execution alias starts '$($alias.GetAttribute('Executable'))', not bclip.exe" }
         if ($names.Count -ne 1 -or $names[0] -ine 'bclip.exe') { $found += "the execution alias is '$($names -join ', ')', not bclip.exe alone" }
         if ($subsystem -ine 'console') { $found += 'the execution alias is not a console alias (desktop4:Subsystem="console"), so a terminal would not wait for bclip or get its output' }
+    }
+
+    # Exactly "defer", compared without blanks around it: the schema's values are "allow" and "defer", and "allow" is
+    # Windows' own default spelled out, which is what this rule exists to keep out.
+    $updates = @($Manifest.SelectNodes('/m:Package/m:Properties/uap17:UpdateWhileInUse', $namespaces))
+    if ($updates.Count -ne 1) {
+        $found += "Properties holds $($updates.Count) uap17:UpdateWhileInUse elements; one with ""defer"" keeps Windows from closing a running copy for an update (a copy that cannot answer is then ended as hung)"
+    }
+    elseif ($updates[0].InnerText.Trim() -ne 'defer') {
+        $found += "uap17:UpdateWhileInUse is '$($updates[0].InnerText.Trim())', not ""defer"", so Windows closes a running copy for an update (a copy that cannot answer is then ended as hung)"
+    }
+
+    # The prefix Windows reads is whatever the manifest binds to the uap17 namespace, so the check asks the root for it
+    # instead of assuming the text "uap17".
+    $prefix = $Manifest.DocumentElement.GetPrefixOfNamespace($uap17)
+    $ignorable = @(($Manifest.DocumentElement.GetAttribute('IgnorableNamespaces') -split '\s+') | Where-Object { $_ })
+    if ($updates.Count -gt 0 -and (-not $prefix -or $ignorable -notcontains $prefix)) {
+        $found += 'the uap17 namespace is not in IgnorableNamespaces, so Windows older than 11 24H2 would refuse to install the package'
     }
 
     return $found

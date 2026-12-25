@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The error-report window (CLAUDE.md §2.86), a window of its own like the language picker (the owner's choice). Two uses:
+  the question, once, at the first start of the version that brings error reports ("Send reports" / "Not now" / "Don't ask
+  again", then "Automatically" / "Ask each time"), and after a failure, opened from its notification ("Send" / "Don't send" /
+  "Don't ask again", then, unless it was ever answered, "Automatically from now on?"). "Don't ask again" is the owner's
+  (2026-12-23), in both. Under the buttons, always, the report exactly as it would be sent (the owner: "so user
+  gets to see what is being sent"), or an example with this PC's values when no failure happened yet. On the first step,
+  between the two, a box for the user's own words (the owner: "add user's multiline textbox for the user to input to what
+  were you doing ... only show it on the send/dont send first dialog"), which the report below takes up as they type. Every
+  text is set by the code-behind per step, through UiText.
+-->
+<Window
+    x:Class="BetterClipboard.App.Views.ErrorReportWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:BetterClipboard.App.Controls">
+
+    <Grid x:Name="Root" PreviewKeyDown="Root_PreviewKeyDown">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!--  Title bar: the app's name; the system draws the close button over its right end.  -->
+        <Grid
+            x:Name="TitleBar"
+            Height="40"
+            Padding="16,0,0,0"
+            ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Image
+                Width="16"
+                Height="16"
+                VerticalAlignment="Center"
+                Source="ms-appx:///Assets/AppIcon32.png" />
+            <TextBlock
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="BetterClipboard" />
+        </Grid>
+
+        <!--  The question of the step: heading, words, the answers, and a status line while a report is sent.  -->
+        <StackPanel
+            Grid.Row="1"
+            Padding="28,8,28,12"
+            Spacing="10">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <!--  EBE8 = Bug, the glyph of Settings' Error reports card.  -->
+                <FontIcon
+                    VerticalAlignment="Top"
+                    FontSize="20"
+                    Glyph="&#xEBE8;" />
+                <!--
+                  Every step starts with the keyboard here, on its question, never on an answer: keys typed into another
+                  program as this window comes in front must not answer it (StartAtTheQuestion in the code-behind). A tab stop
+                  from the beginning, because WinUI gives the keyboard to the first one as the window opens; no longer one
+                  once the keyboard went on to the answers (Heading_LostFocus).
+                -->
+                <TextBlock
+                    x:Name="Heading"
+                    Grid.Column="1"
+                    IsTabStop="True"
+                    LostFocus="Heading_LostFocus"
+                    Style="{StaticResource SubtitleTextBlockStyle}"
+                    TextWrapping="Wrap" />
+            </Grid>
+            <!--  Read out by a screen reader when it changes to what became of a report (the code-behind raises it).  -->
+            <TextBlock
+                x:Name="Body"
+                AutomationProperties.LiveSetting="Polite"
+                TextWrapping="Wrap" />
+
+            <!--
+              The answers wrap: three of them, in a language of long words, with Windows' text enlarged, are wider than a
+              window somebody made narrow, and a StackPanel would cut the last one off. "Don't ask again" is collapsed on the
+              second step, whose two answers both end its question for good.
+            -->
+            <controls:WrapRowPanel RowSpacing="8" Spacing="8">
+                <Button
+                    x:Name="PrimaryButton"
+                    MinWidth="120"
+                    Click="PrimaryButton_Click"
+                    Style="{StaticResource AccentButtonStyle}" />
+                <Button
+                    x:Name="SecondaryButton"
+                    MinWidth="120"
+                    Click="SecondaryButton_Click" />
+                <Button
+                    x:Name="NeverButton"
+                    MinWidth="120"
+                    Click="NeverButton_Click" />
+            </controls:WrapRowPanel>
+            <TextBlock
+                x:Name="Status"
+                AutomationProperties.LiveSetting="Polite"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
+
+            <!--
+              "What were you doing?": optional, several lines, and only on the first step (the code-behind collapses it on the
+              second, and sets its header and its limit, the Worker's ErrorReport.MaxNote, so the two never drift apart). The
+              hint under it says the words go with the report and become public with it. No spelling checker or text
+              prediction, as in the report box: the checker would stay loaded for the rest of the process (CLAUDE.md §2.45).
+            -->
+            <StackPanel x:Name="NotePanel" Spacing="4">
+                <TextBox
+                    x:Name="NoteBox"
+                    MinHeight="60"
+                    MaxHeight="116"
+                    AcceptsReturn="True"
+                    IsSpellCheckEnabled="False"
+                    IsTextPredictionEnabled="False"
+                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                    TextChanged="NoteBox_TextChanged"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    x:Name="NoteHint"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </StackPanel>
+
+        <!--
+          What is sent, as it is sent: the request body, read-only, in a fixed-width font, scrolling both ways. No spelling
+          checker or text prediction: it is JSON and code, and the checker would stay loaded (CLAUDE.md §2.45).
+        -->
+        <Grid
+            Grid.Row="2"
+            Padding="28,0,28,24"
+            RowSpacing="6">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock
+                x:Name="Caption"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                TextWrapping="Wrap" />
+            <TextBox
+                x:Name="ReportBox"
+                Grid.Row="1"
+                AcceptsReturn="True"
+                FontFamily="Cascadia Mono, Consolas, Courier New"
+                FontSize="12"
+                IsReadOnly="True"
+                IsSpellCheckEnabled="False"
+                IsTextPredictionEnabled="False"
+                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                ScrollViewer.VerticalScrollBarVisibility="Auto"
+                TextWrapping="Wrap" />
+        </Grid>
+    </Grid>
+</Window>

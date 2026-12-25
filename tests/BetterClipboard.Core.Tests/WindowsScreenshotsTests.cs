@@ -95,18 +95,18 @@ public sealed class WindowsScreenshotsRulesTests
     {
         byte[] signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
         byte[] iend = [0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
-        byte[] body = [0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 1, 2, 3];
+        byte[] body = [0, 0, 0, 3, 0x49, 0x48, 0x44, 0x52, 1, 2, 3, 9, 9, 9, 9];
         Assert.True(WindowsScreenshots.LooksComplete([.. signature, .. body, .. iend], "a.png"));
         Assert.False(WindowsScreenshots.LooksComplete([.. signature, .. body], "a.png"));
         Assert.False(WindowsScreenshots.LooksComplete([.. signature, .. body, .. iend[..^1]], "a.png"));
         Assert.False(WindowsScreenshots.LooksComplete([], "a.png"));
         Assert.False(WindowsScreenshots.LooksComplete([1, 2, 3], "a.png"));
 
-        Assert.True(WindowsScreenshots.LooksComplete([0xFF, 0xD8, 0xFF, 0xE0, 7, 0xFF, 0xD9], "a.jpg"));
-        Assert.False(WindowsScreenshots.LooksComplete([0xFF, 0xD8, 0xFF, 0xE0, 7], "a.jpg"));
+        Assert.True(WindowsScreenshots.LooksComplete([0xFF, 0xD8, 0xFF, 0xE0, 0, 3, 7, 0xFF, 0xD9], "a.jpg"));
+        Assert.False(WindowsScreenshots.LooksComplete([0xFF, 0xD8, 0xFF, 0xE0, 0, 3, 7], "a.jpg"));
 
-        Assert.True(WindowsScreenshots.LooksComplete([.. "GIF89a"u8, 1, 2, 0x3B], "a.gif"));
-        Assert.False(WindowsScreenshots.LooksComplete([.. "GIF89a"u8, 1, 2], "a.gif"));
+        Assert.True(WindowsScreenshots.LooksComplete([.. "GIF89a"u8, 1, 0, 1, 0, 0, 0, 0, 0x3B], "a.gif"));
+        Assert.False(WindowsScreenshots.LooksComplete([.. "GIF89a"u8, 1, 0, 1, 0, 0, 0, 0], "a.gif"));
 
         byte[] bmp = [(byte)'B', (byte)'M', 18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 9, 9, 9];
         Assert.True(WindowsScreenshots.LooksComplete(bmp, "a.bmp"));
@@ -114,6 +114,73 @@ public sealed class WindowsScreenshotsRulesTests
 
         Assert.Null(WindowsScreenshots.LooksComplete([.. "RIFF"u8, 1, 2, 3, 4, .. "WEBP"u8], "a.webp"));
         Assert.Null(WindowsScreenshots.LooksComplete([], "a.jxr"));
+    }
+
+    /// <summary>
+    /// A picture with everything in it that looks like its end and is not: wherever it is cut off it is incomplete, with its
+    /// last byte it is complete, and what lies behind it does not matter. Looking at the last bytes took some of these cuts
+    /// for whole pictures, and whole pictures with something behind them for cut ones.
+    /// </summary>
+    /// <param name="name">The file's name.</param>
+    /// <param name="picture">The picture.</param>
+    [Theory]
+    [MemberData(nameof(TrickyPictures))]
+    public void LooksComplete_WithTheLastByte_NotEarlier_WhateverLiesBehind(string name, byte[] picture)
+    {
+        for (int length = 0; length < picture.Length; length++)
+        {
+            Assert.False(WindowsScreenshots.LooksComplete(picture.AsSpan(0, length), name), $"{length} of {picture.Length} bytes");
+        }
+
+        Assert.True(WindowsScreenshots.LooksComplete(picture, name));
+        foreach (byte[] behind in (byte[][])[[0], [0xFF, 0xD8, 0xFF], [0x3B, 0], new byte[5_000], picture[..^1]])
+        {
+            Assert.True(WindowsScreenshots.LooksComplete([.. picture, .. behind], name));
+        }
+    }
+
+    /// <summary>Pictures with ends inside: none of them is a real one, only their parts are.</summary>
+    /// <returns>Name and bytes.</returns>
+    public static TheoryData<string, byte[]> TrickyPictures()
+    {
+        byte[] signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], end = [0, 0, 0, 0, .. "IEND"u8, 0xAE, 0x42, 0x60, 0x82];
+        byte[] smallPng = [.. signature, 0, 0, 0, 1, .. "IDAT"u8, 5, 1, 2, 3, 4, .. end];
+        byte[] smallJpeg = [0xFF, 0xD8, 0xFF, 0xDB, 0, 4, 1, 2, 0xFF, 0xDA, 0, 3, 1, 7, 7, 0xFF, 0xD9];
+        return new()
+        {
+            // A whole PNG inside a chunk, as a preview; and data that reads like the last chunk.
+            { "a.png", [.. signature, 0, 0, 0, (byte)smallPng.Length, .. "prVW"u8, .. smallPng, 1, 2, 3, 4, 0, 0, 0, 16, .. "IDAT"u8, .. end, 9, 9, 9, 9, 1, 2, 3, 4, .. end] },
+
+            // A preview with an end of its own; fill bytes; FF in the data; restarts; a second scan after another table.
+            { "a.jpg", [0xFF, 0xD8, 0xFF, 0xE1, 0, (byte)(smallJpeg.Length + 2), .. smallJpeg, 0xFF, 0xFF, 0xFF, 0xDB, 0, 3, 1,
+                0xFF, 0xDA, 0, 4, 1, 2, 7, 0xFF, 0x00, 0xD9, 0xFF, 0xD0, 8, 0xFF, 0xD7, 0xFF, 0x00, 0xFF, 0xC4, 0, 2, 0xFF, 0xDA, 0, 2, 0xD9, 0xFF, 0xD9] },
+
+            // Colors, pictures and notes full of what would be the trailer.
+            { "a.gif", [.. "GIF89a"u8, 2, 0, 2, 0, 0x80, 0, 0, 0x3B, 0x3B, 0x3B, 0x3B, 0x3B, 0x3B,
+                0x21, 0xFE, 3, 0, 0x3B, 0x2C, 1, 0x3B, 0,
+                0x2C, 0, 0, 0, 0, 2, 0, 2, 0, 0x81, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x3B, 0x3B, 0x3B, 2, 2, 0x3B, 0x3B, 0,
+                0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 1, 0x3B, 0, 0x3B] },
+        };
+    }
+
+    /// <summary>
+    /// A file that is not built as its format says is judged by its last bytes, as before: some programs leave a few bytes
+    /// between two parts of a JPEG, and decoders do not mind.
+    /// </summary>
+    [Fact]
+    public void LooksComplete_OddFiles_ByTheirLastBytes()
+    {
+        byte[] end = [0, 0, 0, 0, .. "IEND"u8, 0xAE, 0x42, 0x60, 0x82];
+        byte[] odd = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+        Assert.True(WindowsScreenshots.LooksComplete([.. odd, .. end], "a.png"));
+        Assert.False(WindowsScreenshots.LooksComplete([.. odd, .. end, 1], "a.png"));
+
+        Assert.True(WindowsScreenshots.LooksComplete([0xFF, 0xD8, 0xFF, 0xE0, 0, 3, 7, 0, 0, 0xFF, 0xDA, 0, 2, 5, 0xFF, 0xD9], "a.jpg"));
+        Assert.False(WindowsScreenshots.LooksComplete([0xFF, 0xD8, 0xFF, 0xE0, 0, 3, 7, 0, 0, 0xFF, 0xDA, 0, 2, 5, 0xFF], "a.jpg"));
+        Assert.True(WindowsScreenshots.LooksComplete([0xFF, 0xD8, 0xFF, 0xE0, 0, 1, 0xFF, 0xD9], "a.jpg"));
+
+        Assert.True(WindowsScreenshots.LooksComplete([.. "GIF89a"u8, 1, 0, 1, 0, 0, 0, 0, 0x77, 0x3B], "a.gif"));
+        Assert.False(WindowsScreenshots.LooksComplete([.. "GIF89a"u8, 1, 0, 1, 0, 0, 0, 0, 0x77, 1], "a.gif"));
     }
 
     /// <summary>

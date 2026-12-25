@@ -85,18 +85,26 @@ public sealed class EditionUninstallerTests : IDisposable
     private string LogPath => Path.Combine(root, "data dir", "logs", "betterclipboard-edition-move.log");
 
     /// <summary>
-    /// End to end through the real Windows PowerShell: the script is copied out under its working name and run in
+    /// End to end through the real PowerShells: the script is copied out under its working name and run in
     /// uninstall mode with the copy's folder, this process's id to spare, and the result and log paths, every one whole;
-    /// a reported success counts once the program is really gone; the working files are removed again.
+    /// a reported success counts once the program is really gone; the working files are removed again. In Windows
+    /// PowerShell, and in PowerShell 7 on a PC that has no other (it could not be done there until 0.2.16).
     /// </summary>
+    /// <param name="major">The major version of the only PowerShell there is.</param>
     /// <returns>A task completing when the stand-in uninstaller ended and was checked.</returns>
-    [Fact]
-    public async Task Uninstall_RunsTheScriptInUninstallMode_AndProvesTheCopyIsGone()
+    [Theory]
+    [InlineData("5")]
+    [InlineData("7")]
+    public async Task Uninstall_RunsTheScriptInUninstallMode_AndProvesTheCopyIsGone(string major)
     {
         var edition = InstalledCopy("Programs", "Better Clipboard");
         string script = WriteScript();
+        var powerShells = OnlyPowerShell(major);
 
-        var result = await EditionUninstaller.UninstallAsync(edition, Work, LogPath, script, TestContext.Current.CancellationToken);
+        // The check before it goes the same way.
+        var check = await EditionUninstaller.CheckAsync(edition, Work, script, powerShells, TestContext.Current.CancellationToken);
+        Assert.True(check.Ok, $"{check.Failure}: {check.Detail}");
+        var result = await EditionUninstaller.UninstallAsync(edition, Work, LogPath, script, powerShells, TestContext.Current.CancellationToken);
 
         Assert.True(result.Ok, $"{result.Failure}: {result.Detail}");
         Assert.False(Directory.Exists(edition.Directory));
@@ -107,7 +115,7 @@ public sealed class EditionUninstallerTests : IDisposable
         Assert.Equal(Environment.ProcessId, json.GetProperty("keepProcessId").GetInt32());
         Assert.Equal(LogPath, json.GetProperty("logPath").GetString());
         Assert.Equal(EditionUninstaller.WorkScriptName, json.GetProperty("scriptName").GetString());
-        Assert.Equal("5", json.GetProperty("edition").GetString());
+        Assert.Equal(major, json.GetProperty("edition").GetString());
 
         // What was copied out and what the script reported do not stay behind.
         Assert.False(File.Exists(Path.Combine(Work, EditionUninstaller.WorkScriptName)));
@@ -127,7 +135,7 @@ public sealed class EditionUninstallerTests : IDisposable
     {
         var edition = InstalledCopy("Programs", "BetterClipboard", mode: "fail");
 
-        var result = await EditionUninstaller.UninstallAsync(edition, Work, LogPath, WriteScript(), TestContext.Current.CancellationToken);
+        var result = await EditionUninstaller.UninstallAsync(edition, Work, LogPath, WriteScript(), PowerShellPrograms.Find(asAdministrator: false), TestContext.Current.CancellationToken);
 
         Assert.Equal(EditionUninstallFailure.Failed, result.Failure);
         Assert.Equal("BC-TEST uninstall refused", result.Detail);
@@ -144,7 +152,7 @@ public sealed class EditionUninstallerTests : IDisposable
     {
         var edition = InstalledCopy("Programs", "BetterClipboard", mode: "keep");
 
-        var result = await EditionUninstaller.UninstallAsync(edition, Work, LogPath, WriteScript(), TestContext.Current.CancellationToken);
+        var result = await EditionUninstaller.UninstallAsync(edition, Work, LogPath, WriteScript(), PowerShellPrograms.Find(asAdministrator: false), TestContext.Current.CancellationToken);
 
         Assert.Equal(EditionUninstallFailure.StillInstalled, result.Failure);
         Assert.False(result.Ok);
@@ -157,7 +165,7 @@ public sealed class EditionUninstallerTests : IDisposable
     {
         var edition = InstalledCopy("Programs", "BetterClipboard");
 
-        var result = await EditionUninstaller.UninstallAsync(edition, Work, LogPath, Path.Combine(root, "missing", "install.ps1"), TestContext.Current.CancellationToken);
+        var result = await EditionUninstaller.UninstallAsync(edition, Work, LogPath, Path.Combine(root, "missing", "install.ps1"), PowerShellPrograms.Find(asAdministrator: false), TestContext.Current.CancellationToken);
 
         Assert.Equal(EditionUninstallFailure.ScriptMissing, result.Failure);
         Assert.True(File.Exists(Path.Combine(edition.Directory, "BetterClipboard.exe")));
@@ -178,7 +186,7 @@ public sealed class EditionUninstallerTests : IDisposable
     {
         var edition = InstalledCopy("Programs", "BetterClipboard") with { Kind = kind };
 
-        await Assert.ThrowsAsync<ArgumentException>(() => EditionUninstaller.UninstallAsync(edition, Work, LogPath, WriteScript(), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => EditionUninstaller.UninstallAsync(edition, Work, LogPath, WriteScript(), PowerShellPrograms.Find(asAdministrator: false), TestContext.Current.CancellationToken));
 
         Assert.True(File.Exists(Path.Combine(edition.Directory, "BetterClipboard.exe")));
         Assert.False(Directory.Exists(Work));
@@ -194,7 +202,7 @@ public sealed class EditionUninstallerTests : IDisposable
     {
         var edition = InstalledCopy("Programs", "Better Clipboard");
 
-        var result = await EditionUninstaller.CheckAsync(edition, Work, WriteScript(), TestContext.Current.CancellationToken);
+        var result = await EditionUninstaller.CheckAsync(edition, Work, WriteScript(), PowerShellPrograms.Find(asAdministrator: false), TestContext.Current.CancellationToken);
 
         Assert.True(result.Ok, $"{result.Failure}: {result.Detail}");
         Assert.Equal(["BetterClipboard.exe"], Directory.GetFiles(edition.Directory).Select(Path.GetFileName));
@@ -211,7 +219,7 @@ public sealed class EditionUninstallerTests : IDisposable
     {
         var edition = new OtherEdition(OtherEditionKind.Installer, Path.Combine(root, "Programs", "gone"), "0.2.10", IsRunning: false);
 
-        var result = await EditionUninstaller.CheckAsync(edition, Work, WriteScript(), TestContext.Current.CancellationToken);
+        var result = await EditionUninstaller.CheckAsync(edition, Work, WriteScript(), PowerShellPrograms.Find(asAdministrator: false), TestContext.Current.CancellationToken);
 
         Assert.True(result.Ok, $"{result.Failure}: {result.Detail}");
     }
@@ -238,7 +246,7 @@ public sealed class EditionUninstallerTests : IDisposable
         EditionUninstallResult result;
         try
         {
-            result = await EditionUninstaller.CheckAsync(edition, Work, WriteScript(), TestContext.Current.CancellationToken);
+            result = await EditionUninstaller.CheckAsync(edition, Work, WriteScript(), PowerShellPrograms.Find(asAdministrator: false), TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -258,7 +266,7 @@ public sealed class EditionUninstallerTests : IDisposable
     {
         var edition = InstalledCopy("Programs", "BetterClipboard");
 
-        var result = await EditionUninstaller.CheckAsync(edition, Work, Path.Combine(root, "missing", "install.ps1"), TestContext.Current.CancellationToken);
+        var result = await EditionUninstaller.CheckAsync(edition, Work, Path.Combine(root, "missing", "install.ps1"), PowerShellPrograms.Find(asAdministrator: false), TestContext.Current.CancellationToken);
 
         Assert.Equal(EditionUninstallFailure.ScriptMissing, result.Failure);
         Assert.False(Directory.Exists(Work));
@@ -335,6 +343,39 @@ public sealed class EditionUninstallerTests : IDisposable
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Without any PowerShell the check says so before anything is written, and an uninstall that was asked for all the same
+    /// leaves the copy alone and its working folder clean.
+    /// </summary>
+    /// <returns>A task completing when both refusals were checked.</returns>
+    [Fact]
+    public async Task WithoutAnyPowerShell_BothSaySo()
+    {
+        var edition = InstalledCopy("Programs", "BetterClipboard");
+        string[] none = [Path.Combine(root, "missing", "powershell.exe")];
+
+        var check = await EditionUninstaller.CheckAsync(edition, Work, WriteScript(), none, TestContext.Current.CancellationToken);
+
+        Assert.Equal(EditionUninstallFailure.PowerShellMissing, check.Failure);
+        Assert.False(Directory.Exists(Work));
+
+        var result = await EditionUninstaller.UninstallAsync(edition, Work, LogPath, WriteScript(), none, TestContext.Current.CancellationToken);
+
+        Assert.Equal(EditionUninstallFailure.PowerShellMissing, result.Failure);
+        Assert.True(File.Exists(Path.Combine(edition.Directory, "BetterClipboard.exe")));
+        Assert.Empty(Directory.GetFiles(Work));
+    }
+
+    /// <summary>The PowerShells of a PC that has only one; skips the test when this PC does not have that one.</summary>
+    /// <param name="major">Its major version: 5 for Windows PowerShell, 7 for PowerShell 7.</param>
+    /// <returns>What <see cref="PowerShellPrograms.Find(bool)"/> would answer there.</returns>
+    private List<string> OnlyPowerShell(string major)
+    {
+        var powerShells = PowerShellPrograms.Find(asAdministrator: false);
+        Assert.SkipWhen(major == "7" && powerShells.Count < 2, "PowerShell 7 is not on this PC.");
+        return major == "7" ? [Path.Combine(root, "missing", "powershell.exe"), .. powerShells.Skip(1)] : [powerShells[0]];
     }
 
     /// <summary>Creates a scratch "installed copy": a folder with a one-byte program, and the stand-in's mode file.</summary>
