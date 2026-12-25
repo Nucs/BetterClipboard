@@ -3345,12 +3345,13 @@ public sealed partial class ClipboardFlyout : Window
     /// <remarks>
     /// A thread's key state follows the key messages it reads. Without the keyboard the panel's thread reads none — the keys go
     /// to the app the user types in — so Shift held for a Shift+click on a card, or Ctrl for a Ctrl+click on a group, would
-    /// read as up. The keyboard's own state is the answer then.
+    /// read as up. The keyboard's own state is the answer then. Not the Ctrl a paste holds down, though: a click on a card of the
+    /// pinned panel, made while the card before it still goes in, is a plain click (<see cref="KeyboardInput.HoldsCtrl"/>).
     /// </remarks>
     private bool IsKeyDown(VirtualKey key) =>
-        focusless
+        KeyboardInput.IsDownByTheUser((uint)key, () => focusless
             ? FocuslessPanelInput.IsPhysicallyDown((uint)key)
-            : InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+            : InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down));
 
     /// <summary>
     /// Whether Alt or a Windows key is down on the UI thread: a key pressed with one of them is Windows' or another

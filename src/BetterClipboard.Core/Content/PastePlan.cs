@@ -27,8 +27,8 @@ public enum PasteManner
 }
 
 /// <summary>
-/// The classes of content a step puts in front of the target. A target that let one pass is not expected to take the next of
-/// the same class, so the paste waits less for it (<see cref="PasteSequence"/>).
+/// The classes of content a step puts in front of the target. What the target did with one says how long the paste waits for it
+/// to take the next of the same class (<see cref="TargetHabits"/>).
 /// </summary>
 [Flags]
 public enum PasteOffer

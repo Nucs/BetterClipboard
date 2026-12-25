@@ -8,86 +8,124 @@ namespace BetterClipboard.Windows.Tests;
 /// </summary>
 public sealed class PasteSeriesTests
 {
-    /// <summary>The window the paste goes to.</summary>
-    private const nint Target = 1;
-
-    /// <summary>A window of BetterClipboard: the pinned panel.</summary>
-    private const nint Ours = 2;
-
-    /// <summary>Another program's window, or a dialog of the target.</summary>
-    private const nint Other = 3;
-
-    /// <summary>What is in front, one window per look; the last one stays.</summary>
-    private readonly Queue<nint> front = new();
-
-    /// <summary>How often the target was brought to the front.</summary>
-    private int activations;
-
-    /// <summary>A window that is still in front gets the next Ctrl+V at once.</summary>
-    /// <returns>A task.</returns>
-    [Fact]
-    public async Task TheSameWindow_IsReadyAtOnce()
+    /// <summary>What can be in front.</summary>
+    private enum Front
     {
-        Assert.True(await WaitAsync(TimeSpan.Zero, Target));
-        Assert.Equal(0, activations);
+        /// <summary>The window the paste goes to.</summary>
+        Target,
+
+        /// <summary>A window of BetterClipboard: the pinned panel.</summary>
+        Ours,
+
+        /// <summary>Another program's window, or a dialog of the target.</summary>
+        Other,
+
+        /// <summary>None: Windows is between two windows.</summary>
+        Nothing,
     }
 
-    /// <summary>Windows names no window during a switch, and a window can flash up for a moment: neither ends the paste.</summary>
-    /// <returns>A task.</returns>
+    /// <summary>The wait under test.</summary>
+    private readonly SeriesWait wait = new();
+
+    /// <summary>A window that is still in front gets the next Ctrl+V at once.</summary>
     [Fact]
-    public async Task AMomentWithoutIt_IsWaitedOut()
+    public void TheSameWindow_IsReadyAtOnce() => Assert.Equal(SeriesStep.Go, Look(0, Front.Target));
+
+    /// <summary>Windows names no window during a switch, and a window can flash up for a moment: neither ends the paste.</summary>
+    [Fact]
+    public void AMomentWithoutIt_IsWaitedOut()
     {
-        Assert.True(await WaitAsync(TimeSpan.FromMinutes(1), 0, 0, Other, 0, Target));
-        Assert.Equal(0, activations);
+        Assert.Equal(SeriesStep.Wait, Look(0, Front.Nothing));
+        Assert.Equal(SeriesStep.Wait, Look(200, Front.Other));
+        Assert.Equal(SeriesStep.Wait, Look(599, Front.Nothing));
+        Assert.Equal(SeriesStep.Go, Look(600, Front.Target));
     }
 
     /// <summary>
     /// Another program's window that stays in front ends it, and so does a dialog of the target: the window behind is not
     /// brought back, for the user or the target itself moved on.
     /// </summary>
-    /// <returns>A task.</returns>
     [Fact]
-    public async Task AnotherWindow_EndsIt()
+    public void AnotherWindow_EndsIt()
     {
-        Assert.False(await WaitAsync(TimeSpan.FromMilliseconds(50), Other));
-        Assert.False(await WaitAsync(TimeSpan.FromMilliseconds(50), 0));
-        Assert.Equal(0, activations);
+        for (int now = 0; now < 600; now += 15)
+        {
+            Assert.Equal(SeriesStep.Wait, Look(now, Front.Other));
+        }
+
+        Assert.Equal(SeriesStep.GiveUp, Look(600, Front.Other));
     }
 
     /// <summary>
-    /// The pinned panel, clicked while the cards go in, gives the keyboard back, once: a target that does not take it is not
-    /// fought for.
+    /// The pinned panel, clicked while the cards go in, gives the keyboard back once the click has reached it: at once, the click
+    /// would be lost, and with it the card the user clicked (found in the live check, 2026-12-25). It tries again when the panel
+    /// comes back to the front, as it does while it handles the click, but not for ever.
     /// </summary>
-    /// <returns>A task.</returns>
     [Fact]
-    public async Task OurOwnWindow_GivesTheKeyboardBackOnce()
+    public void OurOwnWindow_GivesTheKeyboardBackAfterTheClick()
     {
-        Assert.True(await WaitAsync(TimeSpan.FromMinutes(1), Ours, 0, Target));
-        Assert.Equal(1, activations);
-
-        activations = 0;
-        Assert.False(await WaitAsync(TimeSpan.FromMilliseconds(50), Ours));
-        Assert.Equal(1, activations);
+        Assert.Equal(SeriesStep.Wait, Look(0, Front.Ours));
+        Assert.Equal(SeriesStep.Wait, Look(199, Front.Ours));
+        Assert.Equal(SeriesStep.GiveBack, Look(200, Front.Ours));
+        Assert.Equal(SeriesStep.Wait, Look(215, Front.Ours));
+        Assert.Equal(SeriesStep.GiveBack, Look(400, Front.Ours));
+        Assert.Equal(SeriesStep.Wait, Look(585, Front.Ours));
+        Assert.Equal(SeriesStep.GiveUp, Look(600, Front.Ours));
     }
 
-    /// <summary>Runs the wait over a made-up order of windows.</summary>
-    /// <param name="patience">How long something else may be in front.</param>
-    /// <param name="windows">What is in front at each look; the last one stays.</param>
-    /// <returns>Whether the target has the keyboard.</returns>
-    private Task<bool> WaitAsync(TimeSpan patience, params nint[] windows)
+    /// <summary>
+    /// A mouse button that is down in the panel is a click or a drag that is not over: the paste waits for its end however long
+    /// it takes, and then still leaves the click its time.
+    /// </summary>
+    [Fact]
+    public void APressInOurOwnWindow_IsWaitedOut()
     {
-        front.Clear();
-        foreach (nint window in windows)
+        for (int now = 0; now <= 3000; now += 15)
         {
-            front.Enqueue(window);
+            Assert.Equal(SeriesStep.Wait, Look(now, Front.Ours, pressed: true));
         }
 
-        return PasteSeries.WaitForWindowAsync(
-            () => front.Count > 1 ? front.Dequeue() : front.Peek(),
-            window => window == Target,
-            window => window == Ours,
-            () => activations++,
-            patience,
-            TestContext.Current.CancellationToken);
+        Assert.Equal(SeriesStep.Wait, Look(3150, Front.Ours));
+        Assert.Equal(SeriesStep.GiveBack, Look(3200, Front.Ours));
+        Assert.Equal(SeriesStep.Go, Look(3201, Front.Target));
     }
+
+    /// <summary>
+    /// The mouse in another program's window buys no time: the user is at work there. And after such a window the panel's own
+    /// time begins anew.
+    /// </summary>
+    [Fact]
+    public void APressElsewhere_ChangesNothing()
+    {
+        Assert.Equal(SeriesStep.Wait, Look(0, Front.Ours));
+        Assert.Equal(SeriesStep.Wait, Look(150, Front.Other, pressed: true));
+        Assert.Equal(SeriesStep.Wait, Look(300, Front.Ours));
+        Assert.Equal(SeriesStep.Wait, Look(450, Front.Ours));
+        Assert.Equal(SeriesStep.GiveBack, Look(500, Front.Ours));
+        Assert.Equal(SeriesStep.GiveUp, Look(600, Front.Other, pressed: true));
+    }
+
+    /// <summary>
+    /// What a browser's window is called: Edge's and Chrome's, that of a program built on them, a web view's inside another
+    /// program, Firefox's. An editor, a console and Explorer are none.
+    /// </summary>
+    /// <param name="name">The window class.</param>
+    /// <param name="isBrowser">Whether it is one.</param>
+    [Theory]
+    [InlineData("Chrome_WidgetWin_1", true)]
+    [InlineData("Chrome_RenderWidgetHostHWND", true)]
+    [InlineData("MozillaWindowClass", true)]
+    [InlineData("Notepad", false)]
+    [InlineData("ConsoleWindowClass", false)]
+    [InlineData("CabinetWClass", false)]
+    [InlineData("", false)]
+    public void ABrowser_IsKnownByItsWindow(string name, bool isBrowser) => Assert.Equal(isBrowser, PasteHands.IsBrowserClass(name));
+
+    /// <summary>One look of the wait.</summary>
+    /// <param name="milliseconds">When, from its start.</param>
+    /// <param name="front">What is in front.</param>
+    /// <param name="pressed">Whether a mouse button is down.</param>
+    /// <returns>What the paste does.</returns>
+    private SeriesStep Look(int milliseconds, Front front, bool pressed = false) =>
+        wait.Next(TimeSpan.FromMilliseconds(milliseconds), front == Front.Target, front == Front.Ours, pressed);
 }

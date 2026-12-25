@@ -44,6 +44,48 @@ public static class KeyboardInput
     private const ushort VK_V = 0x56;
     private const ushort VK_ESCAPE = 0x1B;
 
+    /// <summary>1 while a paste holds its Ctrl down (<see cref="HoldsCtrl"/>), otherwise 0.</summary>
+    private static int holdsCtrl;
+
+    /// <summary>
+    /// Whether the Ctrl that is down right now is a paste's own (<see cref="SendCtrlVHoldingCtrl"/>): for as long as the window
+    /// needs to take the V, a second at most. The keys the user types are held back meanwhile (<see cref="PasteKeyGuard"/>), so a
+    /// Ctrl of theirs shows nowhere, and what is down is never theirs.
+    /// </summary>
+    public static bool HoldsCtrl => Volatile.Read(ref holdsCtrl) != 0;
+
+    /// <summary>
+    /// Whether the user holds a key, for a program that asks the keyboard about a click: the Ctrl of a paste is not theirs.
+    /// Taken for it, a click on a card of the pinned panel selected the card instead of pasting it, for as long as the window
+    /// before it was busy with its paste (CLAUDE.md §2.94).
+    /// </summary>
+    /// <param name="virtualKey">The key.</param>
+    /// <param name="isDown">Asks whether it is down, as the keyboard or a thread has it.</param>
+    /// <returns><see langword="true"/> when it is down and not a paste's.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isDown"/> is <see langword="null"/>.</exception>
+    public static bool IsDownByTheUser(uint virtualKey, Func<bool> isDown)
+    {
+        ArgumentNullException.ThrowIfNull(isDown);
+        return IsDownByTheUser(virtualKey, isDown, () => HoldsCtrl);
+    }
+
+    /// <summary>The rule of <see cref="IsDownByTheUser(uint, Func{bool})"/> over a seam, so that a test needs no paste.</summary>
+    /// <param name="virtualKey">The key.</param>
+    /// <param name="isDown">Asks whether it is down.</param>
+    /// <param name="pasteHoldsCtrl">Asks whether a paste holds its Ctrl.</param>
+    /// <returns>Whether the user holds it.</returns>
+    internal static bool IsDownByTheUser(uint virtualKey, Func<bool> isDown, Func<bool> pasteHoldsCtrl)
+    {
+        if (virtualKey is not (VK_CONTROL or VK_LCONTROL or VK_RCONTROL))
+        {
+            return isDown();
+        }
+
+        // Asked before the key and after it: the paste may press or let go of its Ctrl in between.
+        bool isThePastes = pasteHoldsCtrl();
+        return isDown() && !isThePastes && !pasteHoldsCtrl();
+    }
+
     /// <summary>
     /// Reads which modifiers are currently down (asynchronous key state).
     /// </summary>
@@ -119,8 +161,12 @@ public static class KeyboardInput
     /// path, also when this reports fewer events injected — a Ctrl left down makes every key the user types Ctrl+key.
     /// </remarks>
     /// <returns><see langword="true"/> when all three events were injected (UIPI can block them).</returns>
-    public static bool SendCtrlVHoldingCtrl() =>
-        Send([Key(VK_CONTROL, up: false), Key(VK_V, up: false), Key(VK_V, up: true)]) == 3;
+    public static bool SendCtrlVHoldingCtrl()
+    {
+        // Before the key goes down: whoever sees it down also sees whose it is (HoldsCtrl).
+        Volatile.Write(ref holdsCtrl, 1);
+        return Send([Key(VK_CONTROL, up: false), Key(VK_V, up: false), Key(VK_V, up: true)]) == 3;
+    }
 
     /// <summary>
     /// Types keys again that <see cref="PasteKeyGuard"/> held back, in their order and with their scan codes and extended
@@ -181,7 +227,14 @@ public static class KeyboardInput
     /// <summary>Releases the Ctrl that <see cref="SendCtrlVHoldingCtrl"/> left down.</summary>
     /// <remarks>Harmless when Ctrl is up already: the window gets a key-up for a key it does not see down.</remarks>
     /// <returns><see langword="true"/> when the key-up was injected.</returns>
-    public static bool ReleaseCtrl() => Send([Key(VK_CONTROL, up: true)]) == 1;
+    public static bool ReleaseCtrl()
+    {
+        bool released = Send([Key(VK_CONTROL, up: true)]) == 1;
+
+        // After the key went up, for the same reason as above.
+        Volatile.Write(ref holdsCtrl, 0);
+        return released;
+    }
 
     /// <summary>
     /// Injects a no-op mouse event. Counts as "the calling process received the last input event" for

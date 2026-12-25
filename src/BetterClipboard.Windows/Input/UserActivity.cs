@@ -8,6 +8,14 @@ namespace BetterClipboard.Windows.Input;
 /// </summary>
 public static class UserActivity
 {
+    /// <summary>The mouse buttons a click or a drag is made with.</summary>
+    private static readonly int[] MouseButtons =
+    [
+        0x01, // VK_LBUTTON
+        0x02, // VK_RBUTTON
+        0x04, // VK_MBUTTON
+    ];
+
     /// <summary>Modifier keys (a shortcut may be on its way) and mouse buttons (a drag may be in progress).</summary>
     private static readonly int[] HeldKeys =
     [
@@ -16,9 +24,7 @@ public static class UserActivity
         0x12, // VK_MENU (Alt)
         0x5B, // VK_LWIN
         0x5C, // VK_RWIN
-        0x01, // VK_LBUTTON
-        0x02, // VK_RBUTTON
-        0x04, // VK_MBUTTON
+        .. MouseButtons,
     ];
 
     /// <summary>
@@ -43,6 +49,13 @@ public static class UserActivity
     /// <returns><see langword="true"/> while one is held. Reads <see langword="false"/> while the session is locked (no input
     /// desktop), where nothing can be held.</returns>
     public static bool AnyModifierOrButtonHeld() => HeldKeys.Any(key => (GetAsyncKeyState(key) & 0x8000) != 0);
+
+    /// <summary>
+    /// Whether a mouse button is down right now, whichever window it was pressed in: a click or a drag that is not over yet
+    /// (CLAUDE.md §2.94). A finger or a pen shows in none of them.
+    /// </summary>
+    /// <returns><see langword="true"/> while one is held.</returns>
+    public static bool AnyButtonHeld() => MouseButtons.Any(button => (GetAsyncKeyState(button) & 0x8000) != 0);
 
     /// <summary>
     /// Whether Windows reports the user busy with something a restart must not disturb (CLAUDE.md §2.47): an app or game

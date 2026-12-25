@@ -171,52 +171,61 @@ public static class PasteInjector
     private static async Task<PasteOutcome> PasteGuardedAsync(
         nint target, long activatedAt, PasteTimeline? timeline, PasteSeries? series, CancellationToken cancellationToken)
     {
-        if (series is not null)
+        for (int look = 1; ; look++)
         {
-            if (!await series.WaitForWindowAsync(target, cancellationToken).ConfigureAwait(false))
+            if (series is not null)
             {
-                // Everyday, unlike below: the user went elsewhere between two cards, or the target opened a dialog.
-                AppLog.Info("Not pasted: another window is in front of the one the cards go to.");
+                if (!await series.WaitForWindowAsync(target, cancellationToken).ConfigureAwait(false))
+                {
+                    // Everyday, unlike below: the user went elsewhere between two cards, or the target opened a dialog.
+                    AppLog.Info("Not pasted: another window is in front of the one the cards go to.");
+                    return PasteOutcome.NotForeground;
+                }
+
+                activatedAt = Math.Max(activatedAt, series.ActivatedAt);
+            }
+            else if (activatedAt == 0 || !ForegroundHelper.IsForeground(target))
+            {
+                ForegroundHelper.Activate(target);
+                activatedAt = Stopwatch.GetTimestamp();
+            }
+
+            if (series is null && !await ForegroundHelper.WaitForForegroundAsync(target, TimeSpan.FromMilliseconds(600), cancellationToken).ConfigureAwait(false))
+            {
+                AppLog.Warn("Paste target did not become foreground; item left on the clipboard only.");
                 return PasteOutcome.NotForeground;
             }
 
-            activatedAt = Math.Max(activatedAt, series.ActivatedAt);
-        }
-        else if (activatedAt == 0 || !ForegroundHelper.IsForeground(target))
-        {
-            ForegroundHelper.Activate(target);
-            activatedAt = Stopwatch.GetTimestamp();
-        }
+            if (ProcessIntegrity.IsAboveCurrent(target))
+            {
+                AppLog.Info("Not pasted: the target window runs as administrator, and Windows drops keys sent to it from BetterClipboard. The item is on the clipboard.");
+                return PasteOutcome.TargetElevated;
+            }
 
-        if (series is null && !await ForegroundHelper.WaitForForegroundAsync(target, TimeSpan.FromMilliseconds(600), cancellationToken).ConfigureAwait(false))
-        {
-            AppLog.Warn("Paste target did not become foreground; item left on the clipboard only.");
-            return PasteOutcome.NotForeground;
-        }
+            // Ctrl+V goes in once the settle time since the activation has passed (only what the clipboard write and the rest
+            // have not had already) and the window's input thread answers a ping: a window frozen at that moment gets the keys
+            // once it pumps again, with nothing pressed meanwhile (CLAUDE.md §2.54). Off the caller's thread: the waits block.
+            var settleLeft = SettleTime - Stopwatch.GetElapsedTime(activatedAt);
+            long settleEnd = Stopwatch.GetTimestamp() + Math.Max(0, (long)(settleLeft.TotalSeconds * Stopwatch.Frequency));
+            nint keyboardWindow = InputThreadWatch.KeyboardWindow(target);
+            await Task.Run(() => InputThreadWatch.WaitUntilReady(keyboardWindow, settleLeft, cancellationToken), cancellationToken).ConfigureAwait(false);
+            timeline?.Mark("settle", settleEnd);
+            timeline?.Mark("ready");
 
-        if (ProcessIntegrity.IsAboveCurrent(target))
-        {
-            AppLog.Info("Not pasted: the target window runs as administrator, and Windows drops keys sent to it from BetterClipboard. The item is on the clipboard.");
-            return PasteOutcome.TargetElevated;
-        }
+            // The readiness wait can last up to a second: a user who went to another window meanwhile must not get the keys there.
+            // Asked cautiously: Windows reports no foreground window at all for a moment while a program attaches to the window's
+            // thread — the very thing this wait guards against — and that is not the user leaving.
+            if (!(series?.HasLostWindow(target) ?? ForegroundHelper.IsAnotherWindowInForeground(target)))
+            {
+                break;
+            }
 
-        // Ctrl+V goes in once the settle time since the activation has passed (only what the clipboard write and the rest
-        // have not had already) and the window's input thread answers a ping: a window frozen at that moment gets the keys
-        // once it pumps again, with nothing pressed meanwhile (CLAUDE.md §2.54). Off the caller's thread: the waits block.
-        var settleLeft = SettleTime - Stopwatch.GetElapsedTime(activatedAt);
-        long settleEnd = Stopwatch.GetTimestamp() + Math.Max(0, (long)(settleLeft.TotalSeconds * Stopwatch.Frequency));
-        nint keyboardWindow = InputThreadWatch.KeyboardWindow(target);
-        await Task.Run(() => InputThreadWatch.WaitUntilReady(keyboardWindow, settleLeft, cancellationToken), cancellationToken).ConfigureAwait(false);
-        timeline?.Mark("settle", settleEnd);
-        timeline?.Mark("ready");
-
-        // The readiness wait can last up to a second: a user who went to another window meanwhile must not get the keys there.
-        // Asked cautiously: Windows reports no foreground window at all for a moment while a program attaches to the window's
-        // thread — the very thing this wait guards against — and that is not the user leaving.
-        if (series?.HasLostWindow(target) ?? ForegroundHelper.IsAnotherWindowInForeground(target))
-        {
-            AppLog.Info("Not pasted: another window came to the front while the paste waited for its window. The item is on the clipboard.");
-            return PasteOutcome.NotForeground;
+            // A series looks again, like between two cards: the user may have clicked in the pinned panel just now.
+            if (series is null || look == PasteSeries.MaximumLooks)
+            {
+                AppLog.Info("Not pasted: another window came to the front while the paste waited for its window. The item is on the clipboard.");
+                return PasteOutcome.NotForeground;
+            }
         }
 
         series?.NoteWindow(target);
