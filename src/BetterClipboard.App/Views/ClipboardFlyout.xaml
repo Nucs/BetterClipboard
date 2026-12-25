@@ -1097,13 +1097,14 @@
                 While cards are selected (CLAUDE.md §2.94): how many there are and what to do with them, in place of the hints and
                 the count (ClipboardFlyout.SelectionBar.cs). Taller than the line of text it replaces; the margins take the
                 difference out of the gap above and the panel's padding below, so that the list keeps its height when the bar comes
-                and goes: 24 - 5 - 4 is that line's 15. Each button holds its word and a glyph (E77F Paste, E8C8 Copy), of which
-                code shows the word where it fits. None of them takes the keyboard (the styles say so).
+                and goes: 24 - 5 - 4 is that line's 15. With a larger text size of Windows both grow by the same. Each button holds
+                its word and a glyph (E77F Paste, E8C8 Copy), of which code shows the word where it fits. None of them takes the
+                keyboard (the styles say so).
             -->
             <Grid
                 x:Name="SelectionBar"
                 Grid.ColumnSpan="2"
-                Height="24"
+                MinHeight="24"
                 Margin="0,-5,0,-4"
                 ColumnSpacing="6"
                 Visibility="Collapsed">

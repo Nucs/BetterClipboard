@@ -2,7 +2,6 @@ using BetterClipboard.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Windows.Foundation;
-using Windows.System;
 
 namespace BetterClipboard.App.Views;
 
@@ -137,12 +136,12 @@ public sealed partial class ClipboardFlyout
     /// <summary><em>Paste</em>: all selected cards, as Enter does; with Shift as text, as Shift+Enter does.</summary>
     /// <param name="sender">Button.</param>
     /// <param name="e">Click data.</param>
-    private void PasteSelectedButton_Click(object sender, RoutedEventArgs e) => _ = PasteSelectedCardsAsync(plainText: IsKeyDown(VirtualKey.Shift));
+    private void PasteSelectedButton_Click(object sender, RoutedEventArgs e) => _ = PasteSelectedCardsAsync(plainText: KeysOfClick().Shift);
 
     /// <summary><em>Copy</em>: all selected cards to the clipboard, without pasting; with Shift as text.</summary>
     /// <param name="sender">Button.</param>
     /// <param name="e">Click data.</param>
-    private void CopySelectedButton_Click(object sender, RoutedEventArgs e) => _ = PasteSelectedCardsAsync(plainText: IsKeyDown(VirtualKey.Shift), paste: false);
+    private void CopySelectedButton_Click(object sender, RoutedEventArgs e) => _ = PasteSelectedCardsAsync(plainText: KeysOfClick().Shift, paste: false);
 
     /// <summary>The bar's ×: selects nothing any more, as Esc does.</summary>
     /// <param name="sender">Button.</param>

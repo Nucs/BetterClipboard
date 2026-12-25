@@ -10,8 +10,8 @@ namespace BetterClipboard.App.Views;
 /// <see cref="CardSelectionKeys"/>; here it is done.
 /// </summary>
 /// <remarks>
-/// Not here: Enter, because the paste looks for selected cards itself (<see cref="PasteBestMatchAsync"/>), and Esc, which stands
-/// in both handlers among the other things it closes, in their order.
+/// Not here: Enter, because the paste looks for selected cards itself (<see cref="PasteBestMatchAsync"/>; only the repeats of an
+/// Enter that pasted them are taken here), and Esc, which stands in both handlers among the other things it closes, in their order.
 /// </remarks>
 public sealed partial class ClipboardFlyout
 {

@@ -14,22 +14,31 @@ public sealed class CardSelectionSourceTests
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
 
     /// <summary>
-    /// The card panel draws the mark of a selected card on the edge of the row it stands in, which it cannot measure: its idea of
-    /// that edge is the row's padding and border. Otherwise the frame would lie beside the card's edge.
+    /// The card panel draws the mark of a selected card round the row it stands in, which it cannot measure: its idea of where that
+    /// is comes from the row's padding and border, from how far short of its edge WinUI fills a row, and from the frame's own
+    /// thickness. Otherwise the frame would lie beside the card or over its words.
     /// </summary>
     [Fact]
-    public void Mark_StandsOnTheCardsEdge()
+    public void Mark_StandsRoundTheCard()
     {
+        // ListViewItemPresenter's round fill: 4 DIPs short of the row's edge at the sides, 2 above and below. At the sides the
+        // frame leaves one of them free.
+        double[] unfilled = [4 - 1, 2, 4 - 1, 2];
         var row = Style("ClipItemContainerStyle");
-        double border = double.Parse(row["BorderThickness"], CultureInfo.InvariantCulture);
-        double[] padding = [.. row["Padding"].Split(',').Select(side => double.Parse(side, CultureInfo.InvariantCulture))];
+        var frame = Style("SelectedCardFrameStyle");
+        double border = Number(row["BorderThickness"]);
+        double line = Number(frame["BorderThickness"]);
+        double[] padding = [.. row["Padding"].Split(',').Select(Number)];
 
         var edge = Regex.Match(Source("Controls", "CardPanel.cs"), @"Thickness CardEdge = new\((\d+), (\d+), (\d+), (\d+)\);");
         Assert.True(edge.Success, "CardPanel's CardEdge was not found: this test reads it from the source.");
-        Assert.Equal(padding.Select(side => side + border), edge.Groups.Values.Skip(1).Select(side => double.Parse(side.Value, CultureInfo.InvariantCulture)));
+        Assert.Equal(padding.Zip(unfilled, (side, short_) => side + border - short_ + line), edge.Groups.Values.Skip(1).Select(side => Number(side.Value)));
 
-        // The frame covers the card's own border, round corners included.
-        Assert.Equal(row["CornerRadius"], Style("SelectedCardFrameStyle")["CornerRadius"]);
+        // Outside the card's round corner by its thickness, and the number's corner lies in the frame's.
+        Assert.Equal(Number(row["CornerRadius"]) + line, Number(frame["CornerRadius"]));
+        Assert.Equal(frame["CornerRadius"], Style("SelectedCardNumberStyle")["CornerRadius"].Split(',')[0]);
+
+        static double Number(string value) => double.Parse(value, CultureInfo.InvariantCulture);
     }
 
     /// <summary>The list's cards take their number from the selection; without the binding nothing would show that a card is selected.</summary>
@@ -72,7 +81,7 @@ public sealed class CardSelectionSourceTests
 
     /// <summary>
     /// The buttons of the bar that counts the selected cards leave the keyboard with the search box or the app, and say what they
-    /// are when only their glyph shows.
+    /// are when only their glyph shows. None is higher than the bar, whose margins are made for its height: the list would move.
     /// </summary>
     [Fact]
     public void Bar_TakesNoKeyboard_AndHasNames()
@@ -85,10 +94,31 @@ public sealed class CardSelectionSourceTests
             var style = Style(Regex.Match(button.Attribute("Style")!.Value, @"StaticResource (\w+)").Groups[1].Value);
             Assert.Equal("False", style["AllowFocusOnInteraction"]);
             Assert.Equal("False", style["IsTabStop"]);
-            Assert.Equal(style["Height"], bar.Attribute("Height")!.Value);
+            Assert.Equal(bar.Attribute("MinHeight")!.Value, style.GetValueOrDefault("Height") ?? style["MinHeight"]);
             Assert.Contains(button.Attributes(), attribute => attribute.Name.LocalName == "AutomationProperties.Name");
             Assert.Contains(button.Attributes(), attribute => attribute.Name.LocalName == "ToolTipService.ToolTip");
         });
+    }
+
+    /// <summary>
+    /// A click on a card and on the bar's buttons counts with the keys held when it was made: asked for the keyboard as it is, a
+    /// panel that is busy pastes the card the user meant to select (<c>ClickKeyChanges</c>).
+    /// </summary>
+    /// <param name="file">The file.</param>
+    /// <param name="handler">The method that handles the click.</param>
+    [Theory]
+    [InlineData("ClipboardFlyout.Selection.cs", "ClickCard")]
+    [InlineData("ClipboardFlyout.SelectionBar.cs", "PasteSelectedButton_Click")]
+    [InlineData("ClipboardFlyout.SelectionBar.cs", "CopySelectedButton_Click")]
+    public void Clicks_CountWithTheKeysTheyWereMadeWith(string file, string handler)
+    {
+        string source = Source("Views", file);
+        int start = source.IndexOf($"    private void {handler}(", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"{handler} was not found in {file}.");
+        int end = source.IndexOf("\n\n", start, StringComparison.Ordinal);
+        string body = end < 0 ? source[start..] : source[start..end];
+        Assert.Contains("KeysOfClick()", body);
+        Assert.DoesNotContain("IsKeyDown(", body);
     }
 
     /// <summary>The plain setters of a style in App.xaml.</summary>
