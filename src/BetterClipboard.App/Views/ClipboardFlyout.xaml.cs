@@ -1674,6 +1674,12 @@ public sealed partial class ClipboardFlyout : Window
         {
             // The list had the press to its end: nothing is left for the panel to make of it (LookAtCardDrag).
             cardPress = null;
+            if (pressWithKeys is { } press && !CardDrag.IsClick(press.Farthest))
+            {
+                // A flick, let go before the drag had begun: the user took the card and gave it up.
+                return;
+            }
+
             ClickCard(item);
         }
     }

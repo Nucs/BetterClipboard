@@ -136,8 +136,18 @@ public static class CardDrag
             return CardDragEnd.Program;
         }
 
-        return !canceled && overItsCard && farthest <= ClickReach ? CardDragEnd.Click : CardDragEnd.GivenUp;
+        return !canceled && overItsCard && IsClick(farthest) ? CardDragEnd.Click : CardDragEnd.GivenUp;
     }
+
+    /// <summary>
+    /// Whether a press on a card that came up on it was a click. WinUI's list says so wherever on the card the button comes up, and a
+    /// card is as wide as the panel: a user who takes one and lets it go with a flick, before the drag has begun, would paste it.
+    /// </summary>
+    /// <param name="farthest">
+    /// The farthest the pointer was from the press on either axis while the button was down, in device-independent pixels.
+    /// </param>
+    /// <returns><see langword="true"/> up to <see cref="ClickReach"/>, the reach of an unsteady hand.</returns>
+    public static bool IsClick(double farthest) => farthest <= ClickReach;
 
     /// <summary>
     /// Who gets the keyboard after a drag. A drop into another program is a paste's twin: the panel, if it had the keyboard,

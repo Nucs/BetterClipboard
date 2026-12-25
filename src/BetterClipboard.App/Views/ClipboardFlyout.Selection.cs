@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Windows.Foundation;
 using Windows.System;
 
 namespace BetterClipboard.App.Views;
@@ -208,7 +209,17 @@ public sealed partial class ClipboardFlyout
     {
         Root.AddHandler(
             UIElement.PointerPressedEvent,
-            new PointerEventHandler((_, e) => pressWithKeys = KeysAt(MomentOf(e))),
+            new PointerEventHandler((_, e) => pressWithKeys = KeysAt(MomentOf(e), e.GetCurrentPoint(null).Position)),
+            handledEventsToo: true);
+        Root.AddHandler(
+            UIElement.PointerMovedEvent,
+            new PointerEventHandler((_, e) =>
+            {
+                if (pressWithKeys is { } press)
+                {
+                    press.NoteMove(e.GetCurrentPoint(null).Position);
+                }
+            }),
             handledEventsToo: true);
         var ended = new PointerEventHandler((_, _) =>
         {
@@ -242,10 +253,12 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>The keys that were held at a moment that has passed (<see cref="ClickKeyChanges"/>).</summary>
     /// <param name="at">The moment, on the clock of <see cref="ClickKeyChanges.Now"/>.</param>
+    /// <param name="place">Where the press was made in the panel; <see langword="null"/> for one that was made on a peek.</param>
     /// <returns>The keys.</returns>
-    private PressWithKeys KeysAt(long at) => new(
+    private PressWithKeys KeysAt(long at, Point? place = null) => new(
         clickKeyChanges.WasHeld(ClickKey.Ctrl, at, IsKeyDown(VirtualKey.Control)),
-        clickKeyChanges.WasHeld(ClickKey.Shift, at, IsKeyDown(VirtualKey.Shift)));
+        clickKeyChanges.WasHeld(ClickKey.Shift, at, IsKeyDown(VirtualKey.Shift)),
+        place);
 
     /// <summary>Notes Ctrl or Shift going down or up while the panel has the keyboard (<see cref="clickKeyChanges"/>).</summary>
     /// <param name="key">The key event of the panel's island; other keys and the repeats of a held one are nothing to note.</param>
@@ -442,8 +455,25 @@ public sealed partial class ClipboardFlyout
     /// <summary>One press on the panel: an object of its own, so that its end cannot be taken for the next one's.</summary>
     /// <param name="ctrl">Whether Ctrl was held when it was made.</param>
     /// <param name="shift">Whether Shift was.</param>
-    private sealed class PressWithKeys(bool ctrl, bool shift)
+    /// <param name="place">Where it was made in the panel, or <see langword="null"/> when that does not matter.</param>
+    private sealed class PressWithKeys(bool ctrl, bool shift, Point? place = null)
     {
+        /// <summary>
+        /// The farthest the pointer went from the press on either axis, in DIPs (<see cref="CardDrag.IsClick"/>). By the pointer's
+        /// own events: they wait for a busy thread in their order, so a quick flick shows, which a look at the mouse can miss.
+        /// </summary>
+        public double Farthest { get; private set; }
+
+        /// <summary>The pointer moved while the button was down.</summary>
+        /// <param name="to">Where to, in the panel.</param>
+        public void NoteMove(Point to)
+        {
+            if (place is { } from)
+            {
+                Farthest = Math.Max(Farthest, Math.Max(Math.Abs(to.X - from.X), Math.Abs(to.Y - from.Y)));
+            }
+        }
+
         /// <summary>Whether it was made with Ctrl.</summary>
         public bool Ctrl { get; } = ctrl;
 

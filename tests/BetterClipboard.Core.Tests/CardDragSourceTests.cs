@@ -127,6 +127,17 @@ public sealed class CardDragSourceTests
     }
 
     /// <summary>
+    /// The list calls every release on the card of the press a click, however far away: a flick would paste the card. Its handler
+    /// asks how far the pointer went before it clicks.
+    /// </summary>
+    [Fact]
+    public void AFlick_IsNoClick()
+    {
+        string body = Method("ClipboardFlyout.xaml.cs", "ItemsList_ItemClick");
+        Assert.InRange(body.IndexOf("CardDrag.IsClick(press.Farthest)", StringComparison.Ordinal), 0, body.IndexOf("ClickCard(item);", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// The list's own drag is for fingers and pens. Allowed for the mouse too, it would begin at half the way and swallow clicks
     /// of an unsteady hand, beside the panel's own drag. One place decides, so the property must not stand in XAML either.
     /// </summary>
@@ -158,10 +169,10 @@ public sealed class CardDragSourceTests
         return code[declaration.Index..end];
     }
 
-    /// <summary>A file's code with its comments blanked out.</summary>
+    /// <summary>A file's code with its comments blanked out, with LF line ends however git checked it out.</summary>
     /// <param name="path">The file.</param>
     /// <returns>The code.</returns>
-    private static string Code(string path) => CSharpSourceScanner.StripComments(File.ReadAllText(path));
+    private static string Code(string path) => CSharpSourceScanner.StripComments(File.ReadAllText(path)).ReplaceLineEndings("\n");
 
     /// <summary>The folder of the app's project.</summary>
     /// <returns>Its path.</returns>

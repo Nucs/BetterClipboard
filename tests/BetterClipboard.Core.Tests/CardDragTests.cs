@@ -376,6 +376,20 @@ public sealed class CardDragTests
         Assert.Equal(6, CardDragPicture.Of(300, 12, 0, 0, 1).PointerY);
     }
 
+    /// <summary>A press is a click as far as an unsteady hand slips, and no farther, in a drag that ended on its card and without one.</summary>
+    /// <param name="farthest">The farthest the pointer went, in device-independent pixels.</param>
+    /// <param name="click">Whether it was a click.</param>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(CardDrag.ClickReach, true)]
+    [InlineData(CardDrag.ClickReach + 0.1, false)]
+    [InlineData(300, false)]
+    public void APress_IsAClickWithinReach(double farthest, bool click)
+    {
+        Assert.Equal(click, CardDrag.IsClick(farthest));
+        Assert.Equal(click ? CardDragEnd.Click : CardDragEnd.GivenUp, CardDrag.EndOf(onGroup: false, taken: false, canceled: false, overItsCard: true, farthest));
+    }
+
     /// <summary>The rules refuse a missing list instead of offering nothing silently.</summary>
     [Fact]
     public void NullCards_AreRefused()
