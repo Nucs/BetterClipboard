@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using BetterClipboard.Core.Presentation;
 using BetterClipboard.Windows.Input;
 using BetterClipboard.Windows.Interop;
 
@@ -377,6 +378,46 @@ public sealed class FocuslessPanelInputTests
         Assert.Equal(1, observer.Count(F24, up: false));
         Assert.Equal(1, observer.Count(F24, up: true));
         Assert.Single(keys);
+    }
+
+    /// <summary>
+    /// The hook notes when Ctrl goes down and up, for the clicks a busy panel gets to later (CLAUDE.md §2.94): a moment while it
+    /// was down is told right although it is up by now, a repeat of the held key changes nothing, and Shift did nothing. Opt-in
+    /// outside CI: it takes the session's keys for a moment.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task Engaged_NotesCtrl_ForAClickHandledLater()
+    {
+        SkipUnlessHooksAllowed();
+
+        // Installed first, so it sees an event after the panel's hook has noted it.
+        using var observer = await KeyObserver.StartAsync();
+        Assert.SkipUnless(observer is not null, "No low-level keyboard hook here (no interactive window station).");
+        using var input = new FocuslessPanelInput(_ => { }, (_, _) => { });
+        var changes = new ClickKeyChanges();
+        Assert.SkipUnless(await input.EngageAsync(0, 0, clickKeyChanges: changes), "No low-level keyboard hook here (no interactive window station).");
+
+        long before = ClickKeyChanges.Now;
+        long held;
+        Type(NativeMethods.VK_LCONTROL, up: false);
+        try
+        {
+            Assert.True(observer.WaitFor(NativeMethods.VK_LCONTROL, up: false, count: 1), "Ctrl never reached the observer.");
+            held = ClickKeyChanges.Now;
+            Type(NativeMethods.VK_LCONTROL, up: false);
+            Assert.True(observer.WaitFor(NativeMethods.VK_LCONTROL, up: false, count: 2), "Ctrl's repeat never reached the observer.");
+        }
+        finally
+        {
+            Type(NativeMethods.VK_LCONTROL, up: true);
+        }
+
+        Assert.True(observer.WaitFor(NativeMethods.VK_LCONTROL, up: true, count: 1), "Ctrl's release never reached the observer.");
+        Assert.False(changes.WasHeld(ClickKey.Ctrl, before, heldNow: false));
+        Assert.True(changes.WasHeld(ClickKey.Ctrl, held, heldNow: false));
+        Assert.False(changes.WasHeld(ClickKey.Ctrl, ClickKeyChanges.Now, heldNow: false));
+        Assert.False(changes.WasHeld(ClickKey.Shift, held, heldNow: false));
     }
 
     /// <summary>
