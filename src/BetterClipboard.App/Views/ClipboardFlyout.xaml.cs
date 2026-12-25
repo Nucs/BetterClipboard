@@ -2865,7 +2865,7 @@ public sealed partial class ClipboardFlyout : Window
         };
         button.DragEnter += (_, e) => AcceptCardDrag(button, group, e);
         button.DragOver += (_, e) => AcceptCardDrag(button, group, e);
-        button.DragLeave += (_, _) => SetDropHighlight(button, on: false);
+        button.DragLeave += (_, _) => _ = LeaveGroupIconAsync(button, group);
         button.Drop += (_, e) => _ = DropCardsAsync(button, group, e);
         return button;
     }

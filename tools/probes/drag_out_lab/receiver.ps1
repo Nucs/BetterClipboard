@@ -11,6 +11,8 @@ $form.Bounds = New-Object Drawing.Rectangle ([int]$args[1]), ([int]$args[2]), ([
 $form.AllowDrop = $true
 $form.add_DragEnter({ $_.Effect = 'Copy'; Say ('enter formats=' + ($_.Data.GetFormats($false) -join '|') + ' allowed=' + $_.AllowedEffect) })
 $form.add_DragLeave({ Say 'leave' })
+$form.add_Activated({ Say 'has the keyboard' })
+$form.add_Deactivate({ Say 'lost the keyboard' })
 $form.add_DragDrop({
     $data = $_.Data
     $parts = @('drop')

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BetterClipboard.App.Controls;
 using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Diagnostics;
@@ -48,6 +49,12 @@ namespace BetterClipboard.App.Views;
 /// the panel over it for good.
 /// </para>
 /// <para>
+/// <b>Onto a group's icon.</b> Windows puts the window of a drop in front, whatever its style says, and an app that lost the
+/// front for a hundredth of a second has ended its rename. So the icons say what a drop would do and take none from the mouse:
+/// the cards let go on one are noticed by the button that is up as they leave it (<see cref="LeaveGroupIconAsync"/>). A finger's
+/// or a pen's drag still drops there, and the front goes back afterwards.
+/// </para>
+/// <para>
 /// <b>Afterwards</b> (<see cref="FinishCardDrag"/>) a drop into another program is a paste's twin: the selection ends, the
 /// history learns of the use, and the panel goes unless it is pinned. After any other end everything is as it was before,
 /// the keyboard included (<see cref="CardDrag.KeyboardAfter"/>).
@@ -60,10 +67,14 @@ public sealed partial class ClipboardFlyout
     private static readonly TimeSpan CardDragLookInterval = TimeSpan.FromMilliseconds(15);
 
     /// <summary>
-    /// The longest a drag waits for its picture. It takes two or three frames; on a PC too busy for that, WinUI's own picture is
-    /// better than cards that do not leave the list.
+    /// The longest a drag waits for its picture. It takes two or three frames, on a slow PC a quarter of a second. After this,
+    /// cards that leave the list under WinUI's own picture, whose words have no ground and tell no number, are better than cards
+    /// that do not leave it. Cards let go while it waits are not lost: they drop where the pointer is by then.
     /// </summary>
-    private static readonly TimeSpan DragPicturePatience = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan DragPicturePatience = TimeSpan.FromSeconds(1);
+
+    /// <summary>A picture that took longer than this is logged: the user has seen the cards leave late.</summary>
+    private static readonly TimeSpan SlowDragPicture = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
     /// How long after a drop inside the panel the front is looked at once more: Windows puts the panel's window there a few dozen
@@ -175,8 +186,7 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
-        // The keys as they are at the press: by the end of a drag that was a click after all the user has let go of them.
-        cardPress = new CardPress(card, row, point, new CardDragTrack(at.X, at.Y, Scale), IsKeyDown(VirtualKey.Control), IsKeyDown(VirtualKey.Shift));
+        cardPress = new CardPress(card, row, point, new CardDragTrack(at.X, at.Y, Scale));
         if (cardDragTimer is null)
         {
             cardDragTimer = DispatcherQueue.CreateTimer();
@@ -243,7 +253,15 @@ public sealed partial class ClipboardFlyout
     /// <param name="press">The press.</param>
     private void BeginCardDrag(CardPress press)
     {
-        if (CardDrag.SelectsFirst(press.Ctrl, selecting: !cardSelection.IsEmpty, isSelected: cardSelection.Contains(press.Card.Key)))
+        if (!ReferenceEquals(ItemsList.ItemFromContainer(press.Row), press.Card))
+        {
+            // The list was loaded anew under the press, and its row shows another card now: nobody took hold of that one.
+            return;
+        }
+
+        // Read now, while the press is still the panel's: WinUI ends it for the panel as soon as the drag begins.
+        var (ctrl, shift) = KeysOfClick();
+        if (CardDrag.SelectsFirst(ctrl, selecting: !cardSelection.IsEmpty, isSelected: cardSelection.Contains(press.Card.Key)))
         {
             SelectByUser(cardSelection.Toggle(press.Card.Chosen));
         }
@@ -257,6 +275,7 @@ public sealed partial class ClipboardFlyout
 
         var run = new CardDragRun(press.Card, press.Row, cards, content, press.Track)
         {
+            Keys = new PressWithKeys(ctrl, shift),
             PanelHasKeyboard = !focusless,
             FrontBefore = ForegroundContext.Capture().TargetWindow,
         };
@@ -300,10 +319,19 @@ public sealed partial class ClipboardFlyout
             start.AllowedOperations = DataPackageOperation.Copy;
             DragData.Give(start.Data, run.Content.Formats, run.Content.NoteTaken);
             draggedCards ??= new DraggedCardsPicture(Root);
+            var clock = Stopwatch.StartNew();
             var drawing = draggedCards.DrawAsync(run.Row, at, run.Cards.Count);
-            if (await Task.WhenAny(drawing, Task.Delay(DragPicturePatience)) == drawing && await drawing is { } picture)
+            if (await Task.WhenAny(drawing, Task.Delay(DragPicturePatience)) != drawing)
+            {
+                AppLog.Info($"The picture of a card drag was not ready after {clock.ElapsedMilliseconds} ms; the drag goes on with WinUI's own.");
+            }
+            else if (await drawing is { } picture)
             {
                 start.DragUI.SetContentFromSoftwareBitmap(picture.Bitmap, picture.Pointer);
+                if (clock.Elapsed > SlowDragPicture)
+                {
+                    AppLog.Info($"The picture of a card drag took {clock.ElapsedMilliseconds} ms (slow).");
+                }
             }
         }
         catch (Exception ex)
@@ -352,6 +380,12 @@ public sealed partial class ClipboardFlyout
         run.StopWaitingForStart();
         try
         {
+            if (closingForExit)
+            {
+                // The window is going, and the app with it: nothing here may touch the list any more.
+                return;
+            }
+
             // The panel's own window takes nothing but a drop on a group; if something of it ever does, the panel must not go.
             bool overItsCard = CursorIsOver(run.Row) && ReferenceEquals(ItemsList.ItemFromContainer(run.Row), run.Card);
             var end = CardDrag.EndOf(run.OnGroup, taken && run.Under != hwnd, givenUp, overItsCard, run.Track?.Farthest ?? double.PositiveInfinity);
@@ -359,7 +393,7 @@ public sealed partial class ClipboardFlyout
 
             // Summoned again while a program took its time with the drop, the panel is in another use by now: only the history
             // still has to hear of this one.
-            if (ReferenceEquals(cardDrag, run) && !closingForExit)
+            if (ReferenceEquals(cardDrag, run))
             {
                 await SettleAfterCardDragAsync(run, end);
             }
@@ -415,10 +449,11 @@ public sealed partial class ClipboardFlyout
             case CardDragKeyboard.LeftToApp when focusless && IsOpen:
                 LeaveKeysToApp();
                 break;
-            case CardDragKeyboard.BackToApp or CardDragKeyboard.AsItIs when !run.PanelHasKeyboard && (run.OnGroup || keyboard == CardDragKeyboard.BackToApp):
-                // A drop on something of the panel makes Windows put its window in front, now or in a moment. The drag counts as
-                // under way until then, or that activation would read as the user giving the panel the keyboard
-                // (KeyboardTakenByActivation).
+            case CardDragKeyboard.BackToApp or CardDragKeyboard.AsItIs
+                when !run.PanelHasKeyboard && (keyboard == CardDragKeyboard.BackToApp || run is { OnGroup: true, Track: null }):
+                // A finger's or a pen's drop on a group makes Windows put the panel's window in front, now or in a moment (the
+                // mouse's is none: LeaveGroupIconAsync). The drag counts as under way until then, or that activation would read as
+                // the user giving the panel the keyboard (KeyboardTakenByActivation).
                 GiveFrontBack(run);
                 await Task.Delay(DropInPanelSettleTime);
                 if (!ReferenceEquals(cardDrag, run))
@@ -442,7 +477,12 @@ public sealed partial class ClipboardFlyout
         LetGoIfMouseLeft();
         if (end == CardDragEnd.Click)
         {
+            // With the keys of its press, as every click counts (KeysOfClick): by now the user has let go of them. A next press may
+            // be under way already, and keeps its own.
+            var next = pressWithKeys;
+            pressWithKeys = run.Keys ?? next;
             ClickCard(run.Card);
+            pressWithKeys = next;
         }
     }
 
@@ -569,8 +609,18 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
-        DragData.Give(e.Data, content.Formats, content.NoteTaken);
-        e.Data.RequestedOperation = DataPackageOperation.Copy;
+        try
+        {
+            DragData.Give(e.Data, content.Formats, content.NoteTaken);
+            e.Data.RequestedOperation = DataPackageOperation.Copy;
+        }
+        catch (Exception ex)
+        {
+            e.Cancel = true;
+            AppLog.Warn($"A card drag by touch or pen could not offer its cards ({ex.GetType().Name} 0x{ex.HResult:X8}).");
+            return;
+        }
+
         cardDrag = new CardDragRun(card, row, cards, content, track: null)
         {
             PanelHasKeyboard = !focusless,
@@ -590,17 +640,20 @@ public sealed partial class ClipboardFlyout
         }
     }
 
-    /// <summary>A drag hovers a group icon: accept our cards ("Add to Work"), refuse anything else.</summary>
+    /// <summary>A drag hovers a group icon: say what our cards would do there ("Add to Work"), refuse anything else.</summary>
     /// <param name="button">The icon.</param>
     /// <param name="group">Its group.</param>
     /// <param name="e">Drag data.</param>
     private void AcceptCardDrag(Button button, ClipGroup group, DragEventArgs e)
     {
         // Ours by the drag under way: there is one mouse, so no other can be over the icon then.
-        if (cardDrag is not null)
+        if (cardDrag is { } run)
         {
-            e.AcceptedOperation = DataPackageOperation.Copy;
+            // From the mouse no drop is taken (LeaveGroupIconAsync says why); the glyph would say so, and mislead.
+            bool byMouse = run.Track is not null;
+            e.AcceptedOperation = byMouse ? DataPackageOperation.None : DataPackageOperation.Copy;
             e.DragUIOverride.Caption = UiText.Format($"Add to {group.Name}");
+            e.DragUIOverride.IsGlyphVisible = !byMouse;
             SetDropHighlight(button, on: true);
         }
         else
@@ -611,23 +664,51 @@ public sealed partial class ClipboardFlyout
         e.Handled = true;
     }
 
-    /// <summary>Cards were dropped on a group icon: every one of them joins the group.</summary>
+    /// <summary>
+    /// The cards left a group's icon: the mouse went on, or let go of them right there, and then every one of them joins the group.
+    /// </summary>
+    /// <param name="button">The icon.</param>
+    /// <param name="group">Its group.</param>
+    /// <returns>A task completing when stored, at once when nothing was let go here (failures logged).</returns>
+    /// <remarks>
+    /// Not a drop, because Windows puts the window that takes one in front, and the app the user types in would lose the keyboard:
+    /// a rename in File Explorer ends at that very moment. The end of such a drag is told as "left the icon", with the button up
+    /// and the pointer still on it; Esc and the other button end it with the button down.
+    /// </remarks>
+    private Task LeaveGroupIconAsync(Button button, ClipGroup group)
+    {
+        SetDropHighlight(button, on: false);
+        return cardDrag is { Track: not null, IsGivenUp: false } run && !MouseState.IsPrimaryButtonDown() && CursorIsOver(button)
+            ? JoinGroupAsync(run, group)
+            : Task.CompletedTask;
+    }
+
+    /// <summary>Cards were dropped on a group icon by a finger or a pen: every one of them joins the group.</summary>
     /// <param name="button">The icon.</param>
     /// <param name="group">Its group.</param>
     /// <param name="e">Drop data.</param>
     /// <returns>A task completing when stored (failures logged).</returns>
-    private async Task DropCardsAsync(Button button, ClipGroup group, DragEventArgs e)
+    private Task DropCardsAsync(Button button, ClipGroup group, DragEventArgs e)
     {
         SetDropHighlight(button, on: false);
         e.Handled = true;
         if (cardDrag is not { } run)
         {
-            return;
+            return Task.CompletedTask;
         }
 
+        e.AcceptedOperation = DataPackageOperation.Copy;
+        return JoinGroupAsync(run, group);
+    }
+
+    /// <summary>Every card of a drag joins a group, live ones after they were kept.</summary>
+    /// <param name="run">The drag.</param>
+    /// <param name="group">The group.</param>
+    /// <returns>A task completing when stored (failures logged).</returns>
+    private async Task JoinGroupAsync(CardDragRun run, ClipGroup group)
+    {
         // Noted before anything is awaited: the drag's end comes as soon as this handler yields.
         run.OnGroup = true;
-        e.AcceptedOperation = DataPackageOperation.Copy;
 
         // Counts only: the log never names cards (their text is clipboard content).
         AppLog.Info($"Dropped {run.Cards.Count} card(s) on group {group.Id}.");
@@ -639,9 +720,7 @@ public sealed partial class ClipboardFlyout
     /// <param name="Row">Its row.</param>
     /// <param name="Point">The press, in the row's coordinates; WinUI starts the drag from it.</param>
     /// <param name="Track">The looks at the mouse since.</param>
-    /// <param name="Ctrl">Whether Ctrl was down at the press.</param>
-    /// <param name="Shift">Whether Shift was down at the press.</param>
-    private sealed record CardPress(ClipItemViewModel Card, SelectorItem Row, PointerPoint Point, CardDragTrack Track, bool Ctrl, bool Shift);
+    private sealed record CardPress(ClipItemViewModel Card, SelectorItem Row, PointerPoint Point, CardDragTrack Track);
 
     /// <summary>One drag of cards, from the move that began it to its end.</summary>
     /// <param name="card">The card it began on.</param>
@@ -665,6 +744,12 @@ public sealed partial class ClipboardFlyout
 
         /// <summary>The looks at the mouse, or <see langword="null"/> for a finger's or a pen's drag.</summary>
         public CardDragTrack? Track { get; } = track;
+
+        /// <summary>
+        /// Ctrl and Shift as they were at the press, for the click the drag may turn out to be; <see langword="null"/> for a
+        /// finger's or a pen's drag, which is never a click.
+        /// </summary>
+        public PressWithKeys? Keys { get; init; }
 
         /// <summary>Whether the panel had the keyboard when the drag began, rather than leaving it with the app.</summary>
         public bool PanelHasKeyboard { get; init; }
