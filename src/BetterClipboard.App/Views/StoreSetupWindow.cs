@@ -126,6 +126,7 @@ public sealed class StoreSetupWindow : Window
         Title = "BetterClipboard";
         AppWindow.SetIcon(AppController.IconPath);
         SystemBackdrop = new MicaBackdrop();
+        AppController.ApplyTextLanguage(view.ThemeRoot);
         controller.ApplyTheme(view.ThemeRoot);
         ApplyCaptionTheme();
         view.ThemeRoot.ActualThemeChanged += OnThemeChanged;

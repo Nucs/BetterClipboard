@@ -100,7 +100,7 @@ public static partial class PreviewText
         }
 
         // The forgotten list's title uses the same words (ForgottenText.Title): one catalog entry for both.
-        return UiText.Format($"Image · {width} × {height}");
+        return UiText.Format($"Image · {UiText.PixelSize(width, height)}");
     }
 
     /// <summary>A file list's preview with its "+N more" line in the interface language; the file names stay as they are.</summary>

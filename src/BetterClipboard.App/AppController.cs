@@ -1302,7 +1302,7 @@ public sealed partial class AppController
         catch (Exception ex)
         {
             AppLog.Error("Importing Windows clipboard history failed.", ex);
-            return UiText.Translate("Import failed: ") + ex.Message;
+            return UiText.Format($"Import failed: {ex.Message}");
         }
 
         // The state of Windows' own history in words: translated for Settings, English for the log.
@@ -1329,6 +1329,58 @@ public sealed partial class AppController
             AppTheme.Dark => ElementTheme.Dark,
             _ => ElementTheme.Default,
         };
+    }
+
+    /// <summary>
+    /// Windows' first preferred language, the one WinUI gives every text that names none (<see cref="ReadWindowsFirstLanguage"/>).
+    /// Read once: it changes while BetterClipboard runs only when the user reorders their languages, and then every window
+    /// goes on with the fonts it has until the next start, like the rest of the interface.
+    /// </summary>
+    private static readonly Lazy<string?> WindowsFirstLanguage = new(ReadWindowsFirstLanguage);
+
+    /// <summary>
+    /// Names the language of everything a window shows (<see cref="UiLanguage.TextLanguage"/>), which decides the font of its
+    /// Chinese characters and the voice of a screen reader. Every window calls it once, before it draws anything; without it
+    /// a Chinese interface on an English Windows comes in a Japanese font.
+    /// </summary>
+    /// <remarks>
+    /// The elements below the root inherit the name, and WinUI hands it on to their tooltips, menus and flyouts. Footgun: not to
+    /// a popup or a dialog made in code, nor to a teaching tip, which have no parent to inherit it from. Those name it themselves
+    /// (<c>Language = Root.Language</c>, <c>ClipboardFlyout.OpenTip</c>). Never throws.
+    /// </remarks>
+    /// <param name="root">The window's content.</param>
+    public static void ApplyTextLanguage(FrameworkElement root)
+    {
+        string language = UiText.Current.TextLanguage(WindowsFirstLanguage.Value);
+        try
+        {
+            root.Language = language;
+        }
+        catch (Exception ex)
+        {
+            // WinUI refuses a name it cannot read, and this one may be Windows' own. A window in Windows' fonts costs less than
+            // one that is never built.
+            AppLog.Warn($"WinUI did not take {language} as the language of a window's text ({ex.GetType().Name}: {ex.Message}); it keeps Windows' own.");
+        }
+    }
+
+    /// <summary>Asks Windows for the user's first preferred language, for <see cref="WindowsFirstLanguage"/>.</summary>
+    /// <returns>
+    /// Its name as Windows gives it (<c>en-US</c>, <c>zh-Hans-CN</c>); the display language's when Windows does not answer.
+    /// </returns>
+    private static string? ReadWindowsFirstLanguage()
+    {
+        try
+        {
+            // Not ApplicationLanguages, where WinUI looks: in the Store edition that list starts with the interface language
+            // (ApplyLanguageToWindowsText), which would hide a Chinese Windows behind an English interface.
+            return global::Windows.System.UserProfile.GlobalizationPreferences.Languages.FirstOrDefault();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Windows did not name the user's languages ({ex.GetType().Name}: {ex.Message}); its display language stands in for the first of them.");
+            return CultureInfo.CurrentUICulture.Name;
+        }
     }
 
     /// <summary>
@@ -2453,7 +2505,7 @@ public sealed partial class AppController
             AppLog.Warn($"Setting the Windows App SDK's language override to {names[0]} failed: {ex.Message}");
         }
 
-        AppLog.Info($"Interface language: {language.Tag} (WinUI's own text: {string.Join(", ", names)}).");
+        AppLog.Info($"Interface language: {language.Tag} (WinUI's own text: {string.Join(", ", names)}; the windows name {language.TextLanguage(WindowsFirstLanguage.Value)}).");
     }
 
     /// <summary>

@@ -169,6 +169,163 @@ public sealed class TranslationCoverageTests
     }
 
     /// <summary>
+    /// No list the interface shows is joined with English's comma. Every catalog has its language's separator
+    /// (<c>UiText.Translate(", ")</c>, Chinese <c>、</c>), and a plain comma stands out between its words.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="NoSentenceIsShownPastTheCatalogs"/> looks for words, and a separator has none: the group names of "Nothing in
+    /// Work, Home or Ideas yet" were joined past the catalogs from the first merged view on, and Settings' "Also found as: …"
+    /// was written the same way. Only the folders the interface is worded in are read: a list for the log keeps the comma.
+    /// </remarks>
+    [Fact]
+    public void ListsAreJoinedWithTheLanguagesSeparator()
+    {
+        string[] folders = ["Views", "ViewModels", "Controls", "Presentation"];
+        var plain = new List<string>();
+        foreach (string file in SourceFiles().Where(file => folders.Contains(Path.GetFileName(Path.GetDirectoryName(file)))))
+        {
+            plain.AddRange(ListsJoinedPastTheCatalogs(CSharpSourceScanner.StripComments(File.ReadAllText(file))).Select(found => $"{Path.GetFileName(file)}:{found}"));
+        }
+
+        Assert.True(plain.Count == 0, "Joined with English's comma (use UiText.Translate(\", \")):\n" + string.Join("\n", plain));
+    }
+
+    /// <summary>
+    /// The scan behind <see cref="ListsAreJoinedWithTheLanguagesSeparator"/> finds what it is there for, and only that: a guard
+    /// that reads nothing would pass for ever.
+    /// </summary>
+    /// <param name="code">A line of code.</param>
+    /// <param name="found">How many lists of it are joined past the catalogs.</param>
+    [Theory]
+    [InlineData("""string names = string.Join(", ", phrases);""", 1)]
+    [InlineData("""return $"{string.Join(", ", names)} {conjunction} {last}";""", 1)]
+    [InlineData("""text.AppendJoin(", ", names);""", 1)]
+    [InlineData("""string names = string.Join(UiText.Translate(", "), phrases);""", 0)]
+    [InlineData("""AppLog.Info($"The buttons: {string.Join(", ", order)}.");""", 0)]
+    [InlineData("""string key = string.Join(",", ids);""", 0)]
+    public void ListsJoinedPastTheCatalogs_FindsOnlyWhatIsShown(string code, int found) =>
+        Assert.Equal(found, ListsJoinedPastTheCatalogs(CSharpSourceScanner.StripComments(code)).Count);
+
+    /// <summary>The lists of a source that are joined with a comma and a space typed into the code, log lines left out.</summary>
+    /// <param name="code">C# source, comments blanked.</param>
+    /// <returns>The line number and the code of each.</returns>
+    private static List<string> ListsJoinedPastTheCatalogs(string code) => code.Split('\n')
+        .Select((line, index) => (Code: line.Trim(), Number: index + 1))
+        .Where(line => line.Code.Contains("Join(\", \"", StringComparison.Ordinal) && !line.Code.Contains("AppLog.", StringComparison.Ordinal))
+        .Select(line => $"{line.Number}: {line.Code}")
+        .ToList();
+
+    /// <summary>
+    /// A line the interface puts together from pieces takes the language's direction, through <c>UiText.JoinLine</c>. Typed into
+    /// the code as "{name} · {count}", its pieces stand from left to right in every language.
+    /// </summary>
+    /// <remarks>
+    /// Two Hebrew pieces read right all the same, so nobody noticed; an English name beside a Hebrew count does not. The tip of a
+    /// group's icon was such a line: "Work · 5 items", with the count where a Hebrew reader starts.
+    /// </remarks>
+    [Fact]
+    public void LinesOfPiecesTakeTheLanguagesDirection()
+    {
+        string[] folders = ["Views", "ViewModels", "Controls"];
+        var plain = new List<string>();
+        foreach (string file in SourceFiles().Where(file => folders.Contains(Path.GetFileName(Path.GetDirectoryName(file)))))
+        {
+            plain.AddRange(LinesJoinedPastTheCatalogs(CSharpSourceScanner.StripComments(File.ReadAllText(file))).Select(found => $"{Path.GetFileName(file)}:{found}"));
+        }
+
+        Assert.True(plain.Count == 0, "Pieces joined in the code (use UiText.JoinLine(\" · \", …)):\n" + string.Join("\n", plain));
+    }
+
+    /// <summary>
+    /// The scan behind <see cref="LinesOfPiecesTakeTheLanguagesDirection"/> finds what it is there for, and only that: a guard
+    /// that reads nothing would pass for ever.
+    /// </summary>
+    /// <param name="code">A line of code.</param>
+    /// <param name="found">How many lines of pieces are joined past the catalogs in it.</param>
+    [Theory]
+    [InlineData("""ToolTipService.SetToolTip(button, $"{group.Name} · {count}\n{hint}");""", 1)]
+    [InlineData("""Meta = $"{size} · {Describe(kind, "a word")}";""", 1)]
+    [InlineData("""Meta = UiText.JoinLine(" · ", [size, kind]);""", 0)]
+    [InlineData("""Text = UiText.Format($"{maker} · separate app");""", 0)]
+    [InlineData("""Text = UiText.Format($"{maker} · {license}");""", 0)]
+    [InlineData("""string key = $"{kind}:{id}";""", 0)]
+    public void LinesJoinedPastTheCatalogs_FindsOnlyWhatIsShown(string code, int found) =>
+        Assert.Equal(found, LinesJoinedPastTheCatalogs(CSharpSourceScanner.StripComments(code)).Count);
+
+    /// <summary>The literals of a source that hold two values with a middle dot between them and no word, outside UiText's calls.</summary>
+    /// <param name="code">C# source, comments blanked.</param>
+    /// <returns>The line number and the text of each.</returns>
+    private static List<string> LinesJoinedPastTheCatalogs(string code)
+    {
+        var literals = CSharpSourceScanner.Literals(code);
+        var translated = Regex.Matches(code, @"\bUiText\.\w+\(")
+            .Select(call => (Start: call.Index, End: ClosingParenthesis(code, call.Index + call.Length, literals))).ToList();
+        return literals
+            .Where(literal => literal.Text.Contains("} · {", StringComparison.Ordinal)
+                && !Regex.IsMatch(Regex.Replace(literal.Text, @"\{\d[^}]*\}", " "), @"\p{L}")
+                && !translated.Any(range => literal.Start > range.Start && literal.Start < range.End))
+            .Select(literal => $"{code.AsSpan(0, literal.Start).Count('\n') + 1}: {literal.Text}")
+            .ToList();
+    }
+
+    /// <summary>
+    /// Sentences that the code puts one after the other go through <c>UiText.JoinSentences</c>: the space typed between them is a
+    /// hole in Chinese, whose full stop is as wide as a character.
+    /// </summary>
+    [Fact]
+    public void SentencesAreJoinedAsTheirLanguageWritesThem()
+    {
+        var typed = SourceFiles()
+            .SelectMany(file => Regex.Matches(CSharpSourceScanner.StripComments(File.ReadAllText(file)), @"UiText\.JoinLine\(\s*"" ""\s*,.*")
+                .Select(call => $"{Path.GetFileName(file)}: {call.Value.Trim()}"))
+            .ToList();
+        Assert.True(typed.Count == 0, "Sentences joined with a typed space (use UiText.JoinSentences(…)):\n" + string.Join("\n", typed));
+    }
+
+    /// <summary>
+    /// A picture's size is written by <c>UiText.PixelSize</c> alone: typed into a text ("{0} × {1}"), it turns around in Hebrew. The
+    /// log, which is English, and the word the history stores may type it.
+    /// </summary>
+    [Fact]
+    public void SizesAreWrittenInOnePlace()
+    {
+        Assert.DoesNotContain(UiText.English.Strings.Keys, key => key.Contains('×'));
+
+        var typed = SourceFiles()
+            .SelectMany(file => CSharpSourceScanner.StripComments(File.ReadAllText(file)).Split('\n')
+                .Where(line => Regex.IsMatch(line, @"\}\s*×\s*\{") && !line.Contains("AppLog.", StringComparison.Ordinal))
+                .Select(line => $"{Path.GetFileName(file)}: {line.Trim()}"))
+            .ToList();
+        Assert.Equal(2, typed.Count);
+        Assert.Contains(typed, line => line.StartsWith("UiText.cs: ", StringComparison.Ordinal));
+        Assert.Contains(typed, line => line.StartsWith("ContentClassifier.cs: ", StringComparison.Ordinal) && line.Contains("ImagePreview", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A text that introduces a value holds the value's place, so none ends in ": ". Without a place the code glues the value on
+    /// behind it, and a right-to-left language embeds only the text: "Import failed: " stood to the left of Windows' own reason
+    /// in Hebrew, with its colon at the far end and no space between the two.
+    /// </summary>
+    [Fact]
+    public void NoTextStopsWhereItsValueBelongs()
+    {
+        var open = UiText.English.Strings.Keys.Where(key => key.Split('#')[0].EndsWith(": ", StringComparison.Ordinal)).ToList();
+        Assert.True(open.Count == 0, "Give the value a place in the text ({0}):\n" + string.Join("\n", open));
+    }
+
+    /// <summary>
+    /// A translation says of a value what the value is. A catalog shows only its place, so a wrong guess reads well there: the
+    /// Chinese end of "46 prompts stored, the newest 5 min ago." counted the time, as "the newest 5 min ago items".
+    /// </summary>
+    [Fact]
+    public void NewestPrompt_InChinese_IsATimeAndNoCount()
+    {
+        Assert.True(UiText.TryFind("zh-Hans", out var chinese));
+        string end = UiText.Translate(", the newest {0}.", chinese);
+        Assert.Equal("，最新一条：5 分钟前。", string.Format(CultureInfo.InvariantCulture, end, "5 分钟前"));
+    }
+
+    /// <summary>
     /// The offset at which an expression ends: the semicolon of its statement, the comma or brace of its initializer, or the
     /// parenthesis around it, whichever comes first outside nested brackets and literals.
     /// </summary>
@@ -463,7 +620,7 @@ public sealed class TranslationCoverageTests
             Assert.Equal("文本 · 23 个字符", ForgottenText.Title(item, invariant));
             Assert.Equal("1 个文件", ForgottenText.Title(files, invariant));
             string details = ForgottenText.Details(item, Now, TimeZoneInfo.Utc, invariant);
-            Assert.Contains("来自 命令提示符", details, StringComparison.Ordinal);
+            Assert.Contains("来源：命令提示符", details, StringComparison.Ordinal);
             Assert.Contains("已拦截 3 次", details, StringComparison.Ordinal);
             Assert.DoesNotContain("time", details, StringComparison.Ordinal);
 
@@ -658,7 +815,7 @@ public sealed class TranslationCoverageTests
     /// <summary>The repository's source files of one kind, without build output.</summary>
     /// <param name="pattern">A file pattern (<c>*.cs</c> by default).</param>
     /// <returns>Their full paths.</returns>
-    private static IEnumerable<string> SourceFiles(string pattern = "*.cs")
+    internal static IEnumerable<string> SourceFiles(string pattern = "*.cs")
     {
         string src = Path.Combine(RepoRoot(), "src");
         return Directory.EnumerateFiles(src, pattern, SearchOption.AllDirectories)

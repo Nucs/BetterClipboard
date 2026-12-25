@@ -1,3 +1,4 @@
+using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Presentation;
 
 namespace BetterClipboard.Core.Tests;
@@ -190,6 +191,51 @@ public sealed class SettingsSearchTests
         // At the ends of a long text only the other side is cut.
         Assert.StartsWith("Puts back", Assert.Single(SettingsSearch.FoundAs(Match("puts", doc), doc, shown)), StringComparison.Ordinal);
         Assert.EndsWith("saves it.", Assert.Single(SettingsSearch.FoundAs(Match("saves", doc), doc, shown)), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A Hebrew text is embedded right to left as a whole, by one mark at each end, and the note names a piece of it: one word of
+    /// a list, a stretch of a long text. The piece leaves the marks behind. The last word of a list once took the closing one
+    /// along, which ended the note's own embedding there: every name after it stood on the wrong side of the line.
+    /// </summary>
+    /// <param name="query">What was typed: two words, so that one name follows the other in the note.</param>
+    /// <param name="first">The first name.</param>
+    /// <param name="second">The second name.</param>
+    [Theory]
+    [InlineData("טקסט תצוגה", "טקסט", "תצוגה")]
+    [InlineData("תצוגה תמונה", "תצוגה", "תמונה")]
+    [InlineData("שומר טקסט", "…הסיסמאות שחסר ברשימה, ואז שומר אותה.", "טקסט")]
+    [InlineData("מחזיר תצוגה", "מחזיר לרשימה כל תוכנת אימות…", "תצוגה")]
+    [InlineData("במרכז טקסט", "במרכז המסך הראשי", "טקסט")]
+    public void FoundAs_OfARightToLeftText_LeavesItsMarksBehind(string query, string first, string second)
+    {
+        var doc = new SearchDocument(
+        [
+            new(SearchFieldKind.Header, "\u202Bהצצה\u202C"),
+            new(SearchFieldKind.Description, "\u202Bכל התמונה, עד שהעכבר זז.\u202C"),
+            new(SearchFieldKind.Keywords, "\u202Bתצוגה, תמונה מוקטנת, טקסט\u202C"),
+            new(SearchFieldKind.Other, "\u202Bבמרכז המסך הראשי\u202C"),
+            new(SearchFieldKind.Other, "\u202Bמחזיר לרשימה כל תוכנת אימות ומנהל הסיסמאות שחסר ברשימה, ואז שומר אותה.\u202C"),
+        ]);
+        string before = UiText.Language;
+        try
+        {
+            UiText.Language = "he";
+            var names = SettingsSearch.FoundAs(Match(query, doc), doc, ["הצצה"]);
+            Assert.Equal(2, names.Count);
+            Assert.All(names, name => Assert.DoesNotContain(name, c => c is >= '\u202A' and <= '\u202E'));
+            Assert.Equal(first, names[0]);
+            Assert.StartsWith(second, names[1], StringComparison.Ordinal);
+
+            // The note as Settings words it: one embedding from its first character to its last, with both names inside.
+            string note = UiText.Format($"Also found as: {string.Join(UiText.Translate(", "), names)}");
+            Assert.Equal(('\u202B', '\u202C'), (note[0], note[^1]));
+            Assert.DoesNotContain(note[1..^1], c => c is '\u202B' or '\u202C');
+        }
+        finally
+        {
+            UiText.Language = before;
+        }
     }
 
     /// <summary>

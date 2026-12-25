@@ -210,6 +210,7 @@ public sealed partial class ErrorReportWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
         SystemBackdrop = new MicaBackdrop();
+        AppController.ApplyTextLanguage(Root);
         controller.ApplyTheme(Root);
         controller.ApplyTitleBarTheme(AppWindow.TitleBar);
         if (AppWindow.Presenter is OverlappedPresenter presenter)

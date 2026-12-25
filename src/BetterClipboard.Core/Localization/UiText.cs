@@ -46,7 +46,7 @@ namespace BetterClipboard.Core.Localization;
 /// clipboard content, user names for things (groups), and identifiers. Pass such text around this class.
 /// </para>
 /// </remarks>
-public static class UiText
+public static partial class UiText
 {
     /// <summary>
     /// The selection that follows Windows' display language: <c>AppSettings.InterfaceLanguage</c>'s default, and what
@@ -90,6 +90,19 @@ public static class UiText
     /// inside right-to-left text so they stay with it (<see cref="KeepTrailingSignsWithTheirWord"/>).
     /// </summary>
     private const char LeftToRightMark = '\u200E';
+
+    /// <summary>
+    /// U+200F RIGHT-TO-LEFT MARK: an invisible strong right-to-left character, put behind a left-to-right run of numbers so that
+    /// the next number of the line does not join it (<see cref="PixelSize(int, int, UiLanguage)"/>).
+    /// </summary>
+    private const char RightToLeftMark = '\u200F';
+
+    /// <summary>
+    /// The signs a Chinese sentence or a remark behind it ends in. Each is as wide as a character and has the room behind it
+    /// inside already, so <see cref="JoinSentences(IEnumerable{string}, UiLanguage)"/> puts no space there. A new sign a language
+    /// ends its sentences in as wide as this joins the list; missing here, it costs a hole in the line, nothing more.
+    /// </summary>
+    private const string WideEndings = "。！？；：，、）」』】》";
 
     /// <summary>
     /// How a catalog is parsed: <c>//</c> and <c>/* */</c> comments are skipped, because <c>en.json</c> ends every row
@@ -342,19 +355,20 @@ public static class UiText
     /// <param name="message">Application-owned interpolation; arguments can contain paths or user text.</param>
     /// <returns>The translated template formatted using the user's numeric and date culture.</returns>
     public static string Format(FormattableString message) =>
-        Finish(string.Format(CultureInfo.CurrentCulture, Translate(message.Format), message.GetArguments()));
+        Finish(Fill(CultureInfo.CurrentCulture, Translate(message.Format), message.GetArguments()));
 
     /// <summary>Formats a localized template while preserving a caller-supplied number and date culture.</summary>
     /// <param name="provider">Explicit culture, or null for the current culture.</param>
     /// <param name="message">Application-owned interpolation whose arguments are not translated.</param>
     /// <returns>Localized and formatted UI text.</returns>
     public static string Format(IFormatProvider? provider, FormattableString message) =>
-        Finish(string.Format(provider, Translate(message.Format), message.GetArguments()));
+        Finish(Fill(provider, Translate(message.Format), message.GetArguments()));
 
     /// <summary>
     /// Joins the pieces of one line that the code puts together instead of a catalog template (a card's caption
-    /// "Notepad · 5 min ago · 3 lines", two sentences of the update dialog): a plain join, except in a right-to-left
-    /// language, where the whole line is embedded right to left so it reads from its first piece, at the right.
+    /// "Notepad · 5 min ago · 3 lines"): a plain join, except in a right-to-left language, where the whole line is embedded
+    /// right to left so it reads from its first piece, at the right. Whole sentences go through
+    /// <see cref="JoinSentences(IEnumerable{string})"/>, which knows where a language wants no space.
     /// </summary>
     /// <remarks>
     /// Each translated piece is embedded on its own already (<see cref="UiLanguage.IsRightToLeft"/>), which keeps its own
@@ -362,7 +376,7 @@ public static class UiText
     /// left, so a Hebrew reader would meet the last piece first. Use it for lines, not for lists inside a sentence: a
     /// list that goes into a template (<c>"In {0}"</c>) is ordered by the template's own embedding.
     /// </remarks>
-    /// <param name="separator">What goes between the pieces (<c>" · "</c>, <c>" "</c>).</param>
+    /// <param name="separator">What goes between the pieces (<c>" · "</c>).</param>
     /// <param name="parts">The pieces in reading order; joined as <see cref="string.Join(string?, IEnumerable{string?})"/> joins them.</param>
     /// <returns>The line in <see cref="Current"/>'s direction.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="parts"/> is <see langword="null"/>.</exception>
@@ -380,6 +394,154 @@ public static class UiText
         ArgumentNullException.ThrowIfNull(language);
         string line = string.Join(separator, parts);
         return language.IsRightToLeft && line.Length > 0 ? EmbedRightToLeft(line) : line;
+    }
+
+    /// <summary>
+    /// Puts whole sentences one after the other on one line ("BetterClipboard 0.2.15 is available. You have 0.2.14."): with a space
+    /// between two of them, except behind a sign as wide as a character, which Chinese writes without one.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Typed by the caller, the space is a hole in Chinese.</b> "。" brings the room behind it along, so with a space on top the
+    /// line looks as if something were missing between its sentences ("已发布。 当前版本：0.2.14。").
+    /// </para>
+    /// <para>
+    /// The sign decides, not the language: a sentence that stays in English in a Chinese line (Windows' own words, an uninstaller's
+    /// report) needs its space. Pieces that are no sentences (a caption's app, time and details) go through
+    /// <see cref="JoinLine(string, IEnumerable{string})"/> with a separator that shows.
+    /// </para>
+    /// </remarks>
+    /// <param name="sentences">
+    /// The sentences in reading order, each with its own sign at the end and without a space at either end; an empty one is left
+    /// out, together with its space.
+    /// </param>
+    /// <returns>The line in <see cref="Current"/>'s direction; empty when there is no sentence.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="sentences"/> is <see langword="null"/>.</exception>
+    public static string JoinSentences(IEnumerable<string> sentences) => JoinSentences(sentences, Current);
+
+    /// <summary><see cref="JoinSentences(IEnumerable{string})"/> for a given language (the tests' route).</summary>
+    /// <param name="sentences">The sentences in reading order.</param>
+    /// <param name="language">The language whose direction the line takes.</param>
+    /// <returns>The joined line, embedded right to left when <paramref name="language"/> is written so and the line is not empty.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="sentences"/> or <paramref name="language"/> is <see langword="null"/>.</exception>
+    public static string JoinSentences(IEnumerable<string> sentences, UiLanguage language)
+    {
+        ArgumentNullException.ThrowIfNull(sentences);
+        ArgumentNullException.ThrowIfNull(language);
+        string line = string.Empty;
+        foreach (string sentence in sentences)
+        {
+            // A sentence that is not there (nothing checked yet, no detail) would leave its space behind.
+            if (sentence.Length > 0)
+            {
+                line += line.Length == 0 || EndsAsWideAsACharacter(line) ? sentence : " " + sentence;
+            }
+        }
+
+        // One piece is left: this only gives the whole line its direction.
+        return JoinLine(string.Empty, [line], language);
+    }
+
+    /// <summary>Whether a text ends the way Chinese ends a sentence, so that a space behind it would be a second one.</summary>
+    /// <param name="text">The text; the invisible marks around a right-to-left piece are looked past.</param>
+    /// <returns>
+    /// <see langword="true"/> behind a sign of <see cref="WideEndings"/>, and behind "…" or "”" that closes Chinese words.
+    /// </returns>
+    private static bool EndsAsWideAsACharacter(string text)
+    {
+        // "…" and "”" are the same characters in every language, so the one before them says whose they are: "更新…" is Chinese,
+        // "Checking…" is not, whatever language the line is in.
+        int last = text.Length - 1;
+        bool shared = false;
+        for (; last >= 0; last--)
+        {
+            bool sharedSign = text[last] is '…' or '”';
+            if (!sharedSign && char.GetUnicodeCategory(text[last]) != UnicodeCategory.Format)
+            {
+                break;
+            }
+
+            shared |= sharedSign;
+        }
+
+        // A Chinese character at the very end is no sign: only the space parts such a text from the next one.
+        return last >= 0 && (WideEndings.Contains(text[last]) || (shared && text[last] is >= '\u3400' and <= '\u9FFF'));
+    }
+
+    /// <summary>
+    /// A picture's size as the interface shows it, "1920 × 1080": the width first and at the left in every language, which is how
+    /// Windows shows it, on a Hebrew Windows too.
+    /// </summary>
+    /// <remarks>
+    /// <b>Typed into a line, it turns around in Hebrew.</b> Two numbers with a sign between them follow the line's direction, so a
+    /// picture 320 wide and 200 high read "200 × 320" on its card. Nothing else BetterClipboard shows is a pair of numbers whose
+    /// order only its place tells: a time, a date and a version are held together by their own signs.
+    /// </remarks>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <returns>
+    /// The size without digit grouping. In a right-to-left language it stands between two invisible marks, so compare it with
+    /// another result of this method, never with a typed text.
+    /// </returns>
+    public static string PixelSize(int width, int height) => PixelSize(width, height, Current);
+
+    /// <summary><see cref="PixelSize(int, int)"/> for a given language (the tests' route).</summary>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <param name="language">The language of the line the size goes into.</param>
+    /// <returns>The size.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="language"/> is <see langword="null"/>.</exception>
+    public static string PixelSize(int width, int height, UiLanguage language)
+    {
+        ArgumentNullException.ThrowIfNull(language);
+        string size = string.Create(CultureInfo.InvariantCulture, $"{width} × {height}");
+
+        // The first mark makes both numbers and their sign one left-to-right run. The second ends that run's hold on what comes
+        // next: a number behind the size ("… · 5 דק׳") would otherwise join it, and stand at the size's right.
+        return language.IsRightToLeft ? LeftToRightMark + size + RightToLeftMark : size;
+    }
+
+    /// <summary>
+    /// Makes a piece of a shown text fit to stand inside another one: for whoever takes a text of the interface apart (a list at
+    /// its commas, a long text around a match) and names the piece in a sentence ("Also found as: {0}").
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Forgotten, the piece carries half a pair of marks.</b> A right-to-left translation is embedded as a whole, so its first
+    /// word has the opening mark and its last word the closing one. That one ends the embedding of the sentence the piece goes
+    /// into, and whatever follows it stands on the wrong side of the line. The sentence orders its values itself.
+    /// </para>
+    /// <para>
+    /// A piece without a right-to-left letter (Settings' search goes by the English of every text too) gets a left-to-right mark at
+    /// both ends in a right-to-left language: the "…" of a cut and a full stop belong to its words, and would change sides without.
+    /// </para>
+    /// </remarks>
+    /// <param name="piece">The piece as it was cut out.</param>
+    /// <returns>
+    /// The piece as a value for <see cref="Format(FormattableString)"/>, which leaves it exactly so: it can be looked up in the
+    /// finished sentence. In a left-to-right language the same text.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="piece"/> is <see langword="null"/>.</exception>
+    public static string Piece(string piece) => Piece(piece, Current);
+
+    /// <summary><see cref="Piece(string)"/> for a given language (the tests' route).</summary>
+    /// <param name="piece">The piece as it was cut out.</param>
+    /// <param name="language">The language of the sentence it goes into.</param>
+    /// <returns>The piece as a value for a sentence in <paramref name="language"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="piece"/> or <paramref name="language"/> is <see langword="null"/>.</exception>
+    public static string Piece(string piece, UiLanguage language)
+    {
+        ArgumentNullException.ThrowIfNull(piece);
+        ArgumentNullException.ThrowIfNull(language);
+        if (!language.IsRightToLeft)
+        {
+            return piece;
+        }
+
+        // The signs of "Notepad++" are kept with their word here already: done by the sentence's last step (Finish), it would
+        // change the piece inside the sentence, and nobody could find it there any more to mark what matched.
+        string bare = KeepTrailingSignsWithTheirWord(string.Concat(piece.Where(c => c is not (RightToLeftEmbedding or PopDirectionalFormatting))));
+        return bare.Length == 0 || HoldsRightToLeftText(bare) ? bare : LeftToRightMark + bare + LeftToRightMark;
     }
 
     /// <summary>
@@ -468,7 +630,7 @@ public static class UiText
 
             try
             {
-                return Finish(string.Format(CultureInfo.InvariantCulture, Translate(template, language), parts));
+                return Finish(Fill(CultureInfo.InvariantCulture, Translate(template, language), parts));
             }
             catch (FormatException)
             {
@@ -563,11 +725,11 @@ public static class UiText
         string template = PluralTemplate(count, one.Format, other.Format, language);
         try
         {
-            return Finish(string.Format(provider, template, values));
+            return Finish(Fill(provider, template, values));
         }
         catch (FormatException) when (!ReferenceEquals(template, english))
         {
-            return string.Format(provider, english, values);
+            return Fill(provider, english, values);
         }
     }
 
@@ -955,6 +1117,55 @@ public static class UiText
         RightToLeftEmbedding + KeepTrailingSignsWithTheirWord(text) + PopDirectionalFormatting;
 
     /// <summary>
+    /// Puts the values into a text as <see cref="string.Format(IFormatProvider?, string, object?[])"/> does, except that two full
+    /// stops become one: a value that ends in an abbreviation ("5 дек.", "4:00 p. m.") right before the text's own stop ends the
+    /// sentence itself.
+    /// </summary>
+    /// <remarks>
+    /// No language writes both, and no translation can see to it: whether a month or a time of day ends in a stop depends on
+    /// Windows' regional format and on the names its version has. A release older than a week showed as "Выпущена 5 дек..".
+    /// </remarks>
+    /// <param name="provider">The culture for numbers and dates; <see langword="null"/> for the current one.</param>
+    /// <param name="template">The text with its places.</param>
+    /// <param name="values">The values. Each goes in to the letter: only the text around it gives way.</param>
+    /// <returns>The filled text, still without <see cref="Finish"/>'s marks.</returns>
+    /// <exception cref="FormatException">The text has a place that no value is there for, or is no format string.</exception>
+    private static string Fill(IFormatProvider? provider, string template, object?[] values)
+    {
+        // Asked first because this runs for every caption of every card, and next to no value ends so.
+        if (Array.Exists(values, EndsInAbbreviation))
+        {
+            template = StopBehindAPlace().Replace(template, match =>
+                int.TryParse(match.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int place)
+                    && place < values.Length && EndsInAbbreviation(values[place])
+                    ? match.Value[..^1]
+                    : match.Value);
+        }
+
+        return string.Format(provider, template, values);
+    }
+
+    /// <summary>Whether a value ends in a letter and a full stop: an abbreviation, or a sentence of somebody else's.</summary>
+    /// <param name="value">The value; a number is none of these.</param>
+    /// <returns>
+    /// <see langword="true"/> when its stop can stand for the sentence's. Not for "Win+.", whose sign is a key: there both show.
+    /// </returns>
+    private static bool EndsInAbbreviation(object? value)
+    {
+        // A right-to-left value has its closing marks behind its last sign.
+        ReadOnlySpan<char> text = (value as string).AsSpan().TrimEnd([PopDirectionalFormatting, LeftToRightMark]);
+        return text.Length > 1 && text[^1] == '.' && char.IsLetter(text[^2]);
+    }
+
+    /// <summary>
+    /// A place (its number in group 1) with the full stop that ends the sentence behind it. A stop before a letter, a digit or
+    /// another stop is part of something else: a file's ending, an ellipsis typed as dots.
+    /// </summary>
+    /// <returns>The expression.</returns>
+    [GeneratedRegex(@"\{(\d+)\}\.(?![\p{L}\p{N}.])", RegexOptions.CultureInvariant)]
+    private static partial Regex StopBehindAPlace();
+
+    /// <summary>
     /// The last step of every text <see cref="Format(FormattableString)"/>, <see cref="Plural(IFormatProvider?, long, FormattableString, FormattableString, UiLanguage)"/>
     /// and <see cref="TranslateFormatted(string?, IReadOnlyList{string}, UiLanguage)"/> put together: a right-to-left
     /// template filled with values gets <see cref="KeepTrailingSignsWithTheirWord"/> for the values (an app's name such as
@@ -982,6 +1193,10 @@ public static class UiText
     /// inside its word already, and one after a digit ("60+") is left to the algorithm on purpose: a right-to-left reader
     /// expects "60+" shown as "+60". A mark already there (a text finished twice) is not doubled.
     /// </para>
+    /// <para>
+    /// The one "+" of a shortcut whose second part is a word ("Ctrl+לחיצה", "Win+אות") is left to the algorithm too, which
+    /// places it between the two. Kept with the key it stood on the key's far side, and key and word ran together.
+    /// </para>
     /// </remarks>
     /// <param name="text">The text.</param>
     /// <returns>The text with a mark after each such run of signs; the same instance when there is none.</returns>
@@ -1002,8 +1217,12 @@ public static class UiText
                 end++;
             }
 
+            // One "+" with a letter of any script right behind it joins a key and a word. Two signs, or a "#", are a name's own
+            // ("Notepad++", "C#") whatever follows, so there only a Latin letter or a digit says that the word goes on.
+            bool joins = text[i] == '+' && end == i + 1 && end < text.Length && char.IsLetter(text[end]);
+
             // Followed by a letter, a digit or a mark: the signs belong to a longer word, or are kept already.
-            if (end == text.Length || !(char.IsAsciiLetterOrDigit(text[end]) || text[end] == LeftToRightMark))
+            if (!joins && (end == text.Length || !(char.IsAsciiLetterOrDigit(text[end]) || text[end] == LeftToRightMark)))
             {
                 result ??= new StringBuilder(text.Length + 4);
                 result.Append(text, copied, end - copied).Append(LeftToRightMark);

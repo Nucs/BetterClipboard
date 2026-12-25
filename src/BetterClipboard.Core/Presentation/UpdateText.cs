@@ -160,7 +160,7 @@ public static class UpdateText
     /// <param name="snapshot">The state; the tip shows only while an update is offered.</param>
     /// <returns>
     /// E.g. "BetterClipboard 0.2.15 is available. You have 0.2.14. Updating restarts BetterClipboard and keeps your
-    /// history."; in a right-to-left language one embedded line, as Settings' status (<see cref="UiText.JoinLine(string, IEnumerable{string})"/>).
+    /// history."; in a right-to-left language one embedded line, as Settings' status (<see cref="UiText.JoinSentences(IEnumerable{string})"/>).
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="snapshot"/> is <see langword="null"/>.</exception>
     public static string TipName(UpdateSnapshot snapshot)
@@ -168,7 +168,7 @@ public static class UpdateText
         ArgumentNullException.ThrowIfNull(snapshot);
 
         // The title ends with no stop of its own (it is a heading): made a sentence first, so the two read as two sentences.
-        return UiText.JoinLine(" ", [AsSentence(Title(snapshot)), TipDetail(snapshot)]);
+        return UiText.JoinSentences([AsSentence(Title(snapshot)), TipDetail(snapshot)]);
     }
 
     /// <summary>
@@ -307,7 +307,7 @@ public static class UpdateText
                 : UiText.Format($"Version {snapshot.CurrentVersion} is the latest release.");
 
             // Two sentences on one line: in a right-to-left language the line is ordered right to left as a whole.
-            return UiText.JoinLine(" ", [newer, checkedText]);
+            return UiText.JoinSentences([newer, checkedText]);
         }
 
         if (!snapshot.AutomaticChecks)
@@ -335,12 +335,12 @@ public static class UpdateText
         // a sentence of its own. The bare "Updates" (nothing known yet) says nothing and is left out.
         var title = Title(snapshot);
         var detail = Detail(snapshot, now, zone, culture);
-        // Title and detail share one line, so a right-to-left language orders them as one (JoinLine). An empty piece is left
+        // Title and detail share one line, so a right-to-left language orders them as one (JoinSentences). An empty piece is left
         // out, which gives what trimming "title detail" gave before: no stray space inside a right-to-left embedding.
         var lines = new List<string>(5)
         {
             title == UiText.Translate(NeutralTitle) ? detail
-                : UiText.JoinLine(" ", new[] { AsSentence(title), detail }.Where(part => part.Length > 0)).Trim(),
+                : UiText.JoinSentences(new[] { AsSentence(title), detail }.Where(part => part.Length > 0)).Trim(),
         };
 
         // Without this line a skipped version looks forgotten: it is offered, yet nothing is highlighted for it.

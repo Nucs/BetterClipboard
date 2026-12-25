@@ -1169,7 +1169,7 @@ public sealed partial class AppController
         // A detail this app worded itself (an exit code, PowerShell not answering) is translated through the uninstaller's
         // template list; outside text (Windows' error message, the uninstaller's own report) matches none and stays as it came.
         return result.Detail is { Length: > 0 } detail
-            ? UiText.JoinLine(" ", [text, UiText.TranslateFormatted(detail, EditionUninstaller.DetailTemplates)])
+            ? UiText.JoinSentences([text, UiText.TranslateFormatted(detail, EditionUninstaller.DetailTemplates)])
             : text;
     }
 

@@ -148,6 +148,7 @@
                 VerticalAlignment="Center">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition x:Name="GroupTitleColumn" Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -156,10 +157,24 @@
                     FontSize="15"
                     FontWeight="SemiBold"
                     Text="{loc:Tr Text='Clipboard'}" />
-                <!--  The tooltip names every group shown: merged names trim early next to the Paused chip ("Work +…").  -->
+                <!--
+                    The arrow of "Clipboard › Work" is a text of its own. WinUI runs a text in the direction of its first
+                    letter: in one text with a Hebrew name the arrow stood behind it, at the far end from "Clipboard". The names
+                    keep their own direction, so that the "…" of a long line stands where it was cut.
+                -->
                 <TextBlock
                     Grid.Column="1"
                     Margin="8,0,0,0"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AccessibilityView="Raw"
+                    FontSize="15"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="›"
+                    Visibility="{x:Bind TextVisibility(ViewModel.GroupTitle), Mode=OneWay}" />
+                <!--  The tooltip names every group shown: merged names trim early next to the Paused chip ("Work +…").  -->
+                <TextBlock
+                    Grid.Column="2"
+                    Margin="4,0,0,0"
                     VerticalAlignment="Center"
                     FontSize="15"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -169,7 +184,7 @@
                     Visibility="{x:Bind TextVisibility(ViewModel.GroupTitle), Mode=OneWay}" />
                 <Border
                     x:Name="PausedChip"
-                    Grid.Column="2"
+                    Grid.Column="3"
                     Margin="8,0,0,0"
                     Padding="8,1,8,2"
                     VerticalAlignment="Center"
