@@ -29,11 +29,53 @@ public sealed partial class AppController
                 ? ReplayFormats.ForFiles(contents.Files, plainText)
                 : [new ClipFormatData(ClipFormatNames.UnicodeText, UnicodeTextCodec.Encode(text))];
             await DeliverAsync(formats, paste, timeline);
+
+            // After the paste (AppController.Paste.cs): nothing but the paste between the key and the Ctrl+V.
+            _ = NoteCardsUsedAsync(contents);
         }
         catch (Exception ex)
         {
             AppLog.Error($"Pasting {cards.Count} cards failed.", ex);
             flyout?.Dismiss(restoreFocus: true);
+        }
+    }
+
+    /// <summary>
+    /// What the history learns from a use of several cards (a paste, a copy, a drop into another program): stored cards move to
+    /// the top while *Move pasted items to the top* is on, live ones are recorded like a copy, as after a paste of one card.
+    /// Call it once the use is over: it writes to the store.
+    /// </summary>
+    /// <param name="contents">What was pasted or dropped; cards without content were not used and change nothing.</param>
+    /// <returns>A task completing when stored; failures are logged, never thrown (fire-and-forget safe).</returns>
+    internal async Task NoteCardsUsedAsync(CardContents contents)
+    {
+        try
+        {
+            // The card used longest ago first: every use goes to the very top, so the cards end up in the order the list had
+            // them in, whatever order they were chosen in.
+            foreach (var content in contents.Cards.Where(card => card.HasContent).OrderBy(card => card.Card.Entry.LastUsedUtc))
+            {
+                if (content.Card.Pick is not null)
+                {
+                    await StorePickAsync(ReplayFormats.ForFiles(content.Files, plainTextOnly: false), pin: false);
+                }
+                else if (content.Card.Command is { } command)
+                {
+                    await StoreCommandAsync(command, pin: false);
+                }
+                else if (content.Card.Prompt is { } prompt)
+                {
+                    await StorePromptAsync(prompt.Agent, content.Text!, pin: false);
+                }
+                else if (Settings.Current.MoveToTopOnPaste)
+                {
+                    await History.MarkUsedAsync(content.Card.Entry.Id);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Recording the use of several cards failed ({ex.GetType().Name}: {ex.Message}).");
         }
     }
 
