@@ -406,6 +406,9 @@ public sealed partial class ClipboardFlyout
         // card shows what waits for the mouse (ClipboardFlyout.HeldCard.cs).
         CloseSearchBox();
         LetGoOfCard();
+
+        // Cards selected in the last use and never pasted are not waiting for this one (ClipboardFlyout.Selection.cs).
+        ClearCardSelection();
     }
 
     /// <summary>
@@ -661,7 +664,10 @@ public sealed partial class ClipboardFlyout
     /// <param name="isRepeat">
     /// Whether the key repeats because it is held down: a held Up stops at the top row, and a held Down on the lowest group.
     /// </param>
-    private void MoveVertical(int delta, bool isRepeat)
+    /// <param name="cards">
+    /// What the move does to the selected cards: with Shift it selects the rows it passes, and never walks into the groups column.
+    /// </param>
+    private void MoveVertical(int delta, bool isRepeat, MoveSelection cards = MoveSelection.None)
     {
         arrowNavigating = true;
 
@@ -670,11 +676,11 @@ public sealed partial class ClipboardFlyout
         // (ClipboardFlyout.SearchDelay.cs). Not while the keys walk the groups column, which does not follow the search.
         if (!groupsNavigation && (movesForSearch.HasMoves || ViewModel.IsSearchPending))
         {
-            WaitForSearchBeforeMove(new SelectionMove(delta, isRepeat));
+            WaitForSearchBeforeMove(new SelectionMove(delta, isRepeat, cards));
             return;
         }
 
-        MoveVerticalNow(delta, isRepeat);
+        MoveVerticalNow(delta, isRepeat, cards);
     }
 
     /// <summary>
@@ -685,16 +691,29 @@ public sealed partial class ClipboardFlyout
     /// <param name="isRepeat">
     /// Whether the key repeated because it was held down: a held Up stops at the top row, and a held Down on the lowest group.
     /// </param>
-    private void MoveVerticalNow(int delta, bool isRepeat)
+    /// <param name="cards">What the move does to the selected cards.</param>
+    private void MoveVerticalNow(int delta, bool isRepeat, MoveSelection cards = MoveSelection.None)
     {
         arrowNavigating = true;
+        if (cards == MoveSelection.Toggle)
+        {
+            // Ctrl+Space, which moves nowhere. Replayed behind an Up that walked into the groups column, it is on no card.
+            if (!groupsNavigation)
+            {
+                ToggleCurrentCard();
+            }
+
+            return;
+        }
+
         if (groupsNavigation)
         {
             MoveGroupCursor(delta, isRepeat);
             return;
         }
 
-        var move = PanelNavigation.MoveInList(ItemsList.SelectedIndex, ViewModel.Items.Count, delta, isRepeat, CanWalkGroups);
+        int from = ItemsList.SelectedIndex;
+        var move = PanelNavigation.MoveInList(from, ViewModel.Items.Count, delta, isRepeat, CanWalkGroups && cards == MoveSelection.None);
         if (move.EntersGroups)
         {
             EnterGroupsNavigation();
@@ -706,6 +725,10 @@ public sealed partial class ClipboardFlyout
             SuspendPointerSelection();
             HoldCard(ViewModel.Items[move.Index], byPointer: false);
             SelectIndex(move.Index);
+            if (cards != MoveSelection.None)
+            {
+                SelectRunByKeys(from, move.Index, adds: cards == MoveSelection.AddRun);
+            }
         }
     }
 
@@ -1210,10 +1233,10 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// Whether hovering may select rows at all right now: the panel shows, and nothing else has the pointer's attention —
-    /// one of our menus or flyouts, the image viewer, a window drag, a card being dragged onto a group.
+    /// one of our menus or flyouts, the image viewer, a window drag, cards being dragged out of the panel or onto a group.
     /// </summary>
     /// <returns><see langword="true"/> when a row under the mouse may be selected.</returns>
-    private bool CanPointerSelect() => presented && openPopups == 0 && drag is null && draggedClipIds is null;
+    private bool CanPointerSelect() => presented && openPopups == 0 && drag is null && cardDrag is null;
 
     /// <summary>
     /// Makes a list row report the pointer entering it (once per row: rows are reused for other cards as the list scrolls,

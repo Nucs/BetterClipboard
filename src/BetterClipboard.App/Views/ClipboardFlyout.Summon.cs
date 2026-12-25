@@ -201,6 +201,9 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
+        // Cards still in the user's hand go nowhere without their panel (ClipboardFlyout.DragOut.cs).
+        LetGoOfCards();
+
         // The update tip is a window of its own: it must not stay on screen without its panel. Its day counts only once it
         // was seen long enough, so a panel that goes at once leaves it for the next summon (ClipboardFlyout.UpdateReminder.cs).
         // Every way the panel goes away passes here, so this is the one place.

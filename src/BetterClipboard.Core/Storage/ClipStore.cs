@@ -1737,7 +1737,46 @@ public sealed partial class ClipStore
     public bool SetPinned(long id, bool pinned, DateTimeOffset now)
     {
         using var connection = Open();
+        return SetRowPinned(connection, id, pinned, now);
+    }
 
+    /// <summary>
+    /// Pins or unpins several entries, each as <see cref="SetPinned"/> does, in one transaction: all of
+    /// them or none, and one wait for the drive instead of one per entry, during which no copy is stored.
+    /// </summary>
+    /// <param name="ids">The entry ids; ids of entries that do not exist are skipped.</param>
+    /// <param name="pinned">The new state.</param>
+    /// <param name="now">Timestamp recorded as for a single entry, the same for all.</param>
+    /// <returns>The entries that exist, as they are now, in the order of <paramref name="ids"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ids"/> is <see langword="null"/>.</exception>
+    /// <exception cref="SqliteException">The write failed; nothing was changed.</exception>
+    public IReadOnlyList<ClipEntry> SetPinnedEach(IReadOnlyList<long> ids, bool pinned, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var changed = new List<ClipEntry>(ids.Count);
+        foreach (long id in ids.Distinct())
+        {
+            if (SetRowPinned(connection, id, pinned, now) && GetEntry(connection, id) is { } entry)
+            {
+                changed.Add(entry);
+            }
+        }
+
+        transaction.Commit();
+        return changed;
+    }
+
+    /// <summary>Pins or unpins one entry on an open connection, inside its transaction when it has one.</summary>
+    /// <param name="connection">Open connection.</param>
+    /// <param name="id">The entry id.</param>
+    /// <param name="pinned">The new state.</param>
+    /// <param name="now">Timestamp recorded as the pin time, or as the reset retention clock when the entry is unpinned.</param>
+    /// <returns><see langword="true"/> when the entry exists.</returns>
+    /// <exception cref="SqliteException">The write failed.</exception>
+    private static bool SetRowPinned(SqliteConnection connection, long id, bool pinned, DateTimeOffset now)
+    {
         // SQLite evaluates every SET expression against the row as it was, so is_pinned in the CASE is the old state.
         using var command = Command(connection,
             """
@@ -1801,6 +1840,50 @@ public sealed partial class ClipStore
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        if (!DeleteRow(connection, id, now))
+        {
+            return false;
+        }
+
+        transaction.Commit();
+        return true;
+    }
+
+    /// <summary>
+    /// Deletes several entries, each as <see cref="Delete"/> does, in one transaction: all of them or none,
+    /// and one wait for the drive instead of one per entry, during which no copy is stored.
+    /// </summary>
+    /// <param name="ids">The entry ids; ids of entries that do not exist are skipped.</param>
+    /// <param name="now">Tombstone timestamp, the same for all.</param>
+    /// <returns>The ids of the entries that were deleted, in the order of <paramref name="ids"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ids"/> is <see langword="null"/>.</exception>
+    /// <exception cref="SqliteException">The write failed; nothing was deleted.</exception>
+    public IReadOnlyList<long> DeleteEach(IReadOnlyList<long> ids, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var deleted = new List<long>(ids.Count);
+        foreach (long id in ids)
+        {
+            if (DeleteRow(connection, id, now))
+            {
+                deleted.Add(id);
+            }
+        }
+
+        transaction.Commit();
+        return deleted;
+    }
+
+    /// <summary>Deletes one entry and tombstones its content, inside the caller's transaction: both must be stored or neither.</summary>
+    /// <param name="connection">Open connection, in a transaction.</param>
+    /// <param name="id">The entry id.</param>
+    /// <param name="now">Tombstone timestamp.</param>
+    /// <returns><see langword="true"/> when the entry existed.</returns>
+    /// <exception cref="SqliteException">The write failed.</exception>
+    private static bool DeleteRow(SqliteConnection connection, long id, DateTimeOffset now)
+    {
         string? hash;
         using (var delete = Command(connection, "DELETE FROM clips WHERE id = $id RETURNING content_hash;"))
         {
@@ -1820,7 +1903,6 @@ public sealed partial class ClipStore
             tomb.ExecuteNonQuery();
         }
 
-        transaction.Commit();
         return true;
     }
 

@@ -6,7 +6,11 @@ namespace BetterClipboard.Core.Presentation;
 /// Whether the key repeated because it was held down: a held key stops at an edge instead of crossing it
 /// (<see cref="PanelNavigation.MoveInList"/>), and that holds for a move replayed later too.
 /// </param>
-public readonly record struct SelectionMove(int Delta, bool IsRepeat);
+/// <param name="Cards">
+/// What the key does to the selected cards. It waits with the move: Shift may be up again by the time the results show, and a
+/// card is selected among the results, never in the list they replace.
+/// </param>
+public readonly record struct SelectionMove(int Delta, bool IsRepeat, MoveSelection Cards = MoveSelection.None);
 
 /// <summary>
 /// Up, Down, Page Up and Page Down pressed while the panel's list did not show the search box's text yet — a typed change

@@ -26,6 +26,11 @@
               dark it is WinUI's AccentFillColorDefaultBrush, which in high contrast is the window's own color, so that both could
               not be seen there. MenuRowHoverEdgeBrush is a menu row's edge under the pointer, and that of the example card with the
               mouse on it (§2.87): only high contrast has one, where the fill that shows it otherwise is the window's color too.
+
+              The Selected* brushes belong to a card selected together with others (§2.94), whose frame and corner are the
+              PlaceMarkBrush: a tint of the same accent under the card's words, the number in the corner, and the corner's edge.
+              Only high contrast draws that edge, in the color that stands on its highlight: the current card is filled with the
+              highlight there, and the corner would be lost on it. No tint there either: high contrast has no half tones.
             -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">
@@ -35,6 +40,9 @@
                     <SolidColorBrush x:Key="DangerButtonForeground" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="DangerButtonForegroundPressed" Color="#E6FFFFFF" />
                     <SolidColorBrush x:Key="PlaceMarkBrush" Color="{ThemeResource SystemAccentColorLight2}" />
+                    <SolidColorBrush x:Key="SelectedCardTintBrush" Opacity="0.14" Color="{ThemeResource SystemAccentColorLight2}" />
+                    <SolidColorBrush x:Key="SelectedCardNumberBrush" Color="#000000" />
+                    <SolidColorBrush x:Key="SelectedCardNumberEdgeBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="MenuRowHoverEdgeBrush" Color="Transparent" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
@@ -44,6 +52,9 @@
                     <SolidColorBrush x:Key="DangerButtonForeground" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="DangerButtonForegroundPressed" Color="#E6FFFFFF" />
                     <SolidColorBrush x:Key="PlaceMarkBrush" Color="{ThemeResource SystemAccentColorDark1}" />
+                    <SolidColorBrush x:Key="SelectedCardTintBrush" Opacity="0.1" Color="{ThemeResource SystemAccentColorDark1}" />
+                    <SolidColorBrush x:Key="SelectedCardNumberBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="SelectedCardNumberEdgeBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="MenuRowHoverEdgeBrush" Color="Transparent" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
@@ -53,6 +64,9 @@
                     <SolidColorBrush x:Key="DangerButtonForeground" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="DangerButtonForegroundPressed" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="PlaceMarkBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="SelectedCardTintBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="SelectedCardNumberBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                    <SolidColorBrush x:Key="SelectedCardNumberEdgeBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="MenuRowHoverEdgeBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
@@ -158,6 +172,38 @@
                 <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
+            </Style>
+
+            <!--
+                What follows the pointer while cards are dragged out of the panel (CLAUDE.md §2.94), drawn from these by
+                Controls/DraggedCardsPicture.cs: a card on a solid ground, since the panel's glass stays behind, and how many cards
+                there are, at its corner, in the accent of the selected cards' own numbers.
+            -->
+            <Style x:Key="DraggedCardStyle" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource PlaceMarkBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="VerticalAlignment" Value="Top" />
+            </Style>
+            <Style x:Key="DraggedCardCountStyle" TargetType="Border">
+                <Setter Property="MinWidth" Value="22" />
+                <Setter Property="Height" Value="22" />
+                <Setter Property="Padding" Value="6,0,6,0" />
+                <Setter Property="Background" Value="{ThemeResource PlaceMarkBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource SelectedCardNumberEdgeBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="11" />
+                <Setter Property="HorizontalAlignment" Value="Right" />
+                <Setter Property="VerticalAlignment" Value="Top" />
+            </Style>
+            <Style x:Key="DraggedCardCountTextStyle" TargetType="TextBlock">
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{ThemeResource SelectedCardNumberBrush}" />
             </Style>
 
             <!--
@@ -1124,6 +1170,62 @@
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="8" />
+            </Style>
+
+            <!--
+                The mark of a card selected together with others (CLAUDE.md §2.94), made by the card panel only for such cards
+                (Controls/CardPanel.cs) and drawn on the edge of the container above, whose corner radius it repeats: a frame with a
+                tint under the card's words, and the card's number in the free corner before its first line. The current row keeps
+                its gray fill and the bar at its left, so a card can be either, both or neither. Both let the mouse through: the
+                card's own parts are under them. The number is left out of the accessibility tree, where the row says it in words.
+            -->
+            <Style x:Key="SelectedCardFrameStyle" TargetType="Border">
+                <Setter Property="IsHitTestVisible" Value="False" />
+                <Setter Property="Background" Value="{ThemeResource SelectedCardTintBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource PlaceMarkBrush}" />
+                <Setter Property="BorderThickness" Value="2" />
+                <Setter Property="CornerRadius" Value="8" />
+            </Style>
+            <Style x:Key="SelectedCardNumberStyle" TargetType="Border">
+                <Setter Property="IsHitTestVisible" Value="False" />
+                <Setter Property="MinWidth" Value="18" />
+                <Setter Property="Height" Value="16" />
+                <Setter Property="Padding" Value="5,0,5,0" />
+                <Setter Property="Background" Value="{ThemeResource PlaceMarkBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource SelectedCardNumberEdgeBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8,0,8,0" />
+            </Style>
+            <Style x:Key="SelectedCardNumberTextStyle" TargetType="TextBlock">
+                <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{ThemeResource SelectedCardNumberBrush}" />
+                <Setter Property="LineHeight" Value="14" />
+                <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+            </Style>
+
+            <!--
+                The two buttons of the bar that counts the selected cards (Views/ClipboardFlyout.xaml: SelectionBar), as high as its ×
+                (SearchCloseButtonStyle). Like every button of the panel they leave the keyboard where it is.
+            -->
+            <Style x:Key="SelectionButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="Height" Value="24" />
+                <Setter Property="MinWidth" Value="32" />
+                <Setter Property="Padding" Value="9,0,9,1" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="IsTabStop" Value="False" />
+                <Setter Property="AllowFocusOnInteraction" Value="False" />
+            </Style>
+            <Style x:Key="SelectionPasteButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+                <Setter Property="Height" Value="24" />
+                <Setter Property="MinWidth" Value="32" />
+                <Setter Property="Padding" Value="9,0,9,1" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="IsTabStop" Value="False" />
+                <Setter Property="AllowFocusOnInteraction" Value="False" />
             </Style>
 
             <!-- Small rounded "pill" used for status chips. -->

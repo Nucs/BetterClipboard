@@ -1,19 +1,56 @@
 using BetterClipboard.App.ViewModels;
+using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Localization;
+using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Presentation;
+using BetterClipboard.Core.Services;
+using BetterClipboard.Windows.Shell;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Windows.System;
 
 namespace BetterClipboard.App.Views;
 
-/// <content>
-/// Selecting several cards (CLAUDE.md §2.94): which cards are selected, and what an action on a card takes. This is the
-/// seam between the three parts of the feature: the paste, the menu and the drag ask here and never keep a list of their own.
-/// </content>
+/// <summary>
+/// Selecting several cards, to paste, copy, drag, pin, group or delete them together (CLAUDE.md §2.94; asked for in issue #19).
+/// Explorer's keys: Ctrl+click selects a card or takes it out, Shift+click selects the run from the last one, and the cards show
+/// the order they will be pasted in as numbers. The rules are <see cref="CardSelection"/>'s and <see cref="CardClick"/>'s; here
+/// they meet the list.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>The seam of the feature.</b> <see cref="SelectedCards"/>, <see cref="CardsFor"/> and <see cref="ClearCardSelection"/> are
+/// what the paste, the menu and the drag ask; none of them keeps a list of its own.
+/// </para>
+/// <para>
+/// <b>Not the list's own selection.</b> <c>ItemsList.SelectedItem</c> stays what it always was, the current card: the row the
+/// mouse and the arrow keys are on. It moves with the mouse, so it could never hold a choice; and the list in WinUI's multiple
+/// mode would forget cards the list stops showing, and draw check boxes that move every card.
+/// </para>
+/// <para>
+/// <b>How long it lives.</b> Through reloads, new copies, tabs, groups and searches, for one use of the panel: it ends when it was
+/// used, when the user gives it up (Esc, the bar's ×), and at every summon. A card that is deleted leaves it.
+/// </para>
+/// <para>UI thread only, like the panel.</para>
+/// </remarks>
 public sealed partial class ClipboardFlyout
 {
+    /// <summary>The selected cards. Replaced only by <see cref="SetCardSelection"/>, which shows on the cards what changed.</summary>
+    private CardSelection cardSelection = CardSelection.None;
+
+    /// <summary>
+    /// Whether a row may carry the words a screen reader hears of a selected card (<see cref="SayOnRow"/>). Rows are reused for
+    /// other cards, so from the first selection on every row that is shown is told what it is; before it no row costs anything.
+    /// </summary>
+    private bool rowsSaySelected;
+
     /// <summary>
     /// The selected cards in the order they were selected, which is the order they are pasted in; empty while nothing is
     /// selected. A card stays here when the list stops showing it (another tab, a search).
     /// </summary>
-    private IReadOnlyList<ChosenCard> SelectedCards => [];
+    private IReadOnlyList<ChosenCard> SelectedCards => cardSelection.Cards;
 
     /// <summary>
     /// What an action started on a card takes: every selected card when that card is one of them, as in Explorer, otherwise
@@ -22,13 +59,286 @@ public sealed partial class ClipboardFlyout
     /// <param name="item">The card the action started on.</param>
     /// <returns>At least one card, in the order to paste or drop them.</returns>
     private IReadOnlyList<ChosenCard> CardsFor(ClipItemViewModel item) =>
-        SelectedCards is { Count: > 0 } selected && selected.Any(card => card.Key == item.Key) ? selected : [item.Chosen];
+        cardSelection.Contains(item.Key) ? cardSelection.Cards : [item.Chosen];
 
     /// <summary>
     /// Selects nothing any more: the selected cards were used (pasted, copied, dropped into another program), or the user
     /// gave them up. Does nothing while nothing is selected.
     /// </summary>
-    private void ClearCardSelection()
+    private void ClearCardSelection() => SetCardSelection(CardSelection.None);
+
+    /// <summary>
+    /// The user gives the selection up: Esc, the bar's ×, the menu's <em>Clear selection</em>. Like
+    /// <see cref="ClearCardSelection"/>, and a screen reader says so.
+    /// </summary>
+    private void GiveUpSelection() => SelectByUser(CardSelection.None);
+
+    /// <summary>
+    /// Wires what the selection follows (constructor, once): every load of the list brings its cards as they are now.
+    /// </summary>
+    private void InitializeCardSelection()
     {
+        InitializeSelectionBar();
+        ViewModel.Reloaded += (_, _) =>
+        {
+            // The rows a load kept or made show their numbers when they come into view (ItemsList_ContainerContentChanging); here
+            // the selection learns what became of its cards, a pin or a group, for what is done with all of them later. Before the
+            // keys that waited for this load select among its cards (ReplayMovesForSearch: wired last in the constructor).
+            if (!cardSelection.IsEmpty)
+            {
+                var shown = ShownCards();
+                SetCardSelection(cardSelection.FollowKept(shown, IsLiveInShownTab).Refresh(shown));
+            }
+        };
+    }
+
+    /// <summary>
+    /// Whether a live card comes from the tab that is shown. Only there an entry with its content stands in its place: elsewhere it
+    /// is a copy that has nothing to do with it.
+    /// </summary>
+    /// <param name="card">A card that is not stored.</param>
+    /// <returns><see langword="true"/> for a file opened in Everything in its tab, a shell's command and an agent's prompt in theirs.</returns>
+    private bool IsLiveInShownTab(ChosenCard card) =>
+        card.Pick is not null ? ViewModel.IsEverythingView
+        : card.Command is { } command ? ViewModel.IsShellView && ViewModel.CurrentShell == command.Shell
+        : card.Prompt is { } prompt && ViewModel.IsPromptView && ViewModel.CurrentAgent == prompt.Agent;
+
+    /// <summary>
+    /// Changes the selection for the user, who did it by hand: shown like every change, and said to screen readers. What the
+    /// selection does by itself (it was used, a card was deleted elsewhere, a summon) is not worth a word.
+    /// </summary>
+    /// <param name="next">The new selection; the present one again changes nothing.</param>
+    private void SelectByUser(CardSelection next)
+    {
+        if (!ReferenceEquals(next, cardSelection))
+        {
+            SetCardSelection(next);
+            AnnounceSelection();
+        }
+    }
+
+    /// <summary>
+    /// Makes a selection the panel's and shows it: the numbers on the cards, the words on the rows, the bar that counts them. The
+    /// only place that changes it.
+    /// </summary>
+    /// <param name="next">The new selection; the present one again changes nothing and costs a comparison.</param>
+    private void SetCardSelection(CardSelection next)
+    {
+        if (ReferenceEquals(next, cardSelection))
+        {
+            return;
+        }
+
+        cardSelection = next;
+        ShowSelectionInBar();
+
+        // Every card the list holds, not only those in view: a row scrolled away keeps its card, and comes back as it was.
+        foreach (var item in ViewModel.Items)
+        {
+            item.SelectionNumber = NumberOf(item);
+        }
+
+        rowsSaySelected = true;
+        foreach (var row in RowsInView())
+        {
+            if (ItemsList.ItemFromContainer(row) is ClipItemViewModel item)
+            {
+                SayOnRow(row, item.SelectionNumber);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A row is about to show a card: the card gets its number, and the row its words. Loads make cards anew, live ones every
+    /// time, and a row is reused for another card; a row being shown is the one moment all of them pass.
+    /// </summary>
+    /// <param name="row">The row.</param>
+    /// <param name="item">The card it shows.</param>
+    private void MarkSelected(SelectorItem row, ClipItemViewModel item)
+    {
+        item.SelectionNumber = NumberOf(item);
+        if (rowsSaySelected)
+        {
+            SayOnRow(row, item.SelectionNumber);
+        }
+    }
+
+    /// <summary>A card's number among the selected cards.</summary>
+    /// <param name="item">The card.</param>
+    /// <returns>1 for the card selected first; 0 when it is not selected, found out at no cost while nothing is.</returns>
+    private int NumberOf(ClipItemViewModel item) => cardSelection.IsEmpty ? 0 : cardSelection.NumberOf(item.Key);
+
+    /// <summary>
+    /// Says on a row what its card shows as a number, for screen readers and for UI tests, which see neither the number nor the
+    /// frame. The list's own "selected" is the current card's.
+    /// </summary>
+    /// <param name="row">The row.</param>
+    /// <param name="number">The card's number; 0 takes the words away.</param>
+    private void SayOnRow(SelectorItem row, int number) => AutomationProperties.SetItemStatus(
+        row, number == 0 ? string.Empty : UiText.Format($"Selected, {number:N0} of {cardSelection.Count:N0}"));
+
+    /// <summary>The rows the list has made, the few in view and those it keeps ready around them.</summary>
+    /// <returns>The rows; one on its way to another card is among them and shows none (<c>ItemFromContainer</c> says so).</returns>
+    private IEnumerable<SelectorItem> RowsInView() => ItemsList.ItemsPanelRoot is { } panel ? panel.Children.OfType<SelectorItem>() : [];
+
+    /// <summary>The cards the list shows, from top to bottom, as a selection holds them.</summary>
+    /// <returns>One per row that is loaded.</returns>
+    private ChosenCard[] ShownCards() => [.. ViewModel.Items.Select(item => item.Chosen)];
+
+    /// <summary>
+    /// A click on a card, by the keys held and by whether cards are selected (<see cref="CardClick.ActionFor"/>): it pastes, or it
+    /// changes the selection and leaves the panel as it is.
+    /// </summary>
+    /// <param name="item">The clicked card.</param>
+    private void ClickCard(ClipItemViewModel item)
+    {
+        switch (CardClick.ActionFor(IsKeyDown(VirtualKey.Control), IsKeyDown(VirtualKey.Shift), selecting: !cardSelection.IsEmpty, isPicture: item.Kind == ClipKind.Image))
+        {
+            case CardClickAction.Paste:
+                _ = PasteItemAsync(item, plainText: false);
+                return;
+            case CardClickAction.PasteAsText:
+                _ = PasteItemAsync(item, plainText: true);
+                return;
+            case CardClickAction.Toggle:
+                SelectByUser(cardSelection.Toggle(item.Chosen));
+                break;
+            case CardClickAction.SelectRun:
+                SelectByUser(cardSelection.SelectRun(ShownCards(), item.Key));
+                break;
+            case CardClickAction.AddRun:
+                SelectByUser(cardSelection.SelectRun(ShownCards(), item.Key, add: true));
+                break;
+        }
+
+        StayOnCard(item);
+    }
+
+    /// <summary>Ctrl+Space: selects the current card, or takes it out. Nothing happens in an empty list.</summary>
+    private void ToggleCurrentCard()
+    {
+        if (Selected is { } item)
+        {
+            SelectByUser(cardSelection.Toggle(item.Chosen));
+        }
+    }
+
+    /// <summary>
+    /// Shift with a key that moved the current card: selects the run from the anchor to the row it reached. Without an anchor in
+    /// the list the run starts at the row it left, so with nothing selected the card the user was on is the first.
+    /// </summary>
+    /// <param name="from">The row the key left; -1 when there was none.</param>
+    /// <param name="to">The row it reached, the same one at the list's end.</param>
+    /// <param name="adds">Whether the run is added to what is selected (Ctrl held as well).</param>
+    private void SelectRunByKeys(int from, int to, bool adds)
+    {
+        var shown = ShownCards();
+        SelectByUser(cardSelection.SelectRun(shown, shown[to].Key, adds, from >= 0 && from < shown.Length ? shown[from].Key : null));
+    }
+
+    /// <summary>
+    /// Keeps a card that was clicked the current one. The list answers a Ctrl+click on its current row by having none any more:
+    /// Enter, Del and the arrow keys would then start from nowhere, although the mouse has not moved.
+    /// </summary>
+    /// <param name="item">The clicked card.</param>
+    private void StayOnCard(ClipItemViewModel item)
+    {
+        var held = HeldNow();
+        ItemsList.SelectedItem = item;
+        HoldAgain(held, item);
+
+        // The list tells of the click before it changes its row or after it; looked at once more when it is done.
+        DispatcherQueue.TryEnqueueGuarded(() =>
+        {
+            if (ItemsList.SelectedItem is null && ViewModel.Items.Contains(item))
+            {
+                ItemsList.SelectedItem = item;
+                HoldAgain(held, item);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Pastes all selected cards in the order they were selected, or only copies them, and lets them go: they were used. A panel
+    /// that stays open starts over with nothing selected.
+    /// </summary>
+    /// <param name="plainText">Everything as text: files and pictures as their paths.</param>
+    /// <param name="paste">Whether to paste into the window the user came from; otherwise they are only put on the clipboard.</param>
+    /// <param name="timeline">The paste's timeline, started at the key that asked for it; <see langword="null"/> starts one now.</param>
+    /// <returns>A task completing when pasted or copied; the controller logs failures and never throws them.</returns>
+    private async Task PasteSelectedCardsAsync(bool plainText, bool paste = true, PasteTimeline? timeline = null)
+    {
+        // Under way before the cards lose their numbers, so that nothing stands between the key and the paste; and let go before
+        // it is done, so that cards the user selects meanwhile on a panel that stays open are theirs to keep.
+        var used = controller.PasteCardsAsync(SelectedCards, plainText, paste, timeline);
+        ClearCardSelection();
+        await used;
+    }
+
+    /// <summary>
+    /// The history changed: a selected entry that was deleted leaves the selection, one that was pinned, grouped or edited is taken
+    /// over as it is now.
+    /// </summary>
+    /// <param name="change">What changed.</param>
+    private void NoteSelectionHistoryChange(ClipChangedEventArgs change)
+    {
+        if (cardSelection.IsEmpty)
+        {
+            return;
+        }
+
+        if (change.Kind == ClipChangeKind.Reset)
+        {
+            // Many entries at once (Clear history, an import, a group deleted), and nobody says which.
+            _ = ReadSelectedCardsAgainAsync();
+        }
+        else if (change.Kind == ClipChangeKind.Removed && change.EntryId is { } gone)
+        {
+            SetCardSelection(cardSelection.Without([new CardKey(gone, null)]));
+        }
+        else if (change.Entry is { } entry)
+        {
+            SetCardSelection(cardSelection.Refresh([new ChosenCard(entry)]));
+        }
+    }
+
+    /// <summary>
+    /// Asks the history which selected entries are still there, and lets go of the others. Cards that are not stored stay: the
+    /// history does not know them.
+    /// </summary>
+    /// <returns>A task completing when done; a failure is logged and leaves the selection as it is.</returns>
+    private async Task ReadSelectedCardsAgainAsync()
+    {
+        try
+        {
+            long[] asked = [.. SelectedCards.Where(card => card.IsStored).Select(card => card.Entry.Id)];
+            if (asked.Length == 0)
+            {
+                return;
+            }
+
+            var found = await controller.History.GetEntriesAsync(asked);
+
+            // On the selection as it is by now: the user may have gone on selecting while the history was read.
+            var left = found.Select(entry => entry.Id).ToHashSet();
+            SetCardSelection(cardSelection
+                .Without(asked.Where(id => !left.Contains(id)).Select(id => new CardKey(id, null)))
+                .Refresh(found.Select(entry => new ChosenCard(entry))));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Reading the selected cards again failed ({ex.GetType().Name}: {ex.Message}).");
+        }
+    }
+
+    /// <summary>
+    /// Takes a card that is not stored out of the list and out of the selection: it was hidden or forgotten, and unlike for an
+    /// entry no change of the history says so.
+    /// </summary>
+    /// <param name="item">The card.</param>
+    private void RemoveLiveCard(ClipItemViewModel item)
+    {
+        ViewModel.RemoveItem(item);
+        SetCardSelection(cardSelection.Without([item.Key]));
     }
 }

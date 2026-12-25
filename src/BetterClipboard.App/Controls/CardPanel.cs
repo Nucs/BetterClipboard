@@ -1,3 +1,4 @@
+using System.Globalization;
 using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Presentation;
 using Microsoft.UI.Xaml;
@@ -65,12 +66,24 @@ public enum CardRole
 /// <b>Each child is asked once per pass.</b> Every read of a XAML element crosses into native code, and a summon may lay out
 /// twenty cards: the children's roles are read once in the panel's life, their sizes once per measure.
 /// </para>
+/// <para>
+/// <b>The mark of a selected card</b> (<see cref="Number"/>, CLAUDE.md §2.94) is no element of the template, since most cards
+/// never have one: the panel makes it with the first number it is given. It stands on the card's edge, outside the panel, and
+/// counts in no size, so nothing on a card moves when the card is selected, whatever Settings lets the card show.
+/// </para>
 /// <para>UI thread only, like every XAML element.</para>
 /// </remarks>
 public sealed partial class CardPanel : Panel
 {
     /// <summary>The width taken where a parent asks how wide the card would like to be, in DIPs: a card of the panel at its default size.</summary>
     private const double UnlimitedWidth = 350;
+
+    /// <summary>
+    /// How far the card's edge is from the panel on every side, in DIPs: the padding and the border of the row the panel stands in
+    /// (<c>ClipItemContainerStyle</c> in App.xaml; <c>CardSelectionSourceTests</c> compares the two). The mark of a selected card
+    /// is drawn on that edge.
+    /// </summary>
+    private static readonly Thickness CardEdge = new(13, 11, 13, 11);
 
     /// <summary>Identifies the attached property <c>Role</c>.</summary>
     public static readonly DependencyProperty RoleProperty = DependencyProperty.RegisterAttached(
@@ -79,6 +92,10 @@ public sealed partial class CardPanel : Panel
     /// <summary>Identifies <see cref="Look"/>.</summary>
     public static readonly DependencyProperty LookProperty = DependencyProperty.Register(
         nameof(Look), typeof(CardLook), typeof(CardPanel), new PropertyMetadata(null, OnLookChanged));
+
+    /// <summary>Identifies <see cref="Number"/>.</summary>
+    public static readonly DependencyProperty NumberProperty = DependencyProperty.Register(
+        nameof(Number), typeof(int), typeof(CardPanel), new PropertyMetadata(0, OnNumberChanged));
 
     /// <summary>The children with their roles, read once (<see cref="Parts"/>).</summary>
     private readonly List<(UIElement Child, CardRole Role)> parts = [];
@@ -90,6 +107,15 @@ public sealed partial class CardPanel : Panel
     private readonly Size[] sizes = new Size[Enum.GetValues<CardRole>().Length];
 
     /// <summary>
+    /// The frame and the tint of a selected card, the panel's first child so that they lie under everything on the card;
+    /// <see langword="null"/> until the card is selected for the first time, and then kept, collapsed, for the next time.
+    /// </summary>
+    private Border? selectedFrame;
+
+    /// <summary>The number in the corner of a selected card, the panel's last child: made and kept with <see cref="selectedFrame"/>.</summary>
+    private Border? selectedNumber;
+
+    /// <summary>
     /// What the card draws and where. A new one lays the card out again; the elements' visibility is bound to the same object by
     /// the template, so both change in one frame. <see langword="null"/> lays nothing out.
     /// </summary>
@@ -97,6 +123,16 @@ public sealed partial class CardPanel : Panel
     {
         get => GetValue(LookProperty) as CardLook;
         set => SetValue(LookProperty, value);
+    }
+
+    /// <summary>
+    /// The card's number among the selected cards, drawn in its corner with a frame round the card; 0, the usual case, draws
+    /// neither and makes neither.
+    /// </summary>
+    public int Number
+    {
+        get => (int)GetValue(NumberProperty);
+        set => SetValue(NumberProperty, value);
     }
 
     /// <summary>What an element is on its card.</summary>
@@ -161,7 +197,11 @@ public sealed partial class CardPanel : Panel
             }
         }
 
-        return new Size(width, Rows(layout).Height);
+        // The mark is measured, as WinUI wants of every child, and takes no part in the card's size.
+        double height = Rows(layout).Height;
+        selectedFrame?.Measure(new Size(width + CardEdge.Left + CardEdge.Right, height + CardEdge.Top + CardEdge.Bottom));
+        selectedNumber?.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return new Size(width, height);
     }
 
     /// <summary>Puts every element where the look and the measured sizes say.</summary>
@@ -193,6 +233,14 @@ public sealed partial class CardPanel : Panel
             });
         }
 
+        // The mark goes round the whole card, which reaches past the panel on every side: the row does not cut it off.
+        selectedFrame?.Arrange(new Rect(
+            -CardEdge.Left, -CardEdge.Top, finalSize.Width + CardEdge.Left + CardEdge.Right, finalSize.Height + CardEdge.Top + CardEdge.Bottom));
+        if (selectedNumber is { } number)
+        {
+            number.Arrange(new Rect(-CardEdge.Left, -CardEdge.Top, number.DesiredSize.Width, number.DesiredSize.Height));
+        }
+
         return finalSize;
 
         // On a line an icon gets the line's height and centers itself in it, as it did in its grid row. Beside the content it
@@ -215,17 +263,21 @@ public sealed partial class CardPanel : Panel
     }
 
     /// <summary>
-    /// The children with their roles: read at the first pass and kept, since a template's children stay the same. Read again when
-    /// their number changed or a role came later (<see cref="OnRoleChanged"/>).
+    /// The template's children with their roles: read at the first pass and kept, since a template's children stay the same. Read
+    /// again when their number changed or a role came later (<see cref="OnRoleChanged"/>). The mark of a selected card, which the
+    /// panel added itself, is none of them: it has no role and gets its place by itself.
     /// </summary>
     /// <returns>The children, in the template's order.</returns>
     private List<(UIElement Child, CardRole Role)> Parts()
     {
-        if (parts.Count != Children.Count)
+        // The frame stands before the template's children and the number after them.
+        int mark = selectedFrame is null ? 0 : 1;
+        if (parts.Count != Children.Count - (2 * mark))
         {
             parts.Clear();
-            foreach (var child in Children)
+            for (int i = mark; i < Children.Count - mark; i++)
             {
+                var child = Children[i];
                 parts.Add((child, GetRole(child)));
             }
         }
@@ -311,6 +363,54 @@ public sealed partial class CardPanel : Panel
         var panel = (CardPanel)d;
         panel.ShowIcons();
         panel.InvalidateMeasure();
+    }
+
+    /// <summary>The card was selected or let go, or its place among the selected cards changed.</summary>
+    /// <param name="d">The panel.</param>
+    /// <param name="e">The change.</param>
+    private static void OnNumberChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((CardPanel)d).ShowNumber();
+
+    /// <summary>
+    /// Draws the mark of a selected card with its number, or takes it off the card. The first number a panel gets makes the mark;
+    /// rows are reused for other cards as the list scrolls, so it is kept from then on and only hidden.
+    /// </summary>
+    private void ShowNumber()
+    {
+        int number = Number;
+        if (number <= 0)
+        {
+            if (selectedFrame is not null && selectedNumber is not null)
+            {
+                selectedFrame.Visibility = selectedNumber.Visibility = Visibility.Collapsed;
+            }
+
+            return;
+        }
+
+        if (selectedFrame is null || selectedNumber is null)
+        {
+            // Whole styles rather than brushes: the panel's theme need not be the app's, and only a style's theme resources
+            // follow the element they are set on (App.xaml).
+            var styles = Application.Current.Resources;
+            var frame = new Border { Style = (Style)styles["SelectedCardFrameStyle"] };
+            var badge = new Border
+            {
+                Style = (Style)styles["SelectedCardNumberStyle"],
+                Child = new TextBlock { Style = (Style)styles["SelectedCardNumberTextStyle"] },
+            };
+            Children.Insert(0, frame);
+            Children.Add(badge);
+            selectedFrame = frame;
+            selectedNumber = badge;
+        }
+
+        if (selectedNumber.Child is TextBlock text)
+        {
+            // Plain digits: a separator for thousands would only widen the corner.
+            text.Text = number.ToString(CultureInfo.InvariantCulture);
+        }
+
+        selectedFrame.Visibility = selectedNumber.Visibility = Visibility.Visible;
     }
 
     /// <summary>A child learned its role after the panel had looked: the panel looks again.</summary>

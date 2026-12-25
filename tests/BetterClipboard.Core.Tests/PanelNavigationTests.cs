@@ -144,6 +144,28 @@ public sealed class PanelNavigationTests
     }
 
     /// <summary>
+    /// Several rows leave the list at once: the current card goes to the next one that stays, to the one before when none does,
+    /// and nowhere when it stays itself.
+    /// </summary>
+    /// <param name="current">The current row.</param>
+    /// <param name="leaving">The rows that leave a list of six.</param>
+    /// <param name="expected">The row to go to.</param>
+    [Theory]
+    [InlineData(2, new[] { 2 }, 3)]
+    [InlineData(2, new[] { 0, 2, 3 }, 4)]
+    [InlineData(5, new[] { 5 }, 4)]
+    [InlineData(4, new[] { 1, 3, 4, 5 }, 2)]
+    [InlineData(1, new[] { 0, 2, 3 }, 1)]
+    [InlineData(3, new[] { 0, 1, 2, 3, 4, 5 }, -1)]
+    [InlineData(-1, new[] { 0 }, -1)]
+    [InlineData(6, new[] { 0 }, -1)]
+    public void NearestRowThatStays_GoesOnThenBack(int current, int[] leaving, int expected)
+    {
+        Assert.Equal(expected, PanelNavigation.NearestRowThatStays(current, 6, leaving.Contains));
+        Assert.Throws<ArgumentNullException>(() => PanelNavigation.NearestRowThatStays(current, 6, null!));
+    }
+
+    /// <summary>
     /// Only a new press of Up on the top row walks into the groups column — and only while there is a column with groups
     /// to walk. A held Up stops at the top row (holding it to return from far down a list must not run on through the
     /// groups), Page Up never leaves the list, and Up from below the top row or without a selection moves in the list.

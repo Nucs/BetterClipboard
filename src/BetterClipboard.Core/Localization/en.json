@@ -234,6 +234,8 @@
   "Clear clipboard history?": "Clear clipboard history?", // Title of the confirmation that clears the history (the panel's trash button and Settings' Clear button).
   "Clear history": "Clear history", // Screen-reader name of the panel's trash button, the title of Settings › Privacy › Clear history, and the label of the trash button's box in Settings › Panel › Buttons in the panel.
   "Clear history (keeps pinned and grouped items)": "Clear history (keeps pinned and grouped items)", // Clipboard panel header: tooltip of the trash button.
+  "Clear selection": "Clear selection", // Clipboard panel: menu item of several selected cards, and the accessible name of the × in the bottom row: selects nothing any more. Nothing is deleted: do not use the word of “Clear history”.
+  "Clear selection (Esc)": "Clear selection (Esc)", // Clipboard panel: tooltip of the × in the bottom row while cards are selected: selects nothing any more. Nothing is deleted. Esc = the key.
   "Clear shortcuts used before": "Clear shortcuts used before", // Settings › Shortcut: last item of the drop-down menu; empties the list of shortcuts used before.
   "Clipboard": "Clipboard", // Clipboard panel: the title in the header (followed by " › group name" in a group view). One word, like Windows' own name for the clipboard.
   "Clipboard history at {0} % of its size budget": "Clipboard history at {0} % of its size budget", // Settings › History › History size budget (MB): title of the warning under the card from 90 % of the budget on. {0} = the percentage reached: 90, 92, 94, 96 or 98.
@@ -298,15 +300,16 @@
   "Copied.": "Copied.", // Microsoft Store edition, setup window: shows under the Chocolatey command after the 'Copy command' button put it on the clipboard.
   "Copied: press Ctrl+V to paste": "Copied: press Ctrl+V to paste", // Windows notification title when the target window runs as administrator, so the item could only be copied. Ctrl+V is a key name.
   "Copies larger than this are not recorded. (Win+V caps at 4 MB.)": "Copies larger than this are not recorded. (Win+V caps at 4 MB.)", // Settings › History › Largest item (MB): card description. MB = megabytes.
-  "Copy": "Copy", // Text peek and text viewer: first item of the right-click menu over the text; copies the selected part of the text to the clipboard. Not the card menu's 'Copy only'.
+  "Copy": "Copy", // Text peek and text viewer: first item of the right-click menu over the text; copies the selected part of the text to the clipboard. Also the button in the bottom row of the panel while cards are selected, beside “Paste”: puts them all on the clipboard; it has little room. Not the card menu's 'Copy only'.
   "Copy command": "Copy command", // Update dialog (copies installed by Chocolatey or for every user): button that copies the command which updates them.
   "Copy files in Explorer, or copy a path such as C:\\folder\\file.txt, /var/log/syslog or src/app.cs.": "Copy files in Explorer, or copy a path such as C:\\folder\\file.txt, /var/log/syslog or src/app.cs.", // Files tab while it is empty: the sentence under "No files or paths yet". Keep the three example paths as they are; they stand for a Windows path, a Linux path and a path inside a project.
   "Copy image as a file": "Copy image as a file", // Menu item of a picture card (and of its Save to temp submenu): puts the picture's file on the clipboard as a file, like Copy in File Explorer, so it pastes into a folder, a chat or an e-mail as an attachment.
   "Copy install command": "Copy install command", // Update dialog (a copy that was extracted by hand): button that copies the PowerShell command that installs BetterClipboard properly.
-  "Copy only": "Copy only", // Card menu item: puts the item on the clipboard without pasting it anywhere.
+  "Copy only": "Copy only", // Card menu item: puts the item on the clipboard without pasting it anywhere. Also in the menu of several selected cards, for all of them.
   "Copy path": "Copy path", // Menu item of a picture card whose file is on disk (a screenshot ShareX, Snipping Tool or Win+PrtScn saved), and of its Save to temp submenu: puts the file's full path on the clipboard as text. Short, like every menu item.
   "Copy something — it will be kept here, even after a restart.": "Copy something — it will be kept here, even after a restart.", // All tab, empty history: message. "A restart" = restarting the PC.
   "Copy the history and settings": "Copy the history and settings", // Microsoft Store edition, setup window: a step of the move (a line with a spinner, then a check mark).
+  "Copy them all without pasting (Ctrl+C)": "Copy them all without pasting (Ctrl+C)", // Clipboard panel: tooltip of the Copy button in the bottom row while cards are selected: puts all of them on the clipboard and pastes nothing.
   "Copying BetterClipboard {0}": "Copying BetterClipboard {0}", // Tooltip of the panel's update button while a local development build is copied (size unknown). {0} = its version.
   "Copying BetterClipboard {0}: {1:0} %": "Copying BetterClipboard {0}: {1:0} %", // Tooltip of the panel's update button while a local development build is copied. {0} = its version; {1} = percent done.
   "Copying BetterClipboard {0}…": "Copying BetterClipboard {0}…", // Update dialog title while a local development build is copied. {0} = its version.
@@ -331,7 +334,7 @@
   "Data folder": "Data folder", // Settings › App: card title; its button opens the folder that holds the history and settings.
   "Databases": "Databases", // Name of a group icon (a cylinder) in the group icon picker, in its section “Tech & devices”; also the group's name when the user types none. One or two short words; it must differ from every other icon name (a test checks).
   "Day": "Day", // Name of a group icon (a sun) in the new-group picker; also the group's name when the user types none. One short word; it must differ from every other icon name (a test checks).
-  "Delete": "Delete", // Card menu item (Del) that deletes the item, and the button of Settings' Delete stored dialog while no part is ticked. One short verb.
+  "Delete": "Delete", // Card menu item (Del) that deletes the item, or all selected ones; the button under the question “Delete 5 items?”; and the button of Settings' Delete stored dialog while no part is ticked. One short verb.
   "Delete everything": "Delete everything", // Settings › Privacy › Clear history: confirming button of the "Delete everything?" dialog.
   "Delete everything?": "Delete everything?", // Settings › Privacy › Clear history: title of the confirmation dialog of the "Everything…" button.
   "Delete group": "Delete group", // Group icon's menu item, and the confirming button of its flyout: deletes the group (its items stay in the history).
@@ -342,8 +345,11 @@
   "Delete what BetterClipboard stored from {0}?": "Delete what BetterClipboard stored from {0}?", // Delete stored dialog: its title. {0} = the integration: ShareX, Notepad++, Everything, Win+R, PowerShell, Claude Code or Codex (names kept in English), or the translated "Snipping Tool and Win+PrtScn" or "Command Prompt". Word it so a name in its basic form fits (Russian: a colon after it).
   "Delete {0:N0} items#one": "Delete {0:N0} item", // Delete stored dialog: its red confirming button, counting what the ticked parts hold together. {0} = how many items will be deleted. A button: keep it short. This row: the form for a count of 1.
   "Delete {0:N0} items#other": "Delete {0:N0} items", // The same plural string's form for every other count; its text is the string's key. Each language gives the forms its plural rules name (#one, #few, #many, #other…).
+  "Delete {0:N0} items?#one": "Delete {0:N0} item?", // Clipboard panel: the question before several selected cards are deleted together, over a Delete button. {0} = how many (2 or more; the one form is only here because every language has it). Nothing is deleted before the button is pressed. This row: the form for a count of 1.
+  "Delete {0:N0} items?#other": "Delete {0:N0} items?", // The same plural string's form for every other count; its text is the string's key. Each language gives the forms its plural rules name (#one, #few, #many, #other…).
   "Delete “{0}”?": "Delete “{0}”?", // Delete-group flyout: its heading. {0} = the group's name, inside quotation marks (use your language's quotation marks).
   "Deleting failed: {0}": "Deleting failed: {0}", // Delete stored dialog: error line when the deletion failed; the dialog stays open and nothing is lost. {0} = the error's text, in English (from Windows or .NET).
+  "Deselect": "Deselect", // Card menu item (Ctrl+Space) of a card that is selected: takes it out of the selected cards. The opposite of “Select”. One or two short words.
   "Design": "Design", // Name of a group icon (a color palette) in the new-group picker; also the group's name when the user types none. One short word; it must differ from every other icon name (a test checks).
   "Details": "Details", // Settings › Panel › What cards show: box for the facts at the end of a card's first line: a picture's size ("1920 × 1080"), the number of files, "formatted", how often a prompt was sent. Short.
   "Dev build available: BetterClipboard {0}": "Dev build available: BetterClipboard {0}", // Tooltip of the panel's update button when a newer development build waits in this PC's dev-builds folder. {0} = its version.
@@ -703,6 +709,7 @@
   "Nothing is stored from {0}.": "Nothing is stored from {0}.", // Delete stored dialog: its whole content when the integration stored nothing (only Close shows). {0} = as in the dialog's title (an app's name).
   "Nothing opened in Everything yet": "Nothing opened in Everything yet", // Everything tab, empty list: title when nothing was opened from Everything yet.
   "Nothing pinned yet": "Nothing pinned yet", // Pinned tab, empty list: title.
+  "Nothing selected": "Nothing selected", // Clipboard panel: what a screen reader hears when the user gave up the selection of cards, or took the last card out of it. Not shown on screen.
   "Nothing you opened in Everything or copied from it contains “{0}”.": "Nothing you opened in Everything or copied from it contains “{0}”.", // Everything tab, empty list after a search: message. {0} = the search text.
   "Now: {0}": "Now: {0}", // Settings › History: the line under each limit's card that says what the limit counts at the moment. {0} = one or more pieces joined with " · " ("3,214 items · 12 pinned or in groups, not counted").
   "Numbers": "Numbers", // Name of a group icon (a calculator) in the new-group picker; also the group's name when the user types none. One short word; it must differ from every other icon name (a test checks).
@@ -758,13 +765,15 @@
   "Part of its file was damaged. Every item was saved.": "Part of its file was damaged. Every item was saved.", // Text of the notification under "Your clipboard history was repaired" when nothing was lost. At most four short lines.
   "Part of its file was damaged. Items saved: {0:N0}. Items lost: {1:N0}. The damaged file is kept: see Settings › Privacy.": "Part of its file was damaged. Items saved: {0:N0}. Items lost: {1:N0}. The damaged file is kept: see Settings › Privacy.", // Text of the notification under "Your clipboard history was repaired" when some items could not be read. {0} and {1}: numbers of history items. Settings › Privacy: the Settings window's Privacy section, which names the file. At most four lines of a Windows notification (about 150 characters).
   "Part of your history is damaged. Repairing it needs {0} of free space. BetterClipboard starts once there is room.": "Part of your history is damaged. Repairing it needs {0} of free space. BetterClipboard starts once there is room.", // Text of the notification under "BetterClipboard needs free space". {0}: a size such as 350 MB. At most four short lines.
-  "Paste": "Paste", // Card menu, first item (Enter): pastes the item into the app the panel was opened from. One short verb, like Windows' own Paste.
+  "Paste": "Paste", // Card menu, first item (Enter): pastes the item into the app the panel was opened from. Also the button in the bottom row while cards are selected, which pastes them all, and the first item of their menu; the button has little room. One short verb, like Windows' own Paste.
   "Paste after choosing an item": "Paste after choosing an item", // Settings › Pasting: card title of the switch that pastes the chosen item into the previous app.
   "Paste as plain text": "Paste as plain text", // Card menu item (Shift+Enter): pastes the item's text without formatting.
+  "Paste as text": "Paste as text", // Menu item of several selected cards (Shift+Enter): pastes all of them as text; files and pictures as their paths. The menu of a single card says “Paste as plain text” or “Paste paths as text” there.
   "Paste paths as text": "Paste paths as text", // Card menu item for copied files (Shift+Enter): pastes their paths as text instead of the files.
   "Paste the file": "Paste the file", // Card menu item (Enter) on a file opened in Everything: pastes the file itself (like copying it in File Explorer).
   "Paste the folder": "Paste the folder", // Card menu item (Enter) on a folder opened in Everything: pastes the folder itself.
   "Paste the path as text": "Paste the path as text", // Card menu item (Shift+Enter) on a file or folder opened in Everything: pastes its path as text.
+  "Paste them all, in the order of their numbers (Enter)": "Paste them all, in the order of their numbers (Enter)", // Clipboard panel: tooltip of the Paste button in the bottom row while cards are selected. Every selected card shows a number: the order it was selected in, which is the order of the paste. Enter = the key.
   "Pasting": "Pasting", // Settings section header: what happens when an item is picked in the panel.
   "Path": "Path", // Card label (kind) of copied text that is one file path.
   "Paths": "Paths", // Card label (kind) of copied text that is several file paths.
@@ -928,7 +937,9 @@
   "Search…": "Search…", // Clipboard panel: placeholder of the search box while it is open in the panel's header, in every view but a group's (there it is "Search in {0}…"). One word: the box shows about 190 pixels of text there.
   "Sections": "Sections", // Settings: the side menu's name for screen readers, and the name and tooltip of the button with three lines that opens it in a narrow window. The menu lists the page's sections (Shortcut, Panel, Pasting…). One word.
   "Security": "Security", // Name of a group icon (a shield) in the new-group picker; also the group's name when the user types none. One short word; it must differ from every other icon name (a test checks).
+  "Select": "Select", // Card menu item (Ctrl+Space): selects this card, so that several cards can be pasted, copied, pinned or deleted together. A verb; one short word.
   "Select all": "Select all", // Text peek and text viewer: second item of the right-click menu over the text; selects all of the text shown.
+  "Selected, {0:N0} of {1:N0}": "Selected, {0:N0} of {1:N0}", // Clipboard panel: what a screen reader says of a card that is selected together with others (Ctrl+click; on screen the card shows its number in a corner). {0} = the card's number, its place in the order of pasting; {1} = how many cards are selected.
   "Send": "Send", // Error-report window after a failure: the button that sends the report shown below it. Short.
   "Send automatically": "Send automatically", // Settings › Privacy › Error reports: list entry that sends each report by itself. Short.
   "Send error reports to BetterClipboard's developer?": "Send error reports to BetterClipboard's developer?", // Error-report question window: heading of the first step, asked once after the update that brings error reports. Keep BetterClipboard.
@@ -1658,6 +1669,9 @@
   "{0:N0} lines#other": "{0:N0} lines", // The same plural string's form for every other count; its text is the string's key. Each language gives the forms its plural rules name (#one, #few, #many, #other…).
   "{0:N0} matching of {1:N0} prompts{2}#one": "{0:N0} matching of {1:N0} prompt{2}", // Claude and Codex tabs, footer after a search. {0} = prompts that match; {1} = prompts in total (the form follows {1}); {2} = the optional " · N kept" part. This row: the form for a count of 1.
   "{0:N0} matching of {1:N0} prompts{2}#other": "{0:N0} matching of {1:N0} prompts{2}", // The same plural string's form for every other count; its text is the string's key. Each language gives the forms its plural rules name (#one, #few, #many, #other…).
+  "{0:N0} not shown": "{0:N0} not shown", // Clipboard panel, bottom row, behind “3 selected” and a dot (“3 selected · 1 not shown”): how many of the selected cards the list does not show right now, because they are in another tab or do not match the search. Paste, Copy and Delete include them. {0} = the number. As short as possible.
+  "{0:N0} of them are not shown in this list.#one": "{0:N0} of them is not shown in this list.", // Clipboard panel, under “Delete 5 items?”: how many of the selected cards the list does not show right now, because they are in another tab or do not match the search. They are deleted too. {0} = the number, from 1 on. This row: the form for a count of 1.
+  "{0:N0} of them are not shown in this list.#other": "{0:N0} of them are not shown in this list.", // The same plural string's form for every other count; its text is the string's key. Each language gives the forms its plural rules name (#one, #few, #many, #other…).
   "{0:N0} of {1:N0}": "{0:N0} of {1:N0}", // Pwsh tab footer: how many of PowerShell's commands are listed, out of how many ("500 of 2,952"). Inserted as {0} into the next footer string.
   "{0:N0} opened in Everything{1}": "{0:N0} opened in Everything{1}", // Everything tab footer. {0} = files opened in Everything (live from Everything); {1} = the optional " · N kept" part.
   "{0:N0} paths#one": "path", // Caption part on a card of text that is file paths, lower case. English: "path" for one, "N paths" for more. {0} = how many paths. This row: the form for a count of 1.
@@ -1676,6 +1690,7 @@
   "{0:N0} reports, exactly as they were sent:#other": "{0:N0} reports, exactly as they were sent:", // The same plural string's form for every other count; its text is the string's key. Each language gives the forms its plural rules name (#one, #few, #many, #other…).
   "{0:N0} reports, exactly as they would be sent:#one": "{0:N0} report, exactly as it would be sent:", // Error-report window: caption above the read-only box that shows the reports exactly as they would be sent. {0} = how many reports. This row: the form for a count of 1.
   "{0:N0} reports, exactly as they would be sent:#other": "{0:N0} reports, exactly as they would be sent:", // The same plural string's form for every other count; its text is the string's key. Each language gives the forms its plural rules name (#one, #few, #many, #other…).
+  "{0:N0} selected": "{0:N0} selected", // Clipboard panel, bottom row, while cards are selected with Ctrl+click: how many. Screen readers read it out at every change. {0} = the number, from 1 on. Short: beside it stand two buttons and an ×, in a panel that can be narrow. Word it so that no plural form is needed.
   "{0:N0} sends#one": "{0:N0} send", // Settings › Integrations (Claude Code, Codex prompts): how many times prompts were sent in total, placed in brackets after the prompt count. {0} = the count. This row: the form for a count of 1.
   "{0:N0} sends#other": "{0:N0} sends", // The same plural string's form for every other count; its text is the string's key. Each language gives the forms its plural rules name (#one, #few, #many, #other…).
   "{0:N0} settings match#one": "{0:N0} setting matches", // Settings window: count beside the search box while the page shows only the settings that match. {0} = how many settings match. Short. This row: the form for a count of 1.

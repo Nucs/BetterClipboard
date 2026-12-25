@@ -802,7 +802,7 @@ public sealed partial class ClipboardFlyout
     /// <returns><see langword="true"/> when it may.</returns>
     private bool CanShowTextPeek() =>
         IsOpen && !besideSurface && textPeekPopup is null && textViewer is null && peekPopup is null && viewerPopup is null &&
-        drag is null && draggedClipIds is null && openPopups == 0 && textHoverCard is { IsCutOff: true } &&
+        drag is null && cardDrag is null && openPopups == 0 && textHoverCard is { IsCutOff: true } &&
         PeekOn(HoverPeekKind.Text);
 
     /// <summary>

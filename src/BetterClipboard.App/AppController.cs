@@ -1663,6 +1663,14 @@ public sealed partial class AppController
             return;
         }
 
+        // Cards of the panel in the user's hand: it stays where it is until they are let go, and a new summon would take it to
+        // another place under them (ClipboardFlyout.DragOut.cs). The keys typed next are the app's.
+        if (window.IsCarryingCards)
+        {
+            context.TypeAhead?.Cancel();
+            return;
+        }
+
         // In front: its window, or — shown without the keyboard (ClipboardFlyout.Focusless.cs) — taking the keys while the
         // app keeps the focus. Pressed again then, the shortcut closes the panel, as it does with the keyboard.
         bool inFront = ForegroundHelper.IsForeground(window.Handle) || window.TakesKeysWithoutFocus;
