@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.16) / **简体中文**
 
-<!-- source sha256:2a0dd1583f854bc5be4b70783ad16530fe7be159ef6801462e1cfb4602857d62 -->
+<!-- source sha256:3a25993c3071cf0ce60a5b03229608d10a70b49d43aeaa722e7bbe8d99604f6c -->
 
 BetterClipboard 0.2.16
 
@@ -46,6 +46,8 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 - 当任务管理器或其他程序关闭“选择语言”窗口时，当时高亮的语言会被保存为你的选择。现在，BetterClipboard 会在下次启动时再次询问。
 - 在 BetterClipboard 询问你的语言时按下 Win+V，面板会一直使用 Windows 的语言，直到下次启动。现在面板始终使用你选择的语言。
 - 无论你选择了哪种语言，空的“文件”标签页中的提示都是英文。现在它会以你选择的语言显示。
+- 当 BetterClipboard 使用的语言与 Windows 不同时，中文会以日文字体显示，屏幕阅读器也可能使用错误的语音。现在两者都会跟随你选择的语言。
+- 中文、希伯来语、俄语和西班牙语界面中的一些文字读起来不对，例如“设置”中关于最新提示词的那一行。现在已更正。
 - 当 Microsoft Store 版的首次启动窗口正在从另一份副本迁移你的历史记录时，Windows 和其他程序无法关闭它。现在它会关闭，下次启动时会从原始历史记录重新开始迁移。
 - 属于两个或更多分组的卡片，其分组图标之间会显示小方框。现在不再显示。
 - 当 BetterClipboard 设为深色而 Windows 为浅色（或相反）时，“选择语言”窗口的关闭按钮看不见。现在可以看见了。

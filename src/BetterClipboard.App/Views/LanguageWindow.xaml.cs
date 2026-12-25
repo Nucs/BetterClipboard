@@ -131,6 +131,7 @@ public sealed partial class LanguageWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
         SystemBackdrop = new MicaBackdrop();
+        AppController.ApplyTextLanguage(Root);
         controller.ApplyTheme(Root);
         controller.ApplyTitleBarTheme(AppWindow.TitleBar);
 
@@ -241,7 +242,9 @@ public sealed partial class LanguageWindow : Window
         Hint.Text = UiText.Translate("You can change it later in Settings.", language);
         AutomationProperties.SetName(LanguageList, Heading.Text);
 
+        // The check has no words of its own to draw, but its tooltip takes its language from it.
         string done = UiText.Translate("Done", language);
+        DoneButton.Language = language.Tag;
         AutomationProperties.SetName(DoneButton, done);
         ToolTipService.SetToolTip(DoneButton, done);
     }

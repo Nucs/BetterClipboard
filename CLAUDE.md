@@ -343,7 +343,7 @@ same code as an MSIX package).
   CLDR plurals, a description per row and a flag; a new language is a new catalog file (§2.37).
 - A picker with flags asks at every start until a language is chosen; Settings switches it with *Restart now* (§2.37).
 - Hebrew reads right to left inside left-to-right windows, in a mirrored box where Windows draws it (a failed start's); WinUI's
-  own text and dates follow the chosen language (§2.37).
+  own text, dates, the font of Chinese characters and a screen reader's voice follow the chosen language (§2.37).
 
 ### Command line (`bclip`)
 - Off by default (Settings › Privacy › Command line): while on, any program of the user can read the history. It talks to the
@@ -609,7 +609,13 @@ same code as an MSIX package).
 
 ### Localization and the README
 - Every UI text goes through `UiText` keyed by its English text with an `en.json` row and its description (`catalog.py add -d …`,
-  `add-plural` for counts); whole phrases, `UiText.Plural`, `JoinLine` for joined pieces; stored words are translated where shown.
+  `add-plural` for counts): whole phrases with a place for every value, `UiText.Plural`; stored words are translated where shown.
+- What the code puts together: a list with the catalog's `", "`, a line of pieces with `JoinLine`, whole sentences with
+  `JoinSentences` (a typed space is a hole in Chinese), a piece cut out of a shown text with `Piece`, a picture's size with
+  `PixelSize` (its two numbers change places in Hebrew). A separator in front of a text that goes on with another element's line
+  is an element of its own, or the text gets `TextReadingOrder="UseFlowDirection"`: a Hebrew word takes it to the far end.
+- Every window names its language (`AppController.ApplyTextLanguage(Root)`), and so does every `Popup` and `ContentDialog` made in
+  code (`Language = Root.Language`); the panel's teaching tips open through `OpenTip`. WinUI picks the font of Chinese by it alone.
 - A new string gets its Chinese, Russian, Spanish and Hebrew too; update failures are `UpdateMessages` constants; before a release
   run the check for text that bypasses the catalogs (`docs/localization.md`).
 - Logs and `bclip` stay English; never pass `UiText` output to `AppLog`.

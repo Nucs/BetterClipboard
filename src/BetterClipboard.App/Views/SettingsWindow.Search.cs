@@ -609,7 +609,7 @@ public sealed partial class SettingsWindow
             return (string.Empty, []);
         }
 
-        string names = string.Join(", ", phrases);
+        string names = string.Join(UiText.Translate(", "), phrases);
         string line = UiText.Format($"Also found as: {names}");
 
         // Where a language puts the names in its sentence is the language's affair; they stand there as they were given.

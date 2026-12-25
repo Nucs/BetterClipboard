@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Presentation;
@@ -81,10 +83,17 @@ public sealed class RightToLeftTextTests
     /// <summary>
     /// Texts and what <see cref="UiText.KeepTrailingSignsWithTheirWord"/> makes of them: a mark after "++" or "#" that ends a
     /// Latin word, also at the end of a text and next to Hebrew; nothing for signs inside a word ("Win+V", "C++17"),
-    /// after a digit ("60+") or at the start, and no second mark.
+    /// after a digit ("60+") or at the start, for the "+" between a key and a Hebrew word, and no second mark.
     /// </summary>
     public static TheoryData<string, string> TrailingSigns => new()
     {
+        // A shortcut whose second part is a word: the "+" joins the two, so it must not stay with the key.
+        { "Ctrl+לחיצה", "Ctrl+לחיצה" },
+        { "קיצורי Win+אות שלך (Win+V…)", "קיצורי Win+אות שלך (Win+V…)" },
+
+        // Two signs, or a "#", are the name's own, whatever stands right behind them.
+        { "Notepad++ש", $"Notepad++{Lrm}ש" },
+        { "C#ש", $"C#{Lrm}ש" },
         { "Notepad++", $"Notepad++{Lrm}" },
         { "קבצים שנפתחו ב-Notepad++", $"קבצים שנפתחו ב-Notepad++{Lrm}" },
         { "Notepad++ · new 1", $"Notepad++{Lrm} · new 1" },
@@ -98,8 +107,63 @@ public sealed class RightToLeftTextTests
         { string.Empty, string.Empty },
     };
 
+    /// <summary>
+    /// Pieces as they are cut out of a shown text, and what <see cref="UiText.Piece(string, UiLanguage)"/> makes of them for a
+    /// Hebrew sentence: no embedding mark, whichever of the two (or both, or none) the cut took along; a left-to-right mark at both
+    /// ends of a piece without Hebrew, so its dots and full stop stay with it; and "Notepad++" kept together already.
+    /// </summary>
+    public static TheoryData<string, string> Pieces => new()
+    {
+        { $"טקסט{Pdf}", "טקסט" },
+        { $"{Rle}תצוגה", "תצוגה" },
+        { $"{Rle}במרכז המסך{Pdf}", "במרכז המסך" },
+        { "תמונה מוקטנת", "תמונה מוקטנת" },
+        { $"{Rle}כרטיסיות של Notepad++{Lrm} שלא נשמרו{Pdf}", $"כרטיסיות של Notepad++{Lrm} שלא נשמרו" },
+        { "Never record copies from these apps.", $"{Lrm}Never record copies from these apps.{Lrm}" },
+        { "Puts back every known password manager…", $"{Lrm}Puts back every known password manager…{Lrm}" },
+        { "Notepad++ unsaved tabs", $"{Lrm}Notepad++{Lrm} unsaved tabs{Lrm}" },
+        { string.Empty, string.Empty },
+        { $"{Rle}{Pdf}", string.Empty },
+    };
+
     /// <summary>The shipped Hebrew catalog.</summary>
     private static UiLanguage Hebrew => UiText.AllShipped.Single(language => language.Tag == "he");
+
+    /// <summary>
+    /// What a piece becomes for a Hebrew sentence (see <see cref="Pieces"/>), and that the finished sentence holds it unchanged,
+    /// which is how Settings' search finds the place to mark; a left-to-right language gets the piece as it is.
+    /// </summary>
+    /// <param name="piece">The piece as it was cut out.</param>
+    /// <param name="expected">The piece for a Hebrew sentence.</param>
+    [Theory]
+    [MemberData(nameof(Pieces))]
+    public void Piece_IsFitForAnotherSentence(string piece, string expected)
+    {
+        Assert.Equal(expected, UiText.Piece(piece, Hebrew));
+        Assert.Equal(piece, UiText.Piece(piece, UiText.English));
+
+        string previous = UiText.Language;
+        try
+        {
+            UiText.Language = "he";
+            string value = UiText.Piece(piece);
+            Assert.Equal(expected, value);
+            string sentence = UiText.Format($"Also found as: {value}");
+            Assert.Contains(value, sentence, StringComparison.Ordinal);
+            Assert.Equal((Rle, Pdf), (sentence[0], sentence[^1]));
+            Assert.DoesNotContain(sentence[1..^1], c => c is Rle or Pdf);
+        }
+        finally { UiText.Language = previous; }
+    }
+
+    /// <summary>A piece and its language are needed: a missing one would only show as an empty name in a sentence.</summary>
+    [Fact]
+    public void Piece_RefusesNull()
+    {
+        Assert.Throws<ArgumentNullException>(() => UiText.Piece(null!));
+        Assert.Throws<ArgumentNullException>(() => UiText.Piece(null!, Hebrew));
+        Assert.Throws<ArgumentNullException>(() => UiText.Piece("BC-TEST", null!));
+    }
 
     /// <summary>
     /// A Hebrew prefix joins a name with a hyphen ("ב-Notepad++"), never with a maqaf (U+05BE), as docs/localization.md asks:
@@ -243,6 +307,87 @@ public sealed class RightToLeftTextTests
         finally { UiText.Language = previous; }
     }
 
+    /// <summary>
+    /// A picture's size keeps its width at the left in Hebrew, wherever it is shown: on a card, in its description, among the
+    /// facts of its file, in the list of what is forgotten. Without marks the two numbers follow the line's direction, and a
+    /// picture 320 wide and 200 high read "200 × 320", while Explorer said "320 x 200" beside it.
+    /// </summary>
+    [Fact]
+    public void PixelSize_KeepsItsWidthAtTheLeftInHebrew()
+    {
+        const int Width = 320;
+        const int Height = 200;
+        string size = $"{Lrm}320 × 200{Rlm}";
+        Assert.Equal(size, UiText.PixelSize(Width, Height, Hebrew));
+        Assert.Equal("320 × 200", UiText.PixelSize(Width, Height, UiText.English));
+
+        // No digit grouping, whatever Windows' region: "1,920 × 1,080" is not how anyone writes a size.
+        Assert.Equal("7680 × 2160", UiText.PixelSize(7680, 2160, UiText.English));
+        Assert.Throws<ArgumentNullException>(() => UiText.PixelSize(Width, Height, null!));
+
+        var entry = new ClipEntry
+        {
+            Id = 1,
+            Kind = ClipKind.Image,
+            Preview = ContentClassifier.DescribeImage(Width, Height),
+            ContentHash = "BC-TEST",
+            CreatedUtc = TestData.Now,
+            LastUsedUtc = TestData.Now,
+            SourceAppName = "Notepad",
+            ImageWidth = Width,
+            ImageHeight = Height,
+        };
+        var forgotten = new ForgottenItem(1, ClipKind.Image, null, null, Width, Height, null, TestData.Now, 0, null);
+        var file = new SourceFile(@"C:\BC-TEST\1.png", 1000, null, null, "PNG");
+        string previous = UiText.Language;
+        try
+        {
+            UiText.Language = "he";
+            Assert.Contains(CaptionPieces.ForEntry(entry, null, TestData.Now), piece => piece.Text == size);
+            Assert.Contains(size, SourceFileText.Facts(file, Width, Height));
+            Assert.Contains($" · {size}{Pdf}", PreviewText.Display(entry.Kind, entry.Preview, [ClipFormatNames.Png]), StringComparison.Ordinal);
+            Assert.Contains($" · {size}{Pdf}", ForgottenText.Title(forgotten, CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+        finally { UiText.Language = previous; }
+    }
+
+    /// <summary>
+    /// A line that two elements share keeps its separator between them. WinUI runs a text in the direction of its first letter, so
+    /// a separator typed in front of a Hebrew word turns with it: the viewer showed "C:\Pictures" and " · modified 14:02" with the
+    /// dot at the far end and the two run together, and the panel's header the arrow of "Clipboard › Work" behind the group's
+    /// name, in an English interface as well. Such a text names the window's reading order, or the separator is an element of its
+    /// own.
+    /// </summary>
+    [Fact]
+    public void App_SeparatorBetweenTwoElements_StaysBetweenThem()
+    {
+        var sources = WindowBuildSourceTests.AppSources().ToList();
+        var loose = new List<string>();
+        int found = 0;
+        foreach (var (file, code) in sources)
+        {
+            foreach (Match typed in Regex.Matches(code, @"[=:]\s*""\s?[·›]\s""\s*\+"))
+            {
+                found++;
+                int made = code.LastIndexOf("new TextBlock", typed.Index, StringComparison.Ordinal);
+                string element = made < 0 ? string.Empty : TextLanguageTests.Initializer(code, made);
+                if (!element.Contains(typed.Value, StringComparison.Ordinal) || !element.Contains("TextReadingOrder = TextReadingOrder.UseFlowDirection", StringComparison.Ordinal))
+                {
+                    loose.Add($"{Path.GetFileName(file)}:{code.AsSpan(0, typed.Index).Count('\n') + 1}: {typed.Value}");
+                }
+            }
+        }
+
+        Assert.True(found >= 1, "No separator in front of a text was found: the search no longer matches the sources.");
+        Assert.True(loose.Count == 0, "Separators that turn around with a Hebrew text behind them:\n" + string.Join("\n", loose));
+
+        // The header's arrow, right before the names, and the language list's dot, whose text is set in its code.
+        string views = Path.GetDirectoryName(sources.First(source => Path.GetFileName(source.File) == "ClipboardFlyout.xaml.cs").File)!;
+        string header = Regex.Replace(File.ReadAllText(Path.Combine(views, "ClipboardFlyout.xaml")), "<!--.*?-->", string.Empty, RegexOptions.Singleline);
+        Assert.Matches(@"<TextBlock[^>]*\sText=""›""[^>]*/>\s*<TextBlock[^>]*\sText=""\{x:Bind ViewModel\.GroupTitle,", header);
+        Assert.Matches(@"<TextBlock[^>]*x:Name=""DetailText""[^>]*\sTextReadingOrder=""UseFlowDirection""", File.ReadAllText(Path.Combine(views, "LanguageOptionView.xaml")));
+    }
+
     /// <summary>What a Latin word's trailing signs get (see <see cref="TrailingSigns"/>).</summary>
     /// <param name="text">The text.</param>
     /// <param name="expected">The text with its marks.</param>
@@ -269,6 +414,21 @@ public sealed class RightToLeftTextTests
         // Every shipped Hebrew string that names Notepad++ next to Hebrew, its own end or a sign, keeps the "++" with it.
         int unkept = Hebrew.Strings.Values.Count(value => System.Text.RegularExpressions.Regex.IsMatch(value, @"[A-Za-z]\+\+(?![A-Za-z0-9\u200E])"));
         Assert.Equal(0, unkept);
+    }
+
+    /// <summary>
+    /// "Ctrl+click" and "Win+letter" keep their "+" between the two parts in Hebrew. The rule that keeps the signs of
+    /// "Notepad++" with their word took this one for such a sign as well: the interface showed the "+" on the far side of the key,
+    /// and the key and the word glued to each other.
+    /// </summary>
+    [Fact]
+    public void ShortcutWithAWord_KeepsItsPlusBetweenTheTwo()
+    {
+        Assert.Equal($"{Rle}Ctrl+לחיצה{Pdf}", UiText.Translate("Ctrl+Click", Hebrew));
+
+        var joined = Hebrew.Strings.Values.Where(value => System.Text.RegularExpressions.Regex.IsMatch(value, @"[A-Za-z]\+\u200E?[\u05D0-\u05EA]")).ToList();
+        Assert.True(joined.Count >= 5, $"only {joined.Count} texts name a key and a word: are they still written with a \"+\"?");
+        Assert.DoesNotContain(joined, value => value.Contains($"+{Lrm}", StringComparison.Ordinal));
     }
 
     /// <summary>Which texts count as right-to-left (see <see cref="Texts"/>).</summary>

@@ -160,9 +160,9 @@ public static class CaptionPieces
     /// <returns>The words, or <see langword="null"/> for a plain text, a link or a color.</returns>
     private static string? DetailsOf(ClipEntry entry)
     {
-        if (entry.Kind == ClipKind.Image && entry.ImageWidth is > 0 && entry.ImageHeight is > 0)
+        if (entry.Kind == ClipKind.Image && entry is { ImageWidth: > 0 and var width, ImageHeight: > 0 and var height })
         {
-            return $"{entry.ImageWidth} × {entry.ImageHeight}";
+            return UiText.PixelSize(width, height);
         }
 
         if (entry.Kind == ClipKind.Files)

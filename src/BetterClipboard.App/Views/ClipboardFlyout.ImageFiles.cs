@@ -279,6 +279,10 @@ public sealed partial class ClipboardFlyout
                 FontSize = 12.5,
                 Foreground = new SolidColorBrush(global::Windows.UI.Color.FromArgb(0xFF, 0xD0, 0xD0, 0xD0)),
                 Text = " · " + UiText.JoinLine(" · ", facts),
+
+                // Not in the direction of its first letter, WinUI's default: with a Hebrew one the first dot stood at the far
+                // end, and the facts ran into the name. The facts themselves are embedded and keep their own order.
+                TextReadingOrder = TextReadingOrder.UseFlowDirection,
             });
         }
 

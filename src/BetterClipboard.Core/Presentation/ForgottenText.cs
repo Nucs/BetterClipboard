@@ -29,8 +29,8 @@ public static class ForgottenText
         return item.Kind switch
         {
             ClipKind.Files => item.FileCount is { } files ? UiText.Plural(culture, files, $"{files:N0} file", $"{files:N0} files") : UiText.Translate("Files"),
-            ClipKind.Image => item.ImageWidth is > 0 && item.ImageHeight is > 0
-                ? UiText.Format(culture, $"Image · {item.ImageWidth} × {item.ImageHeight}")
+            ClipKind.Image => item is { ImageWidth: > 0 and var width, ImageHeight: > 0 and var height }
+                ? UiText.Format(culture, $"Image · {UiText.PixelSize(width, height)}")
                 : UiText.Translate("Image"),
 
             // Rich text without plain text (HTML/RTF only) has no characters to count.

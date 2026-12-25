@@ -72,8 +72,9 @@ public sealed class UiLanguage
 
     /// <summary>
     /// The catalog's tag: its file name without <c>.json</c> (<c>en</c>, <c>zh-Hans</c>). An explicit choice stores it in
-    /// <c>AppSettings.InterfaceLanguage</c>, and windows hand it to XAML's <c>Language</c> property so Han characters get
-    /// the font of the right language. Never translated, never shown.
+    /// <c>AppSettings.InterfaceLanguage</c>, and what is worded in one language whatever the interface's is (a language's own
+    /// name, the picker's heading) hands it to XAML's <c>Language</c>, so Chinese characters get the right font; a window as
+    /// a whole names <see cref="TextLanguage"/> instead. Never translated, never shown.
     /// </summary>
     public string Tag { get; }
 
@@ -148,6 +149,45 @@ public sealed class UiLanguage
     /// </remarks>
     public IReadOnlyList<string> WindowsLanguageNames => windowsLanguageNames ??= ResolveWindowsLanguageNames(Tag);
 
+    /// <summary>
+    /// The language a window names for all its text (XAML's <c>Language</c>) while this is the interface language. A window
+    /// that names none gets Windows' first language, which draws a Chinese interface on an English Windows in a Japanese font,
+    /// with a Traditional Chinese one for the characters that font lacks.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Two things read the name. WinUI picks the font of Chinese characters by it and by nothing else (its own copy of
+    /// DirectWrite looks at the first language alone, where Windows' goes on to the user's other languages), and screen
+    /// readers pick the voice that reads the words.
+    /// </para>
+    /// <para>
+    /// The name holds for every text in the window, the copied ones too, and that is where it could do harm: "en" on a Chinese
+    /// Windows would take the proper font away from every Chinese copy. So Windows' own language stays in two cases. It is
+    /// the interface's own language: its name also says the region, whose fonts and voice are the user's
+    /// (<c>zh-TW</c>, <c>es-MX</c>). Or it is written with Chinese characters and this one is not: only Windows' name says
+    /// then which font they get.
+    /// </para>
+    /// </remarks>
+    /// <param name="windowsLanguage">
+    /// Windows' first preferred language (<c>en-US</c>, <c>zh-Hans-CN</c>), the one WinUI falls back to; null or blank when it
+    /// is not known.
+    /// </param>
+    /// <returns>A BCP-47 name, never empty: <paramref name="windowsLanguage"/> as it was given, or this language's own.</returns>
+    public string TextLanguage(string? windowsLanguage)
+    {
+        // With its region ("zh-CN", not "zh-Hans"): voices are found by it. The tag itself for a language .NET has no culture of.
+        string own = WindowsLanguageNames.Count > 0 ? WindowsLanguageNames[0] : Tag;
+        if (string.IsNullOrWhiteSpace(windowsLanguage))
+        {
+            return own;
+        }
+
+        string windows = PrimaryLanguage(windowsLanguage);
+        string mine = PrimaryLanguage(Tag);
+        bool windowsKnowsBetter = windows == mine || (UsesChineseCharacters(windows) && !UsesChineseCharacters(mine));
+        return windowsKnowsBetter ? windowsLanguage : own;
+    }
+
     /// <summary>How many entries the catalog holds (its UI strings plus one per plural form).</summary>
     public int Count => Strings.Count;
 
@@ -166,6 +206,19 @@ public sealed class UiLanguage
     /// <summary>The tag, for logs and debugging.</summary>
     /// <returns>The tag.</returns>
     public override string ToString() => Tag;
+
+    /// <summary>The language of a BCP-47 name without its script and region, in lowercase (<c>zh</c> of <c>zh-Hans-CN</c>).</summary>
+    /// <param name="name">The name; not blank.</param>
+    /// <returns>Its first part, whole: <c>est</c> (Estonian) is not taken for <c>es</c>.</returns>
+    private static string PrimaryLanguage(string name) => name.Trim().Split('-', 2)[0].ToLowerInvariant();
+
+    /// <summary>
+    /// Whether a language is one of those whose name picks the font of Chinese characters: each of them draws many of the same
+    /// characters in its own shapes, with fonts of its own.
+    /// </summary>
+    /// <param name="language">The language without script and region (<see cref="PrimaryLanguage"/>).</param>
+    /// <returns><see langword="true"/> for Chinese, Japanese and Korean.</returns>
+    private static bool UsesChineseCharacters(string language) => language is "zh" or "ja" or "ko";
 
     /// <summary>The culture of a tag, or the invariant culture when .NET has none of that name.</summary>
     /// <param name="tag">A catalog tag.</param>

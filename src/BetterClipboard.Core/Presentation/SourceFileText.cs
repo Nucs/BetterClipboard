@@ -79,9 +79,9 @@ public static class SourceFileText
             parts.Add(ByteSizeText.Format(size));
         }
 
-        if (width is > 0 && height is > 0)
+        if (width is > 0 and var pixelsWide && height is > 0 and var pixelsHigh)
         {
-            parts.Add($"{width} × {height}");
+            parts.Add(UiText.PixelSize(pixelsWide, pixelsHigh));
         }
 
         return parts;
