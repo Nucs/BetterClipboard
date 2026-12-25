@@ -630,8 +630,10 @@ same code as an MSIX package).
 ### Releases and the Store
 - Notes drafts live in commit messages after a line starting "RELEASE NOTES (draft for the annotated tag vX.Y.Z"; the newest wins;
   the tag is annotated with them; a new draft updates its translations' stamps (`release_notes.py check`/`stamp`).
-- Notes follow the earlier releases' shape (title line, install command, bold lead-ins, **Fixed**, the downloads table), nothing
+- Notes follow the earlier releases' shape (title line, install command, bold lead-ins, the fixes, the downloads table), nothing
   about older versions, wrapped at 117 columns; the Store's "What's new" stays ≤ 1,500 characters.
+- The fixes stand in groups by area, `**Fixed: <area>**` right above its bullets, each bullet saying in a line or two what works
+  now. No bullet goes under another: the Store's text counts a paragraph's own bullets ("Fixed: <area>: 6 fixes.").
 - A release PR merges with a merge commit (`--match-head-commit` with the full sha, from outside the repo), never a squash; while
   a release PR is open, every change goes to its branch.
 - CI publishes x64 only: reproduce second-architecture faults with `package.ps1 -Stage Publish` for both before a release.
