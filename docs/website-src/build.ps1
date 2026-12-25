@@ -29,6 +29,11 @@
     The site's public address, written into llms.txt, llms-full.txt and robots.txt.
     Default: https://nucs.github.io/BetterClipboard.
 
+.PARAMETER AnalyticsTag
+    A Google Analytics measurement ID (G-...) whose tag goes on every page. Only .github/workflows/docs.yml passes it,
+    for the published site: on a PC, leave it out, or your own previews count as visits.
+    Default: none, and no page carries a tag.
+
 .EXAMPLE
     pwsh docs/website-src/build.ps1 -Serve
 
@@ -44,7 +49,10 @@ param(
     [switch] $Serve,
     [int] $Port = 8080,
     [switch] $Strict,
-    [string] $SiteUrl = 'https://nucs.github.io/BetterClipboard'
+    [string] $SiteUrl = 'https://nucs.github.io/BetterClipboard',
+    # Checked here because docfx writes the value into a script on every page as it is.
+    [ValidatePattern('^(G-[A-Z0-9]+)?$')]
+    [string] $AnalyticsTag = ''
 )
 
 Set-StrictMode -Version 3.0
@@ -107,6 +115,7 @@ try {
     }
     $docfxArguments = @('docfx', (Join-Path $siteDir 'docfx.json'))
     if ($Strict) { $docfxArguments += '--warningsAsErrors' }
+    if ($AnalyticsTag) { $docfxArguments += @('-m', "_googleAnalyticsTagId=$AnalyticsTag") }
     Invoke-Step 'Building the site with docfx' { dotnet @docfxArguments }
     Invoke-Step 'Writing llms.txt, llms-full.txt and robots.txt' {
         & $pythonCommand @pythonArguments (Join-Path $siteDir 'scripts/generate_llms_txt.py') $outputDir $SiteUrl

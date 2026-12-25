@@ -427,7 +427,7 @@ same code as an MSIX package).
 
 ### Documentation, README, releases, Store listing
 - The docs site (docfx on GitHub Pages): README.md cut into pages plus hand-written guides, llms.txt; English only; built and
-  checked by `docs.yml` (§2.51).
+  checked by `docs.yml`, which alone passes `-AnalyticsTag`: Google Analytics counts the published site, no local build (§2.51).
 - README.md and four translations (Chinese, Russian, Spanish, Hebrew) with the hero GIF, a gallery, the Store badge and a Privacy
   section that lists every source and network use (§3.4, §4).
 - Releases: an annotated tag's message is the notes; `release.yml` composes the body, tests, packages zips/.7z/SHA256SUMS,
