@@ -797,13 +797,14 @@ public sealed partial class ClipboardFlyout
     /// Whether a text peek may open now: the panel is up, nothing else is open over it (a menu, an overlay), nothing is being
     /// dragged, the mouse rests on a cut-off card, the panel does not stand beside Start or Search
     /// (<see cref="besideSurface"/>: the peek is centered on the panel and up to 900 DIPs wide, so Start would hide part of it),
+    /// no button is down and no cards are selected (a peek would be in the way: ClipboardFlyout.PeekClicks.cs),
     /// and Settings › Panel › Peek on hover › <i>Long texts</i> is on (<see cref="PeekOn"/>).
     /// </summary>
     /// <returns><see langword="true"/> when it may.</returns>
     private bool CanShowTextPeek() =>
         IsOpen && !besideSurface && textPeekPopup is null && textViewer is null && peekPopup is null && viewerPopup is null &&
-        drag is null && cardDrag is null && openPopups == 0 && textHoverCard is { IsCutOff: true } &&
-        PeekOn(HoverPeekKind.Text);
+        drag is null && cardDrag is null && cardPress is null && cardSelection.IsEmpty && openPopups == 0 &&
+        textHoverCard is { IsCutOff: true } && PeekOn(HoverPeekKind.Text) && !MouseState.IsPrimaryButtonDown();
 
     /// <summary>
     /// Forgets the card the mouse rested on once its countdown ended with the mouse elsewhere: no peek of it opens until

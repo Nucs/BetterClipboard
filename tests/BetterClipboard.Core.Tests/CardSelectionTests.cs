@@ -485,4 +485,28 @@ public class CardClickTests
         Assert.Equal(expected, CardClick.ActionFor(ctrl, shift, selecting: true, isPicture: false));
         Assert.Equal(expected, CardClick.ActionFor(ctrl, shift, selecting: true, isPicture: true));
     }
+
+    /// <summary>
+    /// A click on the open peek of a picture counts for the picture whenever it chooses, and never pastes: what counts through the
+    /// peek is always a change of the selection.
+    /// </summary>
+    /// <param name="ctrl">Ctrl is held.</param>
+    /// <param name="shift">Shift is held.</param>
+    /// <param name="selecting">Cards are selected.</param>
+    /// <param name="counts">Whether the click counts.</param>
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(true, true, false, true)]
+    [InlineData(false, false, true, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, true, true, true)]
+    public void ThroughThePeek(bool ctrl, bool shift, bool selecting, bool counts)
+    {
+        Assert.Equal(counts, CardClick.CountsThroughPeek(ctrl, shift, selecting));
+        var action = CardClick.ActionFor(ctrl, shift, selecting, isPicture: true);
+        Assert.Equal(counts, action is not (CardClickAction.Paste or CardClickAction.PasteAsText));
+    }
 }

@@ -123,6 +123,27 @@ public sealed class CardSelectionSourceTests
         Assert.DoesNotContain("IsKeyDown(", body);
     }
 
+    /// <summary>
+    /// Neither peek opens while cards are selected: it would hide their numbers and the neighbors to be clicked next. Nor while the
+    /// button is down, for it would take the release, and with it the click. A click on a picture's peek reaches the card, also one
+    /// that comes too early for WinUI to tell of it.
+    /// </summary>
+    [Fact]
+    public void Peeks_DoNotStandInTheWayOfClicks()
+    {
+        string picture = Regex.Match(Source("Views", "ClipboardFlyout.ImagePreview.cs"), @"private bool CanShowPeek\(\) =>[^;]*;").Value;
+        string text = Regex.Match(Source("Views", "ClipboardFlyout.TextPreview.cs"), @"private bool CanShowTextPeek\(\) =>[^;]*;").Value;
+        Assert.All([picture, text], rule =>
+        {
+            Assert.Contains("cardSelection.IsEmpty", rule);
+            Assert.Contains("cardPress is null", rule);
+            Assert.Contains("!MouseState.IsPrimaryButtonDown()", rule);
+        });
+        Assert.Contains("CardClick.CountsThroughPeek(", Source("Views", "ClipboardFlyout.PeekClicks.cs"));
+        Assert.Matches(@"peekPopup\.IsOpen = true;\s+NotePeekOpened\(\);", Source("Views", "ClipboardFlyout.ImagePreview.cs"));
+        Assert.Matches(@"void LookAtCardDrag\(\)\s+\{[^}]*LookForUntoldPress\(down\);", Source("Views", "ClipboardFlyout.DragOut.cs"));
+    }
+
     /// <summary>The plain setters of a style in App.xaml.</summary>
     /// <param name="key">The style's key.</param>
     /// <returns>Its properties and their values.</returns>
@@ -131,7 +152,7 @@ public sealed class CardSelectionSourceTests
         .Elements().Where(element => element.Name.LocalName == "Setter" && element.Attribute("Value") is not null)
         .ToDictionary(setter => setter.Attribute("Property")!.Value, setter => setter.Attribute("Value")!.Value);
 
-    /// <summary>The text of one of the app's files.</summary>
+    /// <summary>The text of one of the app's files, with LF line ends however git checked it out.</summary>
     /// <param name="path">Its path in the app's project.</param>
     /// <returns>The text.</returns>
     /// <exception cref="InvalidOperationException">The tests do not run inside the repository.</exception>
@@ -141,7 +162,7 @@ public sealed class CardSelectionSourceTests
         {
             if (File.Exists(Path.Combine(folder.FullName, "BetterClipboard.sln")))
             {
-                return File.ReadAllText(Path.Combine([folder.FullName, "src", "BetterClipboard.App", .. path]));
+                return File.ReadAllText(Path.Combine([folder.FullName, "src", "BetterClipboard.App", .. path])).ReplaceLineEndings("\n");
             }
         }
 

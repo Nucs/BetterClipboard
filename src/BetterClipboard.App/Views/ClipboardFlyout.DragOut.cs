@@ -145,6 +145,11 @@ public sealed partial class ClipboardFlyout
     private void ItemsList_PressedForDrag(object sender, PointerRoutedEventArgs e)
     {
         cardPress = null;
+
+        // A peek is on its way. It does not have the mouse yet, for the list saw this press, but it may still take the release: then
+        // the list makes no click, and the press must (LookAtCardDrag).
+        var keys = peekPopup is null && textPeekPopup is null ? null : KeysAt(MomentOf(e));
+        HidePeek();
         for (var element = e.OriginalSource as DependencyObject; element is not null; element = VisualTreeHelper.GetParent(element))
         {
             if (element is ButtonBase)
@@ -157,7 +162,7 @@ public sealed partial class ClipboardFlyout
             {
                 if (ItemsList.ItemFromContainer(row) is ClipItemViewModel card)
                 {
-                    PressCard(card, row, e);
+                    PressCard(card, row, e, keys, runsClick: keys is not null);
                 }
 
                 return;
@@ -171,22 +176,30 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     /// <param name="card">The card.</param>
     /// <param name="row">Its row.</param>
-    /// <param name="e">The press.</param>
-    private void PressCard(ClipItemViewModel card, SelectorItem row, PointerRoutedEventArgs e)
+    /// <param name="e">The press; <see langword="null"/> for one that no event told of (<see cref="LookForUntoldPress"/>).</param>
+    /// <param name="keys">The keys held at a press the panel itself did not see to its end; <see langword="null"/> for the panel's own.</param>
+    /// <param name="runsClick">Whether the press is a click when no drag comes of it and the list makes none.</param>
+    private void PressCard(ClipItemViewModel card, SelectorItem row, PointerRoutedEventArgs? e, PressWithKeys? keys = null, bool runsClick = false)
     {
         // One drag at a time; and no drag begins under a menu, a flyout or a viewer, whose press this is then.
-        if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse || cardDrag is not null || openPopups > 0 || !presented)
+        if (e is { Pointer.PointerDeviceType: not PointerDeviceType.Mouse } || cardDrag is not null || openPopups > 0 || !presented)
         {
             return;
         }
 
-        var point = e.GetCurrentPoint(row);
-        if (!point.Properties.IsLeftButtonPressed || ScreenPointer.Cursor() is not { } at)
+        var point = e?.GetCurrentPoint(row);
+        if (point is { Properties.IsLeftButtonPressed: false } || ScreenPointer.Cursor() is not { } at)
         {
             return;
         }
 
-        cardPress = new CardPress(card, row, point, new CardDragTrack(at.X, at.Y, Scale));
+        cardPress = new CardPress(card, row, point, new CardDragTrack(at.X, at.Y, Scale), keys, runsClick);
+        StartLooksAtMouse();
+    }
+
+    /// <summary>Starts the looks at the mouse, or lets them go on; they end by themselves (<see cref="LookAtCardDrag"/>).</summary>
+    private void StartLooksAtMouse()
+    {
         if (cardDragTimer is null)
         {
             cardDragTimer = DispatcherQueue.CreateTimer();
@@ -205,11 +218,13 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// Takes a look at the mouse for the press or the drag under way: the press becomes a drag, or was a click; the drag notes how
-    /// far it went and which window lies under it. Ends the looks when there is nothing left to follow.
+    /// far it went and which window lies under it. And for a press on a new peek that no event tells of
+    /// (<see cref="LookForUntoldPress"/>). Ends the looks when there is nothing left to follow.
     /// </summary>
     private void LookAtCardDrag()
     {
         bool down = MouseState.IsPrimaryButtonDown();
+        LookForUntoldPress(down);
         if (ScreenPointer.Cursor() is { } at)
         {
             if (cardPress is { } press)
@@ -219,9 +234,18 @@ public sealed partial class ClipboardFlyout
                     cardPress = null;
                     BeginCardDrag(press);
                 }
+                else if (!press.Track.IsHeld && press is { RunsClick: true, WasUp: false })
+                {
+                    // The list may have got the release after all, and its click be on its way (ItemsList_ItemClick): one more look.
+                    press.WasUp = true;
+                }
                 else if (!press.Track.IsHeld)
                 {
                     cardPress = null;
+                    if (press.RunsClick)
+                    {
+                        ClickCard(press.Card, press.Keys);
+                    }
                 }
             }
             else if (cardDrag is { Track: { } track } run)
@@ -240,7 +264,7 @@ public sealed partial class ClipboardFlyout
             cardPress = null;
         }
 
-        if (cardPress is null && cardDrag is null)
+        if (cardPress is null && cardDrag is null && !WatchesForUntoldPress)
         {
             cardDragTimer?.Stop();
         }
@@ -253,14 +277,15 @@ public sealed partial class ClipboardFlyout
     /// <param name="press">The press.</param>
     private void BeginCardDrag(CardPress press)
     {
-        if (!ReferenceEquals(ItemsList.ItemFromContainer(press.Row), press.Card))
+        if (press.Point is not { } point || !ReferenceEquals(ItemsList.ItemFromContainer(press.Row), press.Card))
         {
-            // The list was loaded anew under the press, and its row shows another card now: nobody took hold of that one.
+            // WinUI starts a drag only from a press it told of. Or the list was loaded anew under the press, and its row shows another
+            // card now: nobody took hold of that one.
             return;
         }
 
         // Read now, while the press is still the panel's: WinUI ends it for the panel as soon as the drag begins.
-        var (ctrl, shift) = KeysOfClick();
+        var (ctrl, shift) = press.Keys is { } keys ? (keys.Ctrl, keys.Shift) : KeysOfClick();
         if (CardDrag.SelectsFirst(ctrl, selecting: !cardSelection.IsEmpty, isSelected: cardSelection.Contains(press.Card.Key)))
         {
             SelectByUser(cardSelection.Toggle(press.Card.Chosen));
@@ -284,7 +309,7 @@ public sealed partial class ClipboardFlyout
         run.Starting = async (_, start) =>
         {
             run.StopWaitingForStart();
-            await OfferCardsAsync(run, press.Point.Position, start);
+            await OfferCardsAsync(run, point.Position, start);
         };
         press.Row.DragStarting += run.Starting;
         try
@@ -477,12 +502,8 @@ public sealed partial class ClipboardFlyout
         LetGoIfMouseLeft();
         if (end == CardDragEnd.Click)
         {
-            // With the keys of its press, as every click counts (KeysOfClick): by now the user has let go of them. A next press may
-            // be under way already, and keeps its own.
-            var next = pressWithKeys;
-            pressWithKeys = run.Keys ?? next;
-            ClickCard(run.Card);
-            pressWithKeys = next;
+            // With the keys of its press, as every click counts (KeysOfClick): by now the user has let go of them.
+            ClickCard(run.Card, run.Keys);
         }
     }
 
@@ -718,9 +739,15 @@ public sealed partial class ClipboardFlyout
     /// <summary>The button went down on a card and is still down; a drag once the mouse has moved far enough.</summary>
     /// <param name="Card">The card.</param>
     /// <param name="Row">Its row.</param>
-    /// <param name="Point">The press, in the row's coordinates; WinUI starts the drag from it.</param>
+    /// <param name="Point">The press, in the row's coordinates; WinUI starts the drag from it. <see langword="null"/> for a press no event told of.</param>
     /// <param name="Track">The looks at the mouse since.</param>
-    private sealed record CardPress(ClipItemViewModel Card, SelectorItem Row, PointerPoint Point, CardDragTrack Track);
+    /// <param name="Keys">The keys held at a press on a peek; <see langword="null"/> for one on the list, whose keys the panel knows (<see cref="KeysOfClick"/>).</param>
+    /// <param name="RunsClick">Whether it is a click when no drag comes of it and the list makes none.</param>
+    private sealed record CardPress(ClipItemViewModel Card, SelectorItem Row, PointerPoint? Point, CardDragTrack Track, PressWithKeys? Keys, bool RunsClick)
+    {
+        /// <summary>Whether a look has found the button up already.</summary>
+        public bool WasUp { get; set; }
+    }
 
     /// <summary>One drag of cards, from the move that began it to its end.</summary>
     /// <param name="card">The card it began on.</param>

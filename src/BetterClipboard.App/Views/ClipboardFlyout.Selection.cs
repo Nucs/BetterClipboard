@@ -208,13 +208,7 @@ public sealed partial class ClipboardFlyout
     {
         Root.AddHandler(
             UIElement.PointerPressedEvent,
-            new PointerEventHandler((_, e) =>
-            {
-                long at = (long)e.GetCurrentPoint(null).Timestamp;
-                pressWithKeys = new PressWithKeys(
-                    clickKeyChanges.WasHeld(ClickKey.Ctrl, at, IsKeyDown(VirtualKey.Control)),
-                    clickKeyChanges.WasHeld(ClickKey.Shift, at, IsKeyDown(VirtualKey.Shift)));
-            }),
+            new PointerEventHandler((_, e) => pressWithKeys = KeysAt(MomentOf(e))),
             handledEventsToo: true);
         var ended = new PointerEventHandler((_, _) =>
         {
@@ -241,22 +235,38 @@ public sealed partial class ClipboardFlyout
         }
     }
 
+    /// <summary>When a press was made, on the panel or on a peek over it.</summary>
+    /// <param name="e">Its event, however late it comes.</param>
+    /// <returns>The moment, on the clock of <see cref="ClickKeyChanges.Now"/>.</returns>
+    private static long MomentOf(PointerRoutedEventArgs e) => (long)e.GetCurrentPoint(null).Timestamp;
+
+    /// <summary>The keys that were held at a moment that has passed (<see cref="ClickKeyChanges"/>).</summary>
+    /// <param name="at">The moment, on the clock of <see cref="ClickKeyChanges.Now"/>.</param>
+    /// <returns>The keys.</returns>
+    private PressWithKeys KeysAt(long at) => new(
+        clickKeyChanges.WasHeld(ClickKey.Ctrl, at, IsKeyDown(VirtualKey.Control)),
+        clickKeyChanges.WasHeld(ClickKey.Shift, at, IsKeyDown(VirtualKey.Shift)));
+
     /// <summary>Notes Ctrl or Shift going down or up while the panel has the keyboard (<see cref="clickKeyChanges"/>).</summary>
     /// <param name="key">The key event of the panel's island; other keys and the repeats of a held one are nothing to note.</param>
     /// <param name="down">Whether the key went down.</param>
     private void NoteClickKey(Microsoft.UI.Input.KeyEventArgs key, bool down)
     {
-        ClickKey? noted = key.VirtualKey switch
-        {
-            VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl => ClickKey.Ctrl,
-            VirtualKey.Shift or VirtualKey.LeftShift or VirtualKey.RightShift => ClickKey.Shift,
-            _ => null,
-        };
-        if (noted is { } which && !(down && key.KeyStatus.WasKeyDown))
+        if (ClickKeyOf(key.VirtualKey) is { } which && !(down && key.KeyStatus.WasKeyDown))
         {
             clickKeyChanges.Note(which, down, ClickKeyChanges.MomentOfKey(key.Timestamp, Environment.TickCount64, ClickKeyChanges.Now));
         }
     }
+
+    /// <summary>Which of the two keys that change what a click does a key is, on either side of the keyboard.</summary>
+    /// <param name="key">The key.</param>
+    /// <returns>Ctrl or Shift; <see langword="null"/> for every other key.</returns>
+    private static ClickKey? ClickKeyOf(VirtualKey key) => key switch
+    {
+        VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl => ClickKey.Ctrl,
+        VirtualKey.Shift or VirtualKey.LeftShift or VirtualKey.RightShift => ClickKey.Shift,
+        _ => null,
+    };
 
     /// <summary>
     /// Whether Ctrl and Shift belong to the click being handled: as they were when the button went down, however late the panel
@@ -272,9 +282,13 @@ public sealed partial class ClipboardFlyout
     /// changes the selection and leaves the panel as it is.
     /// </summary>
     /// <param name="item">The clicked card.</param>
-    private void ClickCard(ClipItemViewModel item)
+    /// <param name="press">
+    /// The keys of a press the panel itself knows no more, or never saw: of a drag that was a click after all, of a press on the
+    /// peek. <see langword="null"/> for the click being handled.
+    /// </param>
+    private void ClickCard(ClipItemViewModel item, PressWithKeys? press = null)
     {
-        var (ctrl, shift) = KeysOfClick();
+        var (ctrl, shift) = press is { } made ? (made.Ctrl, made.Shift) : KeysOfClick();
         switch (CardClick.ActionFor(ctrl, shift, selecting: !cardSelection.IsEmpty, isPicture: item.Kind == ClipKind.Image))
         {
             case CardClickAction.Paste:

@@ -1226,6 +1226,14 @@ public sealed partial class ClipboardFlyout : Window
             return;
         }
 
+        // Nor are Ctrl and Shift alone a keystroke that a peek could swallow: they go down before the click that chooses the
+        // picture under it (Peek_PointerPressed). Closed here, the peek left that click to a window on its way out, and it was
+        // lost. The key that follows them closes the peek.
+        if (ClickKeyOf(e.Key) is not null)
+        {
+            return;
+        }
+
         // A stray hover peek must never swallow a keystroke: dismiss it first (it also frees its popup count, so the
         // IsPopupKey check below is not fooled into treating this key as belonging to the peek).
         HidePeek();
@@ -1664,6 +1672,8 @@ public sealed partial class ClipboardFlyout : Window
         // begun the drag. The end of the drag runs the click then, once (ClipboardFlyout.DragOut.cs).
         if (cardDrag is null && e.ClickedItem is ClipItemViewModel item)
         {
+            // The list had the press to its end: nothing is left for the panel to make of it (LookAtCardDrag).
+            cardPress = null;
             ClickCard(item);
         }
     }
