@@ -561,19 +561,28 @@ public sealed partial class ClipboardFlyout
         // A tab clicked last is the one the Menu key opens the menu of, until another key but Left and Right
         // (ClipboardFlyout.SearchFocus.cs), as in Root_PreviewKeyDown.
         var clickedTabForMenu = TakeClickedTabForKey(virtualKey, shift);
+
+        // The selected cards' keys come before the panel's own, as in Root_PreviewKeyDown (ClipboardFlyout.SelectionKeys.cs).
+        if (TakeSelectionKey(virtualKey, ctrl, shift, alt, repeat))
+        {
+            return;
+        }
+
+        // With Shift, the keys that move through the rows select them.
+        var cards = CardSelectionKeys.ForMove(ctrl, shift);
         switch (virtualKey)
         {
             case VirtualKey.Down:
-                MoveVertical(1, repeat);
+                MoveVertical(1, repeat, cards);
                 break;
             case VirtualKey.Up:
-                MoveVertical(-1, repeat);
+                MoveVertical(-1, repeat, cards);
                 break;
             case VirtualKey.PageDown:
-                MoveVertical(PanelNavigation.PageStep, repeat);
+                MoveVertical(PanelNavigation.PageStep, repeat, cards);
                 break;
             case VirtualKey.PageUp:
-                MoveVertical(-PanelNavigation.PageStep, repeat);
+                MoveVertical(-PanelNavigation.PageStep, repeat, cards);
                 break;
             case VirtualKey.Left:
             case VirtualKey.Right:
@@ -605,6 +614,10 @@ public sealed partial class ClipboardFlyout
                 break;
             case VirtualKey.Escape when KeepOpenTip.IsOpen:
                 DismissKeepOpenTip("Esc");
+                break;
+            case VirtualKey.Escape when !cardSelection.IsEmpty:
+                // The selected cards next: given up, while the search and the panel stay (ClipboardFlyout.Selection.cs).
+                GiveUpSelection();
                 break;
             case VirtualKey.Escape:
                 // The first Esc ends the search and puts the box back behind its glass, the next one closes the panel

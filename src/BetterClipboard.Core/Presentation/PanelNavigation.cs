@@ -279,6 +279,42 @@ public static class PanelNavigation
     }
 
     /// <summary>
+    /// Where the current card goes when it leaves the list together with others (several cards deleted at once): the next row that
+    /// stays, else the one before, as after deleting a single card.
+    /// </summary>
+    /// <param name="current">The current row, or -1 for none.</param>
+    /// <param name="count">How many rows the list has.</param>
+    /// <param name="leaves">Whether a row leaves; asked for the current row and, from it outwards, until one stays.</param>
+    /// <returns>The row to go to: <paramref name="current"/> itself when it stays; -1 when there is none.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="leaves"/> is <see langword="null"/>.</exception>
+    public static int NearestRowThatStays(int current, int count, Func<int, bool> leaves)
+    {
+        ArgumentNullException.ThrowIfNull(leaves);
+        if (current < 0 || current >= count)
+        {
+            return -1;
+        }
+
+        for (int row = current; row < count; row++)
+        {
+            if (!leaves(row))
+            {
+                return row;
+            }
+        }
+
+        for (int row = current - 1; row >= 0; row--)
+        {
+            if (!leaves(row))
+            {
+                return row;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
     /// Where an Up, Down, Page Up or Page Down key takes the list's selection: to another row (clamped to the list), or —
     /// for a new press of Up on the top row — into the groups column.
     /// </summary>
