@@ -149,8 +149,9 @@ public sealed partial class ClipboardFlyout
 
             // Concealed meanwhile (the user pasted, pressed Esc, the shortcut again), the app is exiting, or the panel or
             // one of its popups has the keyboard: nothing to do. Nor for a panel that shows without the keyboard by now (a
-            // pinned one brought forward that way meanwhile): its hooks decide.
-            if (closingForExit || !IsOpen || focusless || ForegroundHelper.IsForeground(hwnd))
+            // pinned one brought forward that way meanwhile): its hooks decide. Nor while the user holds cards of the panel in
+            // hand: the end of the drag decides (ClipboardFlyout.DragOut.cs).
+            if (closingForExit || !IsOpen || focusless || IsCarryingCards || ForegroundHelper.IsForeground(hwnd))
             {
                 return;
             }

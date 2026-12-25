@@ -425,7 +425,8 @@ public sealed partial class ClipboardFlyout
     /// <returns><see langword="true"/> when the panel now has the keyboard and the usual handling should run.</returns>
     private bool KeyboardTakenByActivation(WindowActivationState state)
     {
-        if (transferringSearch || state == WindowActivationState.Deactivated || !presented || !ForegroundHelper.IsForeground(hwnd))
+        // Nor the front a drop inside the panel gives it: the drag's end hands it back (ClipboardFlyout.DragOut.cs).
+        if (transferringSearch || cardDrag is not null || state == WindowActivationState.Deactivated || !presented || !ForegroundHelper.IsForeground(hwnd))
         {
             return false;
         }
@@ -544,6 +545,13 @@ public sealed partial class ClipboardFlyout
         // Alt alone: AltGr arrives as Ctrl+Alt (as in Root_PreviewKeyDown).
         bool altOnly = alt && !ctrl;
         bool repeat = key.IsRepeat;
+
+        // Cards of the panel in the user's hand: Esc is the drag's, and no other key does anything, as in Root_PreviewKeyDown
+        // (ClipboardFlyout.DragOut.cs).
+        if (TakeKeyOfCardDrag(virtualKey, repeat))
+        {
+            return;
+        }
 
         // A stray hover peek never swallows a keystroke (as in Root_PreviewKeyDown): closed first, which also frees its count.
         HidePeek();
@@ -806,6 +814,13 @@ public sealed partial class ClipboardFlyout
         try
         {
             if (generation != focuslessGeneration || !focusless || !presented || closingForExit)
+            {
+                return;
+            }
+
+            // Cards of the panel in the user's hand (as in OnActivated): the panel stays, whoever comes to the front, and the
+            // drag's end looks who is there by then (ClipboardFlyout.DragOut.cs). A locked PC ends the drag, and the panel's use.
+            if (IsCarryingCards && leave != FocuslessLeave.DesktopSwitched)
             {
                 return;
             }

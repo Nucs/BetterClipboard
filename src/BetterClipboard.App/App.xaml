@@ -175,6 +175,38 @@
             </Style>
 
             <!--
+                What follows the pointer while cards are dragged out of the panel (CLAUDE.md §2.94), drawn from these by
+                Controls/DraggedCardsPicture.cs: a card on a solid ground, since the panel's glass stays behind, and how many cards
+                there are, at its corner, in the accent of the selected cards' own numbers.
+            -->
+            <Style x:Key="DraggedCardStyle" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource PlaceMarkBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="VerticalAlignment" Value="Top" />
+            </Style>
+            <Style x:Key="DraggedCardCountStyle" TargetType="Border">
+                <Setter Property="MinWidth" Value="22" />
+                <Setter Property="Height" Value="22" />
+                <Setter Property="Padding" Value="6,0,6,0" />
+                <Setter Property="Background" Value="{ThemeResource PlaceMarkBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource SelectedCardNumberEdgeBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="11" />
+                <Setter Property="HorizontalAlignment" Value="Right" />
+                <Setter Property="VerticalAlignment" Value="Top" />
+            </Style>
+            <Style x:Key="DraggedCardCountTextStyle" TargetType="TextBlock">
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{ThemeResource SelectedCardNumberBrush}" />
+            </Style>
+
+            <!--
                 The group icon the arrow keys are on (Up from the list's top row walks into the groups column,
                 ClipboardFlyout.Navigation.cs): the selected look — the list shows that group — plus an accent ring two
                 DIPs wide, so it reads as "Up and Down act here now". The keyboard focus itself stays in the search box, so

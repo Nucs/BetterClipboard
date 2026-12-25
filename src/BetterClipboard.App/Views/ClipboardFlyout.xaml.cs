@@ -105,12 +105,6 @@ public sealed partial class ClipboardFlyout : Window
     private const double LogoClosedDip = 24, LogoOpenDip = 36;
 
     /// <summary>
-    /// Drag-and-drop format that marks a drag of our own cards (comma-separated entry ids). Only our group
-    /// icons accept it; other apps and our own text boxes see nothing they understand and refuse the drop.
-    /// </summary>
-    private const string ClipIdsFormat = "BetterClipboard.ClipIds";
-
-    /// <summary>
     /// How to show several groups at once: the second line of every group icon's tooltip and its screen-reader help text.
     /// </summary>
     private const string MultiSelectHint = "Ctrl+click or Shift+click to show several groups together";
@@ -205,9 +199,6 @@ public sealed partial class ClipboardFlyout : Window
 
     /// <summary>Whether the groups column is showing (mirrors <see cref="AppSettings.ShowGroupsPane"/>).</summary>
     private bool groupsPaneOpen;
-
-    /// <summary>Entry ids of the card drag in progress, or <see langword="null"/>.</summary>
-    private long[]? draggedClipIds;
 
     /// <summary>The background drag in progress, or <see langword="null"/>.</summary>
     private WindowDragTracker? drag;
@@ -318,6 +309,9 @@ public sealed partial class ClipboardFlyout : Window
 
         // The cards selected with Ctrl+click to be used together: ClipboardFlyout.Selection.cs.
         InitializeCardSelection();
+
+        // The cards dragged out of the panel, into other programs or onto a group: ClipboardFlyout.DragOut.cs.
+        InitializeCardDrag();
 
         // The panel that opens without taking the keyboard from the app (Settings › Panel): ClipboardFlyout.Focusless.cs.
         InitializeFocusless();
@@ -551,6 +545,9 @@ public sealed partial class ClipboardFlyout : Window
             // A drag interrupted by hiding normally ends through capture loss; never let one survive into
             // a new summon, where the next pointer move would jump the window.
             EndDrag();
+
+            // Nor a drag of cards, whose end would put this summon's panel away (ClipboardFlyout.DragOut.cs).
+            ForgetCardDrag();
 
             // An image peek or viewer left over from a previous summon must not linger (each also holds a popup count).
             CloseImageOverlays();
@@ -831,6 +828,9 @@ public sealed partial class ClipboardFlyout : Window
         tornDown = true;
         CloseImageOverlays();
 
+        // The looks at the mouse during a drag of cards, whose timer refers to this window (ClipboardFlyout.DragOut.cs).
+        DisposeCardDrag();
+
         // The pin's tip is a window of its own, and its timer and window event refer to this window.
         DisposeKeepOpenTip();
 
@@ -996,6 +996,13 @@ public sealed partial class ClipboardFlyout : Window
 
         if (args.WindowActivationState == WindowActivationState.Deactivated)
         {
+            // Cards of the panel in the user's hand: whatever window comes to the front meanwhile (a rest on its taskbar button
+            // does that), the panel stays until they are let go, and what follows is decided then (ClipboardFlyout.DragOut.cs).
+            if (IsCarryingCards)
+            {
+                return;
+            }
+
             // Windows' Microsoft Store rating dialog, opened by the rating banner's "Rate it", takes the keyboard: its
             // frame is no window of the panel's, and the dialog closes itself once the panel, which owns its modal proxy
             // window, is concealed (measured 2026-12-02). Nothing happens while it shows; once it closed, the panel looks
@@ -1193,6 +1200,14 @@ public sealed partial class ClipboardFlyout : Window
     /// </remarks>
     private void Root_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        // Cards of the panel in the user's hand: Esc gives the drag up, and no other key does anything. First of all, since
+        // nothing the keys mean below may happen then (ClipboardFlyout.DragOut.cs).
+        if (TakeKeyOfCardDrag(e.Key, e.KeyStatus.WasKeyDown))
+        {
+            e.Handled = true;
+            return;
+        }
+
         // The peek's text has the keyboard (its menu's Select all, Shift+F10): Ctrl+C, Ctrl+A and the arrows are its own,
         // and Esc and F3 are TextPeek_KeyDown's. Or its menu is open, whose keys are the menu's. The dismissal below closed
         // the peek at each of them, before the text or the menu saw the key: Ctrl+C after Select all copied nothing, and
@@ -1645,7 +1660,9 @@ public sealed partial class ClipboardFlyout : Window
     /// <param name="e">Click data.</param>
     private void ItemsList_ItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is ClipItemViewModel item)
+        // A press that has just become a drag can still end as a click for the list, when the button comes up before WinUI has
+        // begun the drag. The end of the drag runs the click then, once (ClipboardFlyout.DragOut.cs).
+        if (cardDrag is null && e.ClickedItem is ClipItemViewModel item)
         {
             ClickCard(item);
         }
@@ -2733,8 +2750,8 @@ public sealed partial class ClipboardFlyout : Window
         // A search box in the header stands beside the logo (ClipboardFlyout.SearchPlace.cs).
         LayOutSearchBox();
 
-        // Dragging a card only makes sense when there is somewhere to drop it.
-        ItemsList.CanDragItems = groupsPaneOpen;
+        // Fingers and pens drag cards only onto the groups; the mouse drags them anywhere (ClipboardFlyout.DragOut.cs).
+        ApplyListDrag();
         GroupsToggle.Style = (Style)Application.Current.Resources[groupsPaneOpen ? "IconButtonActiveStyle" : "IconButtonStyle"];
         RibbonOutline.Visibility = groupsPaneOpen ? Visibility.Collapsed : Visibility.Visible;
         RibbonFilled.Visibility = groupsPaneOpen ? Visibility.Visible : Visibility.Collapsed;
@@ -2913,109 +2930,6 @@ public sealed partial class ClipboardFlyout : Window
             keyboard ? (selected ? "GroupButtonKeyboardStyle" : "GroupButtonKeyboardUnselectedStyle")
             : selected ? "GroupButtonSelectedStyle"
             : "GroupButtonStyle"];
-
-    /// <summary>Shows or clears the drop highlight of a group icon.</summary>
-    /// <param name="button">The icon.</param>
-    /// <param name="on">Highlight on.</param>
-    private void SetDropHighlight(Button button, bool on)
-    {
-        // Back to its own look afterwards: selected while its group is one of those shown.
-        bool selected = button.Tag is long id && ViewModel.GroupSelection.Contains(id);
-        button.Style = on ? (Style)Application.Current.Resources["GroupButtonDropTargetStyle"] : GroupStyle(selected);
-    }
-
-    /// <summary>A card drag starts: remember its entries and mark the data as ours.</summary>
-    /// <param name="sender">List.</param>
-    /// <param name="e">Drag data.</param>
-    private void ItemsList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
-    {
-        var ids = e.Items.OfType<ClipItemViewModel>().Select(i => i.Id).ToArray();
-        if (!groupsPaneOpen || ids.Length == 0)
-        {
-            e.Cancel = true;
-            return;
-        }
-
-        draggedClipIds = ids;
-        e.Data.SetData(ClipIdsFormat, string.Join(",", ids));
-        e.Data.RequestedOperation = DataPackageOperation.Copy;
-        AppLog.Info($"Card drag started ({ids.Length} card(s)).");
-    }
-
-    /// <summary>The card drag ended (dropped anywhere, or cancelled).</summary>
-    /// <param name="sender">List.</param>
-    /// <param name="args">Drag result.</param>
-    private void ItemsList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) => draggedClipIds = null;
-
-    /// <summary>A drag hovers a group icon: accept our cards ("Add to Work"), refuse anything else.</summary>
-    /// <param name="button">The icon.</param>
-    /// <param name="group">Its group.</param>
-    /// <param name="e">Drag data.</param>
-    private void AcceptCardDrag(Button button, ClipGroup group, DragEventArgs e)
-    {
-        if (draggedClipIds is { Length: > 0 } && e.DataView.Contains(ClipIdsFormat))
-        {
-            e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = UiText.Format($"Add to {group.Name}");
-            SetDropHighlight(button, on: true);
-        }
-        else
-        {
-            e.AcceptedOperation = DataPackageOperation.None;
-        }
-
-        e.Handled = true;
-    }
-
-    /// <summary>Cards were dropped on a group icon: add them to the group.</summary>
-    /// <param name="button">The icon.</param>
-    /// <param name="group">Its group.</param>
-    /// <param name="e">Drop data.</param>
-    /// <returns>A task completing when stored (failures logged).</returns>
-    private async Task DropCardsAsync(Button button, ClipGroup group, DragEventArgs e)
-    {
-        // Copy before awaiting: DragItemsCompleted clears the field as soon as this handler yields.
-        var ids = draggedClipIds;
-        SetDropHighlight(button, on: false);
-        e.Handled = true;
-        if (ids is { Length: > 0 })
-        {
-            // Counts only: the log never names cards (their text is clipboard content).
-            AppLog.Info($"Dropped {ids.Length} card(s) on group {group.Id}.");
-
-            // Negative ids are files opened in Everything (not stored yet): keep each, then group the stored entries.
-            var stored = new List<long>(ids.Length);
-            foreach (var id in ids)
-            {
-                if (id >= 0)
-                {
-                    stored.Add(id);
-                }
-                else if (ViewModel.Items.FirstOrDefault(i => i.Id == id)?.Pick is { } pick
-                         && await controller.KeepPickAsync(pick, pin: false) is { } entry)
-                {
-                    stored.Add(entry.Id);
-                }
-                else if (ViewModel.Items.FirstOrDefault(i => i.Id == id)?.Command is { } command
-                         && await controller.KeepCommandAsync(command, pin: false) is { } kept)
-                {
-                    // A shell tab's live command: kept first, like a pick.
-                    stored.Add(kept.Id);
-                }
-                else if (ViewModel.Items.FirstOrDefault(i => i.Id == id)?.Prompt is { } prompt
-                         && await controller.KeepPromptAsync(prompt, pin: false) is { } keptPrompt)
-                {
-                    // An archived prompt: kept first, like a shell command.
-                    stored.Add(keptPrompt.Id);
-                }
-            }
-
-            if (stored.Count > 0)
-            {
-                await AddToGroupAsync(stored, group);
-            }
-        }
-    }
 
     /// <summary>Adds entries to a group (logged on failure; the worker announces the change).</summary>
     /// <param name="clipIds">Entry ids.</param>

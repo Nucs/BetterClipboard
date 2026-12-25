@@ -1233,10 +1233,10 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// Whether hovering may select rows at all right now: the panel shows, and nothing else has the pointer's attention —
-    /// one of our menus or flyouts, the image viewer, a window drag, a card being dragged onto a group.
+    /// one of our menus or flyouts, the image viewer, a window drag, cards being dragged out of the panel or onto a group.
     /// </summary>
     /// <returns><see langword="true"/> when a row under the mouse may be selected.</returns>
-    private bool CanPointerSelect() => presented && openPopups == 0 && drag is null && draggedClipIds is null;
+    private bool CanPointerSelect() => presented && openPopups == 0 && drag is null && cardDrag is null;
 
     /// <summary>
     /// Makes a list row report the pointer entering it (once per row: rows are reused for other cards as the list scrolls,

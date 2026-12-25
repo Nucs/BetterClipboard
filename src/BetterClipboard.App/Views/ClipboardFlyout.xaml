@@ -769,7 +769,10 @@
         </Grid>
 
         <!--  History  -->
-        <!--  CanDragItems is switched on with the groups column (a drag needs a drop target).  -->
+        <!--
+            CanDragItems is set in code, for fingers and pens over an open groups column alone. The mouse's drags, which take
+            cards into other programs too, are the panel's own (ClipboardFlyout.DragOut.cs).
+        -->
         <ListView
             x:Name="ItemsList"
             Grid.Row="3"
