@@ -1174,27 +1174,29 @@
 
             <!--
                 The mark of a card selected together with others (CLAUDE.md §2.94), made by the card panel only for such cards
-                (Controls/CardPanel.cs) and drawn on the edge of the container above, whose corner radius it repeats: a frame with a
-                tint under the card's words, and the card's number in the free corner before its first line. The current row keeps
-                its gray fill and the bar at its left, so a card can be either, both or neither. Both let the mouse through: the
-                card's own parts are under them. The number is left out of the accessibility tree, where the row says it in words.
+                (Controls/CardPanel.cs) and drawn round the card that the container above fills: a frame just outside it, its corners
+                rounder by the frame's thickness, with a tint under the card's words, and the card's number in the free corner before
+                its first line, 13 DIPs high so that it ends just above the type icon; that corner grows with no text size of
+                Windows, so the number does not either. The current row keeps its gray fill and the bar at its left, so a card can be
+                either, both or neither. Both let the mouse through: the card's own parts are under them. The number is left out of
+                the accessibility tree, where the row says it in words.
             -->
             <Style x:Key="SelectedCardFrameStyle" TargetType="Border">
                 <Setter Property="IsHitTestVisible" Value="False" />
                 <Setter Property="Background" Value="{ThemeResource SelectedCardTintBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource PlaceMarkBrush}" />
                 <Setter Property="BorderThickness" Value="2" />
-                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="CornerRadius" Value="10" />
             </Style>
             <Style x:Key="SelectedCardNumberStyle" TargetType="Border">
                 <Setter Property="IsHitTestVisible" Value="False" />
-                <Setter Property="MinWidth" Value="18" />
-                <Setter Property="Height" Value="16" />
+                <Setter Property="MinWidth" Value="19" />
+                <Setter Property="Height" Value="13" />
                 <Setter Property="Padding" Value="5,0,5,0" />
                 <Setter Property="Background" Value="{ThemeResource PlaceMarkBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource SelectedCardNumberEdgeBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="8,0,8,0" />
+                <Setter Property="CornerRadius" Value="10,0,7,0" />
             </Style>
             <Style x:Key="SelectedCardNumberTextStyle" TargetType="TextBlock">
                 <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
@@ -1203,26 +1205,28 @@
                 <Setter Property="FontSize" Value="11" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{ThemeResource SelectedCardNumberBrush}" />
-                <Setter Property="LineHeight" Value="14" />
+                <Setter Property="IsTextScaleFactorEnabled" Value="False" />
+                <Setter Property="LineHeight" Value="11" />
                 <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
             </Style>
 
             <!--
                 The two buttons of the bar that counts the selected cards (Views/ClipboardFlyout.xaml: SelectionBar), as high as its ×
-                (SearchCloseButtonStyle). Like every button of the panel they leave the keyboard where it is.
+                (SearchCloseButtonStyle), and higher only with a larger text size of Windows. Like every button of the panel they
+                leave the keyboard where it is.
             -->
             <Style x:Key="SelectionButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
-                <Setter Property="Height" Value="24" />
+                <Setter Property="MinHeight" Value="24" />
                 <Setter Property="MinWidth" Value="32" />
-                <Setter Property="Padding" Value="9,0,9,1" />
+                <Setter Property="Padding" Value="9,2,9,3" />
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="IsTabStop" Value="False" />
                 <Setter Property="AllowFocusOnInteraction" Value="False" />
             </Style>
             <Style x:Key="SelectionPasteButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
-                <Setter Property="Height" Value="24" />
+                <Setter Property="MinHeight" Value="24" />
                 <Setter Property="MinWidth" Value="32" />
-                <Setter Property="Padding" Value="9,0,9,1" />
+                <Setter Property="Padding" Value="9,2,9,3" />
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="IsTabStop" Value="False" />
                 <Setter Property="AllowFocusOnInteraction" Value="False" />

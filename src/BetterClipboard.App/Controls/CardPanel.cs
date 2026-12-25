@@ -79,11 +79,13 @@ public sealed partial class CardPanel : Panel
     private const double UnlimitedWidth = 350;
 
     /// <summary>
-    /// How far the card's edge is from the panel on every side, in DIPs: the padding and the border of the row the panel stands in
-    /// (<c>ClipItemContainerStyle</c> in App.xaml; <c>CardSelectionSourceTests</c> compares the two). The mark of a selected card
-    /// is drawn on that edge.
+    /// How far the mark of a selected card reaches past the panel on every side, in DIPs. The panel is inset in its row by the
+    /// row's padding and border (<c>ClipItemContainerStyle</c> in App.xaml: 13 and 11); WinUI's row fills itself 4 and 2 short of
+    /// its own edge, and the mark's frame lies outside that fill with its thickness, 2: so 13 - 4 + 2 and 11 - 2 + 2
+    /// (<c>CardSelectionSourceTests</c> does the sum). At the sides it leaves one more free, or the bar that marks the current
+    /// row at its left would melt into the frame; above and below the first row has no more room in the list.
     /// </summary>
-    private static readonly Thickness CardEdge = new(13, 11, 13, 11);
+    private static readonly Thickness CardEdge = new(12, 11, 12, 11);
 
     /// <summary>Identifies the attached property <c>Role</c>.</summary>
     public static readonly DependencyProperty RoleProperty = DependencyProperty.RegisterAttached(

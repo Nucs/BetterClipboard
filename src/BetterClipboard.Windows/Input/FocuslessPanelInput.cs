@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Presentation;
 using BetterClipboard.Windows.Interop;
 using static BetterClipboard.Windows.Interop.NativeMethods;
 
@@ -155,6 +156,9 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <summary>The shortcut hook that can own an in-progress press when this hook joins the chain.</summary>
     private HotkeyService? shortcuts;
 
+    /// <summary>Where Ctrl and Shift are noted as they go down and up (hook thread), or <see langword="null"/>.</summary>
+    private ClickKeyChanges? clickKeys;
+
     /// <summary>
     /// Whether the panel's search is empty, as the panel last said (any thread: written from the panel's thread, read in the
     /// callback). Starts <see langword="false"/>, the safe answer: Ctrl+A is taken until the panel says otherwise.
@@ -290,14 +294,19 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <returns><see langword="true"/> when the keys are taken now; <see langword="false"/> when the keyboard hook could not be installed (the panel then takes the keyboard instead).</returns>
     /// <param name="typeAhead">Early keys to dispatch before this thread starts taking the next keys.</param>
     /// <param name="shortcutService">Service to leave the repeats and key-up of an intercepted shortcut with.</param>
+    /// <param name="clickKeyChanges">
+    /// Where to note when Ctrl and Shift go down and up, for the clicks on the panel: its own thread sees no keys while the app has
+    /// the keyboard, and asks the keyboard too late when it is busy (CLAUDE.md §2.94).
+    /// </param>
     public async Task<bool> EngageAsync(nint panelWindow, nint targetWindow, PanelTypeAhead? typeAhead = null,
-        HotkeyService? shortcutService = null)
+        HotkeyService? shortcutService = null, ClickKeyChanges? clickKeyChanges = null)
     {
         try
         {
             return await thread.InvokeAsync(() =>
             {
                 shortcuts = shortcutService;
+                clickKeys = clickKeyChanges;
                 bool installed = Engage(panelWindow, targetWindow);
                 // This is the new hook's own thread. Drain before returning to its pump, so the second
                 // character cannot reach the dispatcher before the first one.
@@ -521,6 +530,7 @@ public sealed class FocuslessPanelInput : IDisposable
         down.Clear();
         taken.Clear();
         shortcuts = null;
+        clickKeys = null;
     }
 
     /// <summary>Starts the panel's answer clock anew (an engagement starts or resumes): nothing it was handed waits.</summary>
@@ -600,6 +610,23 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <param name="isUp">Whether it went up.</param>
     /// <param name="isRepeat">Whether a key-down repeats.</param>
     private void Follow(uint virtualKey, bool isUp, bool isRepeat)
+    {
+        var before = Held();
+        FollowKey(virtualKey, isUp, isRepeat);
+
+        // For the clicks on the panel (clickKeys): only real changes, so neither the repeats of a held key nor one of two Ctrl keys.
+        var changed = before ^ Held();
+        if (clickKeys is { } changes && (changed & (HotkeyModifiers.Control | HotkeyModifiers.Shift)) != 0)
+        {
+            changes.Note((changed & HotkeyModifiers.Control) != 0 ? ClickKey.Ctrl : ClickKey.Shift, down: !isUp, ClickKeyChanges.Now);
+        }
+    }
+
+    /// <summary>Takes a key going down or up over into what the hook knows of the modifiers (<see cref="Follow"/>).</summary>
+    /// <param name="virtualKey">The key.</param>
+    /// <param name="isUp">Whether it went up.</param>
+    /// <param name="isRepeat">Whether a key-down repeats.</param>
+    private void FollowKey(uint virtualKey, bool isUp, bool isRepeat)
     {
         bool isDown = !isUp;
         switch (virtualKey)

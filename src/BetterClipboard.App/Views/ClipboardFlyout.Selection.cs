@@ -5,10 +5,12 @@ using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Presentation;
 using BetterClipboard.Core.Services;
 using BetterClipboard.Windows.Shell;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Windows.System;
 
 namespace BetterClipboard.App.Views;
@@ -47,6 +49,18 @@ public sealed partial class ClipboardFlyout
     private bool rowsSaySelected;
 
     /// <summary>
+    /// When Ctrl and Shift went down and up: noted by the hook while the app has the keyboard, by the panel itself while it has it
+    /// (<see cref="FollowPresses"/>).
+    /// </summary>
+    private readonly ClickKeyChanges clickKeyChanges = new();
+
+    /// <summary>
+    /// The press on the panel that a click may come of, with the keys held at it (<see cref="KeysOfClick"/>); <see langword="null"/>
+    /// while no button, finger or pen is down.
+    /// </summary>
+    private PressWithKeys? pressWithKeys;
+
+    /// <summary>
     /// The selected cards in the order they were selected, which is the order they are pasted in; empty while nothing is
     /// selected. A card stays here when the list stops showing it (another tab, a search).
     /// </summary>
@@ -79,6 +93,7 @@ public sealed partial class ClipboardFlyout
     private void InitializeCardSelection()
     {
         InitializeSelectionBar();
+        FollowPresses();
         ViewModel.Reloaded += (_, _) =>
         {
             // The rows a load kept or made show their numbers when they come into view (ItemsList_ContainerContentChanging); here
@@ -186,13 +201,81 @@ public sealed partial class ClipboardFlyout
     private ChosenCard[] ShownCards() => [.. ViewModel.Items.Select(item => item.Chosen)];
 
     /// <summary>
+    /// Remembers the keys of every press on the panel for as long as it lasts (wired once). The presses and releases of rows and
+    /// buttons too, which deal with theirs themselves.
+    /// </summary>
+    private void FollowPresses()
+    {
+        Root.AddHandler(
+            UIElement.PointerPressedEvent,
+            new PointerEventHandler((_, e) =>
+            {
+                long at = (long)e.GetCurrentPoint(null).Timestamp;
+                pressWithKeys = new PressWithKeys(
+                    clickKeyChanges.WasHeld(ClickKey.Ctrl, at, IsKeyDown(VirtualKey.Control)),
+                    clickKeyChanges.WasHeld(ClickKey.Shift, at, IsKeyDown(VirtualKey.Shift)));
+            }),
+            handledEventsToo: true);
+        var ended = new PointerEventHandler((_, _) =>
+        {
+            // The click is raised with the release, before or after this: the press is forgotten when both are done, unless the
+            // next one is there by then.
+            if (pressWithKeys is { } press)
+            {
+                DispatcherQueue.TryEnqueueGuarded(() => pressWithKeys = ReferenceEquals(pressWithKeys, press) ? null : pressWithKeys);
+            }
+        });
+        Root.AddHandler(UIElement.PointerReleasedEvent, ended, handledEventsToo: true);
+        Root.AddHandler(UIElement.PointerCanceledEvent, ended, handledEventsToo: true);
+        Root.AddHandler(UIElement.PointerCaptureLostEvent, ended, handledEventsToo: true);
+
+        // The panel's own keys, while it has the keyboard. From the island below XAML: its key events come without their time.
+        Root.Loaded += FollowKeysOnce;
+
+        void FollowKeysOnce(object sender, RoutedEventArgs e)
+        {
+            Root.Loaded -= FollowKeysOnce;
+            var keys = InputKeyboardSource.GetForIsland(Root.XamlRoot.ContentIsland);
+            keys.KeyDown += (_, key) => UiCallbacks.Run(() => NoteClickKey(key, down: true));
+            keys.KeyUp += (_, key) => UiCallbacks.Run(() => NoteClickKey(key, down: false));
+        }
+    }
+
+    /// <summary>Notes Ctrl or Shift going down or up while the panel has the keyboard (<see cref="clickKeyChanges"/>).</summary>
+    /// <param name="key">The key event of the panel's island; other keys and the repeats of a held one are nothing to note.</param>
+    /// <param name="down">Whether the key went down.</param>
+    private void NoteClickKey(Microsoft.UI.Input.KeyEventArgs key, bool down)
+    {
+        ClickKey? noted = key.VirtualKey switch
+        {
+            VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl => ClickKey.Ctrl,
+            VirtualKey.Shift or VirtualKey.LeftShift or VirtualKey.RightShift => ClickKey.Shift,
+            _ => null,
+        };
+        if (noted is { } which && !(down && key.KeyStatus.WasKeyDown))
+        {
+            clickKeyChanges.Note(which, down, ClickKeyChanges.MomentOfKey(key.Timestamp, Environment.TickCount64, ClickKeyChanges.Now));
+        }
+    }
+
+    /// <summary>
+    /// Whether Ctrl and Shift belong to the click being handled: as they were when the button went down, however late the panel
+    /// gets to it (<see cref="ClickKeyChanges"/> says why that matters). A key pressed has no such trouble: it comes with its
+    /// modifiers, from the hook, or behind them, from Windows.
+    /// </summary>
+    /// <returns>Both keys; as they are now for a click nobody pressed for, a screen reader's.</returns>
+    private (bool Ctrl, bool Shift) KeysOfClick() =>
+        pressWithKeys is { } press ? (press.Ctrl, press.Shift) : (IsKeyDown(VirtualKey.Control), IsKeyDown(VirtualKey.Shift));
+
+    /// <summary>
     /// A click on a card, by the keys held and by whether cards are selected (<see cref="CardClick.ActionFor"/>): it pastes, or it
     /// changes the selection and leaves the panel as it is.
     /// </summary>
     /// <param name="item">The clicked card.</param>
     private void ClickCard(ClipItemViewModel item)
     {
-        switch (CardClick.ActionFor(IsKeyDown(VirtualKey.Control), IsKeyDown(VirtualKey.Shift), selecting: !cardSelection.IsEmpty, isPicture: item.Kind == ClipKind.Image))
+        var (ctrl, shift) = KeysOfClick();
+        switch (CardClick.ActionFor(ctrl, shift, selecting: !cardSelection.IsEmpty, isPicture: item.Kind == ClipKind.Image))
         {
             case CardClickAction.Paste:
                 _ = PasteItemAsync(item, plainText: false);
@@ -340,5 +423,17 @@ public sealed partial class ClipboardFlyout
     {
         ViewModel.RemoveItem(item);
         SetCardSelection(cardSelection.Without([item.Key]));
+    }
+
+    /// <summary>One press on the panel: an object of its own, so that its end cannot be taken for the next one's.</summary>
+    /// <param name="ctrl">Whether Ctrl was held when it was made.</param>
+    /// <param name="shift">Whether Shift was.</param>
+    private sealed class PressWithKeys(bool ctrl, bool shift)
+    {
+        /// <summary>Whether it was made with Ctrl.</summary>
+        public bool Ctrl { get; } = ctrl;
+
+        /// <summary>Whether it was made with Shift.</summary>
+        public bool Shift { get; } = shift;
     }
 }

@@ -2429,8 +2429,9 @@ public sealed partial class ClipboardFlyout : Window
 
             if (!cardSelection.IsEmpty)
             {
-                // Under the same guard as any Enter: held down, it repeats after they were let go, and would paste the current
-                // card right behind them.
+                // Held down, Enter repeats after they were let go, and would paste the current card right behind them: while they
+                // are pasted this method's guard ignores it, and after that, on a panel that stays open, the key is still theirs.
+                selectionKeyHeld = VirtualKey.Enter;
                 await PasteSelectedCardsAsync(plainText: shift, paste: true, timeline);
                 return;
             }
