@@ -38,6 +38,62 @@ public static class HtmlClipboardFormat
         return Encoding.UTF8.GetString(data[headerEnd..]);
     }
 
+    /// <summary>
+    /// Puts HTML in front of the fragment, so that a target pastes it together with what was copied, and writes the header's
+    /// offsets anew: they count bytes, and a target cuts wherever they point.
+    /// </summary>
+    /// <remarks>
+    /// Everything else stays byte for byte, the other header lines (<c>SourceURL</c>, on which Office and browsers rely for
+    /// relative links) among it. A payload whose header does not tell where its fragment is comes back unchanged: a line break
+    /// less is better than HTML cut in the wrong place.
+    /// </remarks>
+    /// <param name="data">The raw CF_HTML bytes; not changed.</param>
+    /// <param name="html">What to put in front.</param>
+    /// <returns>The new payload, or <paramref name="data"/> itself.</returns>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    public static byte[] InsertBeforeFragment(byte[] data, string html)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(html);
+        var header = ReadHeader(data, out int headerEnd);
+        if (!header.TryGetValue("StartFragment", out long start) || !header.TryGetValue("EndFragment", out long end) ||
+            start < headerEnd || end < start || end > data.Length)
+        {
+            return data;
+        }
+
+        // Latin-1 maps every byte to one character and back: the lines that stay keep their bytes whatever encoding they are in.
+        byte[] inserted = Encoding.UTF8.GetBytes(html);
+        string[] lines = Encoding.Latin1.GetString(data, 0, headerEnd).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        int newHeaderEnd = Header(static (_, _) => 0).Length;
+        string newHeader = Header((offset, isEnd) => offset + newHeaderEnd - headerEnd + (offset > start || (isEnd && offset == start) ? inserted.Length : 0));
+        return
+        [
+            .. Encoding.Latin1.GetBytes(newHeader),
+            .. data.AsSpan(headerEnd, (int)start - headerEnd),
+            .. inserted,
+            .. data.AsSpan((int)start),
+        ];
+
+        // The header with every offset replaced. Always ten digits (what Windows' own sample writes), so its length is known
+        // before the offsets are. -1 stands for "not there" and stays. Where nothing was copied the fragment ends where it
+        // starts: its end moves all the same, or the inserted part would lie outside.
+        string Header(Func<long, bool, long> newOffset) => string.Concat(lines.Select(line =>
+        {
+            int colon = line.IndexOf(':');
+            string key = colon < 0 ? line : line[..colon].Trim();
+            return OffsetKeys.Contains(key) && header.TryGetValue(key, out long offset) && offset >= 0
+                ? $"{key}:{newOffset(offset, key.StartsWith("End", StringComparison.OrdinalIgnoreCase)).ToString("D10", CultureInfo.InvariantCulture)}\r\n"
+                : line + "\r\n";
+        }));
+    }
+
+    /// <summary>The header lines that hold a byte position and move with the document.</summary>
+    private static readonly HashSet<string> OffsetKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "StartHTML", "EndHTML", "StartFragment", "EndFragment", "StartSelection", "EndSelection",
+    };
+
     /// <summary>Parses the leading <c>Key:Value</c> lines.</summary>
     /// <param name="data">Payload.</param>
     /// <param name="headerEnd">Byte offset just past the header lines.</param>
