@@ -373,7 +373,7 @@
   "Edit this text (F2)": "Edit this text (F2)", // Tooltip of the text viewer's Edit button. F2 is a key name: keep it.
   "Edited": "Edited", // Settings › Panel › What cards show › The lines: a chip in the order of the words: the mark of a text that was edited. One word.
   "Edited mark": "Edited mark", // Settings › Panel › What cards show: box for the words on a card's first line that say its text was changed after it was copied ("edited 2 min ago", "edited"). Short.
-  "Edited text": "Edited text", // Editor: the accessible name of its text box (read by screen readers, not shown).
+  "Edited text": "Edited text", // Settings › Panel › What cards show: the content of the example card under 'A text you edited': a text whose edit is done, not the one in the editor ('Text being edited'). Two or three words.
   "Editor": "Editor", // Settings › Panel › Text font › Font per place: the place name for the editor of a card (its menu's Edit, or F2). Short: it stands left of a font list.
   "Encrypted history": "Encrypted history", // Settings › Privacy: card title; its description says how the history file is encrypted on this PC.
   "Encrypts the whole history database on disk (ChaCha20-Poly1305).": "Encrypts the whole history database on disk (ChaCha20-Poly1305).", // Settings › Third party › Built with, SQLite3 Multiple Ciphers' row: what it is for (ChaCha20-Poly1305 is a cipher's name).
@@ -1014,6 +1014,7 @@
   "Tech & devices": "Tech & devices", // Heading of a section of the group icon picker (the + at the bottom of the groups column, and a group's Change icon…), over its icons: code, devices, networks, files, security. Keep it short: the picker is about 350 DIPs wide.
   "Terminal": "Terminal", // Name of a group icon (a command window) in the group icon picker, in its section “Tech & devices”; also the group's name when the user types none. One or two short words; it must differ from every other icon name (a test checks).
   "Text": "Text", // Clipboard panel tab of copied text, and the card label of plain copied text.
+  "Text being edited": "Text being edited", // Editor: the accessible name of its text box, the text the user is changing right now (read by screen readers, not shown). Not the text of a finished edit, which is 'Edited text'.
   "Text font": "Text font", // Settings › Panel › Text font: the card's title, and the name a screen reader says for its list of fonts. The font copied text is drawn in (the cards, the text viewer, the hover peek, the editor), not the font of the interface. Short.
   "Text language": "Text language", // Text viewer: screen-reader name of the drop-down button that picks how the text is shown: as Markdown, as code in a programming or markup language (C#, XML, JSON…), or as plain text. A computer language, not a human one: not the interface language.
   "Text viewer: as copied": "Text viewer: as copied", // Settings › Panel › Text font › Font per place: the place name for the text viewer's As copied view (the text exactly as it was copied), which also shows plain text. "As copied" is the viewer's own button; use its words. Short: it stands left of a font list.

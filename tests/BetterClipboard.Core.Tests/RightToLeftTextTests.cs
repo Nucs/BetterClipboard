@@ -173,6 +173,21 @@ public sealed class RightToLeftTextTests
     public void Hebrew_JoinsPrefixesWithAHyphen() =>
         Assert.Empty(Hebrew.Strings.Values.Where(value => value.Contains('\u05BE', StringComparison.Ordinal)));
 
+    /// <summary>
+    /// "Your" is שלך in Hebrew everywhere, never the plural שלכם: some fifty strings say the first, and the one that said the
+    /// second (an example's caption of 0.2.17) spoke to somebody else than its neighbors in the same Settings card. The verbs
+    /// stay in the plural ("ערכתם", "בחרו"), the usual way to address a reader without guessing a gender, so only the
+    /// possessive is checked.
+    /// </summary>
+    [Fact]
+    public void Hebrew_SaysYourInOneWay()
+    {
+        Assert.DoesNotContain(Hebrew.Strings.Values, value => value.Contains("שלכם", StringComparison.Ordinal) || value.Contains("שלכן", StringComparison.Ordinal));
+
+        // The check means something only while the catalog says it the other way at all.
+        Assert.Contains(Hebrew.Strings.Values, value => value.Contains("שלך", StringComparison.Ordinal));
+    }
+
     /// <summary>Hebrew is written right to left; every other shipped language, English first, is not.</summary>
     [Fact]
     public void Hebrew_IsTheOnlyRightToLeftLanguage()

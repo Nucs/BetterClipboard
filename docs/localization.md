@@ -395,8 +395,8 @@ reviewer can see them.
   the header's `direction`.
 - `TranslationWordingTests`: the marks, spaces, full stops and forms of address of "How each language writes"; texts that
   take another one in, read together (each text with a time in it is found in the code, so a new one is checked by
-  itself); and the translations that once said something else than the English. A new finding of that kind becomes a new
-  row.
+  itself); one name for one thing; key hints that fit the bottom bar; and the translations that once said something else
+  than the English. A new finding of that kind becomes a new row.
 - `TextLanguageTests`: which language a window names for every interface language and Windows, that every window names it,
   that every popup and dialog made in code takes it over, and that no teaching tip opens past `OpenTip`.
 
@@ -454,7 +454,7 @@ of new features, 2026-11-21), once before 0.2.14 (2026-12-06, when nothing neede
 an error report; a wait for `settings.json`, which spoke Windows' language; the box's lines out of order in Hebrew;
 CLAUDE.md §2.37). On 2026-12-25 they ran again for 0.2.16 and 0.2.17 together. No text had bypassed the catalogs since,
 and yet some eighty translations and more than a dozen places in the code were wrong, in ways that none of the first
-four checks looks for. The last three come from that run:
+four checks looks for. The last five come from that run:
 
 - **A scan of the sources.** Every literal text attribute and element content in the XAML that is not a markup
   extension, and every C# string literal on its way to the screen that does not pass through `UiText`. Most findings
@@ -489,6 +489,13 @@ four checks looks for. The last three come from that run:
   those seven; tests keep the first six now.
   Compare the marks of the catalogs too: which quotation marks a language uses, where it writes spaces, whether a
   sentence asks in one form throughout.
+- **Old texts in new places.** One English text is one entry, so a new feature that words something as an older text does
+  gets that text's translations. "Edited text" was the editor's box, the text *being* edited in every language, until an
+  example card in Settings showed it for a text whose edit is done. List the texts that more than one place uses and read
+  each translation in all of them; two meanings need two English texts.
+- **The room of each label.** A picture shows a cut label only in its own language. Compare the length of every
+  translation with the room of its place: "type to search" pushed the last key out of the panel's bottom bar in Russian
+  and in Spanish, and stayed in English.
 - **The font and the language of each window.** Pictures of a Chinese window need a reader who looks at the characters
   themselves. A walk through UI Automation that prints each element's culture finds the same without one: in every
   window, menu, tooltip, dialog and tip each element must name the interface's language. The picker's rows are the

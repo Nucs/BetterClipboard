@@ -346,7 +346,7 @@ public sealed partial class ClipboardFlyout
         };
         ScrollViewer.SetHorizontalScrollBarVisibility(box, ScrollBarVisibility.Auto);
         ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
-        AutomationProperties.SetName(box, UiText.Translate("Edited text"));
+        AutomationProperties.SetName(box, UiText.Translate("Text being edited"));
 
         // The three buttons that act on the text stay hidden until it is in the box (UpdateEditor shows them, labelled): while
         // it loads, and when it is refused (too long to edit, or not loadable), there is nothing to save or discard. Shown
