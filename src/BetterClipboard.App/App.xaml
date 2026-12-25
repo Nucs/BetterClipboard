@@ -1177,9 +1177,11 @@
                 (Controls/CardPanel.cs) and drawn round the card that the container above fills: a frame just outside it, its corners
                 rounder by the frame's thickness, with a tint under the card's words, and the card's number in the free corner before
                 its first line, 13 DIPs high so that it ends just above the type icon; that corner grows with no text size of
-                Windows, so the number does not either. The current row keeps its gray fill and the bar at its left, so a card can be
-                either, both or neither. Both let the mouse through: the card's own parts are under them. The number is left out of
-                the accessibility tree, where the row says it in words.
+                Windows, so the number does not either. In high contrast WinUI puts a plate of its own behind every text, which
+                would cover the corner but for its edges: not behind the number, whose two colors belong together there already. The
+                current row keeps its gray fill and the bar at its left, so a card can be either, both or neither. Both let the mouse
+                through: the card's own parts are under them. The number is left out of the accessibility tree, where the row says it
+                in words.
             -->
             <Style x:Key="SelectedCardFrameStyle" TargetType="Border">
                 <Setter Property="IsHitTestVisible" Value="False" />
@@ -1206,6 +1208,7 @@
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{ThemeResource SelectedCardNumberBrush}" />
                 <Setter Property="IsTextScaleFactorEnabled" Value="False" />
+                <Setter Property="HighContrastAdjustment" Value="None" />
                 <Setter Property="LineHeight" Value="11" />
                 <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
             </Style>
