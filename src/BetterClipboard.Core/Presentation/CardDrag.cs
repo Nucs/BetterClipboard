@@ -1,4 +1,3 @@
-using System.Text;
 using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Model;
 
@@ -197,7 +196,7 @@ public static class CardDrag
         }
 
         var formats = new List<string>(3);
-        if (cards.Any(GoesAsFiles))
+        if (cards.Any(card => card.IsFile))
         {
             formats.Add(ClipFormatNames.HDrop);
 
@@ -205,7 +204,7 @@ public static class CardDrag
             formats.Add(ClipFormatNames.PreferredDropEffect);
         }
 
-        if (cards.Any(card => !GoesAsFiles(card)))
+        if (cards.Any(card => !card.IsFile))
         {
             formats.Add(ClipFormatNames.UnicodeText);
         }
@@ -243,8 +242,8 @@ public static class CardDrag
     }
 
     /// <summary>
-    /// The text of several cards: each begins on a line of its own, and none is followed by a blank line because it ended with
-    /// a line break already. Cards without text leave no trace, so a mixed choice's files do not show up in it.
+    /// The text of several cards, joined as in a paste (<see cref="PastePlan.JoinLines"/>): each begins on a line of its own.
+    /// Cards without text leave no trace, so a mixed choice's files do not show up in it.
     /// </summary>
     /// <param name="contents">The cards.</param>
     /// <returns>The text, CRLF between the cards; empty when no card has any.</returns>
@@ -252,23 +251,7 @@ public static class CardDrag
     public static string TextOf(CardContents contents)
     {
         ArgumentNullException.ThrowIfNull(contents);
-        var joined = new StringBuilder();
-        foreach (var card in contents.Cards)
-        {
-            if (string.IsNullOrEmpty(card.Text))
-            {
-                continue;
-            }
-
-            if (joined.Length > 0 && joined[^1] is not ('\r' or '\n'))
-            {
-                joined.Append("\r\n");
-            }
-
-            joined.Append(card.Text);
-        }
-
-        return joined.ToString();
+        return PastePlan.JoinLines(contents.Cards.Select(card => card.Text ?? ""));
     }
 
     /// <summary>
@@ -283,19 +266,6 @@ public static class CardDrag
     public static bool BringsItsFormats(IReadOnlyList<ChosenCard> cards)
     {
         ArgumentNullException.ThrowIfNull(cards);
-        return cards is [{ IsStored: true } only] && !GoesAsFiles(only) && only.Entry.FormatNames.Count > 0;
-    }
-
-    /// <summary>Whether a card leaves the panel as files rather than as text.</summary>
-    /// <param name="card">The card.</param>
-    /// <returns>
-    /// <see langword="true"/> for pictures, copied files and Everything's picks. A text that is nothing but paths stays a
-    /// text, as in a paste.
-    /// </returns>
-    /// <exception cref="ArgumentNullException"><paramref name="card"/> is <see langword="null"/>.</exception>
-    public static bool GoesAsFiles(ChosenCard card)
-    {
-        ArgumentNullException.ThrowIfNull(card);
-        return card.Pick is not null || (card.IsStored && card.Entry.Kind is ClipKind.Image or ClipKind.Files);
+        return cards is [{ IsStored: true, IsFile: false } only] && only.Entry.FormatNames.Count > 0;
     }
 }

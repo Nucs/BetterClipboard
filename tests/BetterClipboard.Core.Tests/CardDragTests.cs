@@ -88,7 +88,7 @@ public sealed class CardDragTests
     {
         var card = new ChosenCard(new ClipEntry { Id = 7, Kind = ClipKind.Text, PathCount = 2, FormatNames = [ClipFormatNames.UnicodeText] });
 
-        Assert.False(CardDrag.GoesAsFiles(card));
+        Assert.False(card.IsFile);
         Assert.Equal([ClipFormatNames.UnicodeText], CardDrag.Formats([card]));
     }
 
@@ -382,7 +382,6 @@ public sealed class CardDragTests
     {
         Assert.Throws<ArgumentNullException>(() => CardDrag.Formats(null!));
         Assert.Throws<ArgumentNullException>(() => CardDrag.BringsItsFormats(null!));
-        Assert.Throws<ArgumentNullException>(() => CardDrag.GoesAsFiles(null!));
         Assert.Throws<ArgumentNullException>(() => CardDrag.TextOf(null!));
         Assert.Throws<ArgumentNullException>(() => CardDrag.Data(null!, () => new CardContents([])));
         Assert.Throws<ArgumentNullException>(() => CardDrag.Data(ClipFormatNames.HDrop, null!));

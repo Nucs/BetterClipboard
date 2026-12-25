@@ -23,6 +23,13 @@ public sealed record ChosenCard(ClipEntry Entry, EverythingPick? Pick = null, Sh
     /// <summary>Whether the card is an entry of the history; otherwise its entry's id must not reach the store.</summary>
     public bool IsStored => Pick is null && Command is null && Prompt is null;
 
+    /// <summary>
+    /// Whether the card leaves the panel as a file rather than as text once it goes together with others, in a paste and in a
+    /// drag alike: a picture, copied files, a file opened in Everything. A text that is nothing but paths stays a text, although
+    /// the Files tab lists it.
+    /// </summary>
+    public bool IsFile => Pick is not null || (IsStored && Entry.Kind is ClipKind.Image or ClipKind.Files);
+
     /// <summary>The key that finds this card again after the list was loaded anew (<see cref="CardKey.Of"/>).</summary>
     public CardKey Key => CardKey.Of(this);
 }

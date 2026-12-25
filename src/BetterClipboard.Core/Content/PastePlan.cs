@@ -234,12 +234,7 @@ public sealed record PastePlan(PasteManner Manner, CardContents Contents, IReadO
     /// <param name="second">The card after it.</param>
     /// <returns><see langword="true"/> when they join.</returns>
     private static bool SharePaste(ChosenCard first, ChosenCard second) =>
-        !HasOnlyFormattedText(first) && !HasOnlyFormattedText(second) && IsFile(first) == IsFile(second);
-
-    /// <summary>Whether a card is a file for a paste of several: a picture, a file card, a file opened in Everything.</summary>
-    /// <param name="card">The card.</param>
-    /// <returns><see langword="true"/> for a file, <see langword="false"/> for a text.</returns>
-    private static bool IsFile(ChosenCard card) => card.Pick is not null || (card.IsStored && card.Entry.Kind is ClipKind.Image or ClipKind.Files);
+        !HasOnlyFormattedText(first) && !HasOnlyFormattedText(second) && first.IsFile == second.IsFile;
 
     /// <summary>
     /// Whether a card was copied from a program that offered formatted text without a plain one: there is no text to join with

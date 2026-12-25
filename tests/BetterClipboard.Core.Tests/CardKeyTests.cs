@@ -52,6 +52,23 @@ public class CardKeyTests
         Assert.NotEqual(kept.Key, PickCard(pick, -1).Key);
     }
 
+    /// <summary>
+    /// What goes as a file, in a paste of several cards and in a drag alike. A live command or prompt only borrows its entry to be
+    /// shown: whatever kind that says, the card is a text.
+    /// </summary>
+    [Fact]
+    public void Files_AreWhatHoldsOne()
+    {
+        var pick = new EverythingPick(@"C:\BC-TEST\a.txt", false, null, null, 1, null);
+
+        Assert.True(PickCard(pick, -1).IsFile);
+        Assert.All([ClipKind.Image, ClipKind.Files], kind => Assert.True(new ChosenCard(new ClipEntry { Id = 1, Kind = kind }).IsFile));
+        Assert.All(
+            Enum.GetValues<ClipKind>().Except([ClipKind.Image, ClipKind.Files]),
+            kind => Assert.False(new ChosenCard(new ClipEntry { Id = 1, Kind = kind }).IsFile));
+        Assert.False(new ChosenCard(new ClipEntry { Id = -1, Kind = ClipKind.Files }, Command: CommandCard(ShellKind.Cmd).Command).IsFile);
+    }
+
     /// <summary>The card of a file opened in Everything as a load builds it.</summary>
     /// <param name="pick">The file.</param>
     /// <param name="id">The negative id this load gave it.</param>

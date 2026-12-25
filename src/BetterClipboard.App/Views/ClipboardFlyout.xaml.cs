@@ -2809,15 +2809,16 @@ public sealed partial class ClipboardFlyout : Window
     /// </summary>
     /// <param name="groupId">The clicked group.</param>
     /// <remarks>
-    /// The modifiers are read when the click arrives, like a card's Shift+click: a Button's Click carries none. The UI
-    /// thread's key state is current because the panel is the foreground window while it is clicked.
+    /// The modifiers are those of the press, as with a card (<see cref="KeysOfClick"/>): a Button's Click carries none, and Ctrl is
+    /// often let go before a busy panel gets to the click.
     /// </remarks>
     private void ClickGroup(long groupId)
     {
         // A click is the mouse's (or a screen reader's) choice of groups: a walk of the arrow keys through the column
         // ends, also when the click changes nothing that is shown.
         LeaveGroupsNavigation();
-        ViewModel.ClickGroup(groupId, ctrl: IsKeyDown(VirtualKey.Control), shift: IsKeyDown(VirtualKey.Shift));
+        var (ctrl, shift) = KeysOfClick();
+        ViewModel.ClickGroup(groupId, ctrl, shift);
         SearchBox.Focus(FocusState.Programmatic);
     }
 

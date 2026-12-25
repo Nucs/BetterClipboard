@@ -101,8 +101,9 @@ public sealed class CardSelectionSourceTests
     }
 
     /// <summary>
-    /// A click on a card and on the bar's buttons counts with the keys held when it was made: asked for the keyboard as it is, a
-    /// panel that is busy pastes the card the user meant to select (<c>ClickKeyChanges</c>).
+    /// A click on a card, on the bar's buttons and on a group's icon counts with the keys held when it was made: asked for the
+    /// keyboard as it is, a panel that is busy pastes the card the user meant to select, or shows one group alone that was to be
+    /// added to the others (<c>ClickKeyChanges</c>).
     /// </summary>
     /// <param name="file">The file.</param>
     /// <param name="handler">The method that handles the click.</param>
@@ -110,6 +111,7 @@ public sealed class CardSelectionSourceTests
     [InlineData("ClipboardFlyout.Selection.cs", "ClickCard")]
     [InlineData("ClipboardFlyout.SelectionBar.cs", "PasteSelectedButton_Click")]
     [InlineData("ClipboardFlyout.SelectionBar.cs", "CopySelectedButton_Click")]
+    [InlineData("ClipboardFlyout.xaml.cs", "ClickGroup")]
     public void Clicks_CountWithTheKeysTheyWereMadeWith(string file, string handler)
     {
         string source = Source("Views", file);

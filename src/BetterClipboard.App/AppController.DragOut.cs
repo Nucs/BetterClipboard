@@ -7,8 +7,9 @@ namespace BetterClipboard.App;
 public sealed partial class AppController
 {
     /// <summary>
-    /// Cards were let go over another program: the history learns that they were used, once and as after a paste, and the log says
-    /// how many of them had nothing left to give. Call it when the panel is through with the drop: it may write to the store.
+    /// Cards were let go over another program: the history learns that they were used, once and as after a paste, and the user,
+    /// like the log, how many of them had nothing left to give. Call it on the UI thread when the panel is through with the drop: it
+    /// may write to the store.
     /// </summary>
     /// <param name="content">What the drag offered.</param>
     /// <param name="taken">
@@ -30,6 +31,7 @@ public sealed partial class AppController
             if (contents.Missing > 0 && (taken || contents.Missing == contents.Cards.Count))
             {
                 AppLog.Info($"{contents.Missing} of {contents.Cards.Count} dragged card(s) had nothing left to give.");
+                TellAboutCards(contents.Missing);
             }
 
             if (taken)
