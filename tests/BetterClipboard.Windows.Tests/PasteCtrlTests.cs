@@ -47,6 +47,26 @@ public sealed class PasteCtrlTests
     }
 
     /// <summary>
+    /// The Ctrl+V waits for a program that has the clipboard open, as long as that takes but no longer than its patience, and at
+    /// all only while somebody has: the everyday paste loses nothing.
+    /// </summary>
+    /// <param name="openFor">How long the clipboard stays open, in milliseconds; -1 for good.</param>
+    /// <param name="waits">How long the paste waits.</param>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(35, 35)]
+    [InlineData(-1, 250)]
+    public void ThePaste_WaitsForAFreeClipboard(int openFor, int waits)
+    {
+        var waited = TimeSpan.Zero;
+        PasteInjector.WaitForFreeClipboard(
+            () => openFor < 0 || waited < TimeSpan.FromMilliseconds(openFor), () => waited, pause => waited += pause, TestContext.Current.CancellationToken);
+        Assert.Equal(TimeSpan.FromMilliseconds(waits), waited);
+
+        Assert.Throws<OperationCanceledException>(() => PasteInjector.WaitForFreeClipboard(() => true, () => TimeSpan.Zero, _ => { }, new CancellationToken(canceled: true)));
+    }
+
+    /// <summary>
     /// A paste says that it holds Ctrl from the moment it sends the V until Ctrl is up. Opt-in outside CI: real keys, a Ctrl+V
     /// that a hook of the test's own swallows before any window gets it.
     /// </summary>

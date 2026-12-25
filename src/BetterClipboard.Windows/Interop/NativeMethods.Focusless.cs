@@ -118,4 +118,37 @@ internal static partial class NativeMethods
     /// <returns>The state bits.</returns>
     [LibraryImport("user32.dll")]
     internal static partial short GetKeyState(int nVirtKey);
+
+    /// <summary><c>WM_GETTEXTLENGTH</c>: how many characters a control's text has.</summary>
+    internal const uint WM_GETTEXTLENGTH = 0x000E;
+
+    /// <summary><c>EM_GETSEL</c>: where an edit box's selection begins and ends.</summary>
+    internal const uint EM_GETSEL = 0x00B0;
+
+    /// <summary><c>GWL_STYLE</c> for <see cref="GetWindowLong"/>: the window's style bits.</summary>
+    internal const int GWL_STYLE = -16;
+
+    /// <summary><c>ES_READONLY</c>: the edit box takes no text.</summary>
+    internal const int ES_READONLY = 0x0800;
+
+    /// <summary><c>WS_DISABLED</c>: the window takes no input.</summary>
+    internal const int WS_DISABLED = 0x08000000;
+
+    /// <summary>One of a window's numbers.</summary>
+    /// <param name="hWnd">The window.</param>
+    /// <param name="nIndex">Which one (<see cref="GWL_STYLE"/>).</param>
+    /// <returns>The number; 0 also for a window that is gone.</returns>
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+    internal static partial int GetWindowLong(nint hWnd, int nIndex);
+
+    /// <summary>
+    /// The class that does a control's work: for one of Windows' own controls that a framework registered under another name, the
+    /// name Windows knows it by.
+    /// </summary>
+    /// <param name="hwnd">The window.</param>
+    /// <param name="ptszClassName">Receives the name.</param>
+    /// <param name="cchClassNameMax">The room for it, in characters; a longer name is cut off.</param>
+    /// <returns>The name's length; 0 on failure.</returns>
+    [LibraryImport("user32.dll", EntryPoint = "RealGetWindowClassW", SetLastError = true)]
+    internal static unsafe partial uint RealGetWindowClass(nint hwnd, char* ptszClassName, uint cchClassNameMax);
 }
