@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   The Win+V replacement: an acrylic, caption-less, always-on-top panel that opens next to the caret.
-  Layout: header (title + actions) / search / filter pills / history cards / keyboard hints, plus the
-  optional groups column on the left (GroupsColumn: 0 wide when closed, 44 when open — the window grows to
+  Layout: header (title + actions) / search / filter pills / history cards / keyboard hints. The search box is behind the
+  header's magnifying glass unless Settings puts it in its row, and Settings can hide the hints (ClipboardFlyout.SearchPlace.cs).
+  Plus the optional groups column on the left (GroupsColumn: 0 wide when closed, 44 when open — the window grows to
   the left by the same amount, so everything else stays where it was on screen and only the header's logo
   and title slide left into the column's top).
   Keyboard handling lives in Root_PreviewKeyDown so it works while focus stays in the search box.
@@ -14,6 +15,7 @@
     x:Class="BetterClipboard.App.Views.ClipboardFlyout"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:BetterClipboard.App.Controls"
     xmlns:loc="using:BetterClipboard.App.Localization"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -29,10 +31,10 @@
         RowSpacing="8">
         <Grid.Resources>
             <!--
-                The title dialog's live preview (ClipboardFlyout.Title.cs, CLAUDE.md §2.73): the card's first rows as they will
-                look, drawn with the card template's own pieces. A template rather than code, so its colors are theme resources
-                and follow the panel's theme (the flyout takes its target's theme), where a brush looked up in code would follow
-                Windows' instead.
+                The title dialog's live preview (ClipboardFlyout.Title.cs, CLAUDE.md §2.73): the card as it will look, drawn with
+                the card template's own pieces and laid out by the same card panel, its text cut to one line. A template rather
+                than code, so its colors are theme resources and follow the panel's theme (the flyout takes its target's theme),
+                where a brush looked up in code would follow Windows' instead.
             -->
             <DataTemplate x:Key="TitlePreviewTemplate" x:DataType="vm:TitlePreviewViewModel">
                 <Border
@@ -41,58 +43,97 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="6">
-                    <StackPanel Spacing="6">
-                        <Grid ColumnSpacing="6">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <!--  As the card shows them: without the type icon when Settings hides it (CLAUDE.md §2.87).  -->
-                            <FontIcon
-                                FontSize="12"
-                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                Glyph="{x:Bind Card.KindGlyph}"
-                                Visibility="{x:Bind Card.Look.TypeIcon}" />
-                            <TextBlock
-                                Grid.Column="{x:Bind Card.Look.CaptionColumn}"
-                                Grid.ColumnSpan="{x:Bind Card.Look.CaptionColumnSpan}"
-                                views:CaptionInlines.Line="{x:Bind Line, Mode=OneWay}"
-                                views:CaptionInlines.TitleWeight="{x:Bind Card.TitleWeight}"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Tag="{ThemeResource TextFillColorPrimaryBrush}"
-                                TextTrimming="CharacterEllipsis" />
-                            <TextBlock
-                                Grid.Row="1"
-                                Grid.ColumnSpan="2"
-                                Margin="0,3,0,0"
-                                FontSize="13"
-                                FontWeight="{x:Bind Card.TitleWeight}"
-                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                MaxLines="1"
-                                Text="{x:Bind Line.SecondLine, Mode=OneWay}"
-                                TextReadingOrder="DetectFromContent"
-                                TextTrimming="CharacterEllipsis"
-                                Visibility="{x:Bind SecondLineVisibility, Mode=OneWay}" />
-                        </Grid>
+                    <controls:CardPanel Look="{x:Bind Look, Mode=OneWay}">
+                        <FontIcon
+                            controls:CardPanel.Role="TypeIcon"
+                            FontSize="12"
+                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                            Glyph="{x:Bind Card.KindGlyph}"
+                            Visibility="{x:Bind Look.TypeIcon, Mode=OneWay}" />
                         <TextBlock
+                            controls:CardPanel.Role="Above"
+                            views:CaptionInlines.Line="{x:Bind Lines.Above, Mode=OneWay}"
+                            views:CaptionInlines.TitleWeight="{x:Bind Card.TitleWeight}"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Tag="{ThemeResource TextFillColorPrimaryBrush}"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind Look.Above, Mode=OneWay}" />
+                        <TextBlock
+                            controls:CardPanel.Role="AboveEdge"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind Lines.Above.Edge, Mode=OneWay}"
+                            Visibility="{x:Bind Look.AboveEdge, Mode=OneWay}" />
+                        <TextBlock
+                            controls:CardPanel.Role="TitleAbove"
+                            FontSize="13"
+                            FontWeight="{x:Bind Card.TitleWeight}"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            MaxLines="1"
+                            Text="{x:Bind Lines.Above.SecondLine, Mode=OneWay}"
+                            TextReadingOrder="DetectFromContent"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind Look.TitleAbove, Mode=OneWay}" />
+                        <TextBlock
+                            controls:CardPanel.Role="Content"
                             FontFamily="{x:Bind BodyFont}"
                             FontSize="13.5"
                             MaxLines="1"
                             Text="{x:Bind BodyText}"
                             TextTrimming="CharacterEllipsis"
-                            Visibility="{x:Bind BodyVisibility}" />
+                            Visibility="{x:Bind Look.Text, Mode=OneWay}" />
                         <Image
                             MaxHeight="48"
                             HorizontalAlignment="Left"
+                            controls:CardPanel.Role="Content"
                             Source="{x:Bind Card.Thumbnail, Mode=OneWay}"
                             Stretch="Uniform"
-                            Visibility="{x:Bind Card.ImageVisibility}" />
-                    </StackPanel>
+                            Visibility="{x:Bind Look.Picture, Mode=OneWay}" />
+                        <StackPanel
+                            controls:CardPanel.Role="Content"
+                            Orientation="Horizontal"
+                            Spacing="12"
+                            Visibility="{x:Bind Look.ColorRow, Mode=OneWay}">
+                            <Border
+                                Width="20"
+                                Height="20"
+                                Background="{x:Bind Card.ColorBrush}"
+                                BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10" />
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontFamily="{x:Bind Card.CardFontFamily}"
+                                FontSize="14"
+                                Text="{x:Bind Card.Preview}" />
+                        </StackPanel>
+                        <TextBlock
+                            controls:CardPanel.Role="TitleBelow"
+                            FontSize="13"
+                            FontWeight="{x:Bind Card.TitleWeight}"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            MaxLines="1"
+                            Text="{x:Bind Lines.Below.SecondLine, Mode=OneWay}"
+                            TextReadingOrder="DetectFromContent"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind Look.TitleBelow, Mode=OneWay}" />
+                        <TextBlock
+                            controls:CardPanel.Role="Below"
+                            views:CaptionInlines.Line="{x:Bind Lines.Below, Mode=OneWay}"
+                            views:CaptionInlines.TitleWeight="{x:Bind Card.TitleWeight}"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Tag="{ThemeResource TextFillColorPrimaryBrush}"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind Look.Below, Mode=OneWay}" />
+                        <TextBlock
+                            controls:CardPanel.Role="BelowEdge"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind Lines.Below.Edge, Mode=OneWay}"
+                            Visibility="{x:Bind Look.BelowEdge, Mode=OneWay}" />
+                    </controls:CardPanel>
                 </Border>
             </DataTemplate>
         </Grid.Resources>
@@ -188,12 +229,22 @@
                 puts them in the user's order with ApplyHeaderOrder), and the panel's minimum width follows how many show
                 (AppSettings.MinFlyoutWidthFor: 36 DIPs a button with its gap). Settings never hides and never moves: it is
                 where a hidden button comes back, and it stays last. Below they stand in the default order (PanelButtons.All).
+                The magnifying glass before them is not one of them: it is there while Settings puts the search box behind it
+                (ClipboardFlyout.SearchPlace.cs), always first, next to where the box opens.
             -->
             <StackPanel
                 x:Name="HeaderButtons"
                 Grid.Column="2"
                 Orientation="Horizontal"
                 Spacing="2">
+                <!--  E721 = Search. Its look while the box is open under the header is set from code, as the pin's is.  -->
+                <Button
+                    x:Name="SearchGlass"
+                    AutomationProperties.Name="{loc:Tr Text='Search'}"
+                    Click="SearchGlass_Click"
+                    Content="&#xE721;"
+                    Style="{StaticResource IconButtonStyle}"
+                    ToolTipService.ToolTip="{loc:Tr Text='Search: just type, or press Ctrl+F'}" />
                 <!--
                     The pin (ClipboardFlyout.KeepOpen.cs, CLAUDE.md §2.55): keeps the panel open after pasting, so items can
                     be clicked and pasted one after another into the app the user was last in. Remembered until clicked
@@ -467,6 +518,8 @@
             never take focus. Alt+F was free on the owner's PC (probed 2026-12-04 with RegisterHotKey, CLAUDE.md §2.78). Alt+E, Visual Studio's key, not VS Code's Alt+R: GPU
             overlays register Alt+R globally (NVIDIA's performance overlay, AMD's Radeon overlay), so on such PCs it
             never reaches the panel (measured 2026-10-01: RegisterHotKey(Alt+R) fails with 1409 here).
+            Behind the header's glass (Settings › Panel › Search box, CLAUDE.md §2.92) the box is not collapsed but invisible, in
+            the header's row: it keeps the keyboard. Its row, its margin and its × at the end are ClipboardFlyout.SearchPlace.cs'.
             No QueryIcon, so no magnifier (the owner's request, 2026-11-21; CLAUDE.md §2.6.2): the list follows the
             text as it is typed (FlyoutViewModel, 0.4 s after the last change; CLAUDE.md §2.76), and the query button a QueryIcon brings
             only raises QuerySubmitted, which nothing here handles (Enter pastes through the panel's own key
@@ -485,6 +538,7 @@
             x:Name="SearchBox"
             Grid.Row="1"
             Grid.Column="1"
+            VerticalAlignment="Top"
             AutomationProperties.Name="{loc:Tr Text='Search clipboard history'}"
             PlaceholderText="{x:Bind ViewModel.SearchPlaceholder, Mode=OneWay}"
             TabIndex="0"
@@ -536,6 +590,15 @@
                         IsThreeState="True"
                         Style="{StaticResource FuzzyToggleStyle}"
                         ToolTipService.ToolTip="{x:Bind ViewModel.FuzzyToolTip, Mode=OneWay}" />
+                    <!--  Only behind a glass: ends the search and closes the box, as Esc does.  -->
+                    <Button
+                        x:Name="SearchCloseButton"
+                        AutomationProperties.AcceleratorKey="Esc"
+                        AutomationProperties.Name="{loc:Tr Text='Close the search'}"
+                        Click="SearchCloseButton_Click"
+                        Content="&#xE711;"
+                        Style="{StaticResource SearchCloseButtonStyle}"
+                        ToolTipService.ToolTip="{loc:Tr Text='Close the search (Esc)'}" />
                 </StackPanel>
             </AutoSuggestBox.Description>
         </AutoSuggestBox>
@@ -735,64 +798,53 @@
                 <DataTemplate x:DataType="vm:ClipItemViewModel">
                     <!--
                         What a card shows and where is its Look (CardLayout's rules in XAML's types, CLAUDE.md §2.87): Settings ›
-                        Panel › What cards show can hide every element below, so each binds its visibility to it, and a new
-                        element needs a CardPart of its own (the tests compare). Three rows: the first line, the title's own line,
-                        the content. The type icon and the marks (unsaved edit, groups, pin) stand on the first line; when no
-                        words are left there, they stand beside the content and the line is gone, so their row, the marks'
-                        columns and the content's columns are bound too. No row spacing: it would stay above a card without a
-                        first line, so the content brings its own gap (ContentMargin). All one way: the parts follow the setting
-                        while the panel shows. Settings' sample cards draw the same Look (Controls/CardSamplesView.xaml).
+                        Panel › What cards show places or hides every element below, so each binds its visibility to it, and a new
+                        element needs a CardPart of its own and a role (the tests compare). The card panel puts each where the Look
+                        says: a line of words above the content and one below it, a title's own line next to either, the content
+                        between them; the type icon and the marks (unsaved edit, groups, pin) at the ends of the line they stand
+                        on, or beside the content when that line has no words. What waits for the mouse comes with the card's
+                        Lines and Look while the user is on the card (ClipboardFlyout.HeldCard.cs). All one way: the cards follow
+                        the setting while the panel shows. Settings' examples draw the same Look (Controls/SampleCard.xaml).
                     -->
-                    <Grid AutomationProperties.Name="{x:Bind AutomationName, Mode=OneWay}" ColumnSpacing="6">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
+                    <controls:CardPanel AutomationProperties.Name="{x:Bind AutomationName, Mode=OneWay}" Look="{x:Bind Look, Mode=OneWay}">
                         <FontIcon
-                            Grid.Row="{x:Bind Look.MarkRow, Mode=OneWay}"
-                            Margin="{x:Bind Look.MarkMargin, Mode=OneWay}"
-                            VerticalAlignment="{x:Bind Look.IconAlignment, Mode=OneWay}"
+                            controls:CardPanel.Role="TypeIcon"
                             FontSize="12"
                             Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                             Glyph="{x:Bind KindGlyph}"
                             ToolTipService.ToolTip="{x:Bind KindLabel}"
                             Visibility="{x:Bind Look.TypeIcon, Mode=OneWay}" />
                         <!--
-                            The first row: source app · time · details, and the title the user gave the card at its start
-                            or its end (ClipItemViewModel.Line, CLAUDE.md §2.73), without the pieces Settings hides. Runs of one
-                            text block, so the title can be bold and in the primary color while the row stays one line of text,
-                            laid out right to left as a whole in a right-to-left language and cut with … at its end.
+                            The line above the content: source app · time · details, and the title the user gave the card at its
+                            start or its end (ClipItemViewModel.Lines, CLAUDE.md §2.73), without the pieces Settings puts elsewhere.
+                            Runs of one text block, so the title can be bold and in the primary color while the row stays one line
+                            of text, laid out right to left as a whole in a right-to-left language and cut with … at its end.
                             CaptionInlines makes the runs in code: runs bound with x:Bind here ended the app at the first card
                             (its remarks). Tag carries the title's color as a theme resource, so it follows the panel's own
                             theme. Collapsed without words: an empty text block would still take a line's height.
                         -->
                         <TextBlock
-                            Grid.Column="{x:Bind Look.CaptionColumn, Mode=OneWay}"
-                            Grid.ColumnSpan="{x:Bind Look.CaptionColumnSpan, Mode=OneWay}"
-                            views:CaptionInlines.Line="{x:Bind Line, Mode=OneWay}"
+                            controls:CardPanel.Role="Above"
+                            views:CaptionInlines.Line="{x:Bind Lines.Above, Mode=OneWay}"
                             views:CaptionInlines.TitleWeight="{x:Bind TitleWeight, Mode=OneWay}"
                             FontSize="12"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Tag="{ThemeResource TextFillColorPrimaryBrush}"
                             TextTrimming="CharacterEllipsis"
-                            Visibility="{x:Bind Look.Caption, Mode=OneWay}" />
+                            Visibility="{x:Bind Look.Above, Mode=OneWay}" />
+                        <!--  The time at the line's right edge, when Settings splits the line.  -->
+                        <TextBlock
+                            controls:CardPanel.Role="AboveEdge"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind Lines.Above.Edge, Mode=OneWay}"
+                            Visibility="{x:Bind Look.AboveEdge, Mode=OneWay}" />
                         <!--
                             An edit of this card left unsaved (a page with a pencil, E932, checked by rendering): Edit or F2
                             brings it back (ClipItemViewModel.HasDraft, ClipboardFlyout.Edit.cs, CLAUDE.md §2.71).
                         -->
                         <FontIcon
-                            Grid.Row="{x:Bind Look.MarkRow, Mode=OneWay}"
-                            Grid.Column="{x:Bind Look.UnsavedEditColumn, Mode=OneWay}"
-                            Margin="{x:Bind Look.MarkMargin, Mode=OneWay}"
-                            VerticalAlignment="{x:Bind Look.IconAlignment, Mode=OneWay}"
+                            controls:CardPanel.Role="UnsavedEdit"
                             FontSize="12"
                             Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                             Glyph="&#xE932;"
@@ -800,22 +852,17 @@
                             Visibility="{x:Bind Look.UnsavedEdit, Mode=OneWay}" />
                         <!--  The icons of the groups this card is in (symbol-font text)  -->
                         <TextBlock
-                            Grid.Row="{x:Bind Look.MarkRow, Mode=OneWay}"
-                            Grid.Column="{x:Bind Look.GroupsColumn, Mode=OneWay}"
-                            Margin="{x:Bind Look.MarkMargin, Mode=OneWay}"
-                            VerticalAlignment="{x:Bind Look.BadgesAlignment, Mode=OneWay}"
+                            VerticalAlignment="Center"
+                            controls:CardPanel.Role="Groups"
                             FontFamily="{ThemeResource SymbolThemeFontFamily}"
                             FontSize="12"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Text="{x:Bind GroupBadges, Mode=OneWay}"
                             ToolTipService.ToolTip="{x:Bind GroupBadgesTooltip, Mode=OneWay}"
                             Visibility="{x:Bind Look.Groups, Mode=OneWay}" />
-                        <!--  The pin: always in the last column, so pins line up from card to card.  -->
+                        <!--  The pin: always last, so pins line up from card to card.  -->
                         <FontIcon
-                            Grid.Row="{x:Bind Look.MarkRow, Mode=OneWay}"
-                            Grid.Column="4"
-                            Margin="{x:Bind Look.MarkMargin, Mode=OneWay}"
-                            VerticalAlignment="{x:Bind Look.IconAlignment, Mode=OneWay}"
+                            controls:CardPanel.Role="Pin"
                             FontSize="12"
                             Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                             Glyph="&#xE842;"
@@ -823,22 +870,19 @@
                             Visibility="{x:Bind Look.Pin, Mode=OneWay}" />
                         <!--
                             The title on a line of its own, under the first row and above the copied text (the owner's
-                            "2nd line (below 1st row of the card not clipboard text)", CLAUDE.md §2.73). Collapsed, its
-                            row takes no room: the grid has no row spacing. It reads its direction from its first
-                            letter, so a Hebrew title in an English panel starts at its right.
+                            "2nd line (below 1st row of the card not clipboard text)", CLAUDE.md §2.73). It reads its direction
+                            from its first letter, so a Hebrew title in an English panel starts at its right.
                         -->
                         <TextBlock
-                            Grid.Row="1"
-                            Grid.ColumnSpan="5"
-                            Margin="0,3,0,0"
+                            controls:CardPanel.Role="TitleAbove"
                             FontSize="13"
                             FontWeight="{x:Bind TitleWeight, Mode=OneWay}"
                             Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                             MaxLines="1"
-                            Text="{x:Bind Line.SecondLine, Mode=OneWay}"
+                            Text="{x:Bind Lines.Above.SecondLine, Mode=OneWay}"
                             TextReadingOrder="DetectFromContent"
                             TextTrimming="CharacterEllipsis"
-                            Visibility="{x:Bind Look.SecondLine, Mode=OneWay}" />
+                            Visibility="{x:Bind Look.TitleAbove, Mode=OneWay}" />
 
                         <!--
                             The text, at most as many lines as Settings › Panel › Lines per card says (1 to 40, four by
@@ -851,10 +895,7 @@
                             follows an entry updated in place.
                         -->
                         <Grid
-                            Grid.Row="2"
-                            Grid.Column="{x:Bind Look.ContentColumn, Mode=OneWay}"
-                            Grid.ColumnSpan="{x:Bind Look.ContentColumnSpan, Mode=OneWay}"
-                            Margin="{x:Bind Look.ContentMargin, Mode=OneWay}"
+                            controls:CardPanel.Role="Content"
                             Background="Transparent"
                             PointerEntered="TextCard_PointerEntered"
                             PointerExited="TextCard_PointerExited"
@@ -909,11 +950,8 @@
                             VerticalAlignment Center says what WinUI does anyway with an image smaller than its slot.
                         -->
                         <Border
-                            Grid.Row="2"
-                            Grid.Column="{x:Bind Look.ContentColumn, Mode=OneWay}"
-                            Grid.ColumnSpan="{x:Bind Look.ContentColumnSpan, Mode=OneWay}"
                             Height="128"
-                            Margin="{x:Bind Look.ContentMargin, Mode=OneWay}"
+                            controls:CardPanel.Role="Content"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                             CornerRadius="6"
                             Visibility="{x:Bind Look.Picture, Mode=OneWay}">
@@ -941,10 +979,7 @@
                         </Border>
 
                         <StackPanel
-                            Grid.Row="2"
-                            Grid.Column="{x:Bind Look.ContentColumn, Mode=OneWay}"
-                            Grid.ColumnSpan="{x:Bind Look.ContentColumnSpan, Mode=OneWay}"
-                            Margin="{x:Bind Look.ContentMargin, Mode=OneWay}"
+                            controls:CardPanel.Role="Content"
                             Orientation="Horizontal"
                             Spacing="12"
                             Visibility="{x:Bind Look.ColorRow, Mode=OneWay}">
@@ -965,7 +1000,34 @@
                                 Text="{x:Bind Preview}"
                                 Visibility="{x:Bind Look.ColorCode, Mode=OneWay}" />
                         </StackPanel>
-                    </Grid>
+
+                        <!--  Below the content: a title's own line right under it, then the line with the words Settings puts there.  -->
+                        <TextBlock
+                            controls:CardPanel.Role="TitleBelow"
+                            FontSize="13"
+                            FontWeight="{x:Bind TitleWeight, Mode=OneWay}"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            MaxLines="1"
+                            Text="{x:Bind Lines.Below.SecondLine, Mode=OneWay}"
+                            TextReadingOrder="DetectFromContent"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind Look.TitleBelow, Mode=OneWay}" />
+                        <TextBlock
+                            controls:CardPanel.Role="Below"
+                            views:CaptionInlines.Line="{x:Bind Lines.Below, Mode=OneWay}"
+                            views:CaptionInlines.TitleWeight="{x:Bind TitleWeight, Mode=OneWay}"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Tag="{ThemeResource TextFillColorPrimaryBrush}"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind Look.Below, Mode=OneWay}" />
+                        <TextBlock
+                            controls:CardPanel.Role="BelowEdge"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind Lines.Below.Edge, Mode=OneWay}"
+                            Visibility="{x:Bind Look.BelowEdge, Mode=OneWay}" />
+                    </controls:CardPanel>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>
@@ -1004,8 +1066,9 @@
                 Visibility="{x:Bind BoolVisibility(ViewModel.ShowStartEverything), Mode=OneWay}" />
         </StackPanel>
 
-        <!--  Footer  -->
+        <!--  The bottom bar: hidden in Settings › Panel › Bottom bar, it still comes up with a message (ClipboardFlyout.SearchPlace.cs).  -->
         <Grid
+            x:Name="BottomBar"
             Grid.Row="4"
             Grid.Column="1"
             ColumnSpacing="8">

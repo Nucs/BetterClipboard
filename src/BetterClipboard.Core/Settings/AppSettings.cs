@@ -94,8 +94,8 @@ public sealed record AppSettings
     /// </summary>
     /// <remarks>
     /// Footgun: not always the width a panel opens at. A summon opens it at least as wide as its header's buttons need
-    /// (<see cref="MinFlyoutWidthFor"/>): with all six buttons shown that is 432 DIPs, so a panel left at this default opens
-    /// 432 wide, and hiding two buttons gives the 400 back (CLAUDE.md §2.55).
+    /// (<see cref="MinFlyoutWidthFor"/>): with the five buttons shown by default and the search box's magnifying glass that is
+    /// 432 DIPs, so a panel left at this default opens 432 wide, and hiding a button gives the 400 back (CLAUDE.md §2.55).
     /// </remarks>
     public const int DefaultFlyoutWidth = 400;
 
@@ -185,8 +185,8 @@ public sealed record AppSettings
     public const string DefaultTab = nameof(Storage.ClipFilter.All);
 
     /// <summary>
-    /// Where the title dialog puts a card's title until the user picks another default (<see cref="CardTitlePlace"/>): the
-    /// start of the card's first row, the owner's choice (2026-11-27, "start of the row is default").
+    /// Where the titles of cards go until the user picks another place (<see cref="CardTitlePlace"/>): the start of the card's
+    /// first row, the owner's choice (2026-11-27, "start of the row is default").
     /// </summary>
     public const string DefaultCardTitlePlace = nameof(Model.TitlePlace.Start);
 
@@ -514,7 +514,7 @@ public sealed record AppSettings
     /// <remarks>
     /// <para>
     /// The hidden ones are stored, not the shown ones, so a part a later version adds shows for a user who hid others, as it
-    /// does for everyone else. Applied to the panel at once, also while it shows (<c>ClipboardFlyout.ApplyCardParts</c>); it
+    /// does for everyone else. Applied to the panel at once, also while it shows (<c>ClipboardFlyout.ApplyCardArrangement</c>); it
     /// only changes what is drawn: the text viewer's header, <c>bclip</c>, the search and a screen reader's name of a card
     /// still know every part.
     /// </para>
@@ -527,11 +527,113 @@ public sealed record AppSettings
     public IReadOnlyList<string> HiddenCardParts { get; init; } = [];
 
     /// <summary>
-    /// <see cref="HiddenCardParts"/> as the set every card holds: worked out at each call, so ask once per settings change, not
-    /// per card. Derived, so it is never written to the file.
+    /// The parts of a card that stand below its content on every card (Settings › Panel › What cards show, the circles
+    /// <i>Below</i>; CLAUDE.md §2.87), as <see cref="Presentation.CardPart"/> names; empty by default: they all stand above it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The owner's request (2026-12-24): "we need to be able to move from the top row to below the content of the clipboard as
+    /// there's the app and a timestamp". The title is never in it: its side is <see cref="CardTitlePlace"/>'s.
+    /// </para>
+    /// <para>
+    /// Kept, applied and read like <see cref="HiddenCardParts"/>, which wins when a hand-edited file names a part in both. Footgun:
+    /// a version from before this member drops it when it saves the file, and the parts stand above the content again.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<string> CardPartsBelow { get; init; } = [];
+
+    /// <summary>
+    /// The parts of a card that show only on the card the user is on, under the mouse or reached with the arrow keys (the circles
+    /// <i>On hover</i>), as <see cref="Presentation.CardPart"/> names; empty by default. They show inside the card, and nothing
+    /// that shows at rest moves for them (<see cref="Presentation.CardCaption"/>).
+    /// </summary>
+    /// <remarks>
+    /// Asked for in issue #20 ("for the metadata to be visible when hovering the mouse over the card"). Kept, applied and read
+    /// like <see cref="CardPartsBelow"/>, over which it wins. Footgun: a version from before this member drops it when it saves the
+    /// file, and the parts show on every card again.
+    /// </remarks>
+    public IReadOnlyList<string> CardPartsOnHover { get; init; } = [];
+
+    /// <summary>
+    /// The order of the words on a card's lines (Settings › Panel › What cards show › The lines), as the names of
+    /// <see cref="Presentation.CardWordOrder.Words"/>; empty for the order they always had.
+    /// </summary>
+    /// <remarks>
+    /// Read leniently and completed (<see cref="Presentation.CardWordOrder.From"/>): a word a later version adds stands behind
+    /// the ones named here. Footgun: a version from before this member drops it when it saves the file.
+    /// </remarks>
+    public IReadOnlyList<string> CardWordOrder { get; init; } = [];
+
+    /// <summary>
+    /// The side the words of the line above a card's content stand on (Settings › Panel › What cards show › The lines): the name
+    /// of a <see cref="Presentation.LineSide"/>, from the left by default. Read leniently (<see cref="Presentation.LineSides.Parse"/>).
+    /// </summary>
+    /// <remarks>Footgun: a version from before this member drops it when it saves the file.</remarks>
+    public string CardLineAbove { get; init; } = nameof(Presentation.LineSide.Left);
+
+    /// <summary>The side the words of the line below a card's content stand on; otherwise like <see cref="CardLineAbove"/>.</summary>
+    /// <remarks>Footgun: a version from before this member drops it when it saves the file.</remarks>
+    public string CardLineBelow { get; init; } = nameof(Presentation.LineSide.Left);
+
+    /// <summary>
+    /// The three lists of card parts as one value: where each part stands. Worked out at each call. Derived, so it is never
+    /// written to the file.
     /// </summary>
     [JsonIgnore]
-    public Presentation.CardPartSet CardPartsShown => Presentation.CardPartSet.FromHidden(HiddenCardParts);
+    public Presentation.CardPlaces CardPlaces => Presentation.CardPlaces.From(HiddenCardParts, CardPartsBelow, CardPartsOnHover);
+
+    /// <summary>
+    /// Everything about how cards are laid out, as the value every card holds: worked out at each call, so ask once per settings
+    /// change, not per card. Derived, so it is never written to the file.
+    /// </summary>
+    [JsonIgnore]
+    public Presentation.CardArrangement CardArrangement => new(
+        CardPlaces,
+        Presentation.CardWordOrder.From(CardWordOrder),
+        Presentation.LineSides.Parse(CardLineAbove),
+        Presentation.LineSides.Parse(CardLineBelow),
+        CardTitlePlaceValue);
+
+    /// <summary>These settings with card parts standing elsewhere: the three lists rewritten, canonical, everything else kept.</summary>
+    /// <param name="places">Where each part stands.</param>
+    /// <returns>The new settings; this value is not changed.</returns>
+    public AppSettings WithCardPlaces(Presentation.CardPlaces places) => this with
+    {
+        HiddenCardParts = places.NamesAt(Presentation.CardPlace.Hidden),
+        CardPartsBelow = places.NamesAt(Presentation.CardPlace.Below),
+        CardPartsOnHover = places.NamesAt(Presentation.CardPlace.OnHover),
+    };
+
+    /// <summary>
+    /// Where the panel's search box is (Settings › Panel › Search box, CLAUDE.md §2.92): the name of a
+    /// <see cref="Presentation.SearchBoxPlace"/>, behind a magnifying glass that opens it in the header by default.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The default changes the panel for everyone, also for those who update: the owner's decision ("Make this the default true
+    /// and also configurable", 2026-12-24). Typing searches either way, and the panel's bottom bar says so.
+    /// </para>
+    /// <para>
+    /// A name read leniently (<see cref="Presentation.SearchBoxPlaces.Parse"/>), for the reason <see cref="LastTab"/> gives.
+    /// Footgun: a version from before this member drops it when it saves the file; it always shows its box.
+    /// </para>
+    /// </remarks>
+    public string SearchBoxPlace { get; init; } = nameof(Presentation.SearchBoxPlace.InHeader);
+
+    /// <summary><see cref="SearchBoxPlace"/> as a place. Derived, so it is never written to the file.</summary>
+    [JsonIgnore]
+    public Presentation.SearchBoxPlace SearchBoxPlaceValue => Presentation.SearchBoxPlaces.Parse(SearchBoxPlace);
+
+    /// <summary>
+    /// Whether the panel ends with its bar of key hints and the number of items (Settings › Panel › Bottom bar, CLAUDE.md §2.92;
+    /// on by default). Off, the cards take its room; a message the bar carries (a command that was not run, a picture's file
+    /// that is gone) still brings it up while the message lasts, since nothing else would say it.
+    /// </summary>
+    /// <remarks>
+    /// Asked for in issue #20 ("hide the bottom bar"). Footgun: a version from before this member drops it when it saves the file,
+    /// and the bar is back.
+    /// </remarks>
+    public bool ShowBottomBar { get; init; } = true;
 
     /// <summary>
     /// How many lines of its text each card in the panel shows before the rest is cut off with "…" (Settings › Panel ›
@@ -697,19 +799,26 @@ public sealed record AppSettings
     public bool BoldCardTitles { get; init; } = true;
 
     /// <summary>
-    /// Where the title dialog offers to put a card's title when the card has none yet (Settings › Panel › Card titles): the
-    /// name of a <see cref="Model.TitlePlace"/>, <see cref="DefaultCardTitlePlace"/> until the user picks another. A card that
-    /// has a title opens the dialog with its own place.
+    /// Where the titles of cards go (Settings › Panel › Card titles): the name of a <see cref="Model.TitlePlace"/>,
+    /// <see cref="DefaultCardTitlePlace"/> until the user picks another. It moves every title at once, except those the user
+    /// gave a place of their own in the title dialog (<see cref="Model.CardTitle.Place"/>).
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Until 2026-12-24 it was only what the dialog offered first, and each title kept the place it was made with. Those titles
+    /// were sorted once: the ones where this setting put them follow it now, the others keep their place
+    /// (<c>ClipStore.SortTitlePlaces</c>).
+    /// </para>
+    /// <para>
     /// A name read leniently (<see cref="Model.CardTitles.ParsePlace"/>), for the reason <see cref="LastTab"/> gives: an enum
     /// written by name would make the whole file unreadable for a version that does not know a later member. An unknown
     /// name only costs the default. Footgun: a version from before this member drops it when it saves the file.
+    /// </para>
     /// </remarks>
     public string CardTitlePlace { get; init; } = DefaultCardTitlePlace;
 
     /// <summary>
-    /// <see cref="CardTitlePlace"/> as a place: what the title dialog offers first. Derived, so it is never written to the file.
+    /// <see cref="CardTitlePlace"/> as a place. Derived, so it is never written to the file.
     /// </summary>
     [JsonIgnore]
     public Model.TitlePlace CardTitlePlaceValue => Model.CardTitles.ParsePlace(CardTitlePlace);
@@ -1393,8 +1502,9 @@ public sealed record AppSettings
     /// (348 of the 358 content DIPs at 396).
     /// </remarks>
     /// <param name="headerButtons">
-    /// The buttons in the header's right-hand group, the Settings button included (<see cref="Presentation.PanelButtons.CountShown"/>);
-    /// negative counts as none.
+    /// The buttons in the header's right-hand group, the Settings button included (<see cref="Presentation.PanelButtons.CountShown"/>),
+    /// and the search box's magnifying glass when there is one (<see cref="Presentation.SearchBoxPlaces.HasGlass"/>); negative
+    /// counts as none.
     /// </param>
     /// <returns>The minimum width in DIPs.</returns>
     public static int MinFlyoutWidthFor(int headerButtons) =>
@@ -1675,8 +1785,15 @@ public sealed record AppSettings
             FlyoutWidth = Math.Clamp(FlyoutWidth, MinFlyoutWidth, MaxFlyoutSize),
             FlyoutHeight = Math.Clamp(FlyoutHeight, MinFlyoutHeight, MaxFlyoutSize),
 
-            // Known parts only, each once, in Settings' order (a hand-edited "time" becomes "Time", a typo is dropped).
-            HiddenCardParts = Presentation.CardParts.Normalize(HiddenCardParts),
+            // Known parts only, each once and in one list, in Settings' order (a hand-edited "time" becomes "Time", a typo is
+            // dropped, and so is a place its part cannot have).
+            HiddenCardParts = CardPlaces.NamesAt(Presentation.CardPlace.Hidden),
+            CardPartsBelow = CardPlaces.NamesAt(Presentation.CardPlace.Below),
+            CardPartsOnHover = CardPlaces.NamesAt(Presentation.CardPlace.OnHover),
+            CardWordOrder = Presentation.CardWordOrder.Normalize(CardWordOrder),
+            CardLineAbove = Presentation.LineSides.Name(Presentation.LineSides.Parse(CardLineAbove)),
+            CardLineBelow = Presentation.LineSides.Name(Presentation.LineSides.Parse(CardLineBelow)),
+            SearchBoxPlace = Presentation.SearchBoxPlaces.Name(SearchBoxPlaceValue),
 
             // A hand-edited 0 would hide every card's text, and 1,000 lines more than any preview holds.
             LinesPerCard = Math.Clamp(LinesPerCard, MinLinesPerCard, MaxLinesPerCard),

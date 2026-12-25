@@ -264,7 +264,8 @@ public sealed partial class ClipboardFlyout
         caretRestartAsked = false;
         try
         {
-            if (!focusless || !presented || closingForExit || SearchFocusTarget() is not TextBox box)
+            // Nor while the box is behind its glass (ClipboardFlyout.SearchPlace.cs): the first letter opens it, caret and all.
+            if (!focusless || !presented || closingForExit || !SearchBoxShows || SearchFocusTarget() is not TextBox box)
             {
                 HideSearchCaret();
                 return;

@@ -325,12 +325,12 @@ public sealed partial class ClipboardFlyout
     public void ApplyCardTitles() => ViewModel.ApplyCardTitles(controller.Settings.Current.BoldCardTitles);
 
     /// <summary>
-    /// Makes the cards show the parts Settings › Panel › What cards show leaves ticked (<see
-    /// cref="Core.Settings.AppSettings.HiddenCardParts"/>, CLAUDE.md §2.87), the listed ones in place, also while the panel
-    /// shows. Called by the controller after every settings change; cheap when the choice did not change. The view model applied
-    /// it when the panel was made.
+    /// Arranges the cards as Settings › Panel › What cards show and Card titles say (<see
+    /// cref="Core.Settings.AppSettings.CardArrangement"/>, CLAUDE.md §2.87), the listed ones in place, also while the panel shows.
+    /// Called by the controller after every settings change; cheap when the choice did not change. The view model applied it
+    /// when the panel was made.
     /// </summary>
-    public void ApplyCardParts() => ViewModel.ApplyCardParts(controller.Settings.Current.CardPartsShown);
+    public void ApplyCardArrangement() => ViewModel.ApplyCardArrangement(controller.Settings.Current.CardArrangement);
 
     /// <summary>
     /// Draws the cards' text in the cards' font (<see cref="AppController.CopiedTextFonts"/>, Settings › Panel › Text font,

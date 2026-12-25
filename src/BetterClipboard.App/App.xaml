@@ -22,9 +22,10 @@
               dark theme's own critical brush (#FF99A4, a pink) would not. High contrast uses the system's highlight colors.
 
               PlaceMarkBrush points at a place in Settings (CLAUDE.md §2.93): the bar beside the title in view in the side menu, and
-              the ring round a card one came to by it. In light and dark it is WinUI's AccentFillColorDefaultBrush, which in high
-              contrast is the window's own color, so that both could not be seen there. MenuRowHoverEdgeBrush is a menu row's edge
-              under the pointer: only high contrast has one, where the fill that shows it otherwise is the window's color too.
+              the ring round a card one came to by it; also the lines in the small panels that Settings draws (§2.92). In light and
+              dark it is WinUI's AccentFillColorDefaultBrush, which in high contrast is the window's own color, so that both could
+              not be seen there. MenuRowHoverEdgeBrush is a menu row's edge under the pointer, and that of the example card with the
+              mouse on it (§2.87): only high contrast has one, where the fill that shows it otherwise is the window's color too.
             -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">
@@ -544,6 +545,20 @@
                 </Setter>
             </Style>
 
+            <!--  The × at the end of a search box behind a glass (ClipboardFlyout.SearchPlace.cs): as large as the toggles it stands beside.  -->
+            <Style
+                x:Key="SearchCloseButtonStyle"
+                BasedOn="{StaticResource IconButtonStyle}"
+                TargetType="Button">
+                <Setter Property="Width" Value="24" />
+                <Setter Property="Height" Value="24" />
+                <Setter Property="CornerRadius" Value="4" />
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="IsTabStop" Value="False" />
+                <Setter Property="AllowFocusOnInteraction" Value="False" />
+            </Style>
+
             <!--
                 The ".*" toggle while its pattern is why the list is empty — it does not parse, or ran out of time
                 (FlyoutViewModel.HasPatternError): the same toggle inside a red outline, the theme's critical color (as
@@ -1037,7 +1052,18 @@
                                     Content="{TemplateBinding PlaceholderText}"
                                     Foreground="{ThemeResource TextControlPlaceholderForeground}"
                                     IsHitTestVisible="False"
-                                    IsTabStop="False" />
+                                    IsTabStop="False">
+                                    <!--
+                                        Ours, not WinUI's: a placeholder longer than its room ends with "…". In the header
+                                        (CLAUDE.md §2.92) the box is narrower than in its row, and "Search prompts you sent to
+                                        Claude Code…" was cut in the middle of a letter.
+                                    -->
+                                    <ContentControl.ContentTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </ContentControl.ContentTemplate>
+                                </ContentControl>
                                 <Button
                                     x:Name="DeleteButton"
                                     Grid.Row="1"
@@ -1107,6 +1133,65 @@
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="12" />
                 <Setter Property="Padding" Value="10,4,10,4" />
+            </Style>
+
+            <!--  Settings › Panel's looks (CLAUDE.md §2.87): a heading over a column of circles (Controls/CircleTable.cs).  -->
+            <Style x:Key="CircleHeadingStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Margin" Value="3,0" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="VerticalAlignment" Value="Bottom" />
+                <Setter Property="TextAlignment" Value="Center" />
+                <Setter Property="TextWrapping" Value="WrapWholeWords" />
+            </Style>
+
+            <!--  What an example is of, over it (Controls/CardExamples.xaml, Controls/PanelPreviews.xaml).  -->
+            <Style x:Key="ExampleCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Margin" Value="2,0,0,0" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <!--  A line of explanation between an area's choices.  -->
+            <Style x:Key="LookNoteStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <!--  The line between two areas of one card.  -->
+            <Style x:Key="LookDividerStyle" TargetType="Border">
+                <Setter Property="Height" Value="1" />
+                <Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+            </Style>
+
+            <!--  Reset, Shuffle and Undo: a little lower than a usual button, three of them stand under every area.  -->
+            <Style x:Key="LookActionStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="Padding" Value="10,4,12,5" />
+                <Setter Property="FontSize" Value="13" />
+            </Style>
+
+            <!--  A toggle of the search box in a small panel, drawn only.  -->
+            <Style x:Key="PreviewToggleStyle" TargetType="TextBlock">
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
+
+            <!--  A word of the lines' order and its two arrows (Controls/WordOrderChips.cs).  -->
+            <Style x:Key="WordChipStyle" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="14" />
+                <Setter Property="Padding" Value="2" />
+            </Style>
+            <Style x:Key="WordChipArrowStyle" TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+                <Setter Property="Width" Value="24" />
+                <Setter Property="Height" Value="24" />
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="FontSize" Value="9" />
             </Style>
 
             <!-- Section title above a group of settings cards. -->

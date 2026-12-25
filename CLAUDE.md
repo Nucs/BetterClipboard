@@ -11,7 +11,7 @@ same code as an MSIX package).
 - Current state only: what exists and what is decided, as dash lines of one to three lines, in the present tense. No dates,
   versions, measurements, QA records or history: those belong in commit messages (extensive, per the global rules).
 - A feature line ends with its tag (§N.N); code comments cite it as `CLAUDE.md §N.N`. A new feature takes the next free number
-  (§2.94 on; §2.92 belongs to `feat/card-places`). A changed feature edits its line; a removed one deletes it.
+  (§2.94 on). A changed feature edits its line; a removed one deletes it.
 - The design notes, verified facts and history behind every tag, up to this rewrite: `git show a8393fb:CLAUDE.md`.
 - Longer write-ups live in `docs/`: `ditto.md`, `rich-previews.md`, `app-formats.md`, `microsoft-store.md`, `store-listing.md`
   (the Store listing kit), `chocolatey.md`, `code-signing.md`, `localization.md`, `release-notes-languages.md`,
@@ -184,8 +184,12 @@ same code as an MSIX package).
 - Resizable, the size remembered per DIPs; the minimum follows the header buttons shown; a background drag moves it (§2.23, §2.5).
 - Leaving it closes it (also while a viewer, peek or menu shows); a peek never opens over a resting mouse (§2.56).
 - The pin keeps the panel open after pasting, always on top: item after item goes into the app last used (§2.55).
-- *Buttons in the panel*: show, hide and order the pin, Updates, Pause, Groups and Clear (Clear hidden by default); the gear
-  stays last (§2.55, §2.58).
+- *Buttons in the panel*: show, hide and order the pin, Updates, Pause, Groups and Clear (Clear hidden by default); the search's
+  glass stays first and the gear last (§2.55, §2.58).
+- *Search box*: behind a magnifying glass by default, opening in the header or under it, or always shown. The glass, Ctrl+F, the
+  first letter and the search's toggles open it; Esc and × end the search and close it in one press, and the next Esc closes the
+  panel; every summon starts with it closed (§2.92).
+- *Bottom bar*: off, the cards take its room; a message (a command not run, a file that is gone) brings it up while it lasts (§2.92).
 - *Background transparency*: 0–100, 50 being Windows' own acrylic; the glass stays glass while another app has the keyboard
   (§2.58).
 - *Lines per card* 1–40 (default 4); previews hold up to 16,000 characters and 40 file names (§2.57).
@@ -209,7 +213,7 @@ same code as an MSIX package).
 - A tab change nobody asked for (WinUI selecting by itself) is undone and logged (§2.72).
 - Keys: Enter paste, Shift+Enter paste as plain text, Ctrl+1…9 paste the nth row, Ctrl+P pin, Del delete, F2 edit, Ctrl+T title,
   F3 view, Ctrl+G groups column, Ctrl+F search box, Ctrl+Enter / Ctrl+Shift+Enter run a Win+R command, Alt+C/W/E/F search
-  toggles, Esc (closes a popup, then clears the search, then closes), Menu / Shift+F10 the card menu (§2.28, §2.11).
+  toggles, Esc (closes a popup, then ends the search, then closes), Menu / Shift+F10 the card menu (§2.28, §2.11).
 
 ### Search
 - The list follows the search 0.4 s after the last key; Enter cuts the wait short and pastes the best match; arrow keys pressed
@@ -226,14 +230,21 @@ same code as an MSIX package).
 ### Cards
 - A card shows its kind's glyph, a caption (app · time · details), its text in the code font (every text card is monospace),
   picture thumbnails and color swatches; cut-off cards show a "⋯" line and the eye (§2.50, §2.57).
-- *What cards show* (Settings › Panel): a box for each of a card's 17 parts, in three groups with a box of their own (first line,
-  what you added, content), under sample cards of every kind. Without words in the first line the type icon and the marks
-  stand beside the content; a card with nothing else left shows its content; the viewer's header stays whole (§2.87).
+- *What cards show* (Settings › Panel): each of a card's 17 parts stands above the content, below it, shows on hover or never (the
+  content's own: visible or not), in three tables of circles whose bold row moves its whole group; the words' order, and each
+  line's side (left, right, or split with the time at the right edge) (§2.87).
+- On hover is inside the card under the mouse, or the one the arrow keys reached, never a tooltip: it joins the line below the
+  content, else the one above, else makes one below, and nothing that shows at rest moves (§2.87).
+- An icon whose line has no words stands beside the content; a card with nothing else left shows its content; the text viewer's
+  header stays whole (§2.87).
+- Every area of the looks has examples beside its choices, the last one with the mouse on it, and Reset, Undo and, for the cards,
+  Shuffle under them; a click there never moves the control it was made with from under the mouse (§2.87).
 - Card menu: Paste, Paste as plain text (file lists: Paste paths as text), Copy only, Pin/Unpin, Groups, View, Edit, Title…,
   Delete, Forget forever…, plus kind actions (Open link; Run / Run as administrator; a picture's file actions) (§2.11, §2.49).
-- Titles: a title of the user's own at the start or end of the first row or on a second line, optionally instead of the app's
-  name, bold by default; searchable; follows copies and edits like pins and groups; Settings › Panel › Card titles sets the
-  defaults (§2.73).
+- Titles: a title of the user's own at the start or the end of a line or on one of its own, above the content or below it,
+  optionally instead of the app's name, bold by default; searchable; follows copies and edits like pins and groups (§2.73).
+- Settings › Panel › Card titles moves every title at once but those the title dialog gave a place of their own (*As in Settings*
+  unticked) (§2.73).
 - Edit (F2): the text viewer turned editor; cards only the clipboard gave change in place, cards another app keeps (Notepad++
   tabs, Win+R runs, every integration) save as a new card of origin Edited; unsaved drafts are kept in the store, also through
   an exit; outside changes ask before reloading (§2.71).
@@ -454,6 +465,8 @@ same code as an MSIX package).
 - Cards dragged onto a group can keep a selection bar until a restart (§2.11).
 - DirectWrite breaks a line before the "+" of a shortcut name outside the Delete stored dialog (§2.43).
 - Failures of Settings' Allow again, Clear… and Delete everything… show only in the log (§2.12).
+- Right after Settings opens, Page Down, End and the arrow keys do not move its page: they do once a control on it has the keyboard,
+  the digits always (§2.93).
 - Flaky tests: `QuickSuccessiveCopies_AreAllCaptured` (load), a real-DPAPI store test meeting another class's pool clearing,
   `RescanRacingTheWatch_RecordsOnce` (fixed wait); on CI `gh run rerun <id> --failed`, then make the test wait on a condition.
 - The README still states some old facts (item limit, "searches instantly", "up to the 100 newest", the current screen as the
@@ -515,6 +528,8 @@ same code as an MSIX package).
 - Store schema changes stay additive (`CREATE … IF NOT EXISTS`, columns after a check); the forget fingerprint, the prompt keys
   and the key derivation are frozen; bump `PathDetector.RulesVersion` with any rule change that turns a verdict. What a start
   only adds or corrects beyond the tables runs through `WhenThereIsRoom`: a full drive must not hold a start up (§2.88).
+- A title's place is empty in the store while it follows Settings; places an older version wrote are told apart once, at a start
+  that knows the user's settings (`ClipStore.SortTitlePlaces`) (§2.73).
 - A new table or column of the store joins the repair (`ClipStore.Salvage`: `Run`'s list, the columns come by themselves); never
   open the database outside `ClipStore.Open`, which waits while a repaired file takes its place and never creates the file
   (`InitializeSchema` does); never repair inside an exception filter (the failed statement's connection is still open).
@@ -560,20 +575,32 @@ same code as an MSIX package).
   is `PasteTargetWindow`; a new hideable header button joins `PanelButton` and the Settings card.
 - A pointer event is not proof the mouse moved: compare `ScreenPointer.Cursor()` with a recorded spot; hovering never scrolls.
 - Nothing goes over Start or the shell's surfaces: stand beside them or close them like Esc; check `IsTopmost` after asking for it.
-- Every element of the card template binds its visibility to the card's `Look` (`CardLayout`'s rules, `CardLook`'s XAML values): a
-  new one needs a `CardPart` with a group, a label, a sample that shows it (`CardSamples`) and its twin in
-  `CardSamplesView.xaml`; `CardLayoutTests` and `CardPartsTests` fail until all are there. Names of parts are stored: never rename.
+- Every element of the card template binds its visibility to the card's `Look` (`CardLayout`'s rules, `CardLook`'s XAML values) and
+  has a `CardPanel.Role`, by which `CardPanel` places it (`CardGeometry`'s arithmetic). A new one needs a `CardPart` with a group,
+  a label (`CardPartLabels`), an example that shows it (`CardSamples`) and its twin in `SampleCard.xaml`; `CardLayoutTests` and
+  `CardPartsTests` fail until all are there. Names of parts, places and sides are stored: never rename.
+- A card is held (`HoldCard`) only where the user came to it, with the mouse or the arrow keys, never by a load or a summon, and one
+  at a time; what comes with it may move nothing that shows at rest.
+- The panel's search box is never collapsed, it holds WinUI's focus: closed it is invisible and lets clicks through
+  (`LayOutSearchBox`). What must be seen in it calls `OpenSearchBox`; what nothing but the bar says goes through `ShowInBar`.
+- A new look setting joins an area of `PanelAreas` (Take, Same) and changes through `SettingsViewModel.ChangeLook`: that gives it
+  Reset, Undo and a control that stays in place (`SettingsWindow.KeepInPlace`: to the side menu its scroll is the user's, and the
+  menu gets the card's new height, by which another width of the window finds the place again).
 - Settings' search and side menu read the page itself (`SettingsPage`'s children): a new section title needs its icon
   (`SettingsSection.Glyph`), a card that warns of something binds `Mark` and `MarkText` (`SettingsPageSourceTests`).
 - Whatever stands in `SettingsCard`'s template is made some fifty times at every opening of Settings: what few cards need is deferred
   (`x:DeferLoadStrategy="Lazy"`) and made by the first `GetTemplateChild` that asks for it.
+- What costs much and stands far down the Settings page is a `LateContent`: its template is made after the window's first frames, in
+  the order of `SettingsWindow.LateLooks.cs`' list. Whoever needs a place or a text of the page calls `MakeAllLooks` first
+  (`LateLooksSourceTests`). `x:Load` is no way to do it in a `Window`: `FindName` never makes the part there.
 - What takes the Settings page to a place goes through `GoTo`, and a new width of the page starts with `BeginNewWidth`: the scroller
   reports every move without its cause, and only the user's and the search's may move the menu's mark (`SettingsPageMoves`).
 - x:Bind on a `Window` starts at its first activation (call `Bindings?.Initialize()` for a window shown without one); no x:Bind on
   a `Run` in a `DataTemplate`; no function as the argument of another in x:Bind (WMC9999: the real error is in the App project's
   `obj/…/output.json`); popup colors come from App.xaml styles, never `Application.Current.Resources` in code.
 - A `TextHighlighter` needs its `Foreground` too: the dark theme's own is black. In high contrast the accent brush is the window's
-  color: what points at something takes `PlaceMarkBrush`. `TabFocusNavigation="Once"` stands on every list down to the rows.
+  color, and so is a subtle ground: what points at something takes `PlaceMarkBrush`, and a ground under the mouse the edge of
+  `MenuRowHoverEdgeBrush` (`ExamplesInHighContrastTests`). `TabFocusNavigation="Once"` stands on every list down to the rows.
 - A closing window removes every handler on itself and its timers (`SettingsWindow.OnClosed`); no title-bar extension on a window
   that opens and closes often; `BitmapImage` to its `Image` before its source; no spell checker in search/shortcut/name boxes.
 - A WinUI template copied into App.xaml (`SearchBoxTextBoxStyle`) is diffed against the new `generic.xaml` after a WinUI upgrade;

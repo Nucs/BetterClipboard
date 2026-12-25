@@ -607,12 +607,9 @@ public sealed partial class ClipboardFlyout
                 DismissKeepOpenTip("Esc");
                 break;
             case VirtualKey.Escape:
-                if (!string.IsNullOrEmpty(ViewModel.SearchText))
-                {
-                    // At once, not 0.4 s later: ending the search is no typing (ClipboardFlyout.SearchDelay.cs).
-                    ViewModel.ClearSearch();
-                }
-                else
+                // The first Esc ends the search and puts the box back behind its glass, the next one closes the panel
+                // (ClipboardFlyout.SearchPlace.cs).
+                if (!EndSearch())
                 {
                     // The user closes the panel: the app has the keyboard already, so nothing is handed back.
                     CloseByUser(restoreFocus: true);
@@ -652,6 +649,7 @@ public sealed partial class ClipboardFlyout
 
                 break;
             case VirtualKey.F when ctrl:
+                OpenSearchBox();
                 _ = FocusSearchFromHookAsync();
                 break;
             case VirtualKey.G when ctrl:

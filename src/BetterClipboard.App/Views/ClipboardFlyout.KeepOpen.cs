@@ -155,7 +155,8 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// Puts the header's buttons in the user's order from left to right (<see cref="AppSettings.PanelButtonOrder"/>, completed
-    /// by <see cref="PanelButtons.Arrange"/>), with the Settings button last, where it always stays (CLAUDE.md §2.58).
+    /// by <see cref="PanelButtons.Arrange"/>), with the search box's glass first and the Settings button last, where they always
+    /// stay (CLAUDE.md §2.58).
     /// </summary>
     /// <remarks>
     /// <para>
@@ -173,7 +174,7 @@ public sealed partial class ClipboardFlyout
     private void ApplyHeaderOrder(IReadOnlyList<PanelButton> order)
     {
         var children = HeaderButtons.Children;
-        var wanted = new List<UIElement>(order.Count + 1);
+        var wanted = new List<UIElement>(order.Count + 2) { SearchGlass };
         foreach (var button in order)
         {
             wanted.Add(HeaderButtonOf(button));
@@ -492,11 +493,16 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// The narrowest the panel may be now, in DIPs without the groups column: what its header's buttons need
-    /// (<see cref="AppSettings.MinFlyoutWidthFor"/>), counting the update button only when this copy has one.
+    /// (<see cref="AppSettings.MinFlyoutWidthFor"/>), counting the update button only when this copy has one, and the search
+    /// box's glass while the box is behind it.
     /// </summary>
     /// <returns>The minimum width in DIPs.</returns>
-    private int MinWidthDip() =>
-        AppSettings.MinFlyoutWidthFor(PanelButtons.CountShown(controller.Settings.Current.HiddenPanelButtons, hasUpdateButton: controller.UpdateStatus is not null));
+    private int MinWidthDip()
+    {
+        var settings = controller.Settings.Current;
+        int glass = SearchBoxPlaces.HasGlass(settings.SearchBoxPlaceValue) ? 1 : 0;
+        return AppSettings.MinFlyoutWidthFor(PanelButtons.CountShown(settings.HiddenPanelButtons, hasUpdateButton: controller.UpdateStatus is not null) + glass);
+    }
 
     /// <summary>
     /// The width a summon opens the panel at, in DIPs without the groups column: the remembered width, widened to what the

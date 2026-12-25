@@ -29,6 +29,13 @@ public sealed partial class FlyoutViewModel : ObservableObject
     /// <summary>Search placeholder of the regular view (a group view names its group instead).</summary>
     public const string DefaultSearchPlaceholder = "Search everything you've copied…";
 
+    /// <summary>
+    /// Search placeholder while the box is open in the header (CLAUDE.md §2.92), in every view but a group's: beside the logo it
+    /// shows about 195 DIPs of text, and <see cref="DefaultSearchPlaceholder"/> ended as "Search everything you've copi…" there.
+    /// What is searched says the tab right below it; a group is no tab, so its name stays.
+    /// </summary>
+    public const string HeaderSearchPlaceholder = "Search…";
+
     /// <summary>Search placeholder of the Everything tab, where the words also narrow Everything's run history.</summary>
     public const string EverythingSearchPlaceholder = "Search files you opened in Everything…";
 
@@ -105,15 +112,15 @@ public sealed partial class FlyoutViewModel : ObservableObject
     private (ViewKey View, int HistoryVersion)? loadedState;
 
     /// <summary>
-    /// Creates the view model, with the search toggles as the user last left them and its cards showing the parts and the
-    /// lines the settings ask for, in the font they ask for.
+    /// Creates the view model, with the search toggles as the user last left them and its cards arranged as the settings ask,
+    /// with the lines and in the font they ask for.
     /// </summary>
     /// <param name="controller">App controller (history access, settings).</param>
     public FlyoutViewModel(AppController controller)
     {
         this.controller = controller;
         ApplySavedSearchOptions();
-        ApplyCardParts(controller.Settings.Current.CardPartsShown);
+        ApplyCardArrangement(controller.Settings.Current.CardArrangement);
         ApplyLinesPerCard(controller.Settings.Current.LinesPerCard);
         ApplyCardTitles(controller.Settings.Current.BoldCardTitles);
         ApplyTextFonts(controller.CopiedTextFonts);
@@ -137,21 +144,21 @@ public sealed partial class FlyoutViewModel : ObservableObject
     public ObservableCollection<ClipItemViewModel> Items { get; } = [];
 
     /// <summary>
-    /// Makes every card show <paramref name="parts"/> and nothing else (Settings › Panel › What cards show, CLAUDE.md §2.87): the
-    /// cards made from now on (<see cref="ClipItemViewModel.DefaultParts"/>) and the ones listed now, in place. UI thread only.
-    /// Nothing is loaded again but a picture that shows for the first time.
+    /// Arranges every card as asked (Settings › Panel › What cards show and Card titles, CLAUDE.md §2.87): the cards made from now
+    /// on (<see cref="ClipItemViewModel.DefaultArrangement"/>) and the ones listed now, in place. UI thread only. Nothing is loaded
+    /// again but a picture that shows for the first time.
     /// </summary>
     /// <remarks>
     /// Idempotent, as <see cref="ApplyLinesPerCard"/> is, and with its consequence: cards that grow or shrink move the rows below
     /// them.
     /// </remarks>
-    /// <param name="parts">The parts to show (<see cref="Core.Settings.AppSettings.CardPartsShown"/>).</param>
-    public void ApplyCardParts(Core.Presentation.CardPartSet parts)
+    /// <param name="arrangement">The arrangement (<see cref="Core.Settings.AppSettings.CardArrangement"/>).</param>
+    public void ApplyCardArrangement(Core.Presentation.CardArrangement arrangement)
     {
-        ClipItemViewModel.DefaultParts = parts;
+        ClipItemViewModel.DefaultArrangement = arrangement;
         foreach (var item in Items)
         {
-            item.ApplyParts(parts);
+            item.ApplyArrangement(arrangement);
         }
     }
 
@@ -372,6 +379,33 @@ public sealed partial class FlyoutViewModel : ObservableObject
 
     /// <summary>The footer's key hints everywhere but the Run tab.</summary>
     public const string DefaultKeyHint = "↵ paste · ⇧↵ plain text · Ctrl+P pin · Del delete";
+
+    /// <summary>
+    /// <see cref="DefaultKeyHint"/> while the search box is behind its glass: that typing searches comes first, since no box
+    /// says so any more, and Del, the last of the others, gives way (the owner's design of 2026-12-24).
+    /// </summary>
+    public const string TypeToSearchKeyHint = "type to search · ↵ paste · ⇧↵ plain text · Ctrl+P pin";
+
+    /// <summary>Whether the search box is behind a glass, as <see cref="UseSearchPlace"/> was told last.</summary>
+    private bool searchBehindGlass;
+
+    /// <summary>Whether it opens in the header, where only a short placeholder fits.</summary>
+    private bool searchInHeader;
+
+    /// <summary>The key hints of the tabs that have none of their own, for a place of the search box; Settings' preview shows them too.</summary>
+    /// <param name="place">Where the search box is.</param>
+    /// <returns>The hint's English text, the key of its translation.</returns>
+    public static string DefaultKeyHintFor(SearchBoxPlace place) => SearchBoxPlaces.HasGlass(place) ? TypeToSearchKeyHint : DefaultKeyHint;
+
+    /// <summary>The search box moved behind a glass, or out from behind it: the footer's hints and the box's placeholder follow.</summary>
+    /// <param name="place">Where it is now.</param>
+    public void UseSearchPlace(SearchBoxPlace place)
+    {
+        searchBehindGlass = SearchBoxPlaces.HasGlass(place);
+        searchInHeader = place == SearchBoxPlace.InHeader;
+        KeyHint = CurrentKeyHint();
+        UpdateGroupTexts();
+    }
 
     /// <summary>The Run tab's key hints: Enter still pastes; Ctrl+Enter runs like Win+R, Ctrl+Shift+Enter as administrator.</summary>
     public const string RunKeyHint = "↵ paste · Ctrl+↵ run · Ctrl+⇧↵ run as admin";
@@ -1170,7 +1204,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
         return UiText.Translate(Filter == ClipFilter.Run ? RunKeyHint
             : Filter is ClipFilter.PowerShell or ClipFilter.Cmd ? ShellKeyHint
             : Filter is ClipFilter.ClaudeCode or ClipFilter.Codex ? PromptKeyHint
-            : DefaultKeyHint);
+            : searchBehindGlass ? TypeToSearchKeyHint : DefaultKeyHint);
     }
 
     /// <summary>
@@ -1335,6 +1369,7 @@ public sealed partial class FlyoutViewModel : ObservableObject
         var groups = SelectedGroups;
         GroupTitle = groups.Count == 0 ? string.Empty : "› " + GroupViewText.Title(groups);
         SearchPlaceholder = groups.Count > 0 ? UiText.Format($"Search in {GroupViewText.ShortName(groups)}…")
+            : searchInHeader ? UiText.Translate(HeaderSearchPlaceholder)
             : IsEverythingView ? UiText.Translate(EverythingSearchPlaceholder)
             : IsShellView ? UiText.Translate(ShellSearchPlaceholder)
             : IsPromptView ? PromptSearchPlaceholder(CurrentAgent)

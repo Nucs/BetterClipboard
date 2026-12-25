@@ -9,10 +9,11 @@ using FontWeight = global::Windows.UI.Text.FontWeight;
 namespace BetterClipboard.App.Views;
 
 /// <summary>
-/// Draws a card's first row (a <see cref="CaptionLine"/>, CLAUDE.md §2.73) into a text block as runs: the text before the
-/// title, the title in its weight and the primary text color, and the text after it — one line, laid out as one paragraph
-/// (a right-to-left language's embedding spans the runs) and cut with … at its end. Used by the panel's card template and
-/// by the title dialog's live preview.
+/// Draws one of a card's lines of words (a <see cref="CaptionLine"/>, CLAUDE.md §2.73) into a text block as runs: the text
+/// before the title, the title in its weight and the primary text color, and the text after it — one line, laid out as one
+/// paragraph (a right-to-left language's embedding spans the runs) and cut with … at its end. Used by the panel's card
+/// template, Settings' examples and the title dialog's live preview. The words at a split line's right edge
+/// (<see cref="CaptionLine.Edge"/>) are a text block of their own.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -92,7 +93,7 @@ public static class CaptionInlines
     }
 
     /// <summary>
-    /// Replaces a text block's runs with its row's: one run without a title (the row as it always was), else up to three.
+    /// Replaces a text block's runs with its row's: one run without a title, else up to three.
     /// </summary>
     /// <param name="block">The text block.</param>
     private static void Draw(TextBlock block)
@@ -101,7 +102,7 @@ public static class CaptionInlines
         block.Inlines.Clear();
         if (line.Title.Length == 0)
         {
-            block.Inlines.Add(new Run { Text = line.Text });
+            block.Inlines.Add(new Run { Text = line.Before });
             return;
         }
 

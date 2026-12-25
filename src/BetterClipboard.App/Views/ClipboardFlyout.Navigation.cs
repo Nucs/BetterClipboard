@@ -401,6 +401,11 @@ public sealed partial class ClipboardFlyout
         ForgetClickedTab();
         ForgetSelectingPress();
         LeaveGroupsNavigation();
+
+        // The search is empty and nobody is on a card: the box goes behind its glass (ClipboardFlyout.SearchPlace.cs), and no
+        // card shows what waits for the mouse (ClipboardFlyout.HeldCard.cs).
+        CloseSearchBox();
+        LetGoOfCard();
     }
 
     /// <summary>
@@ -696,8 +701,10 @@ public sealed partial class ClipboardFlyout
         }
         else if (move.Index >= 0)
         {
-            // The keyboard owns the selection now: the list may scroll rows under a mouse that lies still.
+            // The keyboard owns the selection now: the list may scroll rows under a mouse that lies still. Held before it is
+            // scrolled to, so that the list brings all of it into view (ClipboardFlyout.HeldCard.cs).
             SuspendPointerSelection();
+            HoldCard(ViewModel.Items[move.Index], byPointer: false);
             SelectIndex(move.Index);
         }
     }
@@ -1295,6 +1302,8 @@ public sealed partial class ClipboardFlyout
         {
             ItemsList.SelectedItem = card;
         }
+
+        HoldCard(card, byPointer: true);
     }
 
     /// <summary>The card of the list row an element belongs to (itself or an ancestor inside the list).</summary>

@@ -97,37 +97,173 @@
                 </Grid>
             </DataTemplate>
             <!--
-              One column of What cards show (CardPartGroupViewModel, CLAUDE.md §2.87): the group's box, which shows or hides the
-              whole group and stands at a dash for a mix, and under it, a step to the right, a box per part. Each box names itself
-              for screen readers: its content is a text block, so that a long name in another language wraps instead of being cut.
+              Reset, Shuffle and Undo under the examples of an area of the panel's looks, and at the top of What cards show for all
+              of its areas (LookAreaViewModel, CLAUDE.md §2.87). Always there, off while they would do nothing; Shuffle only for
+              the areas of the cards. Each names its area for screen readers, since the words repeat. E777 = an arrow back to the
+              start (Refresh turned back), E8B1 = Shuffle, E7A7 = Undo (checked by rendering). They wrap where a language needs
+              more room than the examples are wide.
             -->
-            <DataTemplate x:Key="CardPartGroupTemplate" x:DataType="vm:CardPartGroupViewModel">
-                <StackPanel>
-                    <CheckBox
-                        MinWidth="0"
-                        AutomationProperties.Name="{x:Bind Label}"
-                        IsChecked="{x:Bind IsShown, Mode=TwoWay}">
+            <DataTemplate x:Key="LookActionsTemplate" x:DataType="vm:LookAreaViewModel">
+                <controls:WrapRowPanel RowSpacing="6" Spacing="6">
+                    <Button
+                        AutomationProperties.Name="{x:Bind ResetName}"
+                        Click="{x:Bind Reset}"
+                        IsEnabled="{x:Bind CanReset, Mode=OneWay}"
+                        Style="{StaticResource LookActionStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <FontIcon FontSize="13" Glyph="&#xE777;" />
+                            <TextBlock Text="{x:Bind ResetText}" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        AutomationProperties.Name="{x:Bind ShuffleName}"
+                        Click="{x:Bind Shuffle}"
+                        Style="{StaticResource LookActionStyle}"
+                        Visibility="{x:Bind ShuffleVisibility}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <FontIcon FontSize="13" Glyph="&#xE8B1;" />
+                            <TextBlock Text="{x:Bind ShuffleText}" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        AutomationProperties.Name="{x:Bind UndoName}"
+                        Click="{x:Bind Undo}"
+                        IsEnabled="{x:Bind CanUndo, Mode=OneWay}"
+                        Style="{StaticResource LookActionStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <FontIcon FontSize="13" Glyph="&#xE7A7;" />
+                            <TextBlock Text="{x:Bind UndoText}" />
+                        </StackPanel>
+                    </Button>
+                </controls:WrapRowPanel>
+            </DataTemplate>
+            <!--
+              The areas of Settings › Panel's looks (CLAUDE.md §2.87, §2.73, §2.92), each with its choices on the left and its examples
+              right beside them. Not made with the page: they are a good part of what it draws and stand far below its first screen,
+              so each comes into its place (LateContent, below) after the window's first frames. A new one also joins the list in
+              SettingsWindow.LateLooks.cs, or its place stays empty. Their bindings start at the view model.
+            -->
+            <DataTemplate x:Key="CopyAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <controls:CircleTable Source="{x:Bind CopyTable}" />
+                    <StackPanel Spacing="8">
+                        <controls:CardExamples Examples="{x:Bind CopyLook.Examples}" />
+                        <ContentControl
+                            Content="{x:Bind CopyLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="AddedAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <controls:CircleTable Source="{x:Bind AddedTable}" />
+                    <StackPanel Spacing="8">
+                        <controls:CardExamples Examples="{x:Bind AddedLook.Examples}" />
+                        <ContentControl
+                            Content="{x:Bind AddedLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="ContentAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <controls:CircleTable Source="{x:Bind ContentTable}" />
+                    <StackPanel Spacing="8">
+                        <controls:CardExamples Examples="{x:Bind ContentLook.Examples}" />
+                        <ContentControl
+                            Content="{x:Bind ContentLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
+            <!--
+              The lines: the words' order as chips with an arrow to either side, and the side of each line. Split gives the time to
+              the right edge, where a column of times is easy to run down.
+            -->
+            <DataTemplate x:Key="LinesAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{loc:Tr Text='The lines'}" />
                         <TextBlock
-                            Style="{StaticResource BodyStrongTextBlockStyle}"
-                            Text="{x:Bind Label}"
-                            TextWrapping="Wrap" />
-                    </CheckBox>
-                    <ItemsControl
-                        Margin="28,0,0,0"
-                        IsTabStop="False"
-                        ItemsSource="{x:Bind Rows}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:CardPartRowViewModel">
-                                <CheckBox
-                                    MinWidth="0"
-                                    AutomationProperties.Name="{x:Bind Label}"
-                                    IsChecked="{x:Bind IsShown, Mode=TwoWay}">
-                                    <TextBlock Text="{x:Bind Label}" TextWrapping="Wrap" />
-                                </CheckBox>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
+                            Margin="0,4,0,6"
+                            Style="{StaticResource LookNoteStyle}"
+                            Text="{loc:Tr Text='Order of the words'}" />
+                        <controls:WordOrderChips Source="{x:Bind WordOrder}" />
+                        <TextBlock
+                            Margin="0,12,0,2"
+                            Style="{StaticResource LookNoteStyle}"
+                            Text="{loc:Tr Text='Where the words stand'}" />
+                        <controls:CircleTable Source="{x:Bind LineSides}" />
+                        <TextBlock
+                            Margin="0,4,0,0"
+                            Style="{StaticResource LookNoteStyle}"
+                            Text="{loc:Tr Text=&quot;Split puts the time at the card's right edge.&quot;}" />
+                    </StackPanel>
+                    <StackPanel Spacing="8">
+                        <controls:CardExamples Examples="{x:Bind LinesLook.Examples}" />
+                        <ContentControl
+                            Content="{x:Bind LinesLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="TitlesAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <StackPanel>
+                        <controls:CircleTable Margin="0,0,0,6" Source="{x:Bind TitlePlaces}" />
+                        <CheckBox Content="{loc:Tr Text='Bold titles'}" IsChecked="{x:Bind BoldCardTitles, Mode=TwoWay}" />
+                        <CheckBox AutomationProperties.Name="{loc:Tr Text='New titles show instead of the app'}" IsChecked="{x:Bind CardTitleHidesSource, Mode=TwoWay}">
+                            <TextBlock Text="{loc:Tr Text='New titles show instead of the app'}" TextWrapping="Wrap" />
+                        </CheckBox>
+                    </StackPanel>
+                    <StackPanel Spacing="8">
+                        <controls:CardExamples Examples="{x:Bind TitlesLook.Examples}" />
+                        <ContentControl
+                            Content="{x:Bind TitlesLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="SearchBoxAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <RadioButtons AutomationProperties.Name="{loc:Tr Text='Search box'}" SelectedIndex="{x:Bind SearchBoxPlaceIndex, Mode=TwoWay}">
+                        <RadioButton AutomationProperties.Name="{loc:Tr Text='Magnifying glass, opens in the header'}">
+                            <TextBlock Text="{loc:Tr Text='Magnifying glass, opens in the header'}" TextWrapping="Wrap" />
+                        </RadioButton>
+                        <RadioButton AutomationProperties.Name="{loc:Tr Text='Magnifying glass, opens under the header'}">
+                            <TextBlock Text="{loc:Tr Text='Magnifying glass, opens under the header'}" TextWrapping="Wrap" />
+                        </RadioButton>
+                        <RadioButton Content="{loc:Tr Text='Always shown'}" />
+                    </RadioButtons>
+                    <StackPanel Spacing="8">
+                        <controls:PanelPreviews Previews="{x:Bind SearchBoxPreviews, Mode=OneWay}" />
+                        <ContentControl
+                            Content="{x:Bind SearchBoxLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="BottomBarAreaPart" x:DataType="vm:SettingsViewModel">
+                <controls:LookAreaPanel>
+                    <ToggleSwitch
+                        AutomationProperties.Name="{loc:Tr Text='Bottom bar'}"
+                        IsOn="{x:Bind ShowBottomBar, Mode=TwoWay}"
+                        OffContent="{loc:Tr Text='Off'}"
+                        OnContent="{loc:Tr Text='On'}" />
+                    <StackPanel Spacing="8">
+                        <controls:PanelPreviews Previews="{x:Bind BottomBarPreviews, Mode=OneWay}" />
+                        <ContentControl
+                            Content="{x:Bind BottomBarLook}"
+                            ContentTemplate="{StaticResource LookActionsTemplate}"
+                            IsTabStop="False" />
+                    </StackPanel>
+                </controls:LookAreaPanel>
             </DataTemplate>
         </Grid.Resources>
         <!--
@@ -509,74 +645,81 @@
                     <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.AlwaysOpenInAll, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <!--
-                  Which parts of a card the panel shows (AppSettings.HiddenCardParts, CLAUDE.md §2.87): issue #20's "option to hide
-                  them (or toggle the card header/title)", widened by the owner on 2026-12-22 to "all components inside a row card",
-                  who picked "Boxes + sample cards" over the boxes alone and over clicking the parts on a card, with "ensure all the
-                  kind of boxes previewed". So: sample cards of every kind (Controls/CardSamplesView.xaml), redrawn at every tick,
-                  over three columns of boxes, each under a box for its whole group, and the panel follows at once, also while it
-                  shows. Before Card titles and Lines per card: it decides whether they show at all. E8A1 = a page with a picture
-                  and lines (PreviewLink, checked by rendering).
+                  Where each part of a card shows (AppSettings.CardPartsBelow, CardPartsOnHover, HiddenCardParts; CLAUDE.md §2.87).
+                  From issue #20's "option to hide them (or toggle the card header/title)" to "all components inside a row card"
+                  (the owner, 2026-12-22) to four places for each part (2026-12-24): above the content, below it, on hover, or
+                  nowhere; with the order of the words and the side of each line. Four areas, each with its choices on the left
+                  and examples of cards right beside them (Controls/LookAreaPanel.cs, CircleTable.cs, CardExamples.xaml), redrawn
+                  at every click, the last one with the mouse on it; under the examples Reset, Shuffle and Undo for the area, and
+                  at the top of the card for all four. The panel follows at once, also while it shows. Before Card titles and
+                  Lines per card: it decides whether they show at all. E8A1 = a page with a picture and lines (PreviewLink,
+                  checked by rendering).
                 -->
                 <controls:SettingsCard
-                    Description="{loc:Tr Text='Untick a part to hide it on every card. A card never goes blank: with nothing else left to show, its content stays. The text viewer still shows where a copy came from and when.'}"
+                    Description="{loc:Tr Text='Where each part of a card shows: above the content, below it, only while the mouse is on the card, or not at all. A card never goes blank: with nothing else left to show, its content stays. The text viewer still shows where a copy came from and when.'}"
                     Glyph="&#xE8A1;"
                     Header="{loc:Tr Text='What cards show'}"
-                    Keywords="{loc:Tr Text='hide, show, card header, caption, metadata, app name, timestamp, date, source, icon, badge, thumbnail, clean, minimal, compact, declutter'}">
+                    Keywords="{loc:Tr Text='hide, show, move, below, above, hover, card header, caption, metadata, app name, timestamp, date, source, icon, badge, thumbnail, order, split, clean, minimal, compact, declutter'}">
+                    <ContentControl
+                        Content="{x:Bind ViewModel.AllCardsLook}"
+                        ContentTemplate="{StaticResource LookActionsTemplate}"
+                        IsTabStop="False" />
                     <controls:SettingsCard.Footer>
-                        <StackPanel Spacing="12">
-                            <controls:CardSamplesView Cards="{x:Bind ViewModel.CardSampleCards}" />
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <ContentControl
-                                    HorizontalContentAlignment="Stretch"
-                                    Content="{x:Bind ViewModel.FirstLineParts}"
-                                    ContentTemplate="{StaticResource CardPartGroupTemplate}"
-                                    IsTabStop="False" />
-                                <ContentControl
-                                    Grid.Column="1"
-                                    HorizontalContentAlignment="Stretch"
-                                    Content="{x:Bind ViewModel.AddedParts}"
-                                    ContentTemplate="{StaticResource CardPartGroupTemplate}"
-                                    IsTabStop="False" />
-                                <ContentControl
-                                    Grid.Column="2"
-                                    HorizontalContentAlignment="Stretch"
-                                    Content="{x:Bind ViewModel.ContentParts}"
-                                    ContentTemplate="{StaticResource CardPartGroupTemplate}"
-                                    IsTabStop="False" />
-                            </Grid>
+                        <StackPanel Spacing="14">
+                            <controls:LateContent x:Name="CopyArea" Part="{StaticResource CopyAreaPart}" />
+                            <Border Style="{StaticResource LookDividerStyle}" />
+                            <controls:LateContent x:Name="AddedArea" Part="{StaticResource AddedAreaPart}" />
+                            <Border Style="{StaticResource LookDividerStyle}" />
+                            <controls:LateContent x:Name="ContentArea" Part="{StaticResource ContentAreaPart}" />
+                            <Border Style="{StaticResource LookDividerStyle}" />
+                            <controls:LateContent x:Name="LinesArea" Part="{StaticResource LinesAreaPart}" />
                         </StackPanel>
                     </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <!--
                   Titles users give cards (CLAUDE.md §2.73; the card menu's Title…, or Ctrl+T): the owner's "Titles are bold
-                  (checkable in config among other things such as the defaults offered)". The list and the second check box are
-                  what the title dialog starts with for a card's first title; a card that has one opens with its own. The start of
-                  the row is the default (the owner, 2026-11-27). E8AC = a text field with a caret, the menu item's own (Rename,
-                  checked by rendering).
+                  (checkable in config among other things such as the defaults offered)", and since 2026-12-24 "I also want the title
+                  to be able to be put below in addition to the existing places the title can go". The table moves every title at
+                  once but those with a place of their own; the start of the row is the default (the owner, 2026-11-27). No
+                  Shuffle here, nor for the two cards after it (the owner, 2026-12-24). E8AC = a text field with a caret, the menu
+                  item's own (Rename, checked by rendering).
                 -->
                 <controls:SettingsCard
-                    Description="{loc:Tr Text=&quot;A title you give a card (its menu's Title…, or Ctrl+T) shows in its first row or on a line of its own. The title dialog starts a new title at the place picked here.&quot;}"
+                    Description="{loc:Tr Text=&quot;Where titles stand (a card's menu › Title…, or Ctrl+T). They move at once, except on cards you gave a place of their own in the title dialog.&quot;}"
                     Glyph="&#xE8AC;"
                     Header="{loc:Tr Text='Card titles'}"
                     Keywords="{loc:Tr Text='title, name, label, heading, bold, rename, caption'}">
-                    <ComboBox
-                        MinWidth="200"
-                        AutomationProperties.Name="{loc:Tr Text='Where a new title goes'}"
-                        SelectedIndex="{x:Bind ViewModel.CardTitlePlaceIndex, Mode=TwoWay}">
-                        <ComboBoxItem Content="{loc:Tr Text='At the start of the first row'}" />
-                        <ComboBoxItem Content="{loc:Tr Text='At the end of the first row'}" />
-                        <ComboBoxItem Content="{loc:Tr Text='On a second line'}" />
-                    </ComboBox>
                     <controls:SettingsCard.Footer>
-                        <StackPanel Spacing="2">
-                            <CheckBox Content="{loc:Tr Text='Bold titles'}" IsChecked="{x:Bind ViewModel.BoldCardTitles, Mode=TwoWay}" />
-                            <CheckBox Content="{loc:Tr Text='New titles show instead of the app the copy came from'}" IsChecked="{x:Bind ViewModel.CardTitleHidesSource, Mode=TwoWay}" />
-                        </StackPanel>
+                        <controls:LateContent x:Name="TitlesArea" Part="{StaticResource TitlesAreaPart}" />
+                    </controls:SettingsCard.Footer>
+                </controls:SettingsCard>
+                <!--
+                  Where the panel's search box is (AppSettings.SearchBoxPlace, CLAUDE.md §2.92; issue #20's "hide the search bar and
+                  open it by clicking on the magnifying glass icon"): behind a glass in the header by default (the owner,
+                  2026-12-24: "Make this the default true and also configurable", then "Both configurable, In the header the
+                  default"). Beside the choices the panel's top, as it opens and with the box open. E721 = Search.
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text='Behind a magnifying glass, the box opens when you click the glass, press Ctrl+F or just start typing. Until then, the cards have its room.'}"
+                    Glyph="&#xE721;"
+                    Header="{loc:Tr Text='Search box'}"
+                    Keywords="{loc:Tr Text='search bar, find, magnifier, magnifying glass, hide the search, header, more room'}">
+                    <controls:SettingsCard.Footer>
+                        <controls:LateContent x:Name="SearchBoxArea" Part="{StaticResource SearchBoxAreaPart}" />
+                    </controls:SettingsCard.Footer>
+                </controls:SettingsCard>
+                <!--
+                  Whether the panel ends with its bar of key hints and the number of items (AppSettings.ShowBottomBar, CLAUDE.md
+                  §2.92; issue #20's "hide the bottom bar"): on by default. E90E = a window with a bar at its end (DockBottom,
+                  checked by rendering).
+                -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text='The line under the cards: the keys that work there, and how many items there are. Without it, the cards take its room.'}"
+                    Glyph="&#xE90E;"
+                    Header="{loc:Tr Text='Bottom bar'}"
+                    Keywords="{loc:Tr Text='footer, status bar, key hints, shortcuts, item count, hide, more room'}">
+                    <controls:SettingsCard.Footer>
+                        <controls:LateContent x:Name="BottomBarArea" Part="{StaticResource BottomBarAreaPart}" />
                     </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <!--
