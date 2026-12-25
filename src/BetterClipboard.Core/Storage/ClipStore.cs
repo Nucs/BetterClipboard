@@ -1791,6 +1791,79 @@ public sealed partial class ClipStore
     }
 
     /// <summary>
+    /// Marks several entries as just used together (pasted, copied or dropped at once): they move to the top and keep the
+    /// order they had in the list, whatever order they are given in. All or none of them.
+    /// </summary>
+    /// <remarks>
+    /// The list is ordered by time, so each entry gets a time of its own, one millisecond after the other and the last one
+    /// <paramref name="now"/>. They start later when another entry was used within those milliseconds, a file recorded in the
+    /// middle of the same use for one: it would end up between them.
+    /// </remarks>
+    /// <param name="ids">The entry ids; one that no longer exists is passed over, one given twice counts once.</param>
+    /// <param name="now">The use time.</param>
+    /// <returns>
+    /// The ids of the entries that exist, the one used longest ago first: a listener that moves them to the top in this order
+    /// gets the order of the list.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ids"/> is <see langword="null"/>.</exception>
+    /// <exception cref="SqliteException">The write failed; no entry was changed.</exception>
+    public IReadOnlyList<long> Touch(IReadOnlyList<long> ids, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var found = new List<(long LastUsed, long Id)>(ids.Count);
+        using (var read = Command(connection, "SELECT last_used_utc FROM clips WHERE id = $id;"))
+        {
+            var idParameter = read.Parameters.Add("$id", SqliteType.Integer);
+            foreach (long id in ids.Distinct())
+            {
+                idParameter.Value = id;
+                if (read.ExecuteScalar() is long lastUsed)
+                {
+                    found.Add((lastUsed, id));
+                }
+            }
+        }
+
+        if (found.Count == 0)
+        {
+            return [];
+        }
+
+        // The list's own order from its end: by time, and by id where two times are the same.
+        found.Sort();
+        long last = now.ToUnixTimeMilliseconds();
+        long stamp = last - (found.Count - 1);
+
+        // Asked for pinned and other entries apart: each is one step in an index, where the newest of all would be a scan.
+        using (var newest = Command(connection,
+            "SELECT max(coalesce((SELECT max(last_used_utc) FROM clips WHERE is_pinned = 0), 0), coalesce((SELECT max(last_used_utc) FROM clips WHERE is_pinned = 1), 0));"))
+        {
+            // A time that lies ahead (the clock was set back since) is no reason to give out more of them.
+            if (newest.ExecuteScalar() is long used && used <= last)
+            {
+                stamp = Math.Max(stamp, used + 1);
+            }
+        }
+
+        using (var update = Command(connection, "UPDATE clips SET last_used_utc = max(last_used_utc, $now), use_count = use_count + 1 WHERE id = $id;"))
+        {
+            var nowParameter = update.Parameters.Add("$now", SqliteType.Integer);
+            var idParameter = update.Parameters.Add("$id", SqliteType.Integer);
+            foreach (var (_, id) in found)
+            {
+                nowParameter.Value = stamp++;
+                idParameter.Value = id;
+                update.ExecuteNonQuery();
+            }
+        }
+
+        transaction.Commit();
+        return [.. found.Select(entry => entry.Id)];
+    }
+
+    /// <summary>
     /// Deletes an entry and tombstones its content hash so imports from Windows' history cannot bring it back.
     /// </summary>
     /// <param name="id">The entry id.</param>

@@ -60,6 +60,9 @@ public sealed class CopyCostTests : IDisposable
         var never = TimeSpan.FromDays(9_000);
         yield return ("a new text", store => Store(store, TestData.Text($"BC-TEST {Guid.NewGuid()}", TestData.Now.AddDays(1))), []);
         yield return ("the same text again", store => Store(store, TestData.Text("BC-TEST again", TestData.Now.AddDays(1))), []);
+
+        // Not after a copy, but after every paste of several cards, while the user goes on working.
+        yield return ("several entries used", store => Assert.Equal(20, store.Touch([.. Enumerable.Range(1, 20).Select(id => (long)id)], TestData.Now.AddDays(1)).Count), []);
         foreach (var (what, policy) in new (string, RetentionPolicy)[]
         {
             ("no limit", new(0, null, 0)),
