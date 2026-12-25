@@ -500,7 +500,7 @@ same code as an MSIX package).
   just then may paste nothing: Windows Terminal and WPF now and then lose a text that follows another card (§2.54, §2.94).
 - Fingers and pens drag cards only onto groups, with the column open; such a drop ends a rename in the app, and the card can keep a
   selection bar until a restart (§2.94, §2.11).
-- A card thrown out of the panel within some 70 ms is not taken along (§2.94).
+- A card thrown out of the panel within some 70 ms is not taken along, nor the first one after a start within some 150 ms (§2.94).
 - "n not shown" also counts the rows a long list has not loaded yet (§2.94).
 - DirectWrite breaks a line before the "+" of a shortcut name outside the Delete stored dialog (§2.43).
 - Failures of Settings' Allow again, Clear… and Delete everything… show only in the log (§2.12).
