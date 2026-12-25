@@ -48,6 +48,11 @@ public readonly record struct HeldKeysRelease(int Held, int Typed);
 /// too and follow them, so the order is the person's.
 /// </para>
 /// <para>
+/// <b>A chord begun before.</b> A modifier that is down already when the guard is engaged has reached the programs, and the paste lets
+/// go of it for its Ctrl+V (<see cref="KeyboardInput.ReleaseModifiers"/>). It is pressed again before the keys that were typed with it
+/// (<see cref="PressedBefore"/>): of a Win+V right behind the click that pasted, the V came alone and stood in the document.
+/// </para>
+/// <para>
 /// <b>Safety.</b> A hook that keeps keys could take the session's keyboard, so: it is engaged around one paste only (of one card
 /// or of several, CLAUDE.md §2.94) and the caller releases it on every path; should the caller never come back, it releases
 /// itself after <see cref="MaximumEngagement"/>; it keeps at most <see cref="MaximumHeldKeys"/> events and lets the rest pass;
@@ -99,6 +104,9 @@ public sealed class PasteKeyGuard : IDisposable
 
     /// <summary>The sides of the user's Ctrl and Shift that are down (guard thread only; right while engaged).</summary>
     private bool leftCtrl, rightCtrl, leftShift, rightShift;
+
+    /// <summary>The modifiers that were down when the guard was engaged (guard thread only), for <see cref="PressedBefore"/>.</summary>
+    private HeldKey[] heldBefore = [];
 
     /// <summary>The installed hook, or 0 (guard thread only).</summary>
     private nint hookHandle;
@@ -302,15 +310,35 @@ public sealed class PasteKeyGuard : IDisposable
 
         // The keys that are down already (Shift of Shift+Enter): their key-downs went to the programs, and the hook sees the
         // rest, since no callback runs before this method is done.
-        leftCtrl = FocuslessPanelInput.IsPhysicallyDown(VK_LCONTROL);
-        rightCtrl = FocuslessPanelInput.IsPhysicallyDown(VK_RCONTROL);
-        leftShift = FocuslessPanelInput.IsPhysicallyDown(VK_LSHIFT);
-        rightShift = FocuslessPanelInput.IsPhysicallyDown(VK_RSHIFT);
+        heldBefore = Array.FindAll(KeyboardInput.Modifiers, key => FocuslessPanelInput.IsPhysicallyDown(key.VirtualKey));
+        leftCtrl = WasDown(VK_LCONTROL);
+        rightCtrl = WasDown(VK_RCONTROL);
+        leftShift = WasDown(VK_LSHIFT);
+        rightShift = WasDown(VK_RSHIFT);
         clickKeys.Begin(ClickKeyChanges.Now, leftCtrl || rightCtrl, leftShift || rightShift);
 
         // Should the caller never release it (a paste that died between its finally's lines), the guard lets go by itself.
         watchdog = new Timer(_ => thread.Post(() => Release(watchdogFor: id)), null, maximumEngagement, Timeout.InfiniteTimeSpan);
         return true;
+
+        bool WasDown(uint key) => Array.Exists(heldBefore, held => held.VirtualKey == key);
+    }
+
+    /// <summary>
+    /// The modifiers to press again before the held keys are typed: down since before the guard was engaged, and let go of by the paste,
+    /// so that what was typed with them would come without them.
+    /// </summary>
+    /// <param name="before">The modifiers that were down when the guard was engaged.</param>
+    /// <param name="held">The held keys, oldest first.</param>
+    /// <param name="isDown">Whether a key is down now, by its virtual key: the paste has not let go of it.</param>
+    /// <returns>
+    /// Those that the first key typed was pressed with. None when no key was: a modifier alone is not worth the risk of leaving it down.
+    /// </returns>
+    internal static IReadOnlyList<HeldKey> PressedBefore(IReadOnlyList<HeldKey> before, IReadOnlyList<HeldKey> held, Func<uint, bool> isDown)
+    {
+        // Up to the first key typed. A modifier that is among these was let go of by the user, or repeats and so comes down by itself.
+        HeldKey[] ahead = [.. held.TakeWhile(key => key.IsUp || Array.Exists(KeyboardInput.Modifiers, modifier => modifier.VirtualKey == key.VirtualKey))];
+        return ahead.Length == held.Count ? [] : [.. before.Where(key => !isDown(key.VirtualKey) && !Array.Exists(ahead, other => other.VirtualKey == key.VirtualKey))];
     }
 
     /// <summary>
@@ -345,6 +373,7 @@ public sealed class PasteKeyGuard : IDisposable
 
         // The keys go in while the hook is still installed: keys typed during this are held and follow them. Only an empty
         // list removes it — no callback can run between the check and the removal, since callbacks run on this thread.
+        KeyboardInput.TypeAgain(PressedBefore(heldBefore, held, FocuslessPanelInput.IsPhysicallyDown));
         var release = Drain(held, KeyboardInput.TypeAgain);
         nint handle = hookHandle;
         Volatile.Write(ref hookHandle, 0);

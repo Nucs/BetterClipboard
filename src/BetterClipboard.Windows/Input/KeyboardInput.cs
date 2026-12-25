@@ -166,6 +166,18 @@ public static class KeyboardInput
     public static bool TapMaskKey() => Send([Key(MaskKey, up: false), Key(MaskKey, up: true)]) == 2;
 
     /// <summary>
+    /// The modifier keys as a keyboard sends them, both sides of each. Always with a side: a key-up of <c>VK_SHIFT</c>, <c>VK_CONTROL</c> or
+    /// <c>VK_MENU</c> is the left key's for Windows, and leaves the right one down.
+    /// </summary>
+    internal static readonly HeldKey[] Modifiers =
+    [
+        new(VK_LSHIFT, 0x2A, 0), new(VK_RSHIFT, 0x36, 0),
+        new(VK_LCONTROL, 0x1D, 0), new(VK_RCONTROL, 0x1D, LLKHF_EXTENDED),
+        new(VK_LMENU, 0x38, 0), new(VK_RMENU, 0x38, LLKHF_EXTENDED),
+        new(VK_LWIN, 0x5B, LLKHF_EXTENDED), new(VK_RWIN, 0x5C, LLKHF_EXTENDED),
+    ];
+
+    /// <summary>
     /// Releases every held modifier with synthetic key-ups, tapping the mask key first when Win or Alt is
     /// down so the release does not open Start / focus a menu bar.
     /// </summary>
@@ -175,27 +187,22 @@ public static class KeyboardInput
     /// </remarks>
     public static void ReleaseModifiers()
     {
-        var inputs = new List<INPUT>();
-        bool winDown = IsDown(VK_LWIN) || IsDown(VK_RWIN);
-        bool altDown = IsDown(VK_MENU);
-        if (winDown || altDown)
+        var events = ReleaseEvents(key => IsDown((int)key));
+        if (events.Length > 0)
         {
-            inputs.Add(Key(MaskKey, up: false));
-            inputs.Add(Key(MaskKey, up: true));
+            Send(events);
         }
+    }
 
-        foreach (var vk in new[] { VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN })
-        {
-            if (IsDown(vk))
-            {
-                inputs.Add(Key(vk, up: true));
-            }
-        }
-
-        if (inputs.Count > 0)
-        {
-            Send([.. inputs]);
-        }
+    /// <summary>The events <see cref="ReleaseModifiers"/> injects, in their order (a seam for tests).</summary>
+    /// <param name="isDown">Whether a key is down, by its virtual key.</param>
+    /// <returns>A key-up per held modifier, behind the mask key where one is needed; none when no modifier is held.</returns>
+    internal static INPUT[] ReleaseEvents(Func<uint, bool> isDown)
+    {
+        var down = Array.FindAll(Modifiers, key => isDown(key.VirtualKey));
+        bool needsMask = down.Any(key => key.VirtualKey is VK_LWIN or VK_RWIN or VK_LMENU or VK_RMENU);
+        INPUT[] mask = needsMask ? [Key(MaskKey, up: false), Key(MaskKey, up: true)] : [];
+        return [.. mask, .. down.Select(key => Key((ushort)key.VirtualKey, up: true, key.IsExtended))];
     }
 
     /// <summary>
@@ -317,11 +324,15 @@ public static class KeyboardInput
     /// <summary>Builds a keyboard event.</summary>
     /// <param name="vk">Virtual key.</param>
     /// <param name="up">Key-up (otherwise key-down).</param>
+    /// <param name="extended">Whether it is one of the extended keys (<see cref="HeldKey.IsExtended"/>).</param>
     /// <returns>The event.</returns>
-    private static INPUT Key(ushort vk, bool up) => new()
+    private static INPUT Key(ushort vk, bool up, bool extended = false) => new()
     {
         type = INPUT_KEYBOARD,
-        u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? KEYEVENTF_KEYUP : 0, dwExtraInfo = OwnInjectionMarker } },
+        u = new InputUnion
+        {
+            ki = new KEYBDINPUT { wVk = vk, dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0), dwExtraInfo = OwnInjectionMarker },
+        },
     };
 
     /// <summary>Injects events.</summary>

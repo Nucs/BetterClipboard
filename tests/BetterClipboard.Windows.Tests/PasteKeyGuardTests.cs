@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using BetterClipboard.Core.Presentation;
 using BetterClipboard.Windows.Input;
 using BetterClipboard.Windows.Interop;
 
@@ -88,6 +90,149 @@ public sealed class PasteKeyGuardTests
         int calls = 0;
         Assert.Equal(default, PasteKeyGuard.Drain(held, _ => ++calls));
         Assert.Equal(0, calls);
+    }
+
+    /// <summary>The left Windows key.</summary>
+    private const uint Win = NativeMethods.VK_LWIN;
+
+    /// <summary>The left Shift key.</summary>
+    private const uint Shift = NativeMethods.VK_LSHIFT;
+
+    /// <summary>
+    /// Modifiers that were down before the keys were held back, the keys held since, the modifiers still down, and those to press again.
+    /// Of a Win+V begun just before a paste the V came alone and stood in the document (15 of 15 in the QA of 2026-12-25).
+    /// </summary>
+    public static TheoryData<uint[], int[], uint[], uint[]> ModifiersBefore => new()
+    {
+        // The Win of a Win+V, let go after the V.
+        { [Win], [0x56, -0x56, -(int)Win], [], [Win] },
+
+        // Still held when the paste is over.
+        { [Win, Shift], [0x56], [], [Win, Shift] },
+
+        // Shift+Enter pastes as text: the two key-ups, and a letter typed after them, which is a small one.
+        { [Shift], [-0x0D, -(int)Shift], [], [] },
+        { [Shift], [-0x0D, -(int)Shift, 0x41, -0x41], [], [] },
+
+        // Held on for a capital letter.
+        { [Shift], [-0x0D, 0x41, -0x41, -(int)Shift], [], [Shift] },
+
+        // The held key repeats, so its press is among the held ones already.
+        { [Shift], [(int)Shift, 0x41], [], [] },
+
+        // Nothing was typed with it; and the paste has not let go of it.
+        { [Win], [], [], [] },
+        { [Win], [0x56], [Win], [] },
+        { [], [0x56], [], [] },
+    };
+
+    /// <summary>Each case of <see cref="ModifiersBefore"/>.</summary>
+    /// <param name="before">The modifiers that were down.</param>
+    /// <param name="held">The keys held back since, a key-up as a negative number.</param>
+    /// <param name="down">The modifiers that are down all the same.</param>
+    /// <param name="again">Those to press again, in this order.</param>
+    [Theory]
+    [MemberData(nameof(ModifiersBefore))]
+    public void AModifierFromBefore_IsPressedAgain_ForTheKeysTypedWithIt(uint[] before, int[] held, uint[] down, uint[] again)
+    {
+        HeldKey[] were = [.. before.Select(key => Key(key))];
+        HeldKey[] keys = [.. held.Select(key => Key((uint)Math.Abs(key), up: key < 0))];
+        Assert.Equal(again, PasteKeyGuard.PressedBefore(were, keys, down.Contains).Select(key => key.VirtualKey));
+    }
+
+    /// <summary>
+    /// What a paste lets go of before its Ctrl+V, on both sides of the keyboard: a key-up without a side is the left one's for Windows, and
+    /// the right Shift of a Shift+Enter made Ctrl+Shift+V of it (found in the QA of 2026-12-25). The mask key goes first where the key-up
+    /// alone would open Start or a menu.
+    /// </summary>
+    /// <param name="down">The keys that are down.</param>
+    /// <param name="keys">The keys of the events, in their order.</param>
+    [Theory]
+    [InlineData(new uint[0], new uint[0])]
+    [InlineData(new[] { NativeMethods.VK_RSHIFT }, new[] { NativeMethods.VK_RSHIFT })]
+    [InlineData(new[] { NativeMethods.VK_LCONTROL, NativeMethods.VK_RCONTROL }, new[] { NativeMethods.VK_LCONTROL, NativeMethods.VK_RCONTROL })]
+    [InlineData(new[] { NativeMethods.VK_RMENU }, new[] { (uint)KeyboardInput.MaskKey, (uint)KeyboardInput.MaskKey, NativeMethods.VK_RMENU })]
+    [InlineData(new[] { NativeMethods.VK_LWIN, NativeMethods.VK_LSHIFT }, new[] { (uint)KeyboardInput.MaskKey, (uint)KeyboardInput.MaskKey, NativeMethods.VK_LSHIFT, NativeMethods.VK_LWIN })]
+    public void ModifiersAreLetGoOf_OnBothSides(uint[] down, uint[] keys)
+    {
+        var events = KeyboardInput.ReleaseEvents(down.Contains);
+        Assert.Equal(keys, events.Select(input => (uint)input.u.ki.wVk));
+
+        // Key-ups of BetterClipboard's own, but for the press of the mask key; the right Ctrl, Alt and both Windows keys are extended ones.
+        Assert.All(events, input => Assert.Equal(KeyboardInput.OwnInjectionMarker, input.u.ki.dwExtraInfo));
+        Assert.All(events.Where(input => down.Contains(input.u.ki.wVk)), input => Assert.Equal(
+            NativeMethods.KEYEVENTF_KEYUP | (input.u.ki.wVk is 0xA3 or 0xA5 or 0x5B or 0x5C ? NativeMethods.KEYEVENTF_EXTENDEDKEY : 0), input.u.ki.dwFlags));
+    }
+
+    /// <summary>
+    /// Both together, with real keys: the right Ctrl is down, a paste begins and lets go of it, a key is pressed, and Ctrl comes up. The
+    /// programs see that key between Ctrl's going down and its coming up. Opt-in outside CI, and with F24, which no program asks for.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task AChordBegunBeforeAPaste_ArrivesWhole()
+    {
+        SkipUnlessHooksAllowed();
+        const uint f24 = 0x87;
+        var seen = new List<(uint Key, bool Up)>();
+        NativeMethods.HookProc record = Record;
+        using var thread = new MessageWindowThread("BC-TEST keys seen", messageOnly: true);
+        nint hook = await thread.InvokeAsync(() => NativeMethods.SetWindowsHookEx(
+            NativeMethods.WH_KEYBOARD_LL, Marshal.GetFunctionPointerForDelegate(record), NativeMethods.GetModuleHandle(null), 0));
+        Assert.SkipUnless(hook != 0, "No low-level keyboard hook here (no interactive window station).");
+        try
+        {
+            using var guard = new PasteKeyGuard();
+            Press(NativeMethods.VK_RCONTROL, up: false);
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => FocuslessPanelInput.IsPhysicallyDown(NativeMethods.VK_RCONTROL), TimeSpan.FromSeconds(30)));
+                Assert.True(await guard.EngageAsync());
+                KeyboardInput.ReleaseModifiers();
+                Assert.True(SpinWait.SpinUntil(() => !FocuslessPanelInput.IsPhysicallyDown(NativeMethods.VK_RCONTROL), TimeSpan.FromSeconds(30)), "The right Ctrl stayed down.");
+                Press(f24, up: false);
+                Press(f24, up: true);
+            }
+            finally
+            {
+                Press(NativeMethods.VK_RCONTROL, up: true);
+            }
+
+            Assert.True(SpinWait.SpinUntil(() => guard.KeysAt(ClickKeyChanges.Now) == (false, false), TimeSpan.FromSeconds(30)));
+            Assert.Equal(new HeldKeysRelease(3, 3), await guard.ReleaseAsync());
+            Assert.True(SpinWait.SpinUntil(() => !FocuslessPanelInput.IsPhysicallyDown(NativeMethods.VK_RCONTROL), TimeSpan.FromSeconds(30)));
+        }
+        finally
+        {
+            await thread.InvokeAsync(() => NativeMethods.UnhookWindowsHookEx(hook));
+        }
+
+        Assert.Equal([(NativeMethods.VK_RCONTROL, false), (f24, false), (f24, true), (NativeMethods.VK_RCONTROL, true)], seen);
+        GC.KeepAlive(record);
+
+        // Only what the guard types again.
+        nint Record(int code, nint message, nint data)
+        {
+            var key = Marshal.PtrToStructure<NativeMethods.KBDLLHOOKSTRUCT>(data);
+            if (code >= 0 && (nint)key.dwExtraInfo == KeyboardInput.ReplayMarker)
+            {
+                seen.Add((key.vkCode, (key.flags & NativeMethods.LLKHF_UP) != 0));
+            }
+
+            return NativeMethods.CallNextHookEx(0, code, message, data);
+        }
+
+        // A key as the user's or another program's would come: without BetterClipboard's mark.
+        static void Press(uint key, bool up)
+        {
+            uint flags = (up ? NativeMethods.KEYEVENTF_KEYUP : 0) | (key == NativeMethods.VK_RCONTROL ? NativeMethods.KEYEVENTF_EXTENDEDKEY : 0);
+            NativeMethods.INPUT[] inputs = [new NativeMethods.INPUT
+            {
+                type = NativeMethods.INPUT_KEYBOARD,
+                u = new NativeMethods.InputUnion { ki = new NativeMethods.KEYBDINPUT { wVk = (ushort)key, dwFlags = flags } },
+            }];
+            Assert.Equal(1u, NativeMethods.SendInput(1, inputs, Marshal.SizeOf<NativeMethods.INPUT>()));
+        }
     }
 
     /// <summary>
