@@ -57,6 +57,12 @@ public sealed partial class AppController
     private static readonly TimeSpan FinishAfterPaste = TimeSpan.FromMilliseconds(150);
 
     /// <summary>
+    /// The longest a paste waits for the pinned panel to have the keyboard again before it types the held keys: they then go to
+    /// whatever has it, as they did without the panel. Windows takes a few milliseconds.
+    /// </summary>
+    private static readonly TimeSpan PanelReturnTime = TimeSpan.FromMilliseconds(600);
+
+    /// <summary>
     /// The formats of the card selected in the panel, read ahead (<see cref="PrefetchFormats"/>): the entry, its content hash
     /// at the time (an entry updated in place since, a Notepad++ tab for one, must be read again), and the read itself.
     /// <see langword="null"/> when nothing is read ahead. UI thread only.
@@ -289,7 +295,8 @@ public sealed partial class AppController
                 finally
                 {
                     // The injector released Ctrl before it returned: the held keys follow the paste (or, when nothing was
-                    // pasted, go to whatever window has the keyboard).
+                    // pasted, go to whatever window has the keyboard), which is the panel's when the user is not done with it.
+                    await GiveKeyboardBackAsync(panel).ConfigureAwait(false);
                     await delivery.ReleaseKeysAsync().ConfigureAwait(false);
                 }
             });
@@ -310,6 +317,13 @@ public sealed partial class AppController
             }
 
             panel?.FinishPuttingAway();
+
+            // On screen again, or still: the panel's thread may have had the paste's Ctrl for held when it took the front, and
+            // letters typed into its search would be shortcuts from then on.
+            if (panel is { IsOpen: true })
+            {
+                KeyboardInput.ForgetMissedReleases();
+            }
         }
 
         if (outcome == PasteOutcome.TargetElevated && elevatedPasteNotified.Add(target))
@@ -320,6 +334,17 @@ public sealed partial class AppController
         }
 
         return outcome;
+
+        // The pasted cards took the front from the panel (PasteSeries), and the user has selected the next ones in it since: what
+        // they typed meanwhile, the Enter for those cards, must find it in front again. Any thread.
+        static async Task GiveKeyboardBackAsync(Views.ClipboardFlyout? panel)
+        {
+            if (panel is { WantsKeyboardBack: true } && !ForegroundHelper.IsForeground(panel.Handle))
+            {
+                ForegroundHelper.Activate(panel.Handle);
+                await ForegroundHelper.WaitForForegroundAsync(panel.Handle, PanelReturnTime).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Presentation;
@@ -673,8 +674,10 @@ public sealed partial class ClipboardFlyout
 
         // A typed change still waits out SearchDelay.AfterTyping, or its search loads, or moves wait already: the move waits
         // behind them for the results of what was typed, or the reload that brings them would undo it by arming its own card
-        // (ClipboardFlyout.SearchDelay.cs). Not while the keys walk the groups column, which does not follow the search.
-        if (!groupsNavigation && (movesForSearch.HasMoves || ViewModel.IsSearchPending))
+        // (ClipboardFlyout.SearchDelay.cs). Not while the keys walk the groups column, which does not follow the search. A key that
+        // selects also waits for the cards of a tab or a group just gone to: it would select among those of the one that was left,
+        // and nobody would see it.
+        if (!groupsNavigation && (movesForSearch.HasMoves || ViewModel.IsSearchPending || (cards != MoveSelection.None && ViewModel.ShowsAnotherView)))
         {
             WaitForSearchBeforeMove(new SelectionMove(delta, isRepeat, cards));
             return;
@@ -1310,6 +1313,41 @@ public sealed partial class ClipboardFlyout
             pointerGate.Activate();
             StopWatchingPointerMoves();
         }
+
+        ScrollWithCtrl(e);
+    }
+
+    /// <summary>
+    /// The way of one notch of the wheel, as a part of the list's height: what WinUI scrolls without Ctrl (measured on 2026-12-25 at
+    /// three heights, 41 of 276 pixels, 74 of 496, 106 of 708).
+    /// </summary>
+    private const double WheelNotch = 0.15;
+
+    /// <summary>How long a notch after another one goes on from where that one leads to, instead of from where the list is on its way there.</summary>
+    private static readonly TimeSpan WheelTurn = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>Where the last notch with Ctrl leads to, and when it was turned.</summary>
+    private (double Offset, long At) wheelGoal;
+
+    /// <summary>
+    /// Scrolls the list for a turn of the wheel with Ctrl held, as far as one without. WinUI keeps Ctrl and the wheel for zooming, and
+    /// does nothing where nothing can be zoomed. But the user holds Ctrl to select cards and turns the wheel on the way to the next
+    /// one (CLAUDE.md §2.94): the list stood still, and the next click took the first card out again.
+    /// </summary>
+    /// <param name="e">Wheel data.</param>
+    private void ScrollWithCtrl(PointerRoutedEventArgs e)
+    {
+        var wheel = e.GetCurrentPoint(ItemsList).Properties;
+        if (scrollViewer is not { } viewer || wheel.IsHorizontalMouseWheel || (e.KeyModifiers & VirtualKeyModifiers.Control) == 0)
+        {
+            return;
+        }
+
+        double from = Stopwatch.GetElapsedTime(wheelGoal.At) < WheelTurn ? wheelGoal.Offset : viewer.VerticalOffset;
+        double to = Math.Clamp(from - (wheel.MouseWheelDelta / 120.0 * WheelNotch * viewer.ViewportHeight), 0, viewer.ScrollableHeight);
+        wheelGoal = (to, Stopwatch.GetTimestamp());
+        viewer.ChangeView(null, to, null);
+        e.Handled = true;
     }
 
     /// <summary>

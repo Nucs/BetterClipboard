@@ -135,6 +135,14 @@ public sealed partial class ClipboardFlyout
             BottomBar.Visibility = visibility;
             var margin = ItemsList.Margin;
             ItemsList.Margin = new Thickness(margin.Left, margin.Top, margin.Right, shows ? 0 : -RowGap);
+            if (shows)
+            {
+                KeepBarOutOfClick();
+            }
+            else
+            {
+                LetBarTakeClicks(anyway: true);
+            }
         }
     }
 
@@ -239,21 +247,33 @@ public sealed partial class ClipboardFlyout
         }
     }
 
-    /// <summary>The magnifying glass: opens the search box, or ends the search and closes it.</summary>
+    /// <summary>
+    /// The magnifying glass: opens the search box, or ends the search and closes it. In a pinned panel that has left its keys to the
+    /// app, the words typed next are for the box all the same (<see cref="TakeKeysAgain"/>), until it closes.
+    /// </summary>
     /// <param name="sender">The button.</param>
     /// <param name="e">Click data.</param>
     private void SearchGlass_Click(object sender, RoutedEventArgs e)
     {
-        if (!EndSearch())
+        if (EndSearch())
+        {
+            LeaveKeysAgain();
+        }
+        else
         {
             OpenSearchBox();
+            TakeKeysAgain();
         }
     }
 
     /// <summary>The × at the end of a search box behind a glass.</summary>
     /// <param name="sender">The button.</param>
     /// <param name="e">Click data.</param>
-    private void SearchCloseButton_Click(object sender, RoutedEventArgs e) => EndSearch();
+    private void SearchCloseButton_Click(object sender, RoutedEventArgs e)
+    {
+        EndSearch();
+        LeaveKeysAgain();
+    }
 
     /// <summary>An input method started composing in the search box: it must be seen.</summary>
     /// <param name="sender">The search box's text box.</param>

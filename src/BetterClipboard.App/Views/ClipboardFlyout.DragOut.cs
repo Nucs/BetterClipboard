@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BetterClipboard.App.Controls;
 using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Diagnostics;
@@ -168,7 +169,9 @@ public sealed partial class ClipboardFlyout
     /// <param name="e">The press; <see langword="null"/> for one that no event told of (<see cref="LookForUntoldPress"/>).</param>
     /// <param name="keys">The keys held at a press the panel itself did not see to its end; <see langword="null"/> for the panel's own.</param>
     /// <param name="runsClick">Whether the press is a click when no drag comes of it and the list makes none.</param>
-    private void PressCard(ClipItemViewModel card, SelectorItem row, PointerRoutedEventArgs? e, PressWithKeys? keys = null, bool runsClick = false)
+    /// <param name="through">The peek it was made on, closed by now; <see langword="null"/> for a press on the card itself.</param>
+    private void PressCard(
+        ClipItemViewModel card, SelectorItem row, PointerRoutedEventArgs? e, PressWithKeys? keys = null, bool runsClick = false, Popup? through = null)
     {
         // One drag at a time; and no drag begins under a menu, a flyout or a viewer, whose press this is then.
         if (e is { Pointer.PointerDeviceType: not PointerDeviceType.Mouse } || cardDrag is not null || openPopups > 0 || !presented)
@@ -182,9 +185,19 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
-        cardPress = new CardPress(card, row, point, new CardDragTrack(at.X, at.Y, Scale), keys, runsClick);
+        cardPress = new CardPress(card, row, point, new CardDragTrack(at.X, at.Y, Scale, Stopwatch.GetElapsedTime(0)), keys, runsClick)
+        {
+            At = e is null ? ClickKeyChanges.Now : MomentOf(e),
+            Through = through,
+        };
         StartLooksAtMouse();
     }
+
+    /// <summary>
+    /// The longest a press that is over waits for the panel to hear of its release: on a busy panel the look at the mouse comes
+    /// first.
+    /// </summary>
+    private static readonly TimeSpan ReleaseWait = TimeSpan.FromSeconds(1);
 
     /// <summary>Starts the looks at the mouse, or lets them go on; they end by themselves (<see cref="LookAtCardDrag"/>).</summary>
     private void StartLooksAtMouse()
@@ -213,12 +226,13 @@ public sealed partial class ClipboardFlyout
     private void LookAtCardDrag()
     {
         bool down = MouseState.IsPrimaryButtonDown();
+        var now = Stopwatch.GetElapsedTime(0);
         LookForUntoldPress(down);
         if (ScreenPointer.Cursor() is { } at)
         {
             if (cardPress is { } press)
             {
-                if (press.Track.Look(at.X, at.Y, down))
+                if (press.Track.Look(at.X, at.Y, down, now))
                 {
                     cardPress = null;
                     BeginCardDrag(press);
@@ -228,22 +242,32 @@ public sealed partial class ClipboardFlyout
                     // The list may have got the release after all, and its click be on its way (ItemsList_ItemClick): one more look.
                     press.WasUp = true;
                 }
+                else if (!press.Track.IsHeld && !press.RunsClick && press.At > clickDoneAt && press.Track.SinceUp(now) < ReleaseWait)
+                {
+                    // The panel has yet to hear of the release, and may have to make the click itself (FinishLostClick).
+                }
                 else if (!press.Track.IsHeld)
                 {
                     cardPress = null;
-                    if (press.RunsClick)
+                    if (press.RunsClick && CardDrag.IsClick(press.Track.Farthest, press.Track.Lasted <= MouseState.DoubleClickTime && StillOverHoveredCard(press.Row)))
                     {
                         ClickCard(press.Card, press.Keys);
                     }
+
+                    clickDoneAt = ClickKeyChanges.Now;
                 }
             }
             else if (cardDrag is { Track: { } track } run)
             {
-                track.Look(at.X, at.Y, down);
+                track.Look(at.X, at.Y, down, now);
                 if (track.IsHeld)
                 {
                     // The last of these looks, at most one interval before the release, is where the cards were dropped.
                     run.Under = MouseState.WindowAt(at);
+                }
+                else
+                {
+                    EndIfLeftBehind(run);
                 }
             }
         }
@@ -289,9 +313,10 @@ public sealed partial class ClipboardFlyout
 
         var run = new CardDragRun(press.Card, press.Row, cards, content, press.Track)
         {
-            Keys = new PressWithKeys(ctrl, shift),
+            Keys = new PressWithKeys(ctrl, shift, ClickKeyChanges.Now),
             PanelHasKeyboard = !focusless,
             FrontBefore = ForegroundContext.Capture().TargetWindow,
+            Through = press.Through,
         };
         cardDrag = run;
         HidePeek();
@@ -379,6 +404,34 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
+    /// The button is up and the drag is not over: usually because the program under it takes its time. When WinUI has only missed
+    /// the release (<see cref="CardDrag.IsLeftBehind"/>), the panel ends the drag, or the cards would hang over the desktop.
+    /// </summary>
+    /// <param name="run">The drag.</param>
+    private static void EndIfLeftBehind(CardDragRun run)
+    {
+        var now = Stopwatch.GetElapsedTime(0);
+        if (run.LetGoAt is null)
+        {
+            run.LetGoAt = now;
+            run.AsksBefore = run.Content.Asks;
+        }
+
+        if (run.IsGivenUp || now - run.LetGoAt < CardDrag.LeftBehindAfter || now < run.AskAgainAt)
+        {
+            return;
+        }
+
+        // Twice a second at most: a window that does not answer holds this thread for as long as it is asked.
+        run.AskAgainAt = now + TimeSpan.FromMilliseconds(500);
+        if (CardDrag.IsLeftBehind(now - run.LetGoAt.Value, wasAsked: run.Content.Asks > run.AsksBefore, MouseState.Answers(run.Under)))
+        {
+            AppLog.Info("A card drag went on although the button was up: ended.");
+            End(run);
+        }
+    }
+
+    /// <summary>
     /// A drag of cards is over, wherever it ended: runs the click it was, or lets the panel go as after a paste, or puts
     /// everything back as it was before. Once per drag.
     /// </summary>
@@ -394,6 +447,14 @@ public sealed partial class ClipboardFlyout
 
         // With the button still down nobody let go of the cards: the panel or Windows gave the drag up (Esc, the other button).
         bool givenUp = run.IsGivenUp || (run.Track is not null && run.IsHeld);
+
+        // One more look: the drag may be over before the timer has seen the button come up, and the last look of a panel that was
+        // busy may be long past.
+        if (run.Track is { IsHeld: true } track && ScreenPointer.Cursor() is { } at)
+        {
+            track.Look(at.X, at.Y, MouseState.IsPrimaryButtonDown(), Stopwatch.GetElapsedTime(0));
+        }
+
         run.IsOver = true;
         run.StopWaitingForStart();
         try
@@ -412,7 +473,9 @@ public sealed partial class ClipboardFlyout
 
             // The panel's own window takes nothing but a drop on a group; if something of it ever does, the panel must not go.
             bool overItsCard = CursorIsOver(run.Row) && ReferenceEquals(ItemsList.ItemFromContainer(run.Row), run.Card);
-            var end = CardDrag.EndOf(run.OnGroup, taken && run.Under != hwnd, givenUp, overItsCard, run.Track?.Farthest ?? double.PositiveInfinity);
+            var end = CardDrag.EndOf(
+                run.OnGroup, taken && run.Under != hwnd, givenUp, overItsCard,
+                run.Track?.Farthest ?? double.PositiveInfinity, quick: run.Track?.Lasted <= MouseState.DoubleClickTime);
             AppLog.Info($"Card drag over: {end} ({run.Cards.Count} card(s), taken: {run.Content.DescribeTaken()}).");
 
             // Summoned again while a program took its time with the drop, the panel is in another use by now: only the history
@@ -438,6 +501,9 @@ public sealed partial class ClipboardFlyout
             {
                 cardDrag = null;
             }
+
+            // WinUI ended the press for the panel when the drag began: no release of it will ever be told.
+            clickDoneAt = ClickKeyChanges.Now;
         }
     }
 
@@ -546,11 +612,16 @@ public sealed partial class ClipboardFlyout
     /// <summary>Ends the drag under way without a drop: the target under the pointer is told that the cards left it.</summary>
     private void GiveUpCardDrag()
     {
-        if (cardDrag is not { IsHeld: true, IsGivenUp: false } run)
+        if (cardDrag is { IsHeld: true, IsGivenUp: false } run)
         {
-            return;
+            End(run);
         }
+    }
 
+    /// <summary>Ends a drag without a drop, as the user's own Esc would.</summary>
+    /// <param name="run">The drag.</param>
+    private static void End(CardDragRun run)
+    {
         run.IsGivenUp = true;
         try
         {
@@ -744,6 +815,15 @@ public sealed partial class ClipboardFlyout
     /// <param name="RunsClick">Whether it is a click when no drag comes of it and the list makes none.</param>
     private sealed record CardPress(ClipItemViewModel Card, SelectorItem Row, PointerPoint? Point, CardDragTrack Track, PressWithKeys? Keys, bool RunsClick)
     {
+        /// <summary>When it was made, on the clock of <see cref="ClickKeyChanges.Now"/>: whether the panel has dealt with its end shows by that.</summary>
+        public long At { get; init; }
+
+        /// <summary>
+        /// The peek the press was made on, closed by now, or <see langword="null"/>. Read by nobody and never to be dropped: a drag from
+        /// this press hears of the mouse through the peek's window, which goes with the last reference to the popup.
+        /// </summary>
+        public Popup? Through { get; init; }
+
         /// <summary>Whether a look has found the button up already.</summary>
         public bool WasUp { get; set; }
     }
@@ -783,6 +863,12 @@ public sealed partial class ClipboardFlyout
         /// <summary>The window in front when the drag began.</summary>
         public nint FrontBefore { get; init; }
 
+        /// <summary>
+        /// The peek the drag began on (<see cref="CardPress.Through"/>), held to its end: what waits for the end holds this drag, also
+        /// when the panel has long gone on to the next one.
+        /// </summary>
+        public Popup? Through { get; init; }
+
         /// <summary>The window under the mouse at the last look while the button was down: where the cards were dropped.</summary>
         public nint Under { get; set; }
 
@@ -794,6 +880,15 @@ public sealed partial class ClipboardFlyout
 
         /// <summary>The element WinUI drags, which asks that question.</summary>
         private UIElement? source;
+
+        /// <summary>When the button was first seen up, on the clock of the looks; <see langword="null"/> while it is down.</summary>
+        public TimeSpan? LetGoAt { get; set; }
+
+        /// <summary>How often programs had asked for the cards by then (<see cref="CardDragContent.Asks"/>).</summary>
+        public int AsksBefore { get; set; }
+
+        /// <summary>When the window under the pointer may be asked again whether it answers (<see cref="EndIfLeftBehind"/>).</summary>
+        public TimeSpan AskAgainAt { get; set; }
 
         /// <summary>Whether the cards were dropped on a group's icon.</summary>
         public bool OnGroup { get; set; }

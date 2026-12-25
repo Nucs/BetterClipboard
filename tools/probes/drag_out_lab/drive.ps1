@@ -1,7 +1,53 @@
-# Drives drag_out_lab inside a claude-desktops desktop: drags its rows into other programs with the mouse, and collects what
-# each target received, what the lab was asked for and when, and whether the list still takes a click afterwards.
-#   powershell -File drive.ps1 -Lab DragOutLab.exe [-Out FOLDER] [-Modes W1,W2p] [-Cards file,text] [-Targets explorer,edge]
-# One line per case goes to standard output and FOLDER\results.txt; the logs of every case stay in FOLDER.
+<#
+.SYNOPSIS
+  Drives drag_out_lab inside a claude-desktops desktop: drags its rows into other programs with the mouse, and collects what each
+  target received, what the lab was asked for and when, and whether the list still takes a click afterwards.
+
+.DESCRIPTION
+  Every mode is tried with every kind of card and every target. One line per case goes to standard output and to
+  FOLDER\results.txt; the logs of every case stay in FOLDER. It moves the mouse and starts programs, so it refuses to run anywhere
+  but in a disposable desktop.
+
+.PARAMETER Lab
+  The built DragOutLab.exe.
+
+.PARAMETER Out
+  The folder for the logs, the pictures and the files that are dragged. Made when it is missing.
+
+.PARAMETER Modes
+  The ways to start a drag, as DragOutLab.cs lists them: W1 is WinUI's own, W2p the one the panel uses.
+
+.PARAMETER Cards
+  What the rows hold: file, files, text, mixed.
+
+.PARAMETER Targets
+  Where to drop: receiver (a window that takes everything and logs it), explorer, edge, notepad, paint; group (a button of the lab
+  itself), nothing (a place that takes no drop), esc (given up with the key).
+
+.PARAMETER Slow
+  How long the lab takes to make its data, in milliseconds: a big picture that is written first.
+
+.PARAMETER Hide
+  Lets the lab hide its window the moment the drag ends, as the panel goes away after a drop.
+
+.PARAMETER Flick
+  Lets go at once behind the threshold, before WinUI has begun the drag.
+
+.PARAMETER Jump
+  Takes the mouse to the target in one step instead of gliding there.
+
+.PARAMETER Refuse
+  Lets the lab's button say what a drop would do without taking one, as the panel's group icons do.
+
+.PARAMETER Guard
+  Lets the lab refuse every activation of its window while a drag runs. It does not help: Windows does not ask.
+
+.PARAMETER Pictures
+  Saves a picture of the screen during and after every case.
+
+.EXAMPLE
+  powershell -File drive.ps1 -Lab DragOutLab.exe -Modes W1,W2p -Cards file,text -Targets explorer,edge
+#>
 param(
     [Parameter(Mandatory)] [string] $Lab,
     [string] $Out = 'C:\lab\drag',
@@ -146,14 +192,42 @@ $results = Join-Path $Out 'results.txt'
 # Where the targets stand: right of the lab's window.
 $X = 470; $Y = 40; $W = 640; $H = 520
 
+<#
+.SYNOPSIS
+  Waits until a condition holds, looking every 40 ms, so that no step depends on how fast the desktop is.
+.PARAMETER Condition
+  What to wait for: anything that counts as true ends the wait.
+.PARAMETER Milliseconds
+  The longest wait.
+.OUTPUTS
+  What the condition returned, or nothing when the time was up.
+#>
 function Wait-For([scriptblock] $Condition, [int] $Milliseconds = 8000) {
     $end = [DateTime]::UtcNow.AddMilliseconds($Milliseconds)
     while ([DateTime]::UtcNow -lt $end) { $found = & $Condition; if ($found) { return $found }; Start-Sleep -Milliseconds 40 }
     return $null
 }
+<#
+.SYNOPSIS
+  Waits for a top-level window to appear.
+.PARAMETER Class
+  How its class name begins.
+.PARAMETER Title
+  A part of its title; empty for any.
+.PARAMETER Milliseconds
+  The longest wait: a program's first start in a fresh desktop takes tens of seconds.
+.OUTPUTS
+  Its handle, or nothing when it did not come.
+#>
 function Get-Window([string] $Class, [string] $Title, [int] $Milliseconds = 12000) {
     Wait-For { $seen = [Hand]::Find($Class, $Title); if ($seen -ne [IntPtr]::Zero) { $seen } } $Milliseconds
 }
+<#
+.SYNOPSIS
+  Saves the whole screen with the pointer in it, which a screen copy leaves out and a drag is judged by.
+.PARAMETER Name
+  The picture's name in the output folder, without its extension.
+#>
 function Save-Screen([string] $Name) {
     $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
     $picture = New-Object Drawing.Bitmap $b.Width, $b.Height
@@ -164,6 +238,14 @@ function Save-Screen([string] $Name) {
 }
 
 $windows = @{}
+<#
+.SYNOPSIS
+  Starts a target the first time it is needed and puts it at its place beside the lab; later it is only put there again.
+.PARAMETER Target
+  The target's name, one of -Targets.
+.OUTPUTS
+  Its window's handle; nothing for a program this desktop does not have, whose cases are then skipped.
+#>
 function Open-Target([string] $Target) {
     if ($windows[$Target]) { [Hand]::Place($windows[$Target], $X, $Y, $W, $H); return $windows[$Target] }
     $shown = $null

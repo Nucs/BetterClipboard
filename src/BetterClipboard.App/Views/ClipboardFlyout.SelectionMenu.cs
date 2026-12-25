@@ -35,7 +35,11 @@ public sealed partial class ClipboardFlyout
         // Queued like a card menu's follow-ups: the question opens after this menu has closed.
         menu.Items.Add(MenuItem(UiText.Translate("Delete"), "\uE74D", "Del", () => DispatcherQueue.TryEnqueueGuarded(DeleteSelectedCards)));
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(MenuItem(UiText.Translate("Clear selection"), "\uE8E6", "Esc", GiveUpSelection));
+        menu.Items.Add(MenuItem(UiText.Translate("Clear selection"), "\uE8E6", "Esc", () =>
+        {
+            GiveUpSelection();
+            LeaveKeysAgain();
+        }));
         menu.Opened += Popup_Opened;
         menu.Closed += Popup_Closed;
         menu.ShowAt(target, new FlyoutShowOptions { Position = position });
@@ -85,8 +89,34 @@ public sealed partial class ClipboardFlyout
     {
         if (leading is null)
         {
-            menu.Items.Add(MenuItem(cardSelection.Contains(item.Key) ? UiText.Translate("Deselect") : UiText.Translate("Select"), "\uE762", "Ctrl+Space",
-                () => SelectByUser(cardSelection.Toggle(item.Chosen))));
+            menu.Items.Add(MenuItem(cardSelection.Contains(item.Key) ? UiText.Translate("Deselect") : UiText.Translate("Select"), "\uE762", "Ctrl+Space", () =>
+            {
+                SelectByUser(cardSelection.Toggle(item.Chosen));
+                LeaveKeysAgain();
+            }));
+            menu.Opening += (_, _) => HideKeysOfOtherCards(menu, item);
+        }
+    }
+
+    /// <summary>The keys that act on the selected cards, as a card's menu writes them.</summary>
+    private static readonly HashSet<string> KeysOfTheSelection = ["Enter", "Shift+Enter", "Ctrl+Enter", "Ctrl+Shift+Enter", "Ctrl+P", "Del"];
+
+    /// <summary>
+    /// Takes the names of keys out of the menu of a card that is not selected while others are: pressed, those keys would paste, pin or
+    /// delete the selected cards, not this one.
+    /// </summary>
+    /// <param name="menu">The card's menu, about to open with all its items.</param>
+    /// <param name="item">The card.</param>
+    private void HideKeysOfOtherCards(MenuFlyout menu, ClipItemViewModel item)
+    {
+        if (cardSelection.IsEmpty || cardSelection.Contains(item.Key))
+        {
+            return;
+        }
+
+        foreach (var entry in menu.Items.OfType<MenuFlyoutItem>().Where(entry => KeysOfTheSelection.Contains(entry.KeyboardAcceleratorTextOverride)))
+        {
+            entry.KeyboardAcceleratorTextOverride = string.Empty;
         }
     }
 }

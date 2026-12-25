@@ -160,7 +160,7 @@ public sealed class PasteTakeRuleTests
     public void ABrowsersLook_IsNotItsPagesPaste()
     {
         var look = Read(30, PayloadReader.Unknown, isPlainText: true);
-        var atWork = new PastePatience(PasteTakeRule.LimitWhenBusy, PasteTakeRule.RestOfAPageAtWork);
+        var atWork = new PastePatience(PasteTakeRule.LimitWhenBusy, PasteTakeRule.RestOfAPageAtWork, PasteTakeRule.BlindWait);
         Assert.Equal(Milliseconds(30) + PasteTakeRule.RestOfAPageAtWork, End([look], patience: atWork));
         Assert.Equal(Milliseconds(30) + PasteTakeRule.RestAfterUnknown, End([look]));
 
@@ -192,6 +192,29 @@ public sealed class PasteTakeRuleTests
         page.Note(PasteOffer.Text, new PayloadReadings([Read(30, PayloadReader.Unknown, isPlainText: true)], AnythingUnread: false));
         page.Note(PasteOffer.Files, new PayloadReadings([Read(60, PayloadReader.Unknown)], AnythingUnread: false));
         Assert.Equal(PasteTakeRule.RestOfAPageAtWork, page.PatienceFor(PasteOffer.Text).AfterALook);
+    }
+
+    /// <summary>
+    /// Edge looks at every new copy, and now and then before the Ctrl+V is even sent: that is no reading of the paste, but it hides the
+    /// page's own just as well. So does a program that reads every copy. A text gets a browser's page the same time then as after a
+    /// look that came in time: with 0.4 s, a page at work on its pictures lost the text behind them, 1 time of 6, and 3 times of 3
+    /// beside such a program (found in the QA of 2026-12-25). Files a page takes without such a delay, and no other program costs more.
+    /// </summary>
+    [Fact]
+    public void ALookNobodySeesThrough_LeavesAPageItsTime()
+    {
+        var text = new TargetHabits(isBrowser: true).PatienceFor(PasteOffer.Text);
+        Assert.Equal(TakenAfter + PasteTakeRule.RestOfAPageAtWork, End([Read(-35, PayloadReader.Unknown, isPlainText: true)], anythingUnread: false, patience: text));
+        Assert.Equal(TakenAfter + PasteTakeRule.RestOfAPageAtWork, End([Read(12, PayloadReader.Other, isPlainText: true)], anythingUnread: false, patience: text));
+
+        // The page's reading shows after all, by the HTML beside the text.
+        Assert.Equal(
+            Milliseconds(700) + PasteTakeRule.RestAfterUnknown, End([Read(-35, PayloadReader.Unknown, isPlainText: true), Read(700, PayloadReader.Unknown)], patience: text));
+
+        var files = new TargetHabits(isBrowser: true).PatienceFor(PasteOffer.Files);
+        Assert.Equal(TakenAfter + PasteTakeRule.BlindWait, End([Read(12, PayloadReader.Other)], anythingUnread: false, patience: files));
+        var editor = new TargetHabits(isBrowser: false).PatienceFor(PasteOffer.Text);
+        Assert.Equal(TakenAfter + PasteTakeRule.BlindWait, End([Read(-35, PayloadReader.Unknown, isPlainText: true)], anythingUnread: false, patience: editor));
     }
 
     /// <summary>
@@ -227,7 +250,9 @@ public sealed class PasteTakeRuleTests
     private static TimeSpan End(
         IReadOnlyList<PayloadRead> reads, bool anythingUnread = true, TimeSpan? limit = null, PastePatience? patience = null, TimeSpan? takenAfter = null) =>
         PasteTakeRule.EndOf(
-            new PayloadReadings(reads, anythingUnread), patience ?? new PastePatience(limit ?? PasteTakeRule.Limit, PasteTakeRule.RestAfterUnknown), takenAfter ?? TakenAfter);
+            new PayloadReadings(reads, anythingUnread),
+            patience ?? new PastePatience(limit ?? PasteTakeRule.Limit, PasteTakeRule.RestAfterUnknown, PasteTakeRule.BlindWait),
+            takenAfter ?? TakenAfter);
 
     /// <summary>A reading.</summary>
     /// <param name="milliseconds">When, from the Ctrl+V.</param>

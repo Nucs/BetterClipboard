@@ -41,6 +41,19 @@ public sealed class CardSelectionSourceTests
         static double Number(string value) => double.Parse(value, CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// What stands on the highlight color in high contrast has the color made for it, and Windows' plate behind each text would only
+    /// cover the highlight: the number of a selected card, the count of the cards in hand, the word on the button that pastes them.
+    /// </summary>
+    [Fact]
+    public void OnTheHighlight_NoPlateInHighContrast()
+    {
+        Assert.Equal("None", Style("SelectedCardNumberTextStyle")["HighContrastAdjustment"]);
+        Assert.Equal("None", Style("DraggedCardCountTextStyle")["HighContrastAdjustment"]);
+        var word = XDocument.Parse(Source("Views", "ClipboardFlyout.xaml")).Descendants().Single(element => element.Attribute(X + "Name")?.Value == "PasteSelectedWord");
+        Assert.Equal("None", word.Attribute("HighContrastAdjustment")?.Value);
+    }
+
     /// <summary>The list's cards take their number from the selection; without the binding nothing would show that a card is selected.</summary>
     [Fact]
     public void Cards_ShowTheirNumber()
@@ -124,6 +137,79 @@ public sealed class CardSelectionSourceTests
     }
 
     /// <summary>
+    /// A pinned panel leaves its keys to the app with every paste. What a click then begins in it goes on with keys: Enter for the
+    /// selected cards, the words of a search. It takes them again for that, or Enter would send the unfinished message of a chat
+    /// (found in the QA of 2026-12-25); and what a click ends, a click began: the keys are the app's again.
+    /// </summary>
+    /// <param name="file">The file.</param>
+    /// <param name="handler">The method that begins or ends it.</param>
+    /// <param name="asks">What it must ask for.</param>
+    [Theory]
+    [InlineData("ClipboardFlyout.Selection.cs", "SelectByUser", "TakeKeysAgain();")]
+    [InlineData("ClipboardFlyout.SearchPlace.cs", "SearchGlass_Click", "TakeKeysAgain();")]
+    [InlineData("ClipboardFlyout.Selection.cs", "ClickCard", "LeaveKeysAgain();")]
+    [InlineData("ClipboardFlyout.SelectionBar.cs", "ClearSelectionButton_Click", "LeaveKeysAgain();")]
+    [InlineData("ClipboardFlyout.SearchPlace.cs", "SearchGlass_Click", "LeaveKeysAgain();")]
+    [InlineData("ClipboardFlyout.SearchPlace.cs", "SearchCloseButton_Click", "LeaveKeysAgain();")]
+    public void WhatAClickBegins_HasThePanelsKeys(string file, string handler, string asks)
+    {
+        string source = Source("Views", file);
+        int start = source.IndexOf($"    private void {handler}(", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"{handler} was not found in {file}.");
+        Assert.Contains(asks, source[start..source.IndexOf("\n    }", start, StringComparison.Ordinal)]);
+    }
+
+    /// <summary>
+    /// A pinned panel that has left its keys to the app is still clicked, and after a paste it is busy for a moment: Ctrl and Shift go on
+    /// being noted for it. Only for it, and only for as long as it shows: the panel that goes away, takes the keyboard or is summoned
+    /// anew ends that.
+    /// </summary>
+    [Fact]
+    public void APinnedPanelWithoutItsKeys_StillKnowsThoseOfAClick()
+    {
+        string source = Source("Views", "ClipboardFlyout.Focusless.cs");
+        Assert.Contains("DisengageAsync(notesClickKeys: !isOver && focusless && presented && StaysOpen)", source);
+        foreach (string ends in new[] { "private void EndFocusless()", "private void EndModeForKeyboard(" })
+        {
+            int start = source.IndexOf($"    {ends}", StringComparison.Ordinal);
+            Assert.True(start >= 0, $"{ends} was not found.");
+            string body = source[start..source.IndexOf("\n    }", start, StringComparison.Ordinal)];
+            Assert.InRange(body.IndexOf("focusless = false;", StringComparison.Ordinal), 0, body.IndexOf("LeaveKeysToApp(", StringComparison.Ordinal));
+        }
+
+        Assert.Matches(@"LeaveKeysToApp\(isOver: true\);\s+\}\s+focusless = leave;", source);
+    }
+
+    /// <summary>
+    /// A paste that waited for its turn gives the keys of a pinned panel to the app when it begins, but not from under the cards the
+    /// user has selected meanwhile: their Enter comes next.
+    /// </summary>
+    [Fact]
+    public void APasteThatWaited_LeavesTheKeysToNewlySelectedCards()
+    {
+        string source = Source("Views", "ClipboardFlyout.KeepOpen.cs");
+        int start = source.IndexOf("    private void KeepOpenAfterUse(", StringComparison.Ordinal);
+        Assert.True(start >= 0, "KeepOpenAfterUse was not found.");
+        Assert.Contains("if (focusless && !SelectsMore)", source[start..source.IndexOf("\n    }", start, StringComparison.Ordinal)]);
+        Assert.Matches(@"usedSelection = cardSelection;\s+var used = controller\.PasteCardsAsync\(", Source("Views", "ClipboardFlyout.Selection.cs"));
+    }
+
+    /// <summary>
+    /// An Enter held down repeats while its paste is under way, and must not paste the current card behind it. But several cards take
+    /// seconds, and the Enter for the next ones, picked meanwhile, is a new one: it is not ignored with the repeats.
+    /// </summary>
+    [Fact]
+    public void EnterForNewCards_IsNoRepeat()
+    {
+        string source = Source("Views", "ClipboardFlyout.xaml.cs");
+        int start = source.IndexOf("    private async Task PasteBestMatchAsync(", StringComparison.Ordinal);
+        Assert.True(start >= 0, "PasteBestMatchAsync was not found.");
+        string body = source[start..source.IndexOf("\n    }", start, StringComparison.Ordinal)];
+        Assert.Contains("if (enterPending && !SelectsMore)", body);
+        Assert.Single(Regex.Matches(body, @"if \(enterPending"));
+    }
+
+    /// <summary>
     /// Neither peek opens while cards are selected: it would hide their numbers and the neighbors to be clicked next. Nor while the
     /// button is down, for it would take the release, and with it the click. A click on a picture's peek reaches the card, also one
     /// that comes too early for WinUI to tell of it.
@@ -142,6 +228,53 @@ public sealed class CardSelectionSourceTests
         Assert.Contains("CardClick.CountsThroughPeek(", Source("Views", "ClipboardFlyout.PeekClicks.cs"));
         Assert.Matches(@"peekPopup\.IsOpen = true;\s+NotePeekOpened\(\);", Source("Views", "ClipboardFlyout.ImagePreview.cs"));
         Assert.Matches(@"void LookAtCardDrag\(\)\s+\{[^}]*LookForUntoldPress\(down\);", Source("Views", "ClipboardFlyout.DragOut.cs"));
+
+        // The peek of a long text the same: Ctrl+click on it was lost, 12 of 12 (QA of 2026-12-25).
+        Assert.Matches(@"popup\.IsOpen = true;\s+NotePeekOpened\(\);", Source("Views", "ClipboardFlyout.TextPreview.cs"));
+        string pressed = Method("ClipboardFlyout.TextPreview.cs", "TextPeek_PointerPressed");
+        Assert.Contains("CardClick.CountsThroughPeek(", pressed);
+        Assert.InRange(pressed.IndexOf("PressThroughPeek(", StringComparison.Ordinal), 0, pressed.IndexOf("FrameContains(", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Each line is one fault of the QA of 2026-12-25 that only the running panel shows, and the call whose absence was the fault: Del on
+    /// a card out of sight, Ctrl with the wheel, Ctrl+click on the shown tab, a paste's words that came back after the next one,
+    /// Shift+Down before the tab's cards were there, a key ahead of the click before it, a release of Ctrl the panel never heard of.
+    /// </summary>
+    /// <param name="file">The file.</param>
+    /// <param name="method">The method.</param>
+    /// <param name="calls">What stands in it.</param>
+    [Theory]
+    [InlineData("ClipboardFlyout.SelectionActions.cs", "DeleteSelectedCards", "CardSelection.AsksBeforeDeleting(")]
+    [InlineData("ClipboardFlyout.Navigation.cs", "ItemsList_PointerWheelChanged", "ScrollWithCtrl(e);")]
+    [InlineData("ClipboardFlyout.xaml.cs", "Filters_SelectionChanged", "RestoreShownTab(null)")]
+    [InlineData("ClipboardFlyout.SelectionBar.cs", "ShowSelectionInBar", "pasteMessage = null;")]
+    [InlineData("ClipboardFlyout.SelectionBar.cs", "ShowSelectionInBar", "ViewModel.UpdateStatusAsync();")]
+    [InlineData("ClipboardFlyout.Selection.cs", "FollowPresses", "EndPress(e, released: true)")]
+    [InlineData("ClipboardFlyout.Selection.cs", "EndPress", "FinishLostClick(press);")]
+    [InlineData("ClipboardFlyout.Selection.cs", "FinishLostClick", "ClickCard(lost.Card, press);")]
+    [InlineData("ClipboardFlyout.DragOut.cs", "LookAtCardDrag", "press.At > clickDoneAt")]
+    [InlineData("ClipboardFlyout.Navigation.cs", "MoveVertical", "ViewModel.ShowsAnotherView")]
+    [InlineData("ClipboardFlyout.Focusless.cs", "OnFocuslessKey", "HandleNextFocuslessKey)")]
+    [InlineData("ClipboardFlyout.Focusless.cs", "HandleNextFocuslessKey", "KeyAfterClick.Waits(")]
+    [InlineData("ClipboardFlyout.Selection.cs", "EndPress", "clickDoneAt = ")]
+    [InlineData("ClipboardFlyout.Selection.cs", "ClickCard", "CardClick.GoesOnSelecting(")]
+    [InlineData("ClipboardFlyout.xaml.cs", "IsDownOnThisThread", "KeyboardInput.ForgetMissedReleases()")]
+    [InlineData("../AppController.Paste.cs", "RunDeliveryAsync", "KeyboardInput.ForgetMissedReleases();")]
+    [InlineData("../../BetterClipboard.Windows/Input/ForegroundHelper.cs", "Activate", "KeyboardInput.ForgetMissedReleases();")]
+    public void WhatTheQaFound_StaysMended(string file, string method, string calls) => Assert.Contains(calls, Method(file, method));
+
+    /// <summary>
+    /// With the bottom bar hidden, the selection's bar comes up where the last cards stood, under the mouse that just clicked one: the
+    /// same click again, to take the card out, hit <em>Paste</em>. It takes no click before the mouse has moved.
+    /// </summary>
+    [Fact]
+    public void ABarUnderTheMouse_WaitsForAMove()
+    {
+        Assert.Contains("KeepBarOutOfClick();", Method("ClipboardFlyout.SearchPlace.cs", "ApplyBottomBar"));
+        Assert.Contains("BottomBar.IsHitTestVisible = false;", Method("ClipboardFlyout.SelectionBar.cs", "KeepBarOutOfClick"));
+        Assert.Contains("LetBarTakeClicks(", Method("ClipboardFlyout.Selection.cs", "FollowPresses"));
+        Assert.Contains("BottomBar.IsHitTestVisible = true;", Method("ClipboardFlyout.SelectionBar.cs", "LetBarTakeClicks"));
     }
 
     /// <summary>The plain setters of a style in App.xaml.</summary>
@@ -151,6 +284,22 @@ public sealed class CardSelectionSourceTests
         .Single(element => element.Name.LocalName == "Style" && element.Attribute(X + "Key")?.Value == key)
         .Elements().Where(element => element.Name.LocalName == "Setter" && element.Attribute("Value") is not null)
         .ToDictionary(setter => setter.Attribute("Property")!.Value, setter => setter.Attribute("Value")!.Value);
+
+    /// <summary>The body of a method, from its signature to its end.</summary>
+    /// <param name="file">The file, from the folder of the views.</param>
+    /// <param name="name">The method's name; the first one of that name that is declared there.</param>
+    /// <returns>Its text.</returns>
+    private static string Method(string file, string name)
+    {
+        string source = Source(["Views", .. file.Split('/')]);
+        var start = Regex.Match(source, $@"^    (?:(?:private|public|internal|static|async|unsafe) )+[\w<>?\[\]\(\), \.]*? ?{name}\(", RegexOptions.Multiline);
+        Assert.True(start.Success, $"{name} was not found in {file}.");
+        int end = source.IndexOf("\n    }", start.Index, StringComparison.Ordinal);
+        int next = source.IndexOf("\n    /// ", start.Index, StringComparison.Ordinal);
+
+        // An expression body has no brace of its own: it ends where the next member's description begins.
+        return source[start.Index..(next >= 0 && next < end ? next : end)];
+    }
 
     /// <summary>The text of one of the app's files, with LF line ends however git checked it out.</summary>
     /// <param name="path">Its path in the app's project.</param>

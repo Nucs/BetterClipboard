@@ -102,16 +102,16 @@ public sealed class PasteHands : IPasteHands
     /// <exception cref="InvalidOperationException">The clipboard monitor is not running.</exception>
     /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
     /// <exception cref="System.ComponentModel.Win32Exception">Emptying the clipboard failed.</exception>
-    public async Task WriteAsync(IReadOnlyList<ClipFormatData> formats, bool last)
+    public async Task WriteAsync(IReadOnlyList<ClipFormatData> formats, PayloadStay stay)
     {
-        if (last)
+        if (stay == PayloadStay.Passing)
         {
-            offer = null;
-            await monitor.WriteAsync(formats).ConfigureAwait(false);
+            offer = await monitor.OfferAsync(formats, target).ConfigureAwait(false);
         }
         else
         {
-            offer = await monitor.OfferAsync(formats, target).ConfigureAwait(false);
+            offer = null;
+            await (stay == PayloadStay.AsACopy ? monitor.WriteAsync(formats) : monitor.WriteOutOfHistoriesAsync(formats)).ConfigureAwait(false);
         }
 
         if (writtenAt == 0)
@@ -170,6 +170,9 @@ public sealed class PasteHands : IPasteHands
 
         return await passing.WaitUntilTakenAsync(target, sentAt, patience).ConfigureAwait(false);
     }
+
+    /// <inheritdoc/>
+    public void KeepHoldingKeys() => PasteKeyGuard.TryGetShared()?.KeepEngaged();
 
     /// <summary>Whether a window is a browser's, by its class.</summary>
     /// <param name="window">The window; 0 is none.</param>

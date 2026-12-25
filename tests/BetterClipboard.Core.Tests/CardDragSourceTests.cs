@@ -47,6 +47,55 @@ public sealed class CardDragSourceTests
     }
 
     /// <summary>
+    /// Every look at a drag whose button is up asks whether WinUI has left it behind, and the end of a drag looks once more: the last
+    /// look of a busy panel may be older than the release. A press that makes the click itself is none after a flick.
+    /// </summary>
+    [Fact]
+    public void AReleaseThatWasMissed_IsMadeUpFor()
+    {
+        Assert.Contains("EndIfLeftBehind(run);", Method("ClipboardFlyout.DragOut.cs", "LookAtCardDrag"), StringComparison.Ordinal);
+        Assert.Contains("press.RunsClick && CardDrag.IsClick(press.Track.Farthest, ", Method("ClipboardFlyout.DragOut.cs", "LookAtCardDrag"), StringComparison.Ordinal);
+        string behind = Method("ClipboardFlyout.DragOut.cs", "EndIfLeftBehind");
+        Assert.Contains("CardDrag.IsLeftBehind(", behind, StringComparison.Ordinal);
+
+        // Many windows ask as soon as the cards are over them, so only what was asked after the release shows that they are being taken.
+        Assert.Contains("run.AsksBefore = run.Content.Asks;", behind, StringComparison.Ordinal);
+        Assert.Contains("run.Content.Asks > run.AsksBefore", behind, StringComparison.Ordinal);
+        string finish = Method("ClipboardFlyout.DragOut.cs", "FinishCardDrag");
+        Assert.InRange(finish.IndexOf(".Look(", StringComparison.Ordinal), 0, finish.IndexOf("CardDrag.EndOf(", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A drag that began on a peek holds that peek to its end, although it was closed at the press: WinUI tells the drag of the mouse
+    /// through the peek's window, and a garbage collection that took it away left the cards hanging over the desktop (found in the QA of
+    /// 2026-12-25: 41 of 356 drags, and 0 of 99 with the peek held).
+    /// </summary>
+    [Fact]
+    public void ADragThroughAPeek_HoldsThePeek()
+    {
+        string through = Method("ClipboardFlyout.PeekClicks.cs", "PressThroughPeek");
+        Assert.InRange(
+            through.IndexOf("var peek = textPeekPopup ?? peekPopup;", StringComparison.Ordinal), 0, through.IndexOf("HidePeek();", StringComparison.Ordinal));
+        Assert.Matches(@"PressCard\(card, row, press, .*, peek\);", through);
+        Assert.Contains("Through = through,", Method("ClipboardFlyout.DragOut.cs", "PressCard"), StringComparison.Ordinal);
+        Assert.Contains("Through = press.Through,", Method("ClipboardFlyout.DragOut.cs", "BeginCardDrag"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Cards that are stored one after the other, for a group or a pin, come out in the order the list has them only when the oldest
+    /// goes first: three commands dropped on a group stood at the top of their tab the wrong way round (found in the QA of
+    /// 2026-12-25). And so do the ones that were pasted.
+    /// </summary>
+    /// <param name="file">The file.</param>
+    /// <param name="method">The method that stores them.</param>
+    [Theory]
+    [InlineData("ClipboardFlyout.SelectionActions.cs", "PinSelectedCardsAsync")]
+    [InlineData("ClipboardFlyout.SelectionActions.cs", "AddCardsToGroupAsync")]
+    [InlineData("AppController.SeveralCards.cs", "NoteCardsUsedAsync")]
+    public void CardsStoredTogether_KeepTheirOrder(string file, string method) =>
+        Assert.Contains(".OldestFirst(", Method(file, method), StringComparison.Ordinal);
+
+    /// <summary>
     /// The panel never goes, is summoned or closes for good with a drag left behind: it would go on without its panel, or put
     /// the next summon's panel away when it ends.
     /// </summary>
@@ -134,7 +183,7 @@ public sealed class CardDragSourceTests
     public void AFlick_IsNoClick()
     {
         string body = Method("ClipboardFlyout.xaml.cs", "ItemsList_ItemClick");
-        Assert.InRange(body.IndexOf("CardDrag.IsClick(press.Farthest)", StringComparison.Ordinal), 0, body.IndexOf("ClickCard(item);", StringComparison.Ordinal));
+        Assert.InRange(body.IndexOf("CardDrag.IsClick(press.Farthest, press.IsQuick)", StringComparison.Ordinal), 0, body.IndexOf("ClickCard(item);", StringComparison.Ordinal));
     }
 
     /// <summary>

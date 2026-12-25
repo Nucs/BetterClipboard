@@ -20,15 +20,16 @@ namespace BetterClipboard.App.Views;
 public sealed partial class ClipboardFlyout
 {
     /// <summary>
-    /// Del with cards selected, and the menu's <em>Delete</em>: one card goes at once, as it always did; several ask first,
-    /// because some of them may be where the user does not see them.
+    /// Del with cards selected, and the menu's <em>Delete</em>: the one card the user sees goes at once, as it always did; several,
+    /// and one the list does not show, ask first (<see cref="CardSelection.AsksBeforeDeleting"/>).
     /// </summary>
     private void DeleteSelectedCards()
     {
         var cards = SelectedCards;
-        if (cards.Count > 1)
+        int notShown = cardSelection.CountOutside(ViewModel.Items.Select(item => item.Key));
+        if (CardSelection.AsksBeforeDeleting(cards.Count, notShown))
         {
-            AskBeforeDeleting(cards);
+            AskBeforeDeleting(cards, notShown);
         }
         else if (cards.Count == 1)
         {
@@ -37,13 +38,13 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
-    /// The question before several cards are deleted: how many, and how many of them the list does not show. It opens over the
+    /// The question before selected cards are deleted: how many, and how many of them the list does not show. It opens over the
     /// bar that counts them, with the keyboard on its one button; Esc or a click beside it keeps the cards and their selection.
     /// </summary>
     /// <param name="cards">The cards. These are deleted then, also when the history changes the selection meanwhile.</param>
-    private void AskBeforeDeleting(IReadOnlyList<ChosenCard> cards)
+    /// <param name="notShown">How many of them the list does not show.</param>
+    private void AskBeforeDeleting(IReadOnlyList<ChosenCard> cards, int notShown)
     {
-        int notShown = cardSelection.CountOutside(ViewModel.Items.Select(item => item.Key));
         var delete = new Button
         {
             Content = UiText.Translate("Delete"),
@@ -61,7 +62,8 @@ public sealed partial class ClipboardFlyout
         {
             panel.Children.Add(new TextBlock
             {
-                Text = UiText.Plural(notShown, $"{notShown:N0} of them is not shown in this list.", $"{notShown:N0} of them are not shown in this list."),
+                Text = cards.Count == 1 ? UiText.Translate("It is not shown in this list.")
+                    : UiText.Plural(notShown, $"{notShown:N0} of them is not shown in this list.", $"{notShown:N0} of them are not shown in this list."),
                 Opacity = 0.8,
                 TextWrapping = TextWrapping.Wrap,
             });
@@ -161,7 +163,9 @@ public sealed partial class ClipboardFlyout
         try
         {
             var stored = new List<long>(cards.Count);
-            foreach (var card in cards)
+
+            // In this order those that are stored only now keep the one they have in their tab.
+            foreach (var card in cards.OldestFirst(card => card))
             {
                 if (!card.IsStored)
                 {
@@ -198,7 +202,9 @@ public sealed partial class ClipboardFlyout
         try
         {
             var ids = new List<long>(cards.Count);
-            foreach (var card in cards)
+
+            // As above: a card that is stored on its way into the group goes to the top of its tab.
+            foreach (var card in cards.OldestFirst(card => card))
             {
                 if ((card.IsStored ? card.Entry : await KeepCardAsync(card, pin: false)) is { } entry)
                 {

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Presentation;
 using static BetterClipboard.Windows.Interop.NativeMethods;
 
@@ -96,6 +97,52 @@ public static class KeyboardInput
         // Asked before the key and after it: the paste may press or let go of its Ctrl in between.
         bool isThePastes = pasteHoldsCtrl();
         return isDown() && !isThePastes && !pasteHoldsCtrl();
+    }
+
+    /// <summary>The modifier keys, without a side and with each of them.</summary>
+    private static readonly int[] ModifierKeys =
+    [
+        VK_SHIFT, VK_CONTROL, VK_MENU, (int)VK_LSHIFT, (int)VK_RSHIFT, (int)VK_LCONTROL, (int)VK_RCONTROL, (int)VK_LMENU, (int)VK_RMENU, VK_LWIN, VK_RWIN,
+    ];
+
+    /// <summary>
+    /// Lets go of the modifier keys the calling thread has for held although the keyboard has them up. A thread that was joined to
+    /// another one's input (<see cref="ForegroundHelper.Activate"/>) leaves with that one's keys as they are then, and of a release
+    /// that is still on its way it may never hear.
+    /// </summary>
+    /// <remarks>
+    /// Win+V a moment after a click that pasted: the paste held its Ctrl while the panel took the front, and from then on the panel's
+    /// thread had Ctrl for held, in every use, until somebody pressed the key. A click on a card selected it instead of pasting it,
+    /// and a letter was a shortcut (7 of 29 tries on a busy PC, QA of 2026-12-25). A key event that still waits in the thread's queue
+    /// tells of the release itself, in its order with the clicks and letters: then nothing is changed.
+    /// </remarks>
+    /// <returns><see langword="true"/> when there was such a key, and it was let go.</returns>
+    public static bool ForgetMissedReleases()
+    {
+        Span<byte> state = stackalloc byte[256];
+        if (!GetKeyboardState(ref state[0]))
+        {
+            return false;
+        }
+
+        bool missed = false;
+        foreach (int key in ModifierKeys)
+        {
+            // The low bit is another matter: whether the key is toggled.
+            if ((state[key] & 0x80) != 0 && !IsDown(key))
+            {
+                state[key] &= 0x7F;
+                missed = true;
+            }
+        }
+
+        if (!missed || GetQueueStatus(QS_KEY) >> 16 != 0 || !SetKeyboardState(ref state[0]))
+        {
+            return false;
+        }
+
+        AppLog.Info("A modifier key whose release this thread was not told of was let go.");
+        return true;
     }
 
     /// <summary>

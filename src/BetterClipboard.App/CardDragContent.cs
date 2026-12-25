@@ -35,6 +35,9 @@ internal sealed class CardDragContent
     /// <summary>The names of the formats some program took, from whichever thread it asked on.</summary>
     private readonly ConcurrentDictionary<string, bool> taken = new(StringComparer.Ordinal);
 
+    /// <summary>How often a program asked for a format, also for one it had asked for before.</summary>
+    private int asks;
+
     /// <summary>Names the formats of a drag; reads nothing yet.</summary>
     /// <param name="controller">Reads the cards when a program wants them.</param>
     /// <param name="cards">The dragged cards, in the order they are to arrive in.</param>
@@ -69,13 +72,23 @@ internal sealed class CardDragContent
     /// </summary>
     public bool WasRead => contents.IsValueCreated || own is { IsValueCreated: true };
 
+    /// <summary>
+    /// How often anybody has asked for anything the cards hold, however little. Many programs ask while the pointer is still over them;
+    /// one that asks after the button came up is taking the cards, and the drag is not to be ended from under it.
+    /// </summary>
+    public int Asks => Volatile.Read(ref asks);
+
     /// <summary>What the cards are made of: what a program was given, or read now when none asked for them yet.</summary>
     /// <returns>The contents, one per card. A card that cannot be read has none and does not fail the others.</returns>
     public Task<CardContents> ReadAsync() => contents.Value;
 
     /// <summary>Notes that a program takes a format, for the log; any thread, and cheap: the program waits.</summary>
     /// <param name="format">The format's name.</param>
-    public void NoteTaken(string format) => taken[format] = true;
+    public void NoteTaken(string format)
+    {
+        taken[format] = true;
+        Interlocked.Increment(ref asks);
+    }
 
     /// <summary>Names the formats that were taken, for the log: what a program did with a drop starts with what it asked for.</summary>
     /// <returns>Their names, or "nothing".</returns>

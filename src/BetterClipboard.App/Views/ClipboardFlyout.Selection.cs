@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Localization;
@@ -45,6 +46,12 @@ public sealed partial class ClipboardFlyout
     private CardSelection cardSelection = CardSelection.None;
 
     /// <summary>
+    /// The selection that was pasted or copied last (<see cref="PasteSelectedCardsAsync"/>): for a moment it is still shown while its
+    /// paste begins.
+    /// </summary>
+    private CardSelection usedSelection = CardSelection.None;
+
+    /// <summary>
     /// Whether a row may carry the words a screen reader hears of a selected card (<see cref="SayOnRow"/>). Rows are reused for
     /// other cards, so from the first selection on every row that is shown is told what it is; before it no row costs anything.
     /// </summary>
@@ -63,10 +70,25 @@ public sealed partial class ClipboardFlyout
     private PressWithKeys? pressWithKeys;
 
     /// <summary>
+    /// When the button of the last click the panel has dealt with came up, on the clock of <see cref="ClickKeyChanges.Now"/>: a key
+    /// the hook took behind a later click waits for that one (<see cref="HandleNextFocuslessKey"/>).
+    /// </summary>
+    private long clickDoneAt;
+
+    /// <summary>
+    /// The card a click has just taken out of the selection as the last one, and when: the second click of a double click still
+    /// selects (<see cref="CardClick.GoesOnSelecting"/>). <see langword="null"/> after any other click.
+    /// </summary>
+    private (CardKey Card, long At)? takenOutLast;
+
+    /// <summary>
     /// The selected cards in the order they were selected, which is the order they are pasted in; empty while nothing is
     /// selected. A card stays here when the list stops showing it (another tab, a search).
     /// </summary>
     private IReadOnlyList<ChosenCard> SelectedCards => cardSelection.Cards;
+
+    /// <summary>Whether cards are selected that no paste or copy has taken yet: the user is not done with the panel.</summary>
+    private bool SelectsMore => !cardSelection.IsEmpty && !ReferenceEquals(cardSelection, usedSelection);
 
     /// <summary>
     /// What an action started on a card takes: every selected card when that card is one of them, as in Explorer, otherwise
@@ -122,7 +144,8 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// Changes the selection for the user, who did it by hand: shown like every change, and said to screen readers. What the
-    /// selection does by itself (it was used, a card was deleted elsewhere, a summon) is not worth a word.
+    /// selection does by itself (it was used, a card was deleted elsewhere, a summon) is not worth a word. The panel's keys are for
+    /// the selected cards from here on, also in a pinned panel that had left them to the app (<see cref="TakeKeysAgain"/>).
     /// </summary>
     /// <param name="next">The new selection; the present one again changes nothing.</param>
     private void SelectByUser(CardSelection next)
@@ -131,6 +154,10 @@ public sealed partial class ClipboardFlyout
         {
             SetCardSelection(next);
             AnnounceSelection();
+            if (!next.IsEmpty)
+            {
+                TakeKeysAgain();
+            }
         }
     }
 
@@ -210,28 +237,26 @@ public sealed partial class ClipboardFlyout
     {
         Root.AddHandler(
             UIElement.PointerPressedEvent,
-            new PointerEventHandler((_, e) => pressWithKeys = KeysAt(MomentOf(e), e.GetCurrentPoint(null).Position)),
+            new PointerEventHandler((_, e) =>
+            {
+                var press = KeysAt(MomentOf(e), e.GetCurrentPoint(null).Position);
+                press.IsMouse = e.Pointer.PointerDeviceType == PointerDeviceType.Mouse;
+                pressWithKeys = press;
+            }),
             handledEventsToo: true);
         Root.AddHandler(
             UIElement.PointerMovedEvent,
             new PointerEventHandler((_, e) =>
             {
+                LetBarTakeClicks();
                 if (pressWithKeys is { } press)
                 {
                     press.NoteMove(e.GetCurrentPoint(null).Position);
                 }
             }),
             handledEventsToo: true);
-        var ended = new PointerEventHandler((_, _) =>
-        {
-            // The click is raised with the release, before or after this: the press is forgotten when both are done, unless the
-            // next one is there by then.
-            if (pressWithKeys is { } press)
-            {
-                DispatcherQueue.TryEnqueueGuarded(() => pressWithKeys = ReferenceEquals(pressWithKeys, press) ? null : pressWithKeys);
-            }
-        });
-        Root.AddHandler(UIElement.PointerReleasedEvent, ended, handledEventsToo: true);
+        var ended = new PointerEventHandler((_, e) => EndPress(e, released: false));
+        Root.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, e) => EndPress(e, released: true)), handledEventsToo: true);
         Root.AddHandler(UIElement.PointerCanceledEvent, ended, handledEventsToo: true);
         Root.AddHandler(UIElement.PointerCaptureLostEvent, ended, handledEventsToo: true);
 
@@ -247,6 +272,32 @@ public sealed partial class ClipboardFlyout
         }
     }
 
+    /// <summary>
+    /// A press on the panel is over. The click is raised with the release, before or after this: the press is forgotten when both are
+    /// done, unless the next one is there by then. Only then a key that was pressed behind the click may act
+    /// (<see cref="KeyAfterClick"/>), and a click that the list did not make is made up for.
+    /// </summary>
+    /// <param name="e">Its end.</param>
+    /// <param name="released">Whether the button came up, rather than the press being canceled or taken over.</param>
+    private void EndPress(PointerRoutedEventArgs e, bool released)
+    {
+        var press = pressWithKeys;
+        long at = MomentOf(e);
+        DispatcherQueue.TryEnqueueGuarded(() =>
+        {
+            if (released && press is not null)
+            {
+                FinishLostClick(press);
+            }
+
+            clickDoneAt = Math.Max(clickDoneAt, at);
+            if (ReferenceEquals(pressWithKeys, press))
+            {
+                pressWithKeys = null;
+            }
+        });
+    }
+
     /// <summary>When a press was made, on the panel or on a peek over it.</summary>
     /// <param name="e">Its event, however late it comes.</param>
     /// <returns>The moment, on the clock of <see cref="ClickKeyChanges.Now"/>.</returns>
@@ -256,13 +307,22 @@ public sealed partial class ClipboardFlyout
     /// The keys the user held at a moment that has passed (<see cref="ClickKeyChanges"/>); the Ctrl a paste held then is not theirs
     /// (<see cref="KeyboardInput.HeldCtrlAt"/>).
     /// </summary>
+    /// <remarks>
+    /// While a paste holds their keys back, only its guard knows of them (<see cref="PasteKeyGuard.ClickKeysAt"/>): in a pinned panel
+    /// the user picks the next cards while the last ones still go in, which takes seconds when they are several.
+    /// </remarks>
     /// <param name="at">The moment, on the clock of <see cref="ClickKeyChanges.Now"/>.</param>
     /// <param name="place">Where the press was made in the panel; <see langword="null"/> for one that was made on a peek.</param>
     /// <returns>The keys.</returns>
-    private PressWithKeys KeysAt(long at, Point? place = null) => new(
-        clickKeyChanges.WasHeld(ClickKey.Ctrl, at, IsKeyDown(VirtualKey.Control)) && !KeyboardInput.HeldCtrlAt(at),
-        clickKeyChanges.WasHeld(ClickKey.Shift, at, IsKeyDown(VirtualKey.Shift)),
-        place);
+    private PressWithKeys KeysAt(long at, Point? place = null)
+    {
+        var held = PasteKeyGuard.ClickKeysAt(at);
+        return new(
+            held?.Ctrl ?? (clickKeyChanges.WasHeld(ClickKey.Ctrl, at, IsKeyDown(VirtualKey.Control)) && !KeyboardInput.HeldCtrlAt(at)),
+            held?.Shift ?? clickKeyChanges.WasHeld(ClickKey.Shift, at, IsKeyDown(VirtualKey.Shift)),
+            at,
+            place);
+    }
 
     /// <summary>Notes Ctrl or Shift going down or up while the panel has the keyboard (<see cref="clickKeyChanges"/>).</summary>
     /// <param name="key">The key event of the panel's island; other keys and the repeats of a held one are nothing to note.</param>
@@ -296,7 +356,8 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// A click on a card, by the keys held and by whether cards are selected (<see cref="CardClick.ActionFor"/>): it pastes, or it
-    /// changes the selection and leaves the panel as it is.
+    /// changes the selection and leaves the panel as it is. The click that takes the last card out gives a pinned panel's keys back
+    /// (<see cref="LeaveKeysAgain"/>).
     /// </summary>
     /// <param name="item">The clicked card.</param>
     /// <param name="press">
@@ -306,7 +367,10 @@ public sealed partial class ClipboardFlyout
     private void ClickCard(ClipItemViewModel item, PressWithKeys? press = null)
     {
         var (ctrl, shift) = press is { } made ? (made.Ctrl, made.Shift) : KeysOfClick();
-        switch (CardClick.ActionFor(ctrl, shift, selecting: !cardSelection.IsEmpty, isPicture: item.Kind == ClipKind.Image))
+        bool selecting = !cardSelection.IsEmpty
+            || (takenOutLast is { } last && CardClick.GoesOnSelecting(last.Card == item.Key, Stopwatch.GetElapsedTime(last.At), MouseState.DoubleClickTime));
+        takenOutLast = null;
+        switch (CardClick.ActionFor(ctrl, shift, selecting, isPicture: item.Kind == ClipKind.Image))
         {
             case CardClickAction.Paste:
                 _ = PasteItemAsync(item, plainText: false);
@@ -316,6 +380,7 @@ public sealed partial class ClipboardFlyout
                 return;
             case CardClickAction.Toggle:
                 SelectByUser(cardSelection.Toggle(item.Chosen));
+                takenOutLast = cardSelection.IsEmpty ? (item.Key, Stopwatch.GetTimestamp()) : null;
                 break;
             case CardClickAction.SelectRun:
                 SelectByUser(cardSelection.SelectRun(ShownCards(), item.Key));
@@ -325,7 +390,29 @@ public sealed partial class ClipboardFlyout
                 break;
         }
 
+        LeaveKeysAgain();
         StayOnCard(item);
+    }
+
+    /// <summary>
+    /// Runs the click of a press that WinUI lost: the list changed before the button came up, because the card pasted just before moved to
+    /// the top or a new copy came. WinUI makes no click then, on this card or the one that is there now (0 of 18 in the QA of
+    /// 2026-12-25); but the user clicked the card they saw.
+    /// </summary>
+    /// <remarks>
+    /// WinUI's own click comes before the release reaches the panel's root (180 of 180), so by now it has been made, or never will be.
+    /// </remarks>
+    /// <param name="press">The press, whose release the list has dealt with by now.</param>
+    private void FinishLostClick(PressWithKeys press)
+    {
+        // Still there: no click came of it (ItemsList_ItemClick), and no drag has begun. A card that has left the list, deleted from
+        // elsewhere, cannot be clicked any more.
+        if (cardPress is { RunsClick: false } lost && cardDrag is null && presented && press.IsMouse
+            && CardDrag.IsClick(press.Farthest, quick: false) && ViewModel.Items.Contains(lost.Card))
+        {
+            cardPress = null;
+            ClickCard(lost.Card, press);
+        }
     }
 
     /// <summary>Ctrl+Space: selects the current card, or takes it out. Nothing happens in an empty list.</summary>
@@ -384,6 +471,7 @@ public sealed partial class ClipboardFlyout
     {
         // Under way before the cards lose their numbers, so that nothing stands between the key and the paste; and let go before
         // it is done, so that cards the user selects meanwhile on a panel that stays open are theirs to keep.
+        usedSelection = cardSelection;
         var used = controller.PasteCardsAsync(SelectedCards, plainText, paste, timeline);
         ClearCardSelection();
         await used;
@@ -459,9 +547,19 @@ public sealed partial class ClipboardFlyout
     /// <summary>One press on the panel: an object of its own, so that its end cannot be taken for the next one's.</summary>
     /// <param name="ctrl">Whether Ctrl was held when it was made.</param>
     /// <param name="shift">Whether Shift was.</param>
+    /// <param name="at">When it was made, on the clock of <see cref="ClickKeyChanges.Now"/>.</param>
     /// <param name="place">Where it was made in the panel, or <see langword="null"/> when that does not matter.</param>
-    private sealed class PressWithKeys(bool ctrl, bool shift, Point? place = null)
+    private sealed class PressWithKeys(bool ctrl, bool shift, long at, Point? place = null)
     {
+        /// <summary>
+        /// Whether it is no older than a click may last (<see cref="CardDrag.IsClick"/>), asked while its click is handled: a panel
+        /// that comes to it late counts it as slow, and then the way the hand slipped decides.
+        /// </summary>
+        public bool IsQuick => ClickKeyChanges.Now - at <= MouseState.DoubleClickTime.TotalMicroseconds;
+
+        /// <summary>Whether the mouse made it, rather than a finger or a pen.</summary>
+        public bool IsMouse { get; set; }
+
         /// <summary>
         /// The farthest the pointer went from the press on either axis, in DIPs (<see cref="CardDrag.IsClick"/>). By the pointer's
         /// own events: they wait for a busy thread in their order, so a quick flick shows, which a look at the mouse can miss.

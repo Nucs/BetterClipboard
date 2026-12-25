@@ -13,8 +13,8 @@ public enum CardDragEnd
     GivenUp,
 
     /// <summary>
-    /// On the card it began on, hardly moved: the hand slipped while clicking. The click the list no longer reports is run
-    /// after all, so a card pastes whether or not the hand was perfectly still.
+    /// On the card it began on, hardly moved or at once: the hand slipped while clicking. The click the list no longer reports is
+    /// run after all, so a card pastes whether or not the hand was perfectly still.
     /// </summary>
     Click,
 
@@ -88,11 +88,35 @@ public static class CardDrag
     public const double StartDistance = 8;
 
     /// <summary>
-    /// The farthest a drag may have gone on either axis, in device-independent pixels, and still count as a click when it ends
-    /// on its own card. Beyond it the user meant a drag and gave it up by bringing the card home; pasting then would be a
-    /// surprise.
+    /// The farthest a drag that took its time may have gone on either axis, in device-independent pixels, and still count as a click
+    /// when it ends on its own card. Beyond it the user meant a drag and gave it up by bringing the card home; pasting then would
+    /// be a surprise.
     /// </summary>
     public const double ClickReach = 16;
+
+    /// <summary>
+    /// How long a drag may go on after the button came up without anybody asking for the cards (<see cref="IsLeftBehind"/>): a program
+    /// that takes them asks within tenths of a second.
+    /// </summary>
+    public static readonly TimeSpan LeftBehindAfter = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Whether a drag was left behind: the button is up, and WinUI goes on as if it were not. It has missed the release then, as it does
+    /// when the window the press was made on goes during the drag: the card's picture stood still over the desktop for up to half a
+    /// minute, neither Esc nor a click ended it, and nothing arrived. The panel keeps that window (a peek's was the one that went, QA of
+    /// 2026-12-25), so this is for a reason nobody has met yet.
+    /// </summary>
+    /// <param name="sinceLetGo">How long ago the button came up.</param>
+    /// <param name="wasAsked">
+    /// Whether anybody has asked for what the cards hold since: then a program is taking them, however long it needs. What it asked
+    /// for while the pointer was only over it says nothing.
+    /// </param>
+    /// <param name="windowAnswers">
+    /// Whether the window under the pointer answers: one that does not may be busy with the drop, and the drag waits for it.
+    /// </param>
+    /// <returns><see langword="true"/> when the panel is to end it.</returns>
+    public static bool IsLeftBehind(TimeSpan sinceLetGo, bool wasAsked, bool windowAnswers) =>
+        sinceLetGo >= LeftBehindAfter && !wasAsked && windowAnswers;
 
     /// <summary>Whether a press that moved this far is a drag.</summary>
     /// <param name="x">The way since the press to the right (negative to the left), in device-independent pixels.</param>
@@ -123,8 +147,9 @@ public static class CardDrag
     /// The farthest the pointer was from the press on either axis, in device-independent pixels, at any time of the drag: not
     /// where it ended, so a card carried across the screen and brought back is not a click.
     /// </param>
+    /// <param name="quick">Whether the button came up within the time of a click (<see cref="IsClick"/>).</param>
     /// <returns>The end; <see cref="CardDragEnd.GivenUp"/> when nothing else fits.</returns>
-    public static CardDragEnd EndOf(bool onGroup, bool taken, bool canceled, bool overItsCard, double farthest)
+    public static CardDragEnd EndOf(bool onGroup, bool taken, bool canceled, bool overItsCard, double farthest, bool quick)
     {
         if (onGroup)
         {
@@ -136,18 +161,25 @@ public static class CardDrag
             return CardDragEnd.Program;
         }
 
-        return !canceled && overItsCard && IsClick(farthest) ? CardDragEnd.Click : CardDragEnd.GivenUp;
+        return !canceled && overItsCard && IsClick(farthest, quick) ? CardDragEnd.Click : CardDragEnd.GivenUp;
     }
 
     /// <summary>
-    /// Whether a press on a card that came up on it was a click. WinUI's list says so wherever on the card the button comes up, and a
-    /// card is as wide as the panel: a user who takes one and lets it go with a flick, before the drag has begun, would paste it.
+    /// Whether a press on a card that came up on the same card was a click: always when it was quick, as before cards could be
+    /// dragged, for a hand that shakes slips by a card's height; and a slow one that hardly moved.
     /// </summary>
+    /// <remarks>
+    /// Slow and far is a drag the user thought better of: they brought the card home. With the way alone as the measure, a click by an
+    /// unsteady hand did nothing at all (15 of 15 slips of 18 to 90 pixels, QA of 2026-12-25).
+    /// </remarks>
     /// <param name="farthest">
     /// The farthest the pointer was from the press on either axis while the button was down, in device-independent pixels.
     /// </param>
-    /// <returns><see langword="true"/> up to <see cref="ClickReach"/>, the reach of an unsteady hand.</returns>
-    public static bool IsClick(double farthest) => farthest <= ClickReach;
+    /// <param name="quick">
+    /// Whether the button came up within the time Windows gives the user for a double click, which those with a slow hand make longer.
+    /// </param>
+    /// <returns><see langword="true"/> for a quick press, and up to <see cref="ClickReach"/>.</returns>
+    public static bool IsClick(double farthest, bool quick) => quick || farthest <= ClickReach;
 
     /// <summary>
     /// Who gets the keyboard after a drag. A drop into another program is a paste's twin: the panel, if it had the keyboard,

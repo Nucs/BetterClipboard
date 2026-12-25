@@ -1,9 +1,24 @@
-# A window of another program that takes every drop, and logs what it was offered and what it got (drag_out_lab): the size of
-# everything, and the words themselves only of a text that begins with BC-TEST.
-#   powershell -STA -File receiver.ps1 LOG X Y WIDTH HEIGHT
+<#
+.SYNOPSIS
+  A window of another program that takes every drop, and logs what it was offered and what it got (drag_out_lab): the size of
+  everything, and the words themselves only of a text that begins with BC-TEST.
+
+.DESCRIPTION
+  Started by drive.ps1. The arguments are LOG X Y WIDTH HEIGHT: the file to write to, and where the window stands, in pixels. It
+  runs until its window is closed.
+
+.EXAMPLE
+  powershell -STA -File receiver.ps1 C:\lab\drag\receiver.log 470 40 640 520
+#>
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $log = $args[0]
-function Say($text) { [IO.File]::AppendAllText($log, ("{0:HH:mm:ss.fff} {1}`r`n" -f (Get-Date), $text)) }
+<#
+.SYNOPSIS
+  Writes a line with its time to the log, at once: the driver reads it while the window lives.
+.PARAMETER Text
+  The line.
+#>
+function Say($Text) { [IO.File]::AppendAllText($log, ("{0:HH:mm:ss.fff} {1}`r`n" -f (Get-Date), $Text)) }
 $form = New-Object Windows.Forms.Form
 $form.Text = 'BC-TEST receiver'
 $form.StartPosition = 'Manual'

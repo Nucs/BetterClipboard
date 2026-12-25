@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using BetterClipboard.Core.Presentation;
 using BetterClipboard.Windows.Input;
 using BetterClipboard.Windows.Interop;
 
@@ -44,6 +46,36 @@ public sealed class PasteCtrlTests
     {
         Assert.True(IsDown(key, down: true, true));
         Assert.False(IsDown(key, down: false, true));
+    }
+
+    /// <summary>
+    /// A thread that has Ctrl and Shift for held while the keyboard has both up lets go of them, and only of them: a letter is no
+    /// modifier, and Caps Lock's light is no key held. Asked again there is nothing to let go. The state is this thread's alone, so
+    /// no key is sent anywhere.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task AMissedRelease_IsMadeUpFor()
+    {
+        using var thread = new MessageWindowThread("BC-TEST keys held", messageOnly: true);
+        var (missed, ctrl, left, shift, letter, caps, again) = await thread.InvokeAsync(LetGo);
+        Assert.True(missed);
+        Assert.False(ctrl || left || shift, "A key that is up is still held.");
+        Assert.True(letter, "A letter was let go, too.");
+        Assert.True(caps, "Caps Lock's light went out.");
+        Assert.False(again);
+
+        static (bool Missed, bool Ctrl, bool Left, bool Shift, bool Letter, bool Caps, bool Again) LetGo()
+        {
+            var state = new byte[256];
+            state[0x11] = state[0xA2] = state[0x10] = state[0xA0] = state[0x41] = 0x80;
+            state[0x14] = 1;
+            Assert.True(NativeMethods.SetKeyboardState(ref state[0]));
+            bool missed = KeyboardInput.ForgetMissedReleases();
+            return (missed, Held(0x11), Held(0xA2), Held(0x10), Held(0x41), (NativeMethods.GetKeyState(0x14) & 1) != 0, KeyboardInput.ForgetMissedReleases());
+        }
+
+        static bool Held(int key) => NativeMethods.GetKeyState(key) < 0;
     }
 
     /// <summary>
@@ -95,6 +127,95 @@ public sealed class PasteCtrlTests
         Assert.False(KeyboardInput.HoldsCtrl);
         Assert.True(KeyboardInput.IsDownByTheUser(0x11, () => true));
         Assert.Equal(4, swallow.Swallowed);
+    }
+
+    /// <summary>
+    /// While a paste holds the user's keys back, the guard alone knows of their Ctrl and Shift: the keyboard says neither is down. Opt-in
+    /// outside CI: real keys, which the guard keeps from every window and types again at its end.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task TheGuard_KnowsTheKeysItHoldsBack()
+    {
+        Assert.SkipUnless(
+            Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" || Environment.GetEnvironmentVariable("BETTERCLIPBOARD_HOOK_TESTS") == "1",
+            "Set BETTERCLIPBOARD_HOOK_TESTS=1 to send real keys here (CI runs it).");
+        using var guard = new PasteKeyGuard();
+        long earlier = ClickKeyChanges.Now;
+        Assert.SkipUnless(await guard.EngageAsync(), "No low-level keyboard hook here (no interactive window station).");
+        try
+        {
+            Assert.Null(guard.KeysAt(earlier));
+            Assert.Equal((false, false), guard.KeysAt(ClickKeyChanges.Now));
+
+            Press(NativeMethods.VK_RCONTROL, up: false);
+            WaitFor((true, false));
+            long clicked = ClickKeyChanges.Now;
+            Assert.False(FocuslessPanelInput.IsPhysicallyDown(NativeMethods.VK_RCONTROL));
+
+            // Both sides are one key: the other one going up lets nothing go.
+            Press(NativeMethods.VK_LCONTROL, up: false);
+            Press(NativeMethods.VK_LCONTROL, up: true);
+            Press(NativeMethods.VK_LSHIFT, up: false);
+            WaitFor((true, true));
+            Press(NativeMethods.VK_LSHIFT, up: true);
+            Press(NativeMethods.VK_RCONTROL, up: true);
+            WaitFor((false, false));
+            Assert.Equal((true, false), guard.KeysAt(clicked));
+        }
+        finally
+        {
+            var typed = await guard.ReleaseAsync();
+            Assert.Equal(typed.Held, typed.Typed);
+        }
+
+        Assert.Null(guard.KeysAt(ClickKeyChanges.Now));
+
+        // A key as another program's or the user's would come: without BetterClipboard's mark.
+        static void Press(uint key, bool up) => Assert.Equal(1u, NativeMethods.SendInput(
+            1,
+            [new NativeMethods.INPUT
+            {
+                type = NativeMethods.INPUT_KEYBOARD,
+                u = new NativeMethods.InputUnion { ki = new NativeMethods.KEYBDINPUT { wVk = (ushort)key, dwFlags = up ? NativeMethods.KEYEVENTF_KEYUP : 0 } },
+            }],
+            Marshal.SizeOf<NativeMethods.INPUT>()));
+
+        void WaitFor((bool Ctrl, bool Shift) keys) => Assert.True(
+            SpinWait.SpinUntil(() => guard.KeysAt(ClickKeyChanges.Now) == keys, TimeSpan.FromSeconds(30)),
+            $"The guard never knew of {keys}, but of {guard.KeysAt(ClickKeyChanges.Now)}.");
+    }
+
+    /// <summary>
+    /// A paste that waits for its target says that it is still there, and the guard goes on holding the user's keys, however long that
+    /// takes; without a word it lets go by itself. Opt-in outside CI: it hooks the session's keyboard for some seconds.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task AWaitingPaste_KeepsTheGuard()
+    {
+        Assert.SkipUnless(
+            Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" || Environment.GetEnvironmentVariable("BETTERCLIPBOARD_HOOK_TESTS") == "1",
+            "Set BETTERCLIPBOARD_HOOK_TESTS=1 to install a real keyboard hook here (CI runs it).");
+        var longest = TimeSpan.FromSeconds(1);
+        using var guard = new PasteKeyGuard(longest);
+        guard.KeepEngaged();
+        Assert.False(guard.IsEngaged);
+        Assert.SkipUnless(await guard.EngageAsync(), "No low-level keyboard hook here (no interactive window station).");
+
+        long start = Stopwatch.GetTimestamp();
+        long told = start;
+        while (Stopwatch.GetElapsedTime(start) < longest * 2.5)
+        {
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+            guard.KeepEngaged();
+            var gap = Stopwatch.GetElapsedTime(told);
+            told = Stopwatch.GetTimestamp();
+            Assert.SkipUnless(gap < longest * 0.9, "This PC was too busy to say so in time, which proves nothing.");
+            Assert.True(guard.IsEngaged, "The guard let go of a paste that waited for its target.");
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => !guard.IsEngaged, TimeSpan.FromSeconds(30)), "The guard never let go by itself.");
     }
 
     /// <summary>Asks the rule.</summary>

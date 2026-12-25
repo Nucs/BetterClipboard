@@ -50,6 +50,15 @@ public sealed class CardSelection
         Anchor = cards.Length == 0 ? null : anchor;
     }
 
+    /// <summary>
+    /// Whether Del asks before it deletes: for several cards, and for a single one the list does not show. That one went without a
+    /// sign while the user looked at another card (7 of 7 in the QA of 2026-12-25).
+    /// </summary>
+    /// <param name="selected">How many cards are selected.</param>
+    /// <param name="notShown">How many of them the list does not show (<see cref="CountOutside"/>).</param>
+    /// <returns><see langword="false"/> for the one card the user sees.</returns>
+    public static bool AsksBeforeDeleting(int selected, int notShown) => selected > 1 || notShown > 0;
+
     /// <summary>Nothing is selected: a click pastes, and the keys act on the current card.</summary>
     public static CardSelection None { get; } = new([], null);
 

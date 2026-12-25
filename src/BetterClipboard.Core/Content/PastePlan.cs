@@ -59,6 +59,13 @@ public sealed record PasteStep(IReadOnlyList<CardContent> Cards, PasteOffer Offe
     public ClipEntry? StoredCard => Cards is [{ IsWhole: true } only] ? only.Card.Entry : null;
 
     /// <summary>
+    /// Whether the payload is what one card holds, so that a clipboard history finds that card in it: the stored one, or the one a
+    /// shell's command, a prompt or a file of Everything becomes with this use. Several cards joined are no card, and nor is one of
+    /// which only a part is left.
+    /// </summary>
+    public bool IsACard => Cards is [{ IsWhole: true } or { Card.IsStored: false }];
+
+    /// <summary>
     /// Makes the payload of a step that joins cards or holds one that is not stored: a file list as Explorer copies it, one
     /// text, or both.
     /// </summary>

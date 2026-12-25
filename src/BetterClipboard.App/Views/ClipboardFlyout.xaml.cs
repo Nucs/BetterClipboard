@@ -1674,9 +1674,9 @@ public sealed partial class ClipboardFlyout : Window
         {
             // The list had the press to its end: nothing is left for the panel to make of it (LookAtCardDrag).
             cardPress = null;
-            if (pressWithKeys is { } press && !CardDrag.IsClick(press.Farthest))
+            if (pressWithKeys is { } press && !CardDrag.IsClick(press.Farthest, press.IsQuick))
             {
-                // A flick, let go before the drag had begun: the user took the card and gave it up.
+                // Let go before the drag had begun, but slowly and far from where it was taken: the user brought the card home.
                 return;
             }
 
@@ -1772,6 +1772,12 @@ public sealed partial class ClipboardFlyout : Window
             }
 
             EnterTab(filter);
+        }
+        else if (IsOpen && sender.SelectedItem is null)
+        {
+            // Ctrl+click on the tab that is shown takes its mark away, as in every list of WinUI. The panel still shows that tab, but
+            // nobody could tell, and the arrow keys would go on from All.
+            DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => RestoreShownTab(null));
         }
     }
 
@@ -2410,8 +2416,9 @@ public sealed partial class ClipboardFlyout : Window
     private async Task PasteBestMatchAsync(bool ctrl, bool shift, long pressedAt)
     {
         // Each way an Enter ends without pasting says so in the log, content-free (CLAUDE.md §6: one lost paste in the 0.2.12
-        // QA left no line, so it could not be explained afterwards).
-        if (enterPending)
+        // QA left no line, so it could not be explained afterwards). An Enter for cards the user has selected since is no repeat:
+        // a paste of several takes seconds, and theirs waits for its turn (AppController.SeveralCards.cs).
+        if (enterPending && !SelectsMore)
         {
             if (!enterIgnoredLogged)
             {
@@ -3351,7 +3358,20 @@ public sealed partial class ClipboardFlyout : Window
     private bool IsKeyDown(VirtualKey key) =>
         KeyboardInput.IsDownByTheUser((uint)key, () => focusless
             ? FocuslessPanelInput.IsPhysicallyDown((uint)key)
-            : InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down));
+            : IsDownOnThisThread(key));
+
+    /// <summary>
+    /// Whether the panel's thread has a key for held, and rightly: a release it never heard of is made up for first
+    /// (<see cref="KeyboardInput.ForgetMissedReleases"/>), or every plain click would select from then on.
+    /// </summary>
+    /// <param name="key">Key.</param>
+    /// <returns><see langword="true"/> when it is held.</returns>
+    private static bool IsDownOnThisThread(VirtualKey key)
+    {
+        return Has() && (!KeyboardInput.ForgetMissedReleases() || Has());
+
+        bool Has() => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+    }
 
     /// <summary>
     /// Whether Alt or a Windows key is down on the UI thread: a key pressed with one of them is Windows' or another

@@ -1127,7 +1127,10 @@
                     Style="{StaticResource SelectionPasteButtonStyle}"
                     ToolTipService.ToolTip="{loc:Tr Text='Paste them all, in the order of their numbers (Enter)'}">
                     <Grid>
-                        <TextBlock x:Name="PasteSelectedWord" Text="{loc:Tr Text='Paste'}" />
+                        <TextBlock
+                            x:Name="PasteSelectedWord"
+                            HighContrastAdjustment="None"
+                            Text="{loc:Tr Text='Paste'}" />
                         <FontIcon
                             x:Name="PasteSelectedGlyph"
                             FontSize="13"

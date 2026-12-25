@@ -96,7 +96,7 @@ public sealed partial class AppController
                 NoteRatedPaste();
             }
 
-            TellAboutCards(result.Missing, result.Waiting);
+            TellAboutCards(result.Missing, result.Waiting, result.Lost);
 
             // After the paste (AppController.Paste.cs): nothing but the paste between the key and the Ctrl+V.
             _ = NoteCardsUsedAsync(result.Contents);
@@ -125,11 +125,10 @@ public sealed partial class AppController
     {
         try
         {
-            // The card used longest ago first: every use goes to the very top, so the cards end up in the order the list had
-            // them in, whatever order they were chosen in. Stored cards that follow one another move in one change of the
-            // history; a live card between them is stored in its turn.
+            // Every use goes to the very top: in this order the cards end up as the list had them. Stored cards that follow one
+            // another move in one change of the history; a live card between them is stored in its turn.
             var stored = new List<long>();
-            foreach (var content in contents.Cards.Where(card => card.HasContent).OrderBy(card => card.Card.Entry.LastUsedUtc).ThenBy(card => card.Card.Entry.Id))
+            foreach (var content in contents.Cards.Where(content => content.HasContent).OldestFirst(content => content.Card))
             {
                 if (content.Card.IsStored)
                 {
@@ -185,9 +184,10 @@ public sealed partial class AppController
     /// </summary>
     /// <param name="missing">How many were left out because nothing is left of them (<see cref="CardContents.Missing"/>).</param>
     /// <param name="waiting">How many wait on the clipboard for the user's own Ctrl+V; 0 for a copy and a drop.</param>
-    internal void TellAboutCards(int missing, int waiting = 0)
+    /// <param name="lost">How many could not even wait there (<see cref="CardDelivery.Lost"/>); 0 for a copy and a drop.</param>
+    internal void TellAboutCards(int missing, int waiting = 0, int lost = 0)
     {
-        var sentences = SeveralCardsText.Sentences(missing, waiting);
+        var sentences = SeveralCardsText.Sentences(missing, waiting, lost);
         if (sentences.Count == 0 || (sentences is [var only] && flyout?.TellInBar(only) == true))
         {
             return;
@@ -311,7 +311,7 @@ public sealed partial class AppController
     /// <returns>The file's path, or <see langword="null"/> when the picture cannot be read or saved (logged).</returns>
     private async Task<string?> PictureFileAsync(ClipEntry entry, PasteFileNames names)
     {
-        if (entry.File is { } own && FileOnDisk.Check(own.Path) != FilePresence.Missing && names.TryTake(own.Path))
+        if (entry.File is { } own && StillHolds(own) && names.TryTake(own.Path))
         {
             return own.Path;
         }
@@ -320,5 +320,26 @@ public sealed partial class AppController
         string name = names.Claim(TempImageFiles.FileNameFor(entry.File, entry.CreatedUtc, TimeZoneInfo.Local));
         using var room = await pictureGate.EnterAsync(PictureGate.BytesOf(entry)).ConfigureAwait(false);
         return (await SaveImageToTempAsync(entry, name, names.TryClaim).ConfigureAwait(false)).Path;
+
+        // Not only there: a file that was saved over since is another picture, and the user chose the one on the card (found in the
+        // QA of 2026-12-25). A drive that is not asked (a network's) is believed, as everywhere (FileOnDisk).
+        static bool StillHolds(SourceFile file)
+        {
+            var presence = FileOnDisk.Check(file.Path);
+            if (presence != FilePresence.OnDisk)
+            {
+                return presence == FilePresence.Unknown;
+            }
+
+            try
+            {
+                return file.IsUnchanged(new FileInfo(file.Path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Gone or closed off this very moment: the card's own picture always goes.
+                return false;
+            }
+        }
     }
 }

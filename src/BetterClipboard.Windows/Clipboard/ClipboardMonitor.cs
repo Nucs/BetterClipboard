@@ -291,12 +291,37 @@ public sealed partial class ClipboardMonitor : IDisposable, IClipboardWriter
     /// <exception cref="IOException">The clipboard stayed locked by another application.</exception>
     /// <exception cref="Win32Exception">Emptying the clipboard failed.</exception>
     /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
-    public async Task WriteAsync(IReadOnlyList<ClipFormatData> formats)
+    public Task WriteAsync(IReadOnlyList<ClipFormatData> formats) => ReplaceAsync(formats, keptOutOfHistories: false);
+
+    /// <summary>
+    /// Replaces the clipboard content like <see cref="WriteAsync"/>, with something that is no copy the user would look for later:
+    /// several cards in one, a text behind the line break of its paste (<see cref="Core.Content.PayloadStay.OutOfHistories"/>).
+    /// Every program can paste it; Windows' history, other clipboard managers and this one at its next start are asked to leave it
+    /// alone, by Windows' own marker.
+    /// </summary>
+    /// <param name="formats">Formats to place; privacy markers among them are skipped, for they belong to another copy.</param>
+    /// <returns>A task completing once the clipboard is closed again.</returns>
+    /// <exception cref="InvalidOperationException">The monitor is not running.</exception>
+    /// <exception cref="IOException">The clipboard stayed locked by another application.</exception>
+    /// <exception cref="Win32Exception">Emptying the clipboard failed.</exception>
+    /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
+    public Task WriteOutOfHistoriesAsync(IReadOnlyList<ClipFormatData> formats) => ReplaceAsync(formats, keptOutOfHistories: true);
+
+    /// <summary>Completes the formats off the monitor's thread and places them on it, for both ways to write.</summary>
+    /// <param name="formats">Formats to place.</param>
+    /// <param name="keptOutOfHistories">Whether clipboard histories are asked to leave the copy alone.</param>
+    /// <returns>A task completing once the clipboard is closed again.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="formats"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The monitor is not running.</exception>
+    /// <exception cref="IOException">The clipboard stayed locked by another application.</exception>
+    /// <exception cref="Win32Exception">Emptying the clipboard failed.</exception>
+    /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
+    private async Task ReplaceAsync(IReadOnlyList<ClipFormatData> formats, bool keptOutOfHistories)
     {
         ArgumentNullException.ThrowIfNull(formats);
         var host = window ?? throw new InvalidOperationException("The clipboard monitor is not running.");
         var complete = await ImageCodec.WithBitmapAsync(formats).ConfigureAwait(false);
-        await host.InvokeAsync(() => WriteCore(host.Handle, complete)).ConfigureAwait(false);
+        await host.InvokeAsync(() => WriteCore(host.Handle, complete, keptOutOfHistories)).ConfigureAwait(false);
     }
 
     /// <summary>Unsubscribes and destroys the listener window.</summary>
@@ -760,10 +785,11 @@ public sealed partial class ClipboardMonitor : IDisposable, IClipboardWriter
     /// <summary>Places formats on the clipboard (monitor thread).</summary>
     /// <param name="hwnd">Owner window for <c>EmptyClipboard</c>.</param>
     /// <param name="formats">Formats in placement order.</param>
+    /// <param name="keptOutOfHistories">Whether clipboard histories are asked to leave the copy alone.</param>
     /// <exception cref="IOException">The clipboard stayed locked by another application.</exception>
     /// <exception cref="Win32Exception">Emptying the clipboard failed.</exception>
     /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
-    private void WriteCore(nint hwnd, IReadOnlyList<ClipFormatData> formats)
+    private void WriteCore(nint hwnd, IReadOnlyList<ClipFormatData> formats, bool keptOutOfHistories)
     {
         OpenForWriting(hwnd);
         try
@@ -780,6 +806,12 @@ public sealed partial class ClipboardMonitor : IDisposable, IClipboardWriter
                 {
                     Place(id, format);
                 }
+            }
+
+            if (keptOutOfHistories)
+            {
+                // Zero is the documented "no" of this marker; the content itself is there for every program that pastes it.
+                Place(ClipboardFormatRegistry.GetOrRegisterId(ClipFormatNames.CanIncludeInHistory), new ClipFormatData(ClipFormatNames.CanIncludeInHistory, new byte[4]));
             }
         }
         finally

@@ -515,6 +515,12 @@ public sealed partial class FlyoutViewModel : ObservableObject
         && loadedState is { } state && state.View == CurrentViewKey && state.HistoryVersion == historyVersion;
 
     /// <summary>
+    /// Whether the list still shows the cards of another tab, group or search than the one that is chosen by now, because its load is
+    /// under way or failed. Unlike <see cref="IsListCurrent"/>, a new copy meanwhile makes no difference, and every tab answers.
+    /// </summary>
+    public bool ShowsAnotherView => loadedState is { } state && state.View != CurrentViewKey;
+
+    /// <summary>
     /// Whether the list shows stored history only, so the history's change events say everything about its freshness — as
     /// opposed to the Everything, shell and prompt tabs, which also list what other apps keep.
     /// </summary>
@@ -1741,9 +1747,12 @@ public sealed partial class FlyoutViewModel : ObservableObject
         };
     }
 
-    /// <summary>Updates the footer counts.</summary>
-    /// <returns>A task completing when updated.</returns>
-    private async Task UpdateStatusAsync()
+    /// <summary>
+    /// Updates the footer counts. Also gives the footer its own words back after a message somebody else put there
+    /// (<see cref="StatusText"/>), which would stand until the next load.
+    /// </summary>
+    /// <returns>A task completing when updated; a failure is logged and leaves the words as they are.</returns>
+    internal async Task UpdateStatusAsync()
     {
         try
         {

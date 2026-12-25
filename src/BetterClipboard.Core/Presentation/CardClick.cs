@@ -51,12 +51,23 @@ public static class CardClick
     };
 
     /// <summary>
-    /// Whether a click on the open peek of a picture counts for the card under it; otherwise it only closes the peek.
+    /// Whether a click still belongs to the choosing of cards although none is selected any more: the second click of a double click
+    /// whose first one took the last card out. It selects the card again; as a click of its own it would paste it.
+    /// </summary>
+    /// <param name="sameCard">Whether it is on the card that was taken out.</param>
+    /// <param name="since">How long ago that was.</param>
+    /// <param name="doubleClick">The time Windows gives the user for a double click.</param>
+    /// <returns><see langword="true"/> to count it as one made while cards are selected.</returns>
+    public static bool GoesOnSelecting(bool sameCard, TimeSpan since, TimeSpan doubleClick) => sameCard && since <= doubleClick;
+
+    /// <summary>
+    /// Whether a click on an open peek, of a picture or of a long text, counts for the card under it; otherwise it is the peek's: a
+    /// picture's closes, a text's leaves the click to its text.
     /// </summary>
     /// <remarks>
-    /// The peek opens by itself over the very picture the mouse rests on. Who chooses pictures looks first and then clicks what
-    /// they see: a click that only closed the peek was lost, and the picture missing in the paste. A plain click with nothing
-    /// selected would paste, though, and many click a peek only to be rid of it.
+    /// The peek opens by itself over the very card the mouse rests on. Who chooses cards looks first and then clicks what they see:
+    /// a click that only closed the peek was lost, and the card missing in the paste. A plain click with nothing selected would
+    /// paste, though, and many click a peek only to be rid of it.
     /// </remarks>
     /// <param name="ctrl">Whether Ctrl is held.</param>
     /// <param name="shift">Whether Shift is held.</param>

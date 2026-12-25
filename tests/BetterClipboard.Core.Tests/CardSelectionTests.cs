@@ -10,6 +10,26 @@ namespace BetterClipboard.Core.Tests;
 /// </summary>
 public class CardSelectionTests
 {
+    /// <summary>
+    /// What is stored or used goes to the top of its list, so the oldest goes first: by the time of the last use, and by the row
+    /// where times are the same or unknown (a shell's commands). Live cards count downwards from -1, stored ones upwards.
+    /// </summary>
+    [Fact]
+    public void OldestFirst_BringsCardsOutAsTheListHadThem()
+    {
+        var noon = new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero);
+        ChosenCard[] list =
+        [
+            new(new ClipEntry { Id = -1, LastUsedUtc = noon }),
+            new(new ClipEntry { Id = -2, LastUsedUtc = noon }),
+            new(new ClipEntry { Id = 9, LastUsedUtc = noon.AddMinutes(-1) }),
+            new(new ClipEntry { Id = 4, LastUsedUtc = noon.AddMinutes(-1) }),
+            new(new ClipEntry { Id = 12, LastUsedUtc = noon.AddMinutes(-2) }),
+        ];
+        ChosenCard[] chosen = [list[2], list[0], list[4], list[1], list[3]];
+        Assert.Equal(list.Reverse().Select(card => card.Entry.Id), chosen.OldestFirst(card => card).Select(card => card.Entry.Id));
+    }
+
     /// <summary>The cards the list shows in most tests, by id from top to bottom.</summary>
     private static readonly IReadOnlyList<ChosenCard> Shown = Cards(1, 2, 3, 4, 5, 6);
 
@@ -487,8 +507,39 @@ public class CardClickTests
     }
 
     /// <summary>
-    /// A click on the open peek of a picture counts for the picture whenever it chooses, and never pastes: what counts through the
-    /// peek is always a change of the selection.
+    /// Del asks for several cards and for one the list does not show: a picture selected in Images was deleted without a sign while the
+    /// user looked at a text (found in the QA of 2026-12-25). The one card in view goes at once, as it always did.
+    /// </summary>
+    /// <param name="selected">How many cards are selected.</param>
+    /// <param name="notShown">How many of them the list does not show.</param>
+    /// <param name="asks">Whether Del asks.</param>
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(1, 0, false)]
+    [InlineData(1, 1, true)]
+    [InlineData(2, 0, true)]
+    [InlineData(5, 3, true)]
+    public void Del_AsksUnlessTheUserSeesTheCard(int selected, int notShown, bool asks) =>
+        Assert.Equal(asks, CardSelection.AsksBeforeDeleting(selected, notShown));
+
+    /// <summary>
+    /// A double click on the only selected card takes it out and selects it again; its second click pasted the card before. A click on
+    /// another card, or a later one, is a click of its own.
+    /// </summary>
+    /// <param name="sameCard">Whether it is on the card that was taken out.</param>
+    /// <param name="milliseconds">How long ago that was.</param>
+    /// <param name="goesOn">Whether it still selects.</param>
+    [Theory]
+    [InlineData(true, 90, true)]
+    [InlineData(true, 500, true)]
+    [InlineData(true, 501, false)]
+    [InlineData(false, 90, false)]
+    public void TheSecondClickOfADoubleClick_StillSelects(bool sameCard, int milliseconds, bool goesOn) =>
+        Assert.Equal(goesOn, CardClick.GoesOnSelecting(sameCard, TimeSpan.FromMilliseconds(milliseconds), TimeSpan.FromMilliseconds(500)));
+
+    /// <summary>
+    /// A click on the open peek of a picture or a text counts for the card whenever it chooses, and never pastes a picture: what
+    /// counts through the peek is always a change of the selection. For a text, Shift pastes it as plain text, as on the card.
     /// </summary>
     /// <param name="ctrl">Ctrl is held.</param>
     /// <param name="shift">Shift is held.</param>

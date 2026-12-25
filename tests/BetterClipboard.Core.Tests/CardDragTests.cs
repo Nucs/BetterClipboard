@@ -192,26 +192,35 @@ public sealed class CardDragTests
     public void ACtrlDrag_SelectsItsCardFirst(bool ctrl, bool selecting, bool isSelected, bool joins) =>
         Assert.Equal(joins, CardDrag.SelectsFirst(ctrl, selecting, isSelected));
 
-    /// <summary>What a drag was, by how it ended: only a small slip that ends on its own card is a click.</summary>
+    /// <summary>
+    /// What a drag was, by how it ended: a click when it ended on its own card, at once or after a small slip. Slow and far, the user
+    /// brought the card home.
+    /// </summary>
     /// <param name="onGroup">Let go on a group's icon.</param>
     /// <param name="taken">Another program took the cards.</param>
     /// <param name="canceled">Esc ended it.</param>
     /// <param name="overItsCard">It ended on the card it began on.</param>
     /// <param name="farthest">The farthest it went.</param>
+    /// <param name="quick">Whether it took no longer than a click.</param>
     /// <param name="expected">What it was.</param>
     [Theory]
-    [InlineData(false, false, false, true, 9, CardDragEnd.Click)]
-    [InlineData(false, false, false, true, 16, CardDragEnd.Click)]
-    [InlineData(false, false, false, true, 16.5, CardDragEnd.GivenUp)]
-    [InlineData(false, false, false, true, 700, CardDragEnd.GivenUp)]
-    [InlineData(false, false, false, false, 10, CardDragEnd.GivenUp)]
-    [InlineData(false, false, true, true, 9, CardDragEnd.GivenUp)]
-    [InlineData(false, true, false, false, 700, CardDragEnd.Program)]
-    [InlineData(false, true, true, false, 700, CardDragEnd.Program)]
-    [InlineData(true, false, false, false, 120, CardDragEnd.Group)]
-    [InlineData(true, true, false, false, 120, CardDragEnd.Group)]
-    public void HowADragEnded(bool onGroup, bool taken, bool canceled, bool overItsCard, double farthest, CardDragEnd expected) =>
-        Assert.Equal(expected, CardDrag.EndOf(onGroup, taken, canceled, overItsCard, farthest));
+    [InlineData(false, false, false, true, 9, false, CardDragEnd.Click)]
+    [InlineData(false, false, false, true, 16, false, CardDragEnd.Click)]
+    [InlineData(false, false, false, true, 16.5, false, CardDragEnd.GivenUp)]
+    [InlineData(false, false, false, true, 700, false, CardDragEnd.GivenUp)]
+    [InlineData(false, false, false, true, 90, true, CardDragEnd.Click)]
+    [InlineData(false, false, false, false, 10, false, CardDragEnd.GivenUp)]
+    [InlineData(false, false, false, false, 90, true, CardDragEnd.GivenUp)]
+    [InlineData(false, false, true, true, 9, false, CardDragEnd.GivenUp)]
+    [InlineData(false, false, true, true, 9, true, CardDragEnd.GivenUp)]
+    [InlineData(false, true, false, false, 700, false, CardDragEnd.Program)]
+    [InlineData(false, true, false, false, 300, true, CardDragEnd.Program)]
+    [InlineData(false, true, true, false, 700, false, CardDragEnd.Program)]
+    [InlineData(true, false, false, false, 120, false, CardDragEnd.Group)]
+    [InlineData(true, false, false, false, 120, true, CardDragEnd.Group)]
+    [InlineData(true, true, false, false, 120, false, CardDragEnd.Group)]
+    public void HowADragEnded(bool onGroup, bool taken, bool canceled, bool overItsCard, double farthest, bool quick, CardDragEnd expected) =>
+        Assert.Equal(expected, CardDrag.EndOf(onGroup, taken, canceled, overItsCard, farthest, quick));
 
     /// <summary>
     /// Who gets the keyboard after a drag, for a panel that leaves it with the app, the default. The drop inside the panel is
@@ -269,16 +278,16 @@ public sealed class CardDragTests
     [InlineData(0.0, 8)]
     public void AHandMaySlip_ByTheSameWayOnEveryScreen(double scale, int still)
     {
-        var track = new CardDragTrack(100, 200, scale);
-        Assert.False(track.Look(100 - still, 200 + still, buttonDown: true));
+        var track = new CardDragTrack(100, 200, scale, At(0));
+        Assert.False(track.Look(100 - still, 200 + still, buttonDown: true, At(15)));
         Assert.False(track.IsDrag);
         Assert.Equal(CardDrag.StartDistance, track.Farthest);
 
-        Assert.True(track.Look(100, 200 - still - 1, buttonDown: true));
+        Assert.True(track.Look(100, 200 - still - 1, buttonDown: true, At(30)));
         Assert.True(track.IsDrag);
 
         // Only one look begins the drag, wherever the mouse goes from there.
-        Assert.False(track.Look(100, 200 - still - 40, buttonDown: true));
+        Assert.False(track.Look(100, 200 - still - 40, buttonDown: true, At(45)));
         Assert.True(track.IsHeld);
     }
 
@@ -289,31 +298,107 @@ public sealed class CardDragTests
     [Fact]
     public void ADrag_IsAsLongAsItsFarthestPlace_WhileTheButtonIsDown()
     {
-        var track = new CardDragTrack(0, 0, 1);
-        Assert.True(track.Look(9, 0, buttonDown: true));
-        track.Look(-300, 20, buttonDown: true);
-        track.Look(2, 1, buttonDown: true);
+        var track = new CardDragTrack(0, 0, 1, At(0));
+        Assert.True(track.Look(9, 0, buttonDown: true, At(15)));
+        track.Look(-300, 20, buttonDown: true, At(400));
+        track.Look(2, 1, buttonDown: true, At(415));
         Assert.Equal(300, track.Farthest);
 
-        Assert.False(track.Look(900, 900, buttonDown: false));
+        Assert.False(track.Look(900, 900, buttonDown: false, At(430)));
         Assert.False(track.IsHeld);
-        Assert.False(track.Look(1200, 900, buttonDown: true));
+        Assert.False(track.Look(1200, 900, buttonDown: true, At(2_000)));
         Assert.False(track.IsHeld);
+        Assert.False(track.Look(1200, 900, buttonDown: false, At(4_000)));
         Assert.Equal(300, track.Farthest);
         Assert.True(track.IsDrag);
     }
+
+    /// <summary>
+    /// The looks come every 15 ms, but the first drag after a start can keep the panel's thread busy for half a second. A flick over
+    /// 30 pixels was seen only at its beginning then, and its card was pasted: after such a gap the place at which the mouse is
+    /// found counts, too. The slip of a clicking hand stays a click, and so does one that ended in time.
+    /// </summary>
+    [Fact]
+    public void AReleaseNobodySaw_CountsWhereTheMouseIsFound()
+    {
+        var flick = new CardDragTrack(0, 0, 1, At(0));
+        flick.Look(9, 0, buttonDown: true, At(15));
+        flick.Look(30, 0, buttonDown: false, At(560));
+        Assert.Equal(30, flick.Farthest);
+        Assert.False(CardDrag.IsClick(flick.Farthest, quick: false));
+
+        var slip = new CardDragTrack(0, 0, 1, At(0));
+        slip.Look(9, 0, buttonDown: true, At(15));
+        slip.Look(10, 2, buttonDown: false, At(560));
+        Assert.True(CardDrag.IsClick(slip.Farthest, quick: false));
+
+        var unseen = new CardDragTrack(0, 0, 1, At(0));
+        unseen.Look(-40, 0, buttonDown: false, At(300));
+        Assert.Equal(40, unseen.Farthest);
+        Assert.False(unseen.IsDrag);
+
+        // Seen in time, the hand has gone on to the next card by the look after the release.
+        var click = new CardDragTrack(0, 0, 1, At(0));
+        click.Look(9, 0, buttonDown: true, At(15));
+        click.Look(60, 40, buttonDown: false, At(45));
+        Assert.True(CardDrag.IsClick(click.Farthest, quick: false));
+    }
+
+    /// <summary>
+    /// How long the button was down is known up to the last look, and no longer grows once it came up: a press that began long ago
+    /// is no quick one because the program that takes its cards needs its time.
+    /// </summary>
+    [Fact]
+    public void APress_LastsUntilTheButtonIsFoundUp()
+    {
+        var press = new CardDragTrack(0, 0, 1, At(100));
+        Assert.Equal(TimeSpan.Zero, press.Lasted);
+        press.Look(4, 0, buttonDown: true, At(115));
+        Assert.Equal(At(15), press.Lasted);
+        Assert.Equal(TimeSpan.Zero, press.SinceUp(At(200)));
+        press.Look(30, 0, buttonDown: false, At(220));
+        Assert.Equal(At(120), press.Lasted);
+        Assert.Equal(At(35), press.SinceUp(At(255)));
+
+        // Neither the looks after it nor the next press count for this one.
+        press.Look(30, 0, buttonDown: false, At(900));
+        press.Look(30, 0, buttonDown: true, At(1_000));
+        Assert.Equal(At(120), press.Lasted);
+    }
+
+    /// <summary>
+    /// A drag that goes on although the button is up is ended by the panel, but not from under a program that takes the cards: one
+    /// that has asked for them may need long, and one that does not answer may be busy with the drop.
+    /// </summary>
+    /// <param name="milliseconds">How long ago the button came up.</param>
+    /// <param name="wasAsked">Whether anybody asked for the cards.</param>
+    /// <param name="windowAnswers">Whether the window under the pointer answers.</param>
+    /// <param name="expected">Whether the drag is ended.</param>
+    [Theory]
+    [InlineData(1_000, false, true, true)]
+    [InlineData(20_000, false, true, true)]
+    [InlineData(985, false, true, false)]
+    [InlineData(20_000, true, true, false)]
+    [InlineData(20_000, false, false, false)]
+    public void ADragLeftBehind_IsEnded(int milliseconds, bool wasAsked, bool windowAnswers, bool expected) =>
+        Assert.Equal(expected, CardDrag.IsLeftBehind(At(milliseconds), wasAsked, windowAnswers));
 
     /// <summary>A button that came up before the mouse went far enough was a click, wherever the mouse is at the next look.</summary>
     [Fact]
     public void AClick_NeverBecomesADrag()
     {
-        var track = new CardDragTrack(0, 0, 1);
-        Assert.False(track.Look(5, 5, buttonDown: true));
-        Assert.False(track.Look(60, 5, buttonDown: false));
+        var track = new CardDragTrack(0, 0, 1, At(0));
+        Assert.False(track.Look(5, 5, buttonDown: true, At(15)));
+        Assert.False(track.Look(60, 5, buttonDown: false, At(30)));
         Assert.False(track.IsDrag);
         Assert.False(track.IsHeld);
         Assert.Equal(5, track.Farthest);
     }
+
+    /// <summary>A moment on the clock of these tests.</summary>
+    /// <param name="milliseconds">Milliseconds since its start.</param>
+    /// <returns>The moment.</returns>
+    private static TimeSpan At(int milliseconds) => TimeSpan.FromMilliseconds(milliseconds);
 
     /// <summary>
     /// The picture under the pointer: a card of the panel at its usual width fits, a wide one is cut at its right rather than
@@ -376,18 +461,25 @@ public sealed class CardDragTests
         Assert.Equal(6, CardDragPicture.Of(300, 12, 0, 0, 1).PointerY);
     }
 
-    /// <summary>A press is a click as far as an unsteady hand slips, and no farther, in a drag that ended on its card and without one.</summary>
+    /// <summary>
+    /// A press that ended on its card is a click when it was quick, however far the hand slipped on the card, as it was before cards could
+    /// be dragged; a slow one only as far as an unsteady hand slips. In a drag that ended there and without one.
+    /// </summary>
     /// <param name="farthest">The farthest the pointer went, in device-independent pixels.</param>
+    /// <param name="quick">Whether the button came up within the time of a double click.</param>
     /// <param name="click">Whether it was a click.</param>
     [Theory]
-    [InlineData(0, true)]
-    [InlineData(CardDrag.ClickReach, true)]
-    [InlineData(CardDrag.ClickReach + 0.1, false)]
-    [InlineData(300, false)]
-    public void APress_IsAClickWithinReach(double farthest, bool click)
+    [InlineData(0, false, true)]
+    [InlineData(CardDrag.ClickReach, false, true)]
+    [InlineData(CardDrag.ClickReach + 0.1, false, false)]
+    [InlineData(300, false, false)]
+    [InlineData(0, true, true)]
+    [InlineData(18, true, true)]
+    [InlineData(90, true, true)]
+    public void APress_IsAClickWithinReach(double farthest, bool quick, bool click)
     {
-        Assert.Equal(click, CardDrag.IsClick(farthest));
-        Assert.Equal(click ? CardDragEnd.Click : CardDragEnd.GivenUp, CardDrag.EndOf(onGroup: false, taken: false, canceled: false, overItsCard: true, farthest));
+        Assert.Equal(click, CardDrag.IsClick(farthest, quick));
+        Assert.Equal(click ? CardDragEnd.Click : CardDragEnd.GivenUp, CardDrag.EndOf(onGroup: false, taken: false, canceled: false, overItsCard: true, farthest, quick));
     }
 
     /// <summary>The rules refuse a missing list instead of offering nothing silently.</summary>

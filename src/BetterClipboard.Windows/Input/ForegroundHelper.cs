@@ -57,6 +57,10 @@ public static class ForegroundHelper
                 // Always detach: a lingering attachment merges our input queue with another app's and
                 // makes both hang when either stops pumping messages.
                 AttachThreadInput(self, foregroundThread, false);
+
+                // Joined, this thread had the other one's keys, and keeps them as that thread knew them last: a Ctrl it has not
+                // read the release of yet stays down here for good.
+                KeyboardInput.ForgetMissedReleases();
             }
         }
 

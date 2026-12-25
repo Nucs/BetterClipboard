@@ -1213,6 +1213,7 @@ public sealed partial class ClipboardFlyout
         textPeekAnchor = ScreenPointer.Cursor();
         openPopups++;
         popup.IsOpen = true;
+        NotePeekOpened();
         presenter.Show(prepared.View, prepared.Page, prepared.Rtf, prepared.Style, palette, wrap, lineNumbers);
     }
 
@@ -1243,11 +1244,25 @@ public sealed partial class ClipboardFlyout
         }
     }
 
-    /// <summary>A press outside the frame closes the peek (and does nothing else); a press inside belongs to the text.</summary>
+    /// <summary>
+    /// A press outside the frame closes the peek (and does nothing else); a press inside belongs to the text. But the peek lies over
+    /// the card the mouse rests on, and a press with Ctrl or Shift is meant for that card, as is one in the peek's first moments
+    /// (ClipboardFlyout.PeekClicks.cs). The text loses nothing: the mouse cannot mark any of it, for a move closes the peek.
+    /// </summary>
     /// <param name="sender">The surface.</param>
     /// <param name="e">Pointer data.</param>
     private void TextPeek_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
+        long at = MomentOf(e);
+        bool isNew = WasPeekNewAt(at);
+        if (textPeekPopup is not null && !textPeekMenuOpen && e.GetCurrentPoint(null).Properties.IsLeftButtonPressed && StillOverHoveredCard(textHoverElement)
+            && KeysAt(at) is var keys && (isNew || CardClick.CountsThroughPeek(keys.Ctrl, keys.Shift, selecting: !cardSelection.IsEmpty)))
+        {
+            PressThroughPeek(keys, e, isNew);
+            e.Handled = true;
+            return;
+        }
+
         if (textPeekFrame is not null && sender is UIElement surface && !FrameContains(surface, e))
         {
             HideTextPeek();

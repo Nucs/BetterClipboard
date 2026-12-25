@@ -1720,6 +1720,18 @@ public sealed partial class AppController
     }
 
     /// <summary>
+    /// A click in the pinned panel has begun something that goes on with keys (<c>ClipboardFlyout.TakeKeysAgain</c>): the panel takes
+    /// them as if the shortcut had been pressed in the window its next paste goes into.
+    /// </summary>
+    internal void GiveKeysToPanel()
+    {
+        if (!ClosingDown && flyout is { IsOpen: true } panel)
+        {
+            BringPinnedForward(panel, pasteTarget ?? ForegroundContext.CursorOnly());
+        }
+    }
+
+    /// <summary>
     /// The longest a summon waits for a shell surface it closed with Esc to leave the foreground (<see cref="CloseShellSurfaceAsync"/>).
     /// Measured: 17 to 45 ms for Start in a test desktop; the rest is room for a busy PC.
     /// </summary>

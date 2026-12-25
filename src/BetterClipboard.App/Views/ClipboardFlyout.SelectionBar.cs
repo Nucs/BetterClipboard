@@ -1,4 +1,5 @@
 using BetterClipboard.Core.Localization;
+using BetterClipboard.Windows.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Windows.Foundation;
@@ -66,14 +67,65 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     private void ShowSelectionInBar()
     {
-        if (!cardSelection.IsEmpty)
+        if (!cardSelection.IsEmpty && (barMessage ?? pasteMessage?.Message) is not null)
         {
+            // What the last paste had to say, too: it would come back once these cards are pasted, and seem to be about them. So the
+            // place behind the selection's bar gets the list's own words back.
             barMessage = null;
+            pasteMessage = null;
+            _ = ViewModel.UpdateStatusAsync();
         }
 
         CountSelection();
         ApplyBottomBar();
     }
+
+    /// <summary>
+    /// Where the mouse stood when the bar came up under it (<see cref="KeepBarOutOfClick"/>); <see langword="null"/> while the bar takes
+    /// clicks.
+    /// </summary>
+    private ScreenPoint? barCameUnder;
+
+    /// <summary>
+    /// The bar has come up in a panel whose bottom bar is hidden (part of <see cref="ApplyBottomBar"/>), where the last cards of the
+    /// list stood until now, for a card the user has just clicked. That card comes back into view above it, and the bar takes no
+    /// click before the mouse has moved: the same click again, to take the card out, hit <em>Paste</em> (4 of 6 in the QA of
+    /// 2026-12-25).
+    /// </summary>
+    private void KeepBarOutOfClick()
+    {
+        if (cardSelection.IsEmpty || pressWithKeys is not { IsMouse: true } || ScreenPointer.Cursor() is not { } at)
+        {
+            return;
+        }
+
+        barCameUnder = at;
+        BottomBar.IsHitTestVisible = false;
+
+        // Once the list has its new height, and the click is dealt with: the clicked card is the current one then.
+        DispatcherQueue.TryEnqueueGuarded(() =>
+        {
+            if (!cardSelection.IsEmpty && Selected is { } card)
+            {
+                ItemsList.ScrollIntoView(card);
+            }
+        });
+    }
+
+    /// <summary>The mouse has moved, or the bar is gone: a bar that came up under the mouse takes clicks again.</summary>
+    /// <param name="anyway">Whether it does wherever the mouse is; otherwise only once it has really left its place, for WinUI also raises moves at a still mouse.</param>
+    private void LetBarTakeClicks(bool anyway = false)
+    {
+        if (barCameUnder is { } spot
+            && (anyway || ScreenPointer.Cursor() is not { } at || Math.Abs(at.X - spot.X) + Math.Abs(at.Y - spot.Y) > BarMoveThresholdPx))
+        {
+            barCameUnder = null;
+            BottomBar.IsHitTestVisible = true;
+        }
+    }
+
+    /// <summary>How far the mouse goes, in pixels, before a bar that came up under it takes its clicks: a clicking hand is not quite still.</summary>
+    private const int BarMoveThresholdPx = 4;
 
     /// <summary>
     /// Counts the selected cards for the bar, and those among them that the list does not show: whatever is done with all of them
@@ -143,8 +195,15 @@ public sealed partial class ClipboardFlyout
     /// <param name="e">Click data.</param>
     private void CopySelectedButton_Click(object sender, RoutedEventArgs e) => _ = PasteSelectedCardsAsync(plainText: KeysOfClick().Shift, paste: false);
 
-    /// <summary>The bar's ×: selects nothing any more, as Esc does.</summary>
+    /// <summary>
+    /// The bar's ×: selects nothing any more, as Esc does. A pinned panel's keys go back to the app (<see cref="LeaveKeysAgain"/>),
+    /// which Esc, pressed in the panel, leaves where they are.
+    /// </summary>
     /// <param name="sender">Button.</param>
     /// <param name="e">Click data.</param>
-    private void ClearSelectionButton_Click(object sender, RoutedEventArgs e) => GiveUpSelection();
+    private void ClearSelectionButton_Click(object sender, RoutedEventArgs e)
+    {
+        GiveUpSelection();
+        LeaveKeysAgain();
+    }
 }

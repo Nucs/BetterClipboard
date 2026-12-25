@@ -23,6 +23,20 @@ public static class MouseState
         return (GetAsyncKeyState(button) & 0x8000) != 0;
     }
 
+    /// <summary>
+    /// The time Windows gives the user for a double click, which those with a slow hand make longer in its settings: also the
+    /// measure of how long a press may last that is still a click, however far the hand slips (<c>CardDrag.IsClick</c>).
+    /// </summary>
+    public static TimeSpan DoubleClickTime => TimeSpan.FromMilliseconds(GetDoubleClickTime());
+
+    /// <summary>
+    /// Whether a window answers, as one does that takes its messages: not one that is busy with a drop, or hangs. Holds the caller
+    /// for up to 50 ms.
+    /// </summary>
+    /// <param name="window">The window; for 0, nothing there, there is nobody to wait for.</param>
+    /// <returns><see langword="true"/> when it does, and for no window at all.</returns>
+    public static bool Answers(nint window) => window == 0 || InputThreadWatch.Ping(window, TimeSpan.FromMilliseconds(50)) is not null;
+
     /// <summary>The top-level window at a place on the screen: where a drop made there goes.</summary>
     /// <param name="point">The place, in physical pixels.</param>
     /// <returns>

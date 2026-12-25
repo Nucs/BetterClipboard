@@ -212,6 +212,7 @@
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{ThemeResource SelectedCardNumberBrush}" />
+                <Setter Property="HighContrastAdjustment" Value="None" />
             </Style>
 
             <!--

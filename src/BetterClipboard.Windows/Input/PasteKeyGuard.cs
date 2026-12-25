@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Presentation;
 using BetterClipboard.Windows.Interop;
 using static BetterClipboard.Windows.Interop.NativeMethods;
 
@@ -61,8 +62,8 @@ public sealed class PasteKeyGuard : IDisposable
     /// <summary>
     /// The longest a guard stays engaged without its release: longer than any paste's hold (the injection's hooks, then at most
     /// <see cref="InputThreadWatch.HoldCap"/>), short enough that a lost release cannot keep the keyboard for long. Another
-    /// paste that joins the engagement starts it anew: several cards are pasted within one engagement, each paste joining it,
-    /// and take as long as they take.
+    /// paste that joins the engagement starts it anew, and so does one that says it is still there (<see cref="KeepEngaged"/>):
+    /// several cards are pasted within one engagement, each paste joining it, and take as long as they take.
     /// </summary>
     public static readonly TimeSpan MaximumEngagement = TimeSpan.FromSeconds(5);
 
@@ -89,6 +90,15 @@ public sealed class PasteKeyGuard : IDisposable
 
     /// <summary>The key events held back, oldest first (guard thread only).</summary>
     private readonly List<HeldKey> held = [];
+
+    /// <summary>
+    /// Ctrl and Shift as the user holds them while their keys are held back (<see cref="ClickKeysAt"/>): noted on the guard's
+    /// thread, asked on any.
+    /// </summary>
+    private readonly HeldBackClickKeys clickKeys = new();
+
+    /// <summary>The sides of the user's Ctrl and Shift that are down (guard thread only; right while engaged).</summary>
+    private bool leftCtrl, rightCtrl, leftShift, rightShift;
 
     /// <summary>The installed hook, or 0 (guard thread only).</summary>
     private nint hookHandle;
@@ -123,6 +133,22 @@ public sealed class PasteKeyGuard : IDisposable
 
     /// <summary>Whether the hook is installed right now (it holds keys back).</summary>
     public bool IsEngaged => Volatile.Read(ref hookHandle) != 0;
+
+    /// <summary>
+    /// Whether the user held Ctrl and Shift at a moment at which a paste held their keys back: what they click on in a pinned
+    /// panel meanwhile counts with them, and nothing else knows of them (CLAUDE.md §2.94). From any thread.
+    /// </summary>
+    /// <param name="moment">The moment, on the clock of <see cref="ClickKeyChanges.Now"/>.</param>
+    /// <returns>Both keys; <see langword="null"/> when nothing was held back then: the keyboard has the answer.</returns>
+    public static (bool Ctrl, bool Shift)? ClickKeysAt(long moment) => Volatile.Read(ref shared)?.KeysAt(moment);
+
+    /// <summary>
+    /// The sides of the user's Ctrl and Shift that are down now, while a paste holds their keys back; <see langword="null"/> while
+    /// none does, and the keyboard has the answer. For a hook that starts in the middle of a paste. From any thread, without a
+    /// lock: a key that moves this very moment comes to that hook next.
+    /// </summary>
+    internal static (bool LeftCtrl, bool RightCtrl, bool LeftShift, bool RightShift)? SidesHeldNow =>
+        Volatile.Read(ref shared) is { IsEngaged: true } guard ? (guard.leftCtrl, guard.rightCtrl, guard.leftShift, guard.rightShift) : null;
 
     /// <summary>
     /// The process's guard, created at the first call; <see langword="null"/> when it cannot be created (the paste then goes
@@ -188,6 +214,17 @@ public sealed class PasteKeyGuard : IDisposable
             return default;
         }
     }
+
+    /// <summary>
+    /// The paste that holds the keys is still there and waits for its target: the longest engagement
+    /// (<see cref="MaximumEngagement"/>) starts anew. Returns at once; nothing happens while nothing is engaged.
+    /// </summary>
+    public void KeepEngaged() => thread.Post(() => watchdog?.Change(maximumEngagement, Timeout.InfiniteTimeSpan));
+
+    /// <summary>What <see cref="ClickKeysAt"/> tells, of this guard.</summary>
+    /// <param name="moment">The moment, on the clock of <see cref="ClickKeyChanges.Now"/>.</param>
+    /// <returns>Both keys; <see langword="null"/> when this guard held nothing back then.</returns>
+    internal (bool Ctrl, bool Shift)? KeysAt(long moment) => clickKeys.At(moment);
 
     /// <summary>Removes the hook at once — keys held then are typed again first — and stops the guard's thread.</summary>
     public void Dispose()
@@ -263,6 +300,14 @@ public sealed class PasteKeyGuard : IDisposable
         Volatile.Write(ref hookHandle, handle);
         int id = ++engagement;
 
+        // The keys that are down already (Shift of Shift+Enter): their key-downs went to the programs, and the hook sees the
+        // rest, since no callback runs before this method is done.
+        leftCtrl = FocuslessPanelInput.IsPhysicallyDown(VK_LCONTROL);
+        rightCtrl = FocuslessPanelInput.IsPhysicallyDown(VK_RCONTROL);
+        leftShift = FocuslessPanelInput.IsPhysicallyDown(VK_LSHIFT);
+        rightShift = FocuslessPanelInput.IsPhysicallyDown(VK_RSHIFT);
+        clickKeys.Begin(ClickKeyChanges.Now, leftCtrl || rightCtrl, leftShift || rightShift);
+
         // Should the caller never release it (a paste that died between its finally's lines), the guard lets go by itself.
         watchdog = new Timer(_ => thread.Post(() => Release(watchdogFor: id)), null, maximumEngagement, Timeout.InfiniteTimeSpan);
         return true;
@@ -308,12 +353,33 @@ public sealed class PasteKeyGuard : IDisposable
             UnhookWindowsHookEx(handle);
         }
 
+        // From here on the keyboard knows them again: the ones held back have just been typed.
+        clickKeys.End(ClickKeyChanges.Now);
         if (release.Typed < release.Held)
         {
             AppLog.Warn($"Of {release.Held} key events typed while a paste held Ctrl down, {release.Held - release.Typed} could not be typed again (a window running as administrator came to the front?).");
         }
 
         return release;
+    }
+
+    /// <summary>Follows the user's Ctrl and Shift, whose key events only this guard sees (guard thread, for every event).</summary>
+    /// <param name="virtualKey">The key; the hook tells the sides apart.</param>
+    /// <param name="down">Whether it went down, or repeats.</param>
+    private void FollowClickKey(uint virtualKey, bool down)
+    {
+        switch (virtualKey)
+        {
+            case VK_LCONTROL: leftCtrl = down; break;
+            case VK_RCONTROL: rightCtrl = down; break;
+            case VK_LSHIFT: leftShift = down; break;
+            case VK_RSHIFT: rightShift = down; break;
+            default: return;
+        }
+
+        long now = ClickKeyChanges.Now;
+        clickKeys.Note(ClickKey.Ctrl, leftCtrl || rightCtrl, now);
+        clickKeys.Note(ClickKey.Shift, leftShift || rightShift, now);
     }
 
     /// <summary>The low-level keyboard hook: remembers a key event it holds back, and does nothing slower.</summary>
@@ -326,13 +392,18 @@ public sealed class PasteKeyGuard : IDisposable
         try
         {
             // A callback that arrives after the hook's removal (queued before it) lets the key pass.
-            if (nCode >= 0 && hookHandle != 0 && held.Count < MaximumHeldKeys)
+            if (nCode >= 0 && hookHandle != 0)
             {
                 var data = (KBDLLHOOKSTRUCT*)lParam;
                 if (Holds(data->flags, (nint)data->dwExtraInfo))
                 {
-                    held.Add(new HeldKey(data->vkCode, data->scanCode, data->flags));
-                    return 1;
+                    var key = new HeldKey(data->vkCode, data->scanCode, data->flags);
+                    FollowClickKey(key.VirtualKey, down: !key.IsUp);
+                    if (held.Count < MaximumHeldKeys)
+                    {
+                        held.Add(key);
+                        return 1;
+                    }
                 }
             }
         }

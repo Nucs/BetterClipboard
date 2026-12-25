@@ -209,6 +209,34 @@ public sealed class ClipboardOfferTests : IDisposable
     }
 
     /// <summary>
+    /// What stays on the clipboard but is no card of its own is there for every program that pastes it, and no clipboard manager
+    /// records it: Windows' own history goes by the same marker, and so does BetterClipboard at its next start, which stands here
+    /// for them. The next copy is recorded like any.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task WhatIsNoCardOfItsOwn_IsPastedButNotRecorded()
+    {
+        using var monitor = StartMonitor();
+        var recorded = new ConcurrentQueue<ClipCapture>();
+        using var other = new ClipboardMonitor(() => new CaptureOptions(), new SourceAppResolver()) { IsolatedDesktop = isolation.Desktop };
+        other.Captured += (_, capture) => recorded.Enqueue(capture);
+        other.Start();
+        using var target = new ClipboardProducer(isolation);
+
+        await monitor.WriteOutOfHistoriesAsync([Text("BC-TEST a\r\nBC-TEST b")]);
+        await WaitUntil(monitor, () => other.Statistics.Read == 1);
+        Assert.Equal("BC-TEST a\r\nBC-TEST b", await target.ReadTextAsync());
+        Assert.Equal(new byte[4], (await target.ReadAsync(ClipboardFormatRegistry.GetOrRegisterId(ClipFormatNames.CanIncludeInHistory)))![..4]);
+        Assert.Empty(recorded);
+
+        await monitor.WriteAsync([Text("BC-TEST a")]);
+        await WaitUntil(monitor, () => recorded.Count == 1 && monitor.Statistics.SelfWrites == 2);
+        Assert.Null(await target.ReadAsync(ClipboardFormatRegistry.GetOrRegisterId(ClipFormatNames.CanIncludeInHistory)));
+        Assert.Empty(captured);
+    }
+
+    /// <summary>
     /// Handing a promised format over does not change the clipboard's sequence number. A browser compares it between two
     /// readings and throws away what it has when it moved.
     /// </summary>

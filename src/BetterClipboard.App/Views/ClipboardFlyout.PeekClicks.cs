@@ -5,9 +5,9 @@ using Microsoft.UI.Xaml.Input;
 namespace BetterClipboard.App.Views;
 
 /// <summary>
-/// Clicks on pictures and the hover peek (CLAUDE.md §2.24, §2.94). The peek opens by itself half a second after the mouse came to
-/// rest on a picture, over the whole monitor, and half a second is just when people click: a click meant for the picture must
-/// reach it.
+/// Clicks on cards and the hover peek (CLAUDE.md §2.24, §2.94). The peek opens by itself half a second after the mouse came to rest on
+/// a picture, over the whole monitor, and half a second is just when people click: a click meant for the picture must reach it. The
+/// peek of a long text, off by default, opens later and does the same.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -17,14 +17,20 @@ namespace BetterClipboard.App.Views;
 /// </para>
 /// <para>
 /// <b>A press in the peek's first moments is the card's</b> (<see cref="PeekReaction"/>), whatever it does there: the hand was on its
-/// way before the eye saw a peek. A later click on the peek closes it, and is the card's only when it chooses
-/// (<see cref="CardClick.CountsThroughPeek"/>).
+/// way before the eye saw a peek. A later click on a picture's peek closes it, and is the card's only when it chooses
+/// (<see cref="CardClick.CountsThroughPeek"/>). On a text's peek a later click is the text's unless it chooses.
 /// </para>
 /// <para>
 /// <b>Presses nobody tells of.</b> Windows gives the mouse to the peek's window as soon as that window shows, and WinUI passes a press
 /// on only once the peek is drawn, a tenth of a second later on a busy PC (measured on 2026-12-25). In between no element gets the
 /// press, and no event tells of it. So the looks at the mouse that follow a drag of cards (<see cref="LookAtCardDrag"/>) watch a new
 /// peek for a button that is down without a press.
+/// </para>
+/// <para>
+/// <b>A drag hears of the mouse through the peek it began on.</b> The peek is closed at the press, but its window is only hidden, and
+/// goes with the last reference to the popup: a garbage collection in the middle of the drag then took it away, WinUI never saw the
+/// button come up, and the cards hung over the desktop (41 of 356 drags in the QA of 2026-12-25; 0 of 99 since). So the press and its
+/// drag hold the popup (<see cref="CardPress.Through"/>).
 /// </para>
 /// </remarks>
 public sealed partial class ClipboardFlyout
@@ -35,7 +41,7 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     private static readonly TimeSpan PeekReaction = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>When the picture's peek opened, on the clock of <see cref="ClickKeyChanges.Now"/>.</summary>
+    /// <summary>When the last peek opened, on the clock of <see cref="ClickKeyChanges.Now"/>.</summary>
     private long peekOpenedAt;
 
     /// <summary>
@@ -53,12 +59,15 @@ public sealed partial class ClipboardFlyout
     /// <summary>Whether the looks at the mouse must go on although no card is pressed or dragged.</summary>
     private bool WatchesForUntoldPress => untoldPress || WasPeekNewAt(peekLookedAt);
 
-    /// <summary>Whether a picture's peek is open that nobody could have reacted to at a moment.</summary>
+    /// <summary>Whether a peek is open, of a picture or of a text: never both.</summary>
+    private bool IsPeekOpen => peekPopup is not null || textPeekPopup is not null;
+
+    /// <summary>Whether a peek is open that nobody could have reacted to at a moment.</summary>
     /// <param name="moment">The moment, on the clock of <see cref="ClickKeyChanges.Now"/>.</param>
     /// <returns><see langword="false"/> also when no peek is open.</returns>
-    private bool WasPeekNewAt(long moment) => peekPopup is not null && moment - peekOpenedAt < PeekReaction.TotalMicroseconds;
+    private bool WasPeekNewAt(long moment) => IsPeekOpen && moment - peekOpenedAt < PeekReaction.TotalMicroseconds;
 
-    /// <summary>A picture's peek has just been opened: from now on the mouse is watched for a press that WinUI loses.</summary>
+    /// <summary>A peek has just been opened: from now on the mouse is watched for a press that WinUI loses.</summary>
     private void NotePeekOpened()
     {
         peekOpenedAt = peekLookedAt = ClickKeyChanges.Now;
@@ -74,7 +83,7 @@ public sealed partial class ClipboardFlyout
     private void LookForUntoldPress(bool down)
     {
         bool before = untoldPress;
-        untoldPress = down && peekPopup is not null && cardPress is null && cardDrag is null && (before || WasPeekNewAt(peekLookedAt));
+        untoldPress = down && IsPeekOpen && cardPress is null && cardDrag is null && (before || WasPeekNewAt(peekLookedAt));
         peekLookedAt = ClickKeyChanges.Now;
         if (before && untoldPress)
         {
@@ -86,7 +95,7 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
-    /// The button went down while a picture's peek was open. The peek closes, and the press is one on the card under it: for a drag
+    /// The button went down while a peek was open. The peek closes, and the press is one on the card under it: for a drag
     /// (ClipboardFlyout.DragOut.cs), and for a click where one is meant (the class remarks).
     /// </summary>
     /// <param name="keys">The keys held at the press.</param>
@@ -94,14 +103,15 @@ public sealed partial class ClipboardFlyout
     /// <param name="isNew">Whether the peek had only just opened.</param>
     private void PressThroughPeek(PressWithKeys keys, PointerRoutedEventArgs? press, bool isNew)
     {
-        var card = hoverCard;
-        var picture = hoverElement;
+        // Read before the peek goes, which forgets them.
+        var (card, shown) = textPeekPopup is null ? (hoverCard, hoverElement) : (textHoverCard, textHoverElement);
+        var peek = textPeekPopup ?? peekPopup;
         HidePeek();
 
-        // The peek covers the whole monitor: only a press where the picture lies in the list is on the card.
-        if (card is not null && StillOverHoveredCard(picture) && ItemsList.ContainerFromItem(card) is SelectorItem row)
+        // The peek covers the whole monitor: only a press where the picture or the text lies in the list is on the card.
+        if (card is not null && StillOverHoveredCard(shown) && ItemsList.ContainerFromItem(card) is SelectorItem row)
         {
-            PressCard(card, row, press, keys, runsClick: isNew || CardClick.CountsThroughPeek(keys.Ctrl, keys.Shift, selecting: !cardSelection.IsEmpty));
+            PressCard(card, row, press, keys, runsClick: isNew || CardClick.CountsThroughPeek(keys.Ctrl, keys.Shift, selecting: !cardSelection.IsEmpty), peek);
         }
     }
 }

@@ -101,6 +101,13 @@ public sealed partial class ClipboardFlyout
     public bool StaysOpen => controller.Settings.Current.PanelStaysOpen;
 
     /// <summary>
+    /// Whether this pinned panel is to have the keyboard again once the paste under way is over: the paste has taken it for its
+    /// target, and the user goes on selecting cards here (CLAUDE.md §2.94). Asked on the paste's thread; it only reads.
+    /// </summary>
+    /// <remarks>Never for a panel that leaves the keyboard with the app, which has its keys without it.</remarks>
+    internal bool WantsKeyboardBack => presented && !focusless && StaysOpen && SelectsMore;
+
+    /// <summary>
     /// The header's buttons, shown or hidden and in the order Settings says, the pin's look, the following of the foreground
     /// window while pinned, and the glass's transparency (ClipboardFlyout.Backdrop.cs). Called from the constructor, and by
     /// the controller after every settings change (idempotent and cheap: only what changed is touched).
@@ -305,8 +312,9 @@ public sealed partial class ClipboardFlyout
         CloseUpdateDialog();
         KeepOnTop();
 
-        // Without the keyboard, the keys go back to the app, as the keyboard does here for a panel that had it.
-        if (focusless)
+        // Without the keyboard, the keys go back to the app, as the keyboard does here for a panel that had it. Not from under
+        // cards the user has selected while this use waited for its turn: the Enter for them comes next (CLAUDE.md §2.94).
+        if (focusless && !SelectsMore)
         {
             LeaveKeysToApp();
         }

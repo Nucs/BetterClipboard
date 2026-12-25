@@ -293,6 +293,70 @@ public sealed class FocuslessPanelInputTests
     }
 
     /// <summary>
+    /// The panel can take its keys while a paste holds its own Ctrl down, for cards picked in a pinned panel while the last ones still
+    /// go in (CLAUDE.md §2.94). That Ctrl is not the user's, or the letters of a search would count as Ctrl+letter from then on; the
+    /// one the user holds, which the paste's guard keeps from everybody else, is theirs, until they let go of it. Opt-in outside CI:
+    /// it takes the session's keys for a moment, and the V of the paste's Ctrl+V is swallowed before a window gets it.
+    /// </summary>
+    /// <param name="usersToo">Whether the user holds a Ctrl of their own.</param>
+    /// <returns>A task completing when the keys have passed through the real hook chain.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FirstPanelKey_KnowsWhoseCtrlItIs_DuringAPaste(bool usersToo)
+    {
+        SkipUnlessHooksAllowed();
+        const uint letterV = 0x56;
+        using var observer = await KeyObserver.StartAsync(F24, letterV);
+        Assert.SkipUnless(observer is not null, "No interactive keyboard hook.");
+        var guard = PasteKeyGuard.TryGetShared();
+        Assert.SkipUnless(guard is not null && await guard.EngageAsync(), "No low-level keyboard hook here (no interactive window station).");
+        var keys = new ConcurrentQueue<PanelKey>();
+        using var input = new FocuslessPanelInput(keys.Enqueue, (_, _) => { });
+        try
+        {
+            if (usersToo)
+            {
+                TypeAsTheUser(NativeMethods.VK_RCONTROL, up: false);
+                Assert.True(SpinWait.SpinUntil(() => PasteKeyGuard.SidesHeldNow is { RightCtrl: true }, 3000));
+            }
+
+            Assert.True(KeyboardInput.SendCtrlVHoldingCtrl());
+            Assert.True(SpinWait.SpinUntil(() => FocuslessPanelInput.IsPhysicallyDown(NativeMethods.VK_LCONTROL), 3000));
+            Assert.True(await input.EngageAsync(0, 0));
+            Type(F24, up: false);
+            Type(F24, up: true);
+            Assert.True(KeyboardInput.ReleaseCtrl());
+            TypeAsTheUser(NativeMethods.VK_RCONTROL, up: true);
+            Type(F24, up: false);
+            Type(F24, up: true);
+            Assert.True(SpinWait.SpinUntil(() => keys.Count == 2, 3000), $"The panel got {keys.Count} keys, not 2.");
+            Assert.Equal([usersToo ? HotkeyModifiers.Control : HotkeyModifiers.None, HotkeyModifiers.None], keys.Select(key => key.Modifiers));
+        }
+        finally
+        {
+            KeyboardInput.ReleaseCtrl();
+            await input.DisengageAsync();
+            await guard.ReleaseAsync();
+        }
+
+        Assert.Null(PasteKeyGuard.SidesHeldNow);
+
+        // Without the mark of the guard's own replays, which it lets pass.
+        static void TypeAsTheUser(uint virtualKey, bool up) => Assert.Equal(1u, NativeMethods.SendInput(
+            1,
+            [new NativeMethods.INPUT
+            {
+                type = NativeMethods.INPUT_KEYBOARD,
+                u = new NativeMethods.InputUnion
+                {
+                    ki = new NativeMethods.KEYBDINPUT { wVk = (ushort)virtualKey, dwFlags = NativeMethods.KEYEVENTF_EXTENDEDKEY | (up ? NativeMethods.KEYEVENTF_KEYUP : 0) },
+                },
+            }],
+            Marshal.SizeOf<NativeMethods.INPUT>()));
+    }
+
+    /// <summary>
     /// Recreate the two-hook Win+V handoff with F24 as a harmless stand-in for the held main key.
     /// Its repeat after the modifiers are released must not type into search or strand its key-up.
     /// </summary>
@@ -421,6 +485,101 @@ public sealed class FocuslessPanelInputTests
     }
 
     /// <summary>
+    /// Raw key events as the watch of a pinned panel gets them (<c>RI_KEY_*</c>: 1 for up, 2 for the extended key): the virtual key,
+    /// the scan code, the flags, and what they say.
+    /// </summary>
+    public static TheoryData<int, int, int, ClickKey?, bool> RawKeys => new()
+    {
+        // The left and the right Ctrl, down and up.
+        { 0x11, 0x1D, 0, ClickKey.Ctrl, false },
+        { 0x11, 0x1D, 1, ClickKey.Ctrl, false },
+        { 0x11, 0x1D, 2, ClickKey.Ctrl, true },
+        { 0x11, 0x1D, 3, ClickKey.Ctrl, true },
+
+        // The left and the right Shift; an injected one comes without a scan code.
+        { 0x10, 0x2A, 0, ClickKey.Shift, false },
+        { 0x10, 0x36, 1, ClickKey.Shift, true },
+        { 0x10, 0, 0, ClickKey.Shift, false },
+
+        // Nothing else is looked at: a letter, Alt, the numpad's keys that fake a Shift.
+        { 0x41, 0x1E, 0, null, false },
+        { 0x12, 0x38, 2, null, false },
+        { 0xFF, 0x2A, 2, null, false },
+    };
+
+    /// <summary>Of all keys only Ctrl and Shift mean something to the watch, each with its side.</summary>
+    /// <param name="virtualKey">The virtual key.</param>
+    /// <param name="scanCode">The scan code.</param>
+    /// <param name="flags">The flags.</param>
+    /// <param name="key">The key, or <see langword="null"/> for one that is passed over.</param>
+    /// <param name="isRight">Its side.</param>
+    [Theory]
+    [MemberData(nameof(RawKeys))]
+    public void Watch_LooksAtCtrlAndShiftOnly(int virtualKey, int scanCode, int flags, ClickKey? key, bool isRight) =>
+        Assert.Equal(key is { } which ? (which, isRight) : null, ClickKeyWatch.KeyOf((ushort)virtualKey, (ushort)scanCode, (ushort)flags));
+
+    /// <summary>
+    /// A pinned panel that has left its keys to the app still learns when Ctrl and Shift go down and up, without a hook in the way of
+    /// what is typed there; the Ctrl of a paste is not the user's, and one side going up lets nothing go while the other is down. It
+    /// ends with the next engagement and with the panel. Opt-in outside CI: real keys, of which the V of a paste is swallowed.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task DisengagedForAPinnedPanel_StillNotesCtrlAndShift()
+    {
+        SkipUnlessHooksAllowed();
+        const uint letterV = 0x56;
+        using var observer = await KeyObserver.StartAsync(letterV);
+        Assert.SkipUnless(observer is not null, "No interactive keyboard hook.");
+        using var input = new FocuslessPanelInput(_ => { }, (_, _) => { });
+        var changes = new ClickKeyChanges();
+        Assert.True(await input.EngageAsync(0, 0, clickKeyChanges: changes));
+        Assert.False(input.NotesClickKeysWithoutHook);
+        await input.DisengageAsync(notesClickKeys: true);
+        Assert.False(input.IsEngaged);
+        Assert.SkipUnless(input.NotesClickKeysWithoutHook, "Windows sends no raw input here.");
+
+        // The paste's own Ctrl first. The user's Shift behind it says when the watch has seen both: events come in their order.
+        long before = ClickKeyChanges.Now;
+        Assert.True(KeyboardInput.SendCtrlVHoldingCtrl());
+        Assert.True(KeyboardInput.ReleaseCtrl());
+        Type(NativeMethods.VK_LSHIFT, up: false);
+        try
+        {
+            WaitFor(() => !changes.WasHeld(ClickKey.Shift, before, heldNow: true), "Shift down");
+        }
+        finally
+        {
+            Type(NativeMethods.VK_LSHIFT, up: true);
+        }
+
+        Assert.True(changes.WasHeld(ClickKey.Ctrl, before, heldNow: true), "The paste's Ctrl was noted as the user's.");
+
+        long pressed = ClickKeyChanges.Now;
+        Type(NativeMethods.VK_LCONTROL, up: false);
+        WaitFor(() => !changes.WasHeld(ClickKey.Ctrl, pressed, heldNow: true), "Ctrl down");
+        long clicked = ClickKeyChanges.Now;
+        Type(NativeMethods.VK_RCONTROL, up: false);
+        Type(NativeMethods.VK_RCONTROL, up: true);
+        Type(NativeMethods.VK_LCONTROL, up: true);
+        WaitFor(() => changes.WasHeld(ClickKey.Ctrl, clicked, heldNow: false), "Ctrl up");
+        Assert.False(changes.WasHeld(ClickKey.Ctrl, pressed, heldNow: false));
+        Assert.False(changes.WasHeld(ClickKey.Ctrl, ClickKeyChanges.Now, heldNow: false));
+
+        // The hook notes them again, and the panel's end ends it for good.
+        Assert.True(await input.EngageAsync(0, 0, clickKeyChanges: changes));
+        Assert.False(input.NotesClickKeysWithoutHook);
+        await input.DisengageAsync(notesClickKeys: true);
+        Assert.True(input.NotesClickKeysWithoutHook);
+        await input.DisengageAsync();
+        Assert.False(input.NotesClickKeysWithoutHook);
+        await input.DisengageAsync(notesClickKeys: true);
+        Assert.False(input.NotesClickKeysWithoutHook, "There was no engagement whose notes could go on.");
+
+        static void WaitFor(Func<bool> condition, string what) => Assert.True(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(20)), $"{what} was never noted.");
+    }
+
+    /// <summary>
     /// The key-up of a key the panel took is taken too after taking stopped, and disengaging waits for it before the hooks go:
     /// the app never sees half a key. Opt-in outside CI: it takes the session's keys for a moment.
     /// </summary>
@@ -438,18 +597,95 @@ public sealed class FocuslessPanelInputTests
         Type(F24, up: false);
         Assert.True(SpinWait.SpinUntil(() => !keys.IsEmpty, TimeSpan.FromSeconds(10)), "The panel was never handed F24.");
 
-        // The panel goes away while F24 is still down: taking stops at once, the hooks stay for its key-up.
+        // The panel goes away while F24 is still down: taking stops at once, the hooks stay for its key-up. Held a little longer,
+        // the key repeats: that is still the press the panel took, and Windows must not think it went down, for it would never
+        // hear that it came up (found in the QA of 2026-12-25 with a held Del and its question).
         var disengaging = input.DisengageAsync();
         Assert.False(input.IsTaking);
+        Type(F24, up: false);
+        Type(F24, up: false);
         Type(F24, up: true);
         await disengaging;
         Assert.False(input.IsEngaged);
+        Assert.Single(keys);
+        Assert.False(FocuslessPanelInput.IsPhysicallyDown(F24));
 
         Type(Sentinel, up: false);
         Type(Sentinel, up: true);
         Assert.True(observer.WaitFor(Sentinel, up: true, count: 1), "The sentinel key never reached the observer.");
         Assert.Equal(0, observer.Count(F24, up: false));
         Assert.Equal(0, observer.Count(F24, up: true));
+    }
+
+    /// <summary>
+    /// A key knows of the click on the panel that was made before it, whichever the panel comes to first, and a click elsewhere is
+    /// none (<see cref="PanelKey.AfterClick"/>). Opt-in outside CI: it clicks on a small window of its own and takes the session's
+    /// keys for a moment.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task AKey_KnowsOfTheClickBeforeIt()
+    {
+        SkipUnlessHooksAllowed();
+        using var window = new MessageWindowThread("BC-TEST clicked panel", messageOnly: false);
+        nint panel = await window.InvokeAsync(() =>
+        {
+            // Shown first and then put above all others, which Windows ignored in one call; never the active window (SWP_SHOWWINDOW,
+            // SWP_NOACTIVATE, SWP_NOSIZE and SWP_NOMOVE).
+            Assert.True(SetWindowPos(window.Handle, 0, 40, 40, 200, 120, 0x0040 | 0x0010));
+            Assert.True(SetWindowPos(window.Handle, -1, 0, 0, 0, 0, 0x0010 | 0x0001 | 0x0002));
+            return window.Handle;
+        });
+        var keys = new ConcurrentQueue<PanelKey>();
+        using var input = new FocuslessPanelInput(keys.Enqueue, (_, _) => { });
+        Assert.SkipUnless(await input.EngageAsync(panel, 0), "No low-level keyboard hook here (no interactive window station).");
+        Assert.SkipUnless(NativeMethods.GetCursorPos(out var before), "No mouse here (no interactive window station).");
+        try
+        {
+            Assert.Equal(0, (await TypeF24Async()).AfterClick);
+
+            Assert.True(SetCursorPos(140, 100));
+            Assert.True(NativeMethods.GetCursorPos(out var place));
+            Assert.SkipUnless(NativeMethods.WindowFromPoint(place) == panel, "Another window lies over the test's own: a click would go there.");
+            long start = ClickKeyChanges.Now;
+            Click();
+            long clicked = ClickKeyChanges.Now;
+            var behind = await TypeF24Async();
+            Assert.InRange(behind.AfterClick, start, clicked + 1_000_000);
+
+            // The next key knows of the same click: whether it is dealt with by then, the panel knows.
+            Assert.Equal(behind.AfterClick, (await TypeF24Async()).AfterClick);
+        }
+        finally
+        {
+            SetCursorPos(before.X, before.Y);
+        }
+
+        async Task<PanelKey> TypeF24Async()
+        {
+            int had = keys.Count;
+            Type(F24, up: false);
+            Type(F24, up: true);
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            while (keys.Count == had && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(5, TestContext.Current.CancellationToken);
+            }
+
+            Assert.Equal(had + 1, keys.Count);
+            var key = keys.Last();
+            input.Acknowledge(key.Sequence);
+            return key;
+        }
+
+        // As the user's hand would: the button that clicks, down and up.
+        static void Click() => Assert.Equal(2u, NativeMethods.SendInput(2, [Button(0x0002), Button(0x0004)], Marshal.SizeOf<NativeMethods.INPUT>()));
+
+        static NativeMethods.INPUT Button(uint flags) => new()
+        {
+            type = NativeMethods.INPUT_MOUSE,
+            u = new NativeMethods.InputUnion { mi = new NativeMethods.MOUSEINPUT { dwFlags = flags } },
+        };
     }
 
     /// <summary>
@@ -789,6 +1025,27 @@ public sealed class FocuslessPanelInputTests
         Assert.SkipUnless(
             Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" || Environment.GetEnvironmentVariable(HookTestsVariable) == "1",
             $"Set {HookTestsVariable}=1 to install a real keyboard hook here (CI runs it).");
+
+    /// <summary>Moves a window, sizes it and shows it.</summary>
+    /// <param name="hWnd">The window.</param>
+    /// <param name="hWndInsertAfter">Its place among the windows; -1 for above all others.</param>
+    /// <param name="x">Left edge, in pixels.</param>
+    /// <param name="y">Top edge.</param>
+    /// <param name="cx">Width.</param>
+    /// <param name="cy">Height.</param>
+    /// <param name="flags"><c>SWP_*</c>.</param>
+    /// <returns><see langword="true"/> on success.</returns>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
+
+    /// <summary>Puts the mouse somewhere.</summary>
+    /// <param name="x">The place, in pixels.</param>
+    /// <param name="y">The place, in pixels.</param>
+    /// <returns><see langword="true"/> on success.</returns>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetCursorPos(int x, int y);
 
     /// <summary>Types one key event as another program would (not stamped as BetterClipboard's own, which the hook lets pass).</summary>
     /// <param name="virtualKey">The key.</param>

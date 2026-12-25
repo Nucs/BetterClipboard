@@ -49,6 +49,34 @@ public sealed class PasteSourceTests
         Assert.Contains("WasHeld(ClickKey.Ctrl, at, IsKeyDown(VirtualKey.Control)) && !KeyboardInput.HeldCtrlAt(at)", panel);
     }
 
+    /// <summary>
+    /// Every card that is pasted takes the front from a panel that has the keyboard. When the user has selected the next cards in a
+    /// pinned one meanwhile, it gets the front back, and before the keys held back are typed again: their Enter is meant for those
+    /// cards, and would send the message of a chat.
+    /// </summary>
+    [Fact]
+    public void ThePanelGetsItsKeyboardBack_BeforeTheHeldKeysAreTyped()
+    {
+        string delivery = Body(Source("BetterClipboard.App", "AppController.Paste.cs"), "private async Task<PasteOutcome?> RunDeliveryAsync(");
+        int back = delivery.IndexOf("await GiveKeyboardBackAsync(panel)", StringComparison.Ordinal);
+        Assert.InRange(back, delivery.IndexOf("return await put(delivery)", StringComparison.Ordinal), delivery.IndexOf("await delivery.ReleaseKeysAsync()", StringComparison.Ordinal));
+        Assert.Contains("presented && !focusless && StaysOpen && SelectsMore", Source("BetterClipboard.App", "Views", "ClipboardFlyout.KeepOpen.cs"));
+    }
+
+    /// <summary>
+    /// While a paste holds the user's keys back, nobody but its guard knows of their Ctrl and Shift, so a press asks it first: the
+    /// cards picked in a pinned panel while the last ones still went in were pasted instead of selected (found in the QA of 2026-12-25).
+    /// </summary>
+    [Fact]
+    public void TheKeysOfAPress_AreTheGuardsWhileItHoldsThem()
+    {
+        string keys = Body(Source("BetterClipboard.App", "Views", "ClipboardFlyout.Selection.cs"), "private PressWithKeys KeysAt(long at, Point? place = null)");
+        int guard = keys.IndexOf("PasteKeyGuard.ClickKeysAt(at)", StringComparison.Ordinal);
+        Assert.InRange(guard, 0, keys.IndexOf("clickKeyChanges.WasHeld(", StringComparison.Ordinal));
+        Assert.Contains("held?.Ctrl ?? ", keys);
+        Assert.Contains("held?.Shift ?? ", keys);
+    }
+
     /// <summary>The body of a method.</summary>
     /// <param name="source">The file's text.</param>
     /// <param name="signature">The method's first line.</param>

@@ -133,9 +133,20 @@ public sealed partial class ClipboardFlyout
                 // Replayed or dropped meanwhile, a newer batch took over, the user typed on, or the list shows the text: nothing
                 // is left to wait for. Otherwise the load ended without showing this text (a history change's reload took its
                 // place before it was in, or it failed): one more round.
-                if (!movesForSearch.HasMoves || movesForSearch.Batch != batch
-                    || !string.Equals(ViewModel.SearchText, text, StringComparison.Ordinal) || !ViewModel.IsSearchPending)
+                if (!movesForSearch.HasMoves || movesForSearch.Batch != batch || !string.Equals(ViewModel.SearchText, text, StringComparison.Ordinal))
                 {
+                    return;
+                }
+
+                if (!ViewModel.IsSearchPending)
+                {
+                    // The load told of its cards before these keys were pressed, and only its end was still to come: nothing will
+                    // replay them any more. Keys that select for a tab whose load failed are dropped.
+                    if (!ViewModel.ShowsAnotherView)
+                    {
+                        ReplayMovesForSearch();
+                    }
+
                     return;
                 }
             }

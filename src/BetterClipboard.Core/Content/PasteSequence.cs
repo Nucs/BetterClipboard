@@ -4,6 +4,26 @@ using BetterClipboard.Core.Presentation;
 
 namespace BetterClipboard.Core.Content;
 
+/// <summary>What becomes of a payload once it is pasted (<see cref="IPasteHands.WriteAsync"/>).</summary>
+public enum PayloadStay
+{
+    /// <summary>
+    /// The next one takes its place. Written so that Windows' history and other clipboard managers leave it alone, and that the
+    /// target's reading of it shows.
+    /// </summary>
+    Passing,
+
+    /// <summary>It stays on the clipboard, written like any copy: it is what one card holds.</summary>
+    AsACopy,
+
+    /// <summary>
+    /// It stays, but it is no card of its own: several cards in one, or a text behind the line break of its paste. Clipboard
+    /// histories are told to leave it alone, or Windows' own, and BetterClipboard at its next start, would show a card that nobody
+    /// has ever copied.
+    /// </summary>
+    OutOfHistories,
+}
+
 /// <summary>
 /// What a paste in several steps does to the world around it (<see cref="PasteSequence.RunAsync"/>): the history, the
 /// clipboard and the keyboard. An interface so that the order of the steps, which is where a paste of several cards goes
@@ -24,13 +44,10 @@ public interface IPasteHands
 
     /// <summary>Puts a payload on the clipboard, in place of the one before.</summary>
     /// <param name="formats">The payload.</param>
-    /// <param name="last">
-    /// Whether it stays there after the paste: written like a copy then. Otherwise it is only passing through, and is written
-    /// so that Windows' history and other clipboard managers leave it alone and that the target's reading of it shows.
-    /// </param>
+    /// <param name="stay">What becomes of it after its paste.</param>
     /// <returns>A task completing once it is there.</returns>
     /// <exception cref="IOException">Another program holds the clipboard and does not let go.</exception>
-    Task WriteAsync(IReadOnlyList<ClipFormatData> formats, bool last);
+    Task WriteAsync(IReadOnlyList<ClipFormatData> formats, PayloadStay stay);
 
     /// <summary>
     /// Sends Ctrl+V into the target, if that still has the keyboard: never into another window, and the target is not
@@ -46,6 +63,16 @@ public interface IPasteHands
     /// <param name="patience">How long to wait.</param>
     /// <returns>What was read of it.</returns>
     Task<PayloadReadings> WaitUntilTakenAsync(PastePatience patience);
+
+    /// <summary>
+    /// The paste goes on although nothing has happened for a second: the keys the user types stay held back for the cards that are
+    /// still to come. Returns at once.
+    /// </summary>
+    /// <remarks>
+    /// Whoever holds them lets them go when a paste says nothing for some seconds, so that one that died cannot keep the keyboard;
+    /// what the user typed would then land between two cards.
+    /// </remarks>
+    void KeepHoldingKeys();
 }
 
 /// <summary>How a paste in several steps ended.</summary>
@@ -65,7 +92,11 @@ public sealed record PasteSequenceResult(int Pasted, int Missing, IReadOnlyList<
 /// How many cards did not reach the target any more and wait on the clipboard, all together, for the user's own Ctrl+V; the
 /// user is told. 0 for a copy, which was never meant to go further.
 /// </param>
-public sealed record CardDelivery(CardContents Contents, int Pastes, int Missing, int Waiting)
+/// <param name="Lost">
+/// How many cards reached neither the target nor the clipboard, because another program held it all the time; the user is told.
+/// Instead of <paramref name="Waiting"/>, never beside it.
+/// </param>
+public sealed record CardDelivery(CardContents Contents, int Pastes, int Missing, int Waiting, int Lost = 0)
 {
     /// <summary>
     /// The log's line about it: how many cards went how, and when the first and the last Ctrl+V were sent. Counts and times
@@ -78,17 +109,22 @@ public sealed record CardDelivery(CardContents Contents, int Pastes, int Missing
     public string Describe(PasteTimeline timeline, TimeSpan lastSent)
     {
         ArgumentNullException.ThrowIfNull(timeline);
-        int arrived = Contents.Cards.Count - Missing - Waiting;
+        int arrived = Contents.Cards.Count - Missing - Waiting - Lost;
         string total = StageTimeline.Milliseconds(timeline.Total);
         string line =
             Pastes > 1 ? $"Pasted {Count(arrived)} with {Pastes} Ctrl+V, the first sent {total} ms after the key ({timeline.DescribeStages()}){timeline.DescribeHold()}; the last {StageTimeline.Milliseconds(lastSent)} ms after it"
             : Pastes == 1 ? $"Pasted {Count(arrived)} with one Ctrl+V, sent {total} ms after the key ({timeline.DescribeStages()}){timeline.DescribeHold()}"
-            : Waiting > 0 ? "No card was pasted"
+            : Waiting + Lost > 0 ? "No card was pasted"
             : arrived > 0 ? $"Copied {Count(arrived)} at once ({timeline.DescribeStages()})"
             : "No card was pasted or copied";
         if (Waiting > 0)
         {
             line += $"; {Count(Waiting)} did not arrive, on the clipboard now";
+        }
+
+        if (Lost > 0)
+        {
+            line += $"; {Count(Lost)} did not arrive and could not wait on the clipboard";
         }
 
         return Missing > 0 ? $"{line}; {Count(Missing)} had nothing left." : line + ".";
@@ -104,9 +140,16 @@ public sealed record CardDelivery(CardContents Contents, int Pastes, int Missing
 public static class PasteSequence
 {
     /// <summary>
+    /// How often a paste that waits for its target says that it goes on (<see cref="IPasteHands.KeepHoldingKeys"/>): well within the
+    /// five seconds after which the guard of the user's keys gives a silent paste up.
+    /// </summary>
+    private static readonly TimeSpan SignOfLife = TimeSpan.FromSeconds(1);
+
+    /// <summary>
     /// Delivers a plan: its pastes one after the other or, when BetterClipboard may not or cannot type into the target, its only
-    /// payload onto the clipboard. What does not reach the target any more ends on the clipboard as well, all at once: a choice
-    /// of cards is never half lost.
+    /// payload onto the clipboard. What does not reach the target any more ends on the clipboard as well, all at once, so that a
+    /// choice of cards is never half lost; unless another program holds the clipboard all the time, and then the user hears of it
+    /// (<see cref="CardDelivery.Lost"/>).
     /// </summary>
     /// <remarks>
     /// The rest is planned anew: a picture that was to go as a bitmap of its own is a file now, for it shares the clipboard with
@@ -116,7 +159,7 @@ public static class PasteSequence
     /// <param name="canPaste">Whether BetterClipboard sends the Ctrl+V itself.</param>
     /// <param name="read">Reads one card, for the plan of the rest.</param>
     /// <param name="hands">What touches the history, the clipboard and the target.</param>
-    /// <returns>What arrived, what waits on the clipboard and what is gone.</returns>
+    /// <returns>What arrived, what waits on the clipboard, what is gone and what was lost.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="plan"/>, <paramref name="read"/> or <paramref name="hands"/> is <see langword="null"/>.</exception>
     /// <exception cref="IOException">Another program held the clipboard and did not let go, and nothing could be written to it.</exception>
     public static async Task<CardDelivery> DeliverAsync(PastePlan plan, bool canPaste, CardReader read, IPasteHands hands)
@@ -139,7 +182,17 @@ public static class PasteSequence
         CardContent[] left = [.. run.Left.SelectMany(step => step.Cards)];
         var manner = PastePlan.MannerFor(plainText: plan.Manner == PasteManner.AsText, canPaste: false);
         var rest = await PastePlan.MakeAsync([.. left.Select(content => content.Card)], manner, ReadAgainAsync, plan.Names).ConfigureAwait(false);
-        int gone = rest.Contents.Missing + await CopyAsync(rest.Steps, hands).ConfigureAwait(false);
+        int gone = rest.Contents.Missing;
+        try
+        {
+            gone += await CopyAsync(rest.Steps, hands).ConfigureAwait(false);
+        }
+        catch (IOException ex)
+        {
+            AppLog.Warn($"What a paste of several cards had left could not wait on the clipboard: {ex.Message}");
+            return new CardDelivery(plan.Contents, run.Pasted, missing + gone, 0, Lost: left.Length - gone);
+        }
+
         return new CardDelivery(plan.Contents, run.Pasted, missing + gone, left.Length - gone);
 
         Task<CardContent> ReadAgainAsync(ChosenCard card, bool whole, PasteFileNames taken) =>
@@ -149,7 +202,8 @@ public static class PasteSequence
     }
 
     /// <summary>
-    /// Runs the steps. The last payload is left on the clipboard as an ordinary copy, whatever became of the steps after it.
+    /// Runs the steps. The last payload is left on the clipboard as an ordinary copy, whatever became of the steps after it; one
+    /// that is no card of its own is kept out of clipboard histories (<see cref="PayloadStay.OutOfHistories"/>).
     /// </summary>
     /// <remarks>
     /// <para>
@@ -175,7 +229,7 @@ public static class PasteSequence
         int missing = 0;
         bool lineIsOpen = false;
         TargetHabits? habits = null;
-        IReadOnlyList<ClipFormatData>? passing = null;
+        (IReadOnlyList<ClipFormatData> Formats, PayloadStay Stay)? passing = null;
         Task<IReadOnlyList<ClipFormatData>>? ahead = null;
         for (int index = 0; index < steps.Count; index++)
         {
@@ -188,21 +242,24 @@ public static class PasteSequence
                 continue;
             }
 
+            bool isACard = step.IsACard;
             string? text = ReplayFormats.TextOf(formats);
             if (!string.IsNullOrEmpty(text))
             {
                 if (lineIsOpen)
                 {
                     formats = ReplayFormats.OnNewLine(formats);
+                    isACard = false;
                 }
 
                 lineIsOpen = !PastePlan.EndsLine(text[^1]);
             }
 
             bool last = index == steps.Count - 1;
+            var stay = isACard ? PayloadStay.AsACopy : PayloadStay.OutOfHistories;
             try
             {
-                await hands.WriteAsync(formats, last).ConfigureAwait(false);
+                await hands.WriteAsync(formats, last ? stay : PayloadStay.Passing).ConfigureAwait(false);
             }
             catch (IOException ex) when (pasted > 0)
             {
@@ -212,7 +269,7 @@ public static class PasteSequence
                 return new PasteSequenceResult(pasted, missing, [.. steps.Skip(index)]);
             }
 
-            passing = last ? null : formats;
+            passing = last ? null : (formats, stay);
             if (!await hands.PasteAsync().ConfigureAwait(false))
             {
                 return new PasteSequenceResult(pasted, missing, [.. steps.Skip(index)]);
@@ -223,20 +280,42 @@ public static class PasteSequence
             {
                 ahead = FormatsOfAsync(steps[index + 1], hands);
                 habits ??= new TargetHabits(hands.IntoABrowser);
-                habits.Note(step.Offer, await hands.WaitUntilTakenAsync(habits.PatienceFor(step.Offer)).ConfigureAwait(false));
+                habits.Note(step.Offer, await WaitUntilTakenAsync(hands, habits.PatienceFor(step.Offer)).ConfigureAwait(false));
             }
         }
 
         // The cards after the last payload were gone: what the target took last was only passing through, and stays now.
-        if (passing is not null)
+        if (passing is { } left)
         {
-            await hands.WriteAsync(passing, last: true).ConfigureAwait(false);
+            await hands.WriteAsync(left.Formats, left.Stay).ConfigureAwait(false);
         }
 
         return new PasteSequenceResult(pasted, missing, []);
     }
 
-    /// <summary>Puts the only payload of cards that go together on the clipboard, as an ordinary copy.</summary>
+    /// <summary>
+    /// Waits until the target has read the payload, and says every <see cref="SignOfLife"/> that the paste goes on
+    /// (<see cref="IPasteHands.KeepHoldingKeys"/>). Only here: this wait has an end of its own, however slow the target is, so a
+    /// paste that hangs anywhere else is still given up.
+    /// </summary>
+    /// <param name="hands">What sees the target.</param>
+    /// <param name="patience">How long to wait.</param>
+    /// <returns>What was read of the payload.</returns>
+    private static async Task<PayloadReadings> WaitUntilTakenAsync(IPasteHands hands, PastePatience patience)
+    {
+        var taken = hands.WaitUntilTakenAsync(patience);
+        while (await Task.WhenAny(taken, Task.Delay(SignOfLife)).ConfigureAwait(false) != taken)
+        {
+            hands.KeepHoldingKeys();
+        }
+
+        return await taken.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Puts the only payload of cards that go together on the clipboard, as an ordinary copy but for the histories, which leave it
+    /// alone unless it is one card after all.
+    /// </summary>
     /// <param name="steps">The plan's steps: one, or none when nothing is left of any card. The clipboard then stays as it is.</param>
     /// <param name="hands">What touches the history and the clipboard.</param>
     /// <returns>How many of the cards turned out to be gone.</returns>
@@ -254,7 +333,7 @@ public static class PasteSequence
             return step.Cards.Count;
         }
 
-        await hands.WriteAsync(formats, last: true).ConfigureAwait(false);
+        await hands.WriteAsync(formats, step.IsACard ? PayloadStay.AsACopy : PayloadStay.OutOfHistories).ConfigureAwait(false);
         return 0;
     }
 

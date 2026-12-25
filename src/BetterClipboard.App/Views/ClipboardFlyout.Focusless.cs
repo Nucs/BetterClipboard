@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using BetterClipboard.App.Interop;
 using BetterClipboard.Core.Diagnostics;
@@ -37,7 +38,8 @@ namespace BetterClipboard.App.Views;
 /// <b>The closing rules are the panel's usual ones.</b> The hook reports what a deactivation would have told a panel with the
 /// keyboard: a click outside the panel and its own windows, another window coming to the front, another desktop taking the
 /// input (<see cref="HandleLeave"/>). An unpinned panel goes away then; a pinned one stays and leaves the keys to the app
-/// until the shortcut brings it forward again. Esc, the shortcut pressed again and every use of an item close it as before.
+/// until the shortcut brings it forward again, or a click in it that goes on with keys (<see cref="TakeKeysAgain"/>). Esc, the
+/// shortcut pressed again and every use of an item close it as before.
 /// </para>
 /// <para>
 /// <b>The panel takes the keyboard the usual way</b> (<see cref="TakeKeyboard"/>) where typing into a control of its own is
@@ -71,6 +73,12 @@ public sealed partial class ClipboardFlyout
     /// to a use of the panel that is over.
     /// </summary>
     private int focuslessGeneration;
+
+    /// <summary>
+    /// The engagement (<see cref="focuslessGeneration"/>) that a click in the pinned panel began (<see cref="TakeKeysAgain"/>), and
+    /// that a click may end; <see langword="null"/> before the first.
+    /// </summary>
+    private int? keysTakenByClick;
 
     /// <summary>Keys already consumed by the hook before Ctrl+F completed still belong to that search.</summary>
     private int? transferredSearch;
@@ -137,7 +145,7 @@ public sealed partial class ClipboardFlyout
         // use's engagement first; a new one follows below when this summon leaves the keyboard too.
         if (focusless)
         {
-            LeaveKeysToApp();
+            LeaveKeysToApp(isOver: true);
         }
 
         focusless = leave;
@@ -212,7 +220,12 @@ public sealed partial class ClipboardFlyout
     /// The keys go back to the app at once, and the hooks go once the key-ups of the keys the panel took have come: a pinned
     /// panel stays on screen without the keyboard (the shortcut brings it forward again), or the panel goes away.
     /// </summary>
-    private void LeaveKeysToApp()
+    /// <remarks>
+    /// The pinned panel is still clicked, and a click counts with the keys it is made with (<see cref="KeysOfClick"/>): Ctrl and Shift
+    /// go on being noted, without the hook.
+    /// </remarks>
+    /// <param name="isOver">This use of the panel is over, and the next one begins right now.</param>
+    private void LeaveKeysToApp(bool isOver = false)
     {
         if (focuslessInput is not { } input)
         {
@@ -221,10 +234,42 @@ public sealed partial class ClipboardFlyout
 
         focuslessGeneration++;
         input.StopTaking();
-        _ = input.DisengageAsync();
+        _ = input.DisengageAsync(notesClickKeys: !isOver && focusless && presented && StaysOpen);
 
         // Typing goes to the app now: the search box's caret goes (ClipboardFlyout.SearchCaret.cs).
         QueueSearchCaretUpdate(restartBlink: false);
+    }
+
+    /// <summary>
+    /// A click has begun something in the panel that goes on with keys: cards are selected, which Enter pastes, or the search box is
+    /// open. A pinned panel that had left its keys to the app, after a paste or because the user was elsewhere, takes them again
+    /// over the window its next paste goes into, as if the shortcut had been pressed there; the app keeps the keyboard focus.
+    /// </summary>
+    /// <remarks>
+    /// Without it Enter went to the app while the cards stayed selected in the panel, and sent the unfinished message of a chat; and
+    /// the words of a search were typed into it (found in the QA of 2026-12-25). Nothing happens while the panel has its keys, nor
+    /// for one that shows with the keyboard, which the click has brought to the front.
+    /// </remarks>
+    private void TakeKeysAgain()
+    {
+        if (focusless && presented && focuslessInput is not { IsTaking: true })
+        {
+            controller.GiveKeysToPanel();
+            keysTakenByClick = focuslessGeneration;
+        }
+    }
+
+    /// <summary>
+    /// A click has ended what a click began (<see cref="TakeKeysAgain"/>): with no card selected and the search box closed, the keys
+    /// are the app's again. So a Ctrl+click too many costs nothing, and the next letter lands where the user writes.
+    /// </summary>
+    /// <remarks>Keys that the shortcut gave the panel stay with it: the user summoned it to use them.</remarks>
+    private void LeaveKeysAgain()
+    {
+        if (focusless && presented && keysTakenByClick == focuslessGeneration && cardSelection.IsEmpty && !searchOpen)
+        {
+            LeaveKeysToApp();
+        }
     }
 
     /// <summary>The panel goes away (<see cref="PutAway"/>): the mode ends with it; the next summon decides anew.</summary>
@@ -464,16 +509,52 @@ public sealed partial class ClipboardFlyout
         SearchBox.Focus(FocusState.Pointer);
     }
 
+    /// <summary>
+    /// The keys the hook took and the panel has not come to yet, each with the engagement it was taken under, in the order they were
+    /// typed. For every one of them a <see cref="HandleNextFocuslessKey"/> is queued.
+    /// </summary>
+    private readonly ConcurrentQueue<(PanelKey Key, int Generation)> focuslessKeys = new();
+
+    /// <summary>Since when the first of <see cref="focuslessKeys"/> waits for a click (<see cref="Stopwatch.GetTimestamp"/>); 0 while it does not.</summary>
+    private long keyWaitsSince;
+
     /// <summary>The hook took a key (hook thread): queued for the panel at high priority, never handled here.</summary>
     /// <param name="key">The key.</param>
     private void OnFocuslessKey(PanelKey key)
     {
-        int generation = Volatile.Read(ref focuslessGeneration);
-        if (!DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => HandleFocuslessKey(key, generation)))
+        focuslessKeys.Enqueue((key, Volatile.Read(ref focuslessGeneration)));
+        if (!DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, HandleNextFocuslessKey))
         {
             // The queue is shutting down (app exit): the key is dropped, and the hook is told so it does not wait for it.
             focuslessInput?.Acknowledge(key.Sequence);
         }
+    }
+
+    /// <summary>
+    /// The panel comes to the next key the hook took (UI thread): handles it, or lets it wait, and those behind it, for the click that
+    /// was made before it (<see cref="KeyAfterClick"/>). A busy panel gets its keys before its clicks, for these come from WinUI at a
+    /// lower priority; Enter then pasted without the card clicked last.
+    /// </summary>
+    private void HandleNextFocuslessKey()
+    {
+        if (!focuslessKeys.TryPeek(out var next))
+        {
+            return;
+        }
+
+        var waited = keyWaitsSince == 0 ? TimeSpan.Zero : Stopwatch.GetElapsedTime(keyWaitsSince);
+        if (KeyAfterClick.Waits(next.Key.AfterClick, clickDoneAt, waited)
+            && DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, HandleNextFocuslessKey))
+        {
+            keyWaitsSince = keyWaitsSince == 0 ? Stopwatch.GetTimestamp() : keyWaitsSince;
+            return;
+        }
+
+        // Dealt with by now, or waited for in vain: the keys behind this one need not wait for that click again.
+        keyWaitsSince = 0;
+        clickDoneAt = Math.Max(clickDoneAt, next.Key.AfterClick);
+        focuslessKeys.TryDequeue(out _);
+        HandleFocuslessKey(next.Key, next.Generation);
     }
 
     /// <summary>The hook saw the user leave (hook thread): queued for the panel, never handled here.</summary>

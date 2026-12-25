@@ -20,6 +20,12 @@ public sealed class SeveralCardsTextTests
             SeveralCardsText.Sentences(missing: 3, waiting: 1));
         Assert.Equal("Some cards were left out", SeveralCardsText.Title(waiting: 0));
         Assert.Equal("Copied: press Ctrl+V to paste", SeveralCardsText.Title(waiting: 2));
+
+        // Neither there nor on the clipboard: nothing tells the user to press Ctrl+V.
+        Assert.Equal(["Not everything was pasted: 1 card did not arrive."], SeveralCardsText.Sentences(missing: 0, waiting: 0, lost: 1));
+        Assert.Equal(
+            ["Not everything was pasted: 3 cards did not arrive.", "2 cards were left out: their files or content are gone."],
+            SeveralCardsText.Sentences(missing: 2, waiting: 0, lost: 3));
     }
 
     /// <summary>
@@ -33,7 +39,7 @@ public sealed class SeveralCardsTextTests
         try
         {
             UiText.Language = "en";
-            string english = SeveralCardsText.Title(0) + SeveralCardsText.Sentences(1234, 1234)[0] + SeveralCardsText.Sentences(1234, 0)[0];
+            string english = SeveralCardsText.Title(0) + SeveralCardsText.Sentences(1234, 1234)[0] + SeveralCardsText.Sentences(1234, 0)[0] + SeveralCardsText.Sentences(0, 0, 1234)[0];
             foreach (var language in UiText.AllShipped)
             {
                 UiText.Language = language.Tag;
@@ -43,10 +49,11 @@ public sealed class SeveralCardsTextTests
                     Assert.True(HistoryLimitsTextTests.ToastLines(SeveralCardsText.Title(waiting), 35) <= 2, language.Tag);
                 }
 
-                // One of every plural form the shipped languages have for whole numbers a selection can reach.
-                foreach (int count in new[] { 1, 2, 3, 5, 21, 1234 })
+                // One of every plural form the shipped languages have for whole numbers a selection can reach. What did not arrive
+                // waits on the clipboard or is lost, never both.
+                foreach ((int count, bool lost) in new[] { 1, 2, 3, 5, 21, 1234 }.SelectMany(count => new[] { (count, false), (count, true) }))
                 {
-                    var sentences = SeveralCardsText.Sentences(count, count);
+                    var sentences = SeveralCardsText.Sentences(count, lost ? 0 : count, lost ? count : 0);
                     string text = UiText.JoinLine(" ", sentences);
                     Assert.True(text.Length <= HistoryLimitsText.MaxNotificationText, $"{language.Tag}, {count}: {text.Length} characters");
                     Assert.True(HistoryLimitsTextTests.ToastLines(text, 38) <= 4, $"{language.Tag}, {count}: {HistoryLimitsTextTests.ToastLines(text, 38)} lines");
@@ -62,6 +69,7 @@ public sealed class SeveralCardsTextTests
                     var own = SeveralCardsText.Sentences(1234, 1234);
                     Assert.DoesNotContain(own[0], english, StringComparison.Ordinal);
                     Assert.DoesNotContain(own[1], english, StringComparison.Ordinal);
+                    Assert.DoesNotContain(SeveralCardsText.Sentences(0, 0, 1234)[0], english, StringComparison.Ordinal);
                     Assert.DoesNotContain(SeveralCardsText.Title(0), english, StringComparison.Ordinal);
                 }
             }

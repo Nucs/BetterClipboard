@@ -16,7 +16,15 @@ namespace BetterClipboard.Windows.Input;
 /// for a key that types nothing printable, a dead key that waits for the next one, or a shortcut (Ctrl or Alt alone held).
 /// </param>
 /// <param name="Sequence">Counts the keys of the engagement; the panel hands it back to <see cref="FocuslessPanelInput.Acknowledge"/>.</param>
-public readonly record struct PanelKey(uint VirtualKey, HotkeyModifiers Modifiers, bool IsRepeat, string? Text, long Sequence);
+public readonly record struct PanelKey(uint VirtualKey, HotkeyModifiers Modifiers, bool IsRepeat, string? Text, long Sequence)
+{
+    /// <summary>
+    /// When a mouse button last came up over the panel before this key, on the clock of <see cref="ClickKeyChanges.Now"/>; 0 when
+    /// none did since the panel took the keys. A busy panel comes to the key first and to the click after it, so it must know which
+    /// one to wait for (<see cref="KeyAfterClick"/>).
+    /// </summary>
+    public long AfterClick { get; init; }
+}
 
 /// <summary>Why the panel that shows without the keyboard has lost the user (<see cref="FocuslessPanelInput"/> reports it).</summary>
 public enum FocuslessLeave
@@ -90,6 +98,12 @@ public sealed class FocuslessPanelInput : IDisposable
     /// <summary>The hook thread: every callback, engaging and disengaging run on it, so its state needs no lock.</summary>
     private readonly MessageWindowThread thread;
 
+    /// <summary>
+    /// Notes Ctrl and Shift for the clicks on a pinned panel that has left its keys to the app, when no hook does (hook thread, whose
+    /// window tells it of the keys).
+    /// </summary>
+    private readonly ClickKeyWatch clickKeyWatch = new();
+
     /// <summary>The keyboard hook procedure, kept for the object's lifetime: a collected delegate would crash the process.</summary>
     private readonly HookProc keyboardProcedure;
 
@@ -113,6 +127,9 @@ public sealed class FocuslessPanelInput : IDisposable
 
     /// <summary>Keys whose key-down was taken (hook thread): their key-ups are taken too.</summary>
     private readonly HashSet<uint> taken = [];
+
+    /// <summary>When a mouse button last came up over the panel, for <see cref="PanelKey.AfterClick"/> (hook thread); 0 for never.</summary>
+    private long clickedAt;
 
     /// <summary>The installed keyboard hook, or 0.</summary>
     private nint keyboardHook;
@@ -201,7 +218,9 @@ public sealed class FocuslessPanelInput : IDisposable
         mouseProcedure = MouseCallback;
         winEventProcedure = OnWinEvent;
         winEventPointer = Marshal.GetFunctionPointerForDelegate(winEventProcedure);
-        thread = new MessageWindowThread("FocuslessPanelInput", messageOnly: true, priority: ThreadPriority.Highest);
+
+        // The watch's handler, not one of this object's: the thread must not keep this object alive (keptWhileHooked).
+        thread = new MessageWindowThread("FocuslessPanelInput", messageOnly: true, priority: ThreadPriority.Highest) { MessageHandler = clickKeyWatch.OnMessage };
     }
 
     /// <summary>
@@ -340,6 +359,9 @@ public sealed class FocuslessPanelInput : IDisposable
         Interlocked.Exchange(ref handoff, null)?.Cancel();
     }
 
+    /// <summary>Whether Ctrl and Shift are noted without a hook, for a pinned panel (<see cref="DisengageAsync"/>).</summary>
+    internal bool NotesClickKeysWithoutHook => clickKeyWatch.IsRunning;
+
     /// <summary>
     /// Stops taking keys at once and removes the hooks once the key-ups of the keys the panel took have come (at most
     /// <see cref="KeyUpWait"/>): the panel went away, or a pinned panel left the keyboard to the app. Never throws.
@@ -349,8 +371,12 @@ public sealed class FocuslessPanelInput : IDisposable
     /// panel goes away, and the paste's own key guard replays its key-up after the paste (CLAUDE.md §2.54), which this hook
     /// then takes. An engagement that starts during the wait (the shortcut pressed again) keeps the hooks.
     /// </remarks>
+    /// <param name="notesClickKeys">
+    /// Whether the panel stays on screen, pinned, and is still clicked: Ctrl and Shift go on being noted where the engagement noted
+    /// them, without a hook (<see cref="ClickKeyWatch"/>), until the next engagement or a call without this.
+    /// </param>
     /// <returns>A task completing once the hooks are removed, or kept for a new engagement.</returns>
-    public async Task DisengageAsync()
+    public async Task DisengageAsync(bool notesClickKeys = false)
     {
         StopTaking();
         try
@@ -363,7 +389,21 @@ public sealed class FocuslessPanelInput : IDisposable
                 await Task.Delay(15).ConfigureAwait(false);
             }
 
-            await thread.InvokeAsync(() => Disengage(force: false)).ConfigureAwait(false);
+            await thread.InvokeAsync(() =>
+            {
+                // Forgotten with the hooks. Another call may have taken both down already: a later one that ended the panel's use
+                // must not be followed by a start.
+                var notes = clickKeys;
+                Disengage(force: false);
+                if (!notesClickKeys)
+                {
+                    clickKeyWatch.Stop();
+                }
+                else if (notes is not null && keyboardHook == 0)
+                {
+                    clickKeyWatch.Start(thread.Handle, notes);
+                }
+            }).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
         {
@@ -397,7 +437,11 @@ public sealed class FocuslessPanelInput : IDisposable
         Volatile.Write(ref taking, false);
         try
         {
-            thread.InvokeAsync(() => Disengage(force: true)).Wait(TimeSpan.FromSeconds(2));
+            thread.InvokeAsync(() =>
+            {
+                Disengage(force: true);
+                clickKeyWatch.Stop();
+            }).Wait(TimeSpan.FromSeconds(2));
         }
         catch (AggregateException ex)
         {
@@ -438,6 +482,7 @@ public sealed class FocuslessPanelInput : IDisposable
             // key taken before must still be taken.
             down.Clear();
             taken.Clear();
+            clickedAt = 0;
         }
 
         // A modifier can still be released on the old chain while this hook is being installed.
@@ -475,6 +520,8 @@ public sealed class FocuslessPanelInput : IDisposable
             desktopHook = SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH, 0, winEventPointer, 0, 0, WINEVENT_OUTOFCONTEXT);
         }
 
+        // The hook notes Ctrl and Shift from here on; both would note every change twice.
+        clickKeyWatch.Stop();
         Volatile.Write(ref taking, true);
         return true;
     }
@@ -564,13 +611,26 @@ public sealed class FocuslessPanelInput : IDisposable
     /// updated for the current event, so this includes earlier releases even if Windows sent them to the previous
     /// hook chain. Follow then applies this event and every later transition, including keys another hook consumes.
     /// </summary>
+    /// <remarks>
+    /// The panel can take its keys in the middle of a paste (cards picked in a pinned one while the last still go in, CLAUDE.md §2.94).
+    /// The Ctrl the keyboard then knows is the paste's: taken for the user's, it would make Ctrl+letter of every letter, for its
+    /// release is no event of this hook. The user's own Ctrl and Shift only the paste's guard knows.
+    /// </remarks>
     private void SnapshotModifiers()
     {
         needModifierSnapshot = false;
-        leftShift = IsPhysicallyDown(VK_LSHIFT);
-        rightShift = IsPhysicallyDown(VK_RSHIFT);
-        leftCtrl = IsPhysicallyDown(VK_LCONTROL);
-        rightCtrl = IsPhysicallyDown(VK_RCONTROL);
+        if (PasteKeyGuard.SidesHeldNow is { } users)
+        {
+            (leftCtrl, rightCtrl, leftShift, rightShift) = users;
+        }
+        else
+        {
+            leftShift = IsPhysicallyDown(VK_LSHIFT);
+            rightShift = IsPhysicallyDown(VK_RSHIFT);
+            leftCtrl = IsPhysicallyDown(VK_LCONTROL) && !KeyboardInput.HoldsCtrl;
+            rightCtrl = IsPhysicallyDown(VK_RCONTROL) && !KeyboardInput.HoldsCtrl;
+        }
+
         leftAlt = IsPhysicallyDown(VK_LMENU);
         rightAlt = IsPhysicallyDown(VK_RMENU);
         leftWin = IsPhysicallyDown(VK_LWIN);
@@ -779,7 +839,11 @@ public sealed class FocuslessPanelInput : IDisposable
         Follow(virtualKey, isUp: false, isRepeat);
         if (!Volatile.Read(ref taking))
         {
-            return false;
+            // The repeats of a key whose press was taken go with the press, as its key-up does. Let through, they would tell Windows
+            // that the key went down, and nothing would tell it that it came up again: after a Del held for half a second in
+            // front of its question, the next Del did nothing (5 of 5, QA of 2026-12-25). And a held Enter that pasted would
+            // go on typing into the app.
+            return taken.Contains(virtualKey);
         }
 
         var held = Held();
@@ -820,13 +884,14 @@ public sealed class FocuslessPanelInput : IDisposable
         }
 
         sequence++;
-        onKey(new PanelKey(virtualKey, held, isRepeat, text, sequence));
+        onKey(new PanelKey(virtualKey, held, isRepeat, text, sequence) { AfterClick = clickedAt });
         return true;
     }
 
     /// <summary>
-    /// The low-level mouse hook (hook thread): a button pressed outside the panel and the windows it owns is reported, and the
-    /// click always goes on to its window. Mouse moves cost one comparison.
+    /// The low-level mouse hook (hook thread): a button pressed outside the panel and the windows it owns is reported, one that comes
+    /// up over the panel is noted for the keys behind it, and the click always goes on to its window. Mouse moves cost a few
+    /// comparisons.
     /// </summary>
     /// <param name="nCode">Hook code.</param>
     /// <param name="wParam">Mouse message.</param>
@@ -845,6 +910,11 @@ public sealed class FocuslessPanelInput : IDisposable
                 {
                     onLeave(FocuslessLeave.ClickedOutside, under);
                 }
+            }
+            else if (nCode >= 0 && mouseHook != 0 && message is WM_LBUTTONUP or WM_RBUTTONUP
+                && RootOf(WindowFromPoint(((MSLLHOOKSTRUCT*)lParam)->pt)) == panel)
+            {
+                clickedAt = ClickKeyChanges.Now;
             }
         }
         catch (Exception ex)

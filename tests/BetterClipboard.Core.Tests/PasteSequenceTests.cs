@@ -3,6 +3,7 @@ using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Core.Presentation;
+using BetterClipboard.Core.Shells;
 
 namespace BetterClipboard.Core.Tests;
 
@@ -91,6 +92,52 @@ public sealed class PasteSequenceTests
     }
 
     /// <summary>
+    /// What stays on the clipboard is a new copy to Windows' history and to the next start of BetterClipboard. When it is no card of
+    /// its own, several cards in one or a text behind the line break of this paste, both are told to leave it alone: after a restart
+    /// a card came up that nobody had ever copied (found in the QA of 2026-12-25). A card that goes as it is stays an ordinary copy.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task WhatIsNoCardOfItsOwn_IsKeptOutOfHistories()
+    {
+        // Those that are only passing through have marks of their own; the rule is about the one that stays.
+        Assert.Equal([false, false, true], await KeptOutAsync(1, 2, 3));
+        Assert.Equal([false, false, false], await KeptOutAsync(4, 2, 3));
+        Assert.Equal([false, false], await KeptOutAsync(1, 2));
+
+        // The text turned out to be the last one after all, and is written again.
+        Assert.Equal([false, false, false, true], await KeptOutAsync(1, 2, 3, 9));
+
+        var copy = History();
+        await DeliverAsync(copy, plainText: false, canPaste: false, 1, 3);
+        Assert.Equal([true], copy.KeptOut);
+        var alone = History();
+        await DeliverAsync(alone, plainText: false, canPaste: false, 1, 9);
+        Assert.Equal([false], alone.KeptOut);
+
+        // A shell's command becomes a card with its use. Of a stored card only some files are left: that list is no card.
+        var command = new ShellCommand(ShellKind.PowerShell, "BC-TEST dir", 1, null, "BC-TEST");
+        Assert.Equal([false], await KeptOutAloneAsync(new CardContent(new ChosenCard(new ClipEntry { Id = -1 }, Command: command), [], "BC-TEST dir"), PasteOffer.Text));
+        Assert.Equal([true], await KeptOutAloneAsync(new CardContent(new ChosenCard(new ClipEntry { Id = 7, Kind = ClipKind.Files }), [@"C:\BC-TEST\left.txt"], null), PasteOffer.Files));
+
+        static Hands History() => new() { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Text("BC-TEST b"), [4] = Text("BC-TEST c\n") };
+
+        static async Task<List<bool>> KeptOutAloneAsync(CardContent card, PasteOffer offer)
+        {
+            var hands = new Hands();
+            await PasteSequence.RunAsync([new PasteStep([card], offer)], hands);
+            return hands.KeptOut;
+        }
+
+        static async Task<List<bool>> KeptOutAsync(params long[] ids)
+        {
+            var hands = History();
+            await PasteSequence.RunAsync(hands.Steps(ids), hands);
+            return hands.KeptOut;
+        }
+    }
+
+    /// <summary>
     /// A text after another text begins on a new line, plain and in HTML, whatever was pasted between them; not when the one
     /// before ended its line, and never the first.
     /// </summary>
@@ -135,7 +182,8 @@ public sealed class PasteSequenceTests
 
     /// <summary>
     /// A browser's page that has got a picture may be at work on it: the text after it, the first of the paste, gets the long
-    /// limit and the long rest. The first payload gets both as well, for nobody knows what the page is doing.
+    /// limit and the long rest, and the same time when nobody can see whether the page has read it. The first payload gets the
+    /// limit and the rest as well, for nobody knows what the page is doing.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -144,8 +192,9 @@ public sealed class PasteSequenceTests
         var hands = new Hands { [1] = Picture(), [2] = Text("BC-TEST a"), [3] = Picture(), [4] = Text("BC-TEST b"), IntoABrowser = true };
         await PasteSequence.RunAsync(hands.Steps(1, 2, 3, 4), hands);
 
-        var atWork = new PastePatience(PasteTakeRule.LimitWhenBusy, PasteTakeRule.RestOfAPageAtWork);
-        Assert.Equal([atWork, atWork, atWork], hands.Waits);
+        var picture = new PastePatience(PasteTakeRule.LimitWhenBusy, PasteTakeRule.RestOfAPageAtWork, PasteTakeRule.BlindWait);
+        var text = picture with { Blind = PasteTakeRule.RestOfAPageAtWork };
+        Assert.Equal([picture, text, picture], hands.Waits);
     }
 
     /// <summary>
@@ -248,6 +297,44 @@ public sealed class PasteSequenceTests
     }
 
     /// <summary>
+    /// A program that keeps the clipboard for longer than a paste waits also keeps the rest from being left there. Part of it has
+    /// arrived, so the paste did not fail as a whole: the cards that are missing are counted, for the log and for the user, who lost
+    /// three of four without a word (found in the QA of 2026-12-25).
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AClipboardNobodyEverLetsGoOf_LosesTheRest_NotSilently()
+    {
+        var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Text("BC-TEST b"), FailsAtWrite = 2 };
+        var delivery = await DeliverAsync(hands, plainText: false, canPaste: true, 1, 2, 3, 9);
+
+        Assert.Equal((1, 1, 0, 2), (delivery.Pastes, delivery.Missing, delivery.Waiting, delivery.Lost));
+        Assert.Equal(["write BC-TEST a, passing"], hands.Writes);
+
+        // Nothing at all could be written: that paste failed, and says so itself.
+        var held = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), FailsAtWrite = 1 };
+        await Assert.ThrowsAsync<IOException>(() => DeliverAsync(held, plainText: false, canPaste: true, 1, 2));
+    }
+
+    /// <summary>
+    /// A target that takes its time is waited for for seconds, and the guard that holds the user's keys back gives a paste up that
+    /// says nothing for five of them: what they typed would land between two cards. So a paste that waits says every second that it
+    /// goes on, and not once more when it need not wait.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task APasteThatWaits_SaysThatItGoesOn()
+    {
+        var slow = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), TakesAfterSignsOfLife = 2 };
+        var result = await PasteSequence.RunAsync(slow.Steps(1, 2), slow).WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+        Assert.Equal((2, 2), (result.Pasted, slow.SignsOfLife));
+
+        var quick = new Hands { [1] = Text("BC-TEST a"), [2] = Picture() };
+        await PasteSequence.RunAsync(quick.Steps(1, 2), quick);
+        Assert.Equal(0, quick.SignsOfLife);
+    }
+
+    /// <summary>
     /// The log tells what became of the cards, in counts and times: how many went in with how many Ctrl+V, how many wait on the
     /// clipboard, how many had nothing left. One Ctrl+V is no "first" one.
     /// </summary>
@@ -271,6 +358,11 @@ public sealed class PasteSequenceTests
         var contents = new CardContents([.. Enumerable.Range(1, cards).Select(id => new CardContent(new ChosenCard(new ClipEntry { Id = id }), [], "BC-TEST"))]);
 
         Assert.Equal(expected, new CardDelivery(contents, pastes, missing, waiting).Describe(timeline, TimeSpan.FromMilliseconds(1212)));
+
+        // Those that could not even wait on the clipboard are told apart from those that do.
+        Assert.Equal(
+            expected.Replace(", on the clipboard now", " and could not wait on the clipboard", StringComparison.Ordinal),
+            new CardDelivery(contents, pastes, missing, 0, Lost: waiting).Describe(timeline, TimeSpan.FromMilliseconds(1212)));
     }
 
     /// <summary>Plans a choice of cards and delivers it, as the app does.</summary>
@@ -303,11 +395,20 @@ public sealed class PasteSequenceTests
         /// <summary>How many times Ctrl+V was sent.</summary>
         private int pastes;
 
+        /// <summary>See <see cref="SignsOfLife"/>.</summary>
+        private int signsOfLife;
+
+        /// <summary>Completes when the slow target has taken its payload.</summary>
+        private readonly TaskCompletionSource slowTarget = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>Everything that happened, in order.</summary>
         public List<string> Log { get; } = [];
 
         /// <summary>The payloads, in order.</summary>
         public List<IReadOnlyList<ClipFormatData>> Written { get; } = [];
+
+        /// <summary>For each payload, whether it tells clipboard histories to leave it alone.</summary>
+        public List<bool> KeptOut { get; } = [];
 
         /// <summary>How patient every wait was to be.</summary>
         public List<PastePatience> Waits { get; } = [];
@@ -329,6 +430,12 @@ public sealed class PasteSequenceTests
 
         /// <summary>Whether the target reads texts only.</summary>
         public bool IgnoresPictures { get; init; }
+
+        /// <summary>How often the paste must say that it goes on before a slow target takes its first payload; 0 for a quick one.</summary>
+        public int TakesAfterSignsOfLife { get; init; }
+
+        /// <summary>How often the paste said so.</summary>
+        public int SignsOfLife => Volatile.Read(ref signsOfLife);
 
         /// <inheritdoc/>
         public bool IntoABrowser { get; init; }
@@ -383,7 +490,7 @@ public sealed class PasteSequenceTests
         }
 
         /// <inheritdoc/>
-        public Task WriteAsync(IReadOnlyList<ClipFormatData> formats, bool last)
+        public Task WriteAsync(IReadOnlyList<ClipFormatData> formats, PayloadStay stay)
         {
             if (Written.Count + 1 == FailsAtWrite)
             {
@@ -391,11 +498,12 @@ public sealed class PasteSequenceTests
             }
 
             Written.Add(formats);
+            KeptOut.Add(stay == PayloadStay.OutOfHistories);
             string? files = formats.FirstOrDefault(format => format.Name == ClipFormatNames.HDrop) is { } drop
                 ? string.Join('|', DropFilesCodec.Decode(drop.Data).Select(path => path[(path.LastIndexOf('\\') + 1)..]))
                 : null;
             string? text = ReplayFormats.TextOf(formats);
-            Log.Add($"write {(files is null ? text ?? formats[0].Name : text is null ? files : $"{files} and {text}")}, {(last ? "last" : "passing")}");
+            Log.Add($"write {(files is null ? text ?? formats[0].Name : text is null ? files : $"{files} and {text}")}, {(stay == PayloadStay.Passing ? "passing" : "last")}");
             return Task.CompletedTask;
         }
 
@@ -413,12 +521,26 @@ public sealed class PasteSequenceTests
         }
 
         /// <inheritdoc/>
-        public Task<PayloadReadings> WaitUntilTakenAsync(PastePatience patience)
+        public async Task<PayloadReadings> WaitUntilTakenAsync(PastePatience patience)
         {
             Log.Add("wait");
             Waits.Add(patience);
+            if (TakesAfterSignsOfLife > 0)
+            {
+                await slowTarget.Task;
+            }
+
             bool takes = !IgnoresPictures || ReplayFormats.TextOf(Written[^1]) is not null;
-            return Task.FromResult(new PayloadReadings(takes ? [new PayloadRead(TimeSpan.FromMilliseconds(20), PayloadReader.Target)] : [], AnythingUnread: !takes));
+            return new PayloadReadings(takes ? [new PayloadRead(TimeSpan.FromMilliseconds(20), PayloadReader.Target)] : [], AnythingUnread: !takes);
+        }
+
+        /// <inheritdoc/>
+        public void KeepHoldingKeys()
+        {
+            if (Interlocked.Increment(ref signsOfLife) == TakesAfterSignsOfLife)
+            {
+                slowTarget.SetResult();
+            }
         }
 
         /// <summary>Whether an entry is a picture.</summary>

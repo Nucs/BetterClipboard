@@ -43,7 +43,11 @@ public readonly record struct PayloadRead(TimeSpan At, PayloadReader Reader, boo
 /// <summary>How long a paste of several cards waits for the target to take one payload (<see cref="TargetHabits.PatienceFor"/>).</summary>
 /// <param name="Limit">The wait for a target that asks for nothing.</param>
 /// <param name="AfterALook">The rest after a reading that may be no more than a look (<see cref="PayloadRead.MayBeALook"/>).</param>
-public readonly record struct PastePatience(TimeSpan Limit, TimeSpan AfterALook);
+/// <param name="Blind">
+/// The wait when the target's reading cannot show any more (<see cref="PayloadReadings.WasTaken"/> says nothing). As long as the
+/// rest after a look where a look may be what hides it: Edge's comes before the Ctrl+V at times.
+/// </param>
+public readonly record struct PastePatience(TimeSpan Limit, TimeSpan AfterALook, TimeSpan Blind);
 
 /// <summary>What was read of one promised payload.</summary>
 /// <param name="Reads">The readings so far, in any order.</param>
@@ -98,7 +102,8 @@ public static class PasteTakeRule
 
     /// <summary>
     /// The wait for a target whose reading cannot show any more, because somebody had read the payload before it, or because the
-    /// payload is an ordinary copy: nearly every program reads while it handles the Ctrl+V, a browser a little later.
+    /// payload is an ordinary copy: nearly every program reads while it handles the Ctrl+V, a browser a little later. Not for a text
+    /// in a browser, whose page may be at work (<see cref="RestOfAPageAtWork"/>).
     /// </summary>
     public static readonly TimeSpan BlindWait = TimeSpan.FromMilliseconds(400);
 
@@ -167,7 +172,7 @@ public static class PasteTakeRule
             }
         }
 
-        return rested ?? takenAfter + AtThePace(readings.WasTaken is null ? BlindWait : patience.Limit, takenAfter);
+        return rested ?? takenAfter + AtThePace(readings.WasTaken is null ? patience.Blind : patience.Limit, takenAfter);
     }
 }
 
@@ -182,7 +187,8 @@ public static class PasteTakeRule
 /// the user time. So a target gets patience once it has shown that it takes such content. A browser gets it from the first payload
 /// on, for its window has the keys long before its page looks at them, and the page of a long chat needs seconds for every key;
 /// only one that has let something pass, and taken nothing, is a field with no use for more. For the same reason every text gets a
-/// browser's page more time after the browser's own look at it, for the page's reading of the text does not show.
+/// browser's page more time after the browser's own look at it, for the page's reading of the text does not show; and as much when
+/// that look came before the Ctrl+V, or another program reads every copy.
 /// </remarks>
 /// <param name="isBrowser">Whether the paste goes into a browser, or into a program built on one.</param>
 public sealed class TargetHabits(bool isBrowser)
@@ -200,7 +206,8 @@ public sealed class TargetHabits(bool isBrowser)
         taken.TryGetValue(offer, out bool before)
             ? before ? PasteTakeRule.LimitWhenBusy : PasteTakeRule.LimitAfterIgnored
             : pageTakes || (isBrowser && taken.Count == 0) ? PasteTakeRule.LimitWhenBusy : PasteTakeRule.Limit,
-        isBrowser ? PasteTakeRule.RestOfAPageAtWork : PasteTakeRule.RestAfterUnknown);
+        isBrowser ? PasteTakeRule.RestOfAPageAtWork : PasteTakeRule.RestAfterUnknown,
+        isBrowser && offer.HasFlag(PasteOffer.Text) ? PasteTakeRule.RestOfAPageAtWork : PasteTakeRule.BlindWait);
 
     /// <summary>Notes what became of a payload. One whose reading could not be seen changes nothing.</summary>
     /// <param name="offer">The payload's class.</param>

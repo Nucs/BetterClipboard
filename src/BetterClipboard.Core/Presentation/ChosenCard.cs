@@ -33,3 +33,24 @@ public sealed record ChosenCard(ClipEntry Entry, EverythingPick? Pick = null, Sh
     /// <summary>The key that finds this card again after the list was loaded anew (<see cref="CardKey.Of"/>).</summary>
     public CardKey Key => CardKey.Of(this);
 }
+
+/// <summary>The order in which several cards are stored or used (CLAUDE.md §2.94).</summary>
+public static class CardOrder
+{
+    /// <summary>
+    /// The card used longest ago first. What is stored or used goes to the very top of its list, so in this order the cards end up
+    /// among themselves as the list had them, whatever order they were chosen in; one after the other as chosen, they come out the
+    /// wrong way round.
+    /// </summary>
+    /// <typeparam name="T">What stands for a card.</typeparam>
+    /// <param name="items">The cards, in any order.</param>
+    /// <param name="cardOf">The card of an item.</param>
+    /// <returns>The items in that order. Of two with one time the later row comes first: its id is the smaller one.</returns>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    public static IEnumerable<T> OldestFirst<T>(this IEnumerable<T> items, Func<T, ChosenCard> cardOf)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(cardOf);
+        return items.OrderBy(item => cardOf(item).Entry.LastUsedUtc).ThenBy(item => cardOf(item).Entry.Id);
+    }
+}
