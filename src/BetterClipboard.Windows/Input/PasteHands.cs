@@ -1,0 +1,158 @@
+using System.Diagnostics;
+using BetterClipboard.Core.Content;
+using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Model;
+using BetterClipboard.Windows.Clipboard;
+using BetterClipboard.Windows.Imaging;
+
+namespace BetterClipboard.Windows.Input;
+
+/// <summary>
+/// The hands of a paste of several cards (CLAUDE.md §2.94): writes one payload after the other, sends Ctrl+V into the target
+/// after each, and waits until the target has read it. <see cref="PasteSequence"/> says in which order.
+/// </summary>
+/// <remarks>
+/// One object belongs to one paste, off the UI thread, one call after the other. The caller has activated the target and
+/// keeps the keys the user types meanwhile back (<see cref="PasteKeyGuard"/>) from before the first call until after the last:
+/// released between two cards, they would land between them.
+/// </remarks>
+public sealed class PasteHands : IPasteHands
+{
+    /// <summary>
+    /// How many more times a target that did not answer while Ctrl was down (a second, <see cref="InputThreadWatch.HoldCap"/>)
+    /// is asked for as long: the next payload must not take the place of one that a frozen window has yet to paste.
+    /// </summary>
+    private const int FrozenRounds = 10;
+
+    /// <summary>Writes the payloads.</summary>
+    private readonly ClipboardMonitor monitor;
+
+    /// <summary>The window the paste goes into; 0 for a copy.</summary>
+    private readonly nint target;
+
+    /// <summary>The paste's timeline: its first Ctrl+V is measured like that of a paste of one card.</summary>
+    private readonly PasteTimeline timeline;
+
+    /// <summary>Reads the stored formats of an entry.</summary>
+    private readonly Func<long, Task<IReadOnlyList<ClipFormatData>>> load;
+
+    /// <summary>Keeps the later pastes to the window of the first.</summary>
+    private readonly PasteSeries series = new();
+
+    /// <summary>The payload that is only passing through right now, or <see langword="null"/> after an ordinary write.</summary>
+    private ClipboardOffer? offer;
+
+    /// <summary>When the last write was done, a <see cref="Stopwatch.GetTimestamp"/> value; 0 before the first.</summary>
+    private long writtenAt;
+
+    /// <summary>The timeline of the last Ctrl+V; <see langword="null"/> before the first.</summary>
+    private PasteTimeline? last;
+
+    /// <summary>Makes the hands of one paste.</summary>
+    /// <param name="monitor">Writes the payloads.</param>
+    /// <param name="target">The window to paste into, or 0 when nothing is pasted, only copied.</param>
+    /// <param name="timeline">The paste's timeline.</param>
+    /// <param name="load">Reads the stored formats of an entry by its id; none for one that is gone.</param>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    public PasteHands(ClipboardMonitor monitor, nint target, PasteTimeline timeline, Func<long, Task<IReadOnlyList<ClipFormatData>>> load)
+    {
+        ArgumentNullException.ThrowIfNull(monitor);
+        ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentNullException.ThrowIfNull(load);
+        this.monitor = monitor;
+        this.target = target;
+        this.timeline = timeline;
+        this.load = load;
+    }
+
+    /// <summary>What became of the last Ctrl+V; <see langword="null"/> when none was asked for (a copy).</summary>
+    public PasteOutcome? Outcome { get; private set; }
+
+    /// <summary>When the last Ctrl+V went in, counted from the key that asked for the paste; zero when none did.</summary>
+    public TimeSpan LastSent { get; private set; }
+
+    /// <summary>
+    /// Reads an entry for its paste and makes the bitmap of a picture kept without one now, while the target takes the payload
+    /// before it, instead of inside the write.
+    /// </summary>
+    /// <param name="entry">The entry.</param>
+    /// <returns>Its formats, prepared for a paste; none when it is gone.</returns>
+    /// <exception cref="Exception">The history could not be read (what the reader throws).</exception>
+    public async Task<IReadOnlyList<ClipFormatData>> LoadAsync(ClipEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return await ImageCodec.WithBitmapAsync(ReplayFormats.Prepare(await load(entry.Id).ConfigureAwait(false), plainTextOnly: false)).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="InvalidOperationException">The clipboard monitor is not running.</exception>
+    /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
+    /// <exception cref="System.ComponentModel.Win32Exception">Emptying the clipboard failed.</exception>
+    public async Task WriteAsync(IReadOnlyList<ClipFormatData> formats, bool last)
+    {
+        if (last)
+        {
+            offer = null;
+            await monitor.WriteAsync(formats).ConfigureAwait(false);
+        }
+        else
+        {
+            offer = await monitor.OfferAsync(formats).ConfigureAwait(false);
+        }
+
+        if (writtenAt == 0)
+        {
+            timeline.Mark("clipboard");
+        }
+
+        writtenAt = Stopwatch.GetTimestamp();
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Every Ctrl+V keeps the distance to its write that the only one of a paste of one card has to its activation
+    /// (<see cref="PasteInjector.SettleTime"/>): programs that look at every change of the clipboard have it open right after
+    /// the write, and a target that meets them there gets nothing.
+    /// </remarks>
+    public async Task<bool> PasteAsync()
+    {
+        bool first = last is null;
+        last = first ? timeline : PasteTimeline.StartNow();
+        Outcome = await PasteInjector.PasteIntoWithOutcomeAsync(target, writtenAt, last, series).ConfigureAwait(false);
+        if (!first)
+        {
+            timeline.KeysHeldBack += last.KeysHeldBack;
+        }
+
+        if (Outcome != PasteOutcome.Pasted)
+        {
+            return false;
+        }
+
+        if (last.MomentOf("sent") is { } sentAt)
+        {
+            LastSent = Stopwatch.GetElapsedTime(timeline.StartedAt, sentAt);
+        }
+
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> WaitUntilTakenAsync(bool ignoredBefore)
+    {
+        if (offer is not { } passing || last?.MomentOf("sent") is not { } sentAt)
+        {
+            return true;
+        }
+
+        // Ctrl went up after a second at most (CLAUDE.md §2.54), but the V still waits in front of a target that was busy all
+        // that time: what it does not read now it may read later.
+        bool taken = last.ControlHeldUntilTaken;
+        for (int round = 0; !taken && round < FrozenRounds; round++)
+        {
+            taken = await Task.Run(() => InputThreadWatch.WaitUntilTaken(InputThreadWatch.KeyboardWindow(target)).Done).ConfigureAwait(false);
+        }
+
+        return await passing.WaitUntilTakenAsync(target, sentAt, ignoredBefore).ConfigureAwait(false);
+    }
+}

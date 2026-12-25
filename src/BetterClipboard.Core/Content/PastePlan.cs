@@ -105,10 +105,17 @@ public sealed record PasteStep(IReadOnlyList<CardContent> Cards, PasteOffer Offe
 /// chosen.
 /// </para>
 /// </remarks>
+/// <param name="Manner">How the cards go.</param>
 /// <param name="Contents">Every chosen card with its content, also those with nothing left: what the user is told, and what the history learns.</param>
 /// <param name="Steps">The pastes, in order; none when nothing is left of any card.</param>
-public sealed record PastePlan(CardContents Contents, IReadOnlyList<PasteStep> Steps)
+public sealed record PastePlan(PasteManner Manner, CardContents Contents, IReadOnlyList<PasteStep> Steps)
 {
+    /// <summary>
+    /// The file names the plan has given away. What is planned anew for the rest of the same paste takes others, so the user can
+    /// paste the rest beside the files that arrived before.
+    /// </summary>
+    internal PasteFileNames Names { get; init; } = new();
+
     /// <summary>The manner of a paste.</summary>
     /// <param name="plainText">Everything as text (Shift+Enter).</param>
     /// <param name="canPaste">
@@ -126,13 +133,17 @@ public sealed record PastePlan(CardContents Contents, IReadOnlyList<PasteStep> S
     /// <param name="cards">The cards, in the order they were chosen.</param>
     /// <param name="manner">How they go.</param>
     /// <param name="read">Reads one card; may be asked twice for a card whose neighbors turn out to be gone.</param>
+    /// <param name="names">
+    /// The names the paste has given away so far, for the rest of one that has begun (<see cref="Names"/>); the plan adds its own.
+    /// <see langword="null"/> for a new paste.
+    /// </param>
     /// <returns>The plan.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="cards"/> or <paramref name="read"/> is <see langword="null"/>.</exception>
-    public static async Task<PastePlan> MakeAsync(IReadOnlyList<ChosenCard> cards, PasteManner manner, CardReader read)
+    public static async Task<PastePlan> MakeAsync(IReadOnlyList<ChosenCard> cards, PasteManner manner, CardReader read, PasteFileNames? names = null)
     {
         ArgumentNullException.ThrowIfNull(cards);
         ArgumentNullException.ThrowIfNull(read);
-        var names = new PasteFileNames();
+        names ??= new PasteFileNames();
         var known = new Dictionary<(int Index, bool Whole), CardContent>();
         var gone = new HashSet<int>();
 
@@ -155,8 +166,9 @@ public sealed record PastePlan(CardContents Contents, IReadOnlyList<PasteStep> S
             {
                 var chosen = needs.ToDictionary(need => need.Index, need => known[need]);
                 return new PastePlan(
+                    manner,
                     new CardContents([.. cards.Select((card, index) => chosen.GetValueOrDefault(index) ?? new CardContent(card, [], null))]),
-                    [.. runs.Select(run => StepOf([.. run.Select(index => chosen[index])], manner))]);
+                    [.. runs.Select(run => StepOf([.. run.Select(index => chosen[index])], manner))]) { Names = names };
             }
 
             gone.UnionWith(empty.Select(need => need.Index));

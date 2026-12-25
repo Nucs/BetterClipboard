@@ -113,13 +113,18 @@ public static class PasteInjector
     /// (<see cref="PasteTimeline.ControlHeld"/>) and how many keys typed meanwhile were held back
     /// (<see cref="PasteTimeline.KeysHeldBack"/>, added to what a caller's own guard counted); <see langword="null"/> for none.
     /// </param>
+    /// <param name="series">
+    /// The paste of several cards this Ctrl+V belongs to (CLAUDE.md §2.94): the caller has activated the target, and it is not
+    /// brought to the front again when another program is there; <paramref name="activatedAt"/> is then what the settle time
+    /// counts from. <see langword="null"/> for a paste of its own.
+    /// </param>
     /// <param name="cancellationToken">
     /// Cancels the waits (activation, readiness, the hold); Ctrl is released on cancellation as on every other path.
     /// </param>
     /// <returns>The outcome; only <see cref="PasteOutcome.Pasted"/> means the keys went in.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async Task<PasteOutcome> PasteIntoWithOutcomeAsync(
-        nint target, long activatedAt = 0, PasteTimeline? timeline = null, CancellationToken cancellationToken = default)
+        nint target, long activatedAt = 0, PasteTimeline? timeline = null, PasteSeries? series = null, CancellationToken cancellationToken = default)
     {
         if (target == 0 || !IsWindow(target))
         {
@@ -136,7 +141,7 @@ public static class PasteInjector
         bool guarding = guard is not null && await guard.EngageAsync().ConfigureAwait(false);
         try
         {
-            return await PasteGuardedAsync(target, activatedAt, timeline, cancellationToken).ConfigureAwait(false);
+            return await PasteGuardedAsync(target, activatedAt, timeline, series, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -159,19 +164,31 @@ public static class PasteInjector
     /// <param name="target">The window to paste into; it exists.</param>
     /// <param name="activatedAt">When the caller activated it, or 0.</param>
     /// <param name="timeline">The paste's timeline, or <see langword="null"/>.</param>
+    /// <param name="series">The paste of several cards it belongs to, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancels the waits; Ctrl is released on every path.</param>
     /// <returns>The outcome.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     private static async Task<PasteOutcome> PasteGuardedAsync(
-        nint target, long activatedAt, PasteTimeline? timeline, CancellationToken cancellationToken)
+        nint target, long activatedAt, PasteTimeline? timeline, PasteSeries? series, CancellationToken cancellationToken)
     {
-        if (activatedAt == 0 || !ForegroundHelper.IsForeground(target))
+        if (series is not null)
+        {
+            if (!await series.WaitForWindowAsync(target, cancellationToken).ConfigureAwait(false))
+            {
+                // Everyday, unlike below: the user went elsewhere between two cards, or the target opened a dialog.
+                AppLog.Info("Not pasted: another window is in front of the one the cards go to.");
+                return PasteOutcome.NotForeground;
+            }
+
+            activatedAt = Math.Max(activatedAt, series.ActivatedAt);
+        }
+        else if (activatedAt == 0 || !ForegroundHelper.IsForeground(target))
         {
             ForegroundHelper.Activate(target);
             activatedAt = Stopwatch.GetTimestamp();
         }
 
-        if (!await ForegroundHelper.WaitForForegroundAsync(target, TimeSpan.FromMilliseconds(600), cancellationToken).ConfigureAwait(false))
+        if (series is null && !await ForegroundHelper.WaitForForegroundAsync(target, TimeSpan.FromMilliseconds(600), cancellationToken).ConfigureAwait(false))
         {
             AppLog.Warn("Paste target did not become foreground; item left on the clipboard only.");
             return PasteOutcome.NotForeground;
@@ -196,12 +213,13 @@ public static class PasteInjector
         // The readiness wait can last up to a second: a user who went to another window meanwhile must not get the keys there.
         // Asked cautiously: Windows reports no foreground window at all for a moment while a program attaches to the window's
         // thread — the very thing this wait guards against — and that is not the user leaving.
-        if (ForegroundHelper.IsAnotherWindowInForeground(target))
+        if (series?.HasLostWindow(target) ?? ForegroundHelper.IsAnotherWindowInForeground(target))
         {
             AppLog.Info("Not pasted: another window came to the front while the paste waited for its window. The item is on the clipboard.");
             return PasteOutcome.NotForeground;
         }
 
+        series?.NoteWindow(target);
         KeyboardInput.ReleaseModifiers();
         bool injected = false;
         try
