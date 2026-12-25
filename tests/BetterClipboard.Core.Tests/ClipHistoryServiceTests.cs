@@ -290,6 +290,38 @@ public sealed class ClipHistoryServiceTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// The use of several entries is announced entry by entry, the one used longest ago first and with its new time, never as
+    /// a reset: an open panel updates its cards in place. An entry deleted meanwhile is not announced.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task MarkUsed_OfSeveral_AnnouncesEveryEntry()
+    {
+        var stored = new List<ClipEntry>();
+        foreach (string text in (string[])["a", "b", "c", "d"])
+        {
+            stored.Add((await service.AddAsync(TestData.Text(text, TestData.Now.AddMinutes(stored.Count))))!);
+        }
+
+        await service.DeleteAsync(stored[1].Id);
+        lock (events)
+        {
+            events.Clear();
+        }
+
+        await service.MarkUsedAsync([stored[3].Id, stored[1].Id, stored[0].Id]);
+
+        lock (events)
+        {
+            Assert.Equal([(ClipChangeKind.Updated, "a"), (ClipChangeKind.Updated, "d")], events.Select(e => (e.Kind, e.Entry!.Preview)));
+            Assert.All(events, e => Assert.True(e.Entry!.LastUsedUtc > stored[3].LastUsedUtc));
+        }
+
+        Assert.Equal("dac", string.Concat((await service.QueryAsync(new ClipQuery(), TestContext.Current.CancellationToken)).Select(entry => entry.Preview)));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => service.MarkUsedAsync(null!));
+    }
+
+    /// <summary>
     /// Several entries asked for at once come back in the order asked, without the deleted ones: how the panel finds out which of
     /// its selected cards survived a change that names none.
     /// </summary>

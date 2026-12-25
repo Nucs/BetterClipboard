@@ -1,0 +1,409 @@
+using System.Diagnostics;
+using BetterClipboard.Core.Content;
+using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Model;
+using BetterClipboard.Core.Presentation;
+
+namespace BetterClipboard.Core.Tests;
+
+/// <summary>
+/// The order in which the steps of one paste reach the clipboard and the target (<see cref="PasteSequence"/>), and what
+/// becomes of the rest when the target goes away.
+/// </summary>
+public sealed class PasteSequenceTests
+{
+    /// <summary>
+    /// Write, Ctrl+V, wait until the target has read it, next. The next card is loaded while the target reads, and only the
+    /// last payload is an ordinary copy; nobody waits after it.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Steps_FollowOneAnother()
+    {
+        var hands = new Hands { [1] = Text("BC-TEST a\n"), [2] = Picture(), [3] = Text("BC-TEST b") };
+        var result = await PasteSequence.RunAsync(hands.Steps(1, 2, 3), hands);
+
+        Assert.Equal(
+            [
+                "load 1", "write BC-TEST a\n, passing", "paste", "load 2", "wait",
+                "write PNG, passing", "paste", "load 3", "wait",
+                "write BC-TEST b, last", "paste",
+            ],
+            hands.Log);
+        Assert.Equal((3, 0, 0), (result.Pasted, result.Missing, result.Left.Count));
+    }
+
+    /// <summary>One step is one ordinary write and one Ctrl+V, as a paste of one card is.</summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task OneStep_IsAnOrdinaryPaste()
+    {
+        var hands = new Hands();
+        var command = new CardContent(new ChosenCard(new ClipEntry { Id = -1 }), [], "BC-TEST a");
+        await PasteSequence.RunAsync([new PasteStep([command, command], PasteOffer.Text)], hands);
+
+        Assert.Equal(["write BC-TEST a\r\nBC-TEST a, last", "paste"], hands.Log);
+    }
+
+    /// <summary>
+    /// Once the target lost the keyboard nothing more is written or sent: the step that did not arrive and those after it are
+    /// handed back.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ATargetThatIsGone_EndsIt()
+    {
+        var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Text("BC-TEST b"), TargetLeavesBeforePaste = 2 };
+        var result = await PasteSequence.RunAsync(hands.Steps(1, 2, 3), hands);
+
+        Assert.Equal((1, 0), (result.Pasted, result.Missing));
+        Assert.Equal([2, 3], result.Left.Select(step => step.StoredCard!.Id));
+        Assert.Equal("paste", hands.Log[^1]);
+        Assert.DoesNotContain("load 3", hands.Log);
+    }
+
+    /// <summary>A card deleted while the others were pasted is passed over and counted, and so is one that cannot be read.</summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ACardGoneMeanwhile_IsPassedOver()
+    {
+        var hands = new Hands { [1] = Text("BC-TEST a"), [3] = Text("BC-TEST b"), Unreadable = 4, [5] = Picture() };
+        var result = await PasteSequence.RunAsync(hands.Steps(1, 2, 3, 4, 5), hands);
+
+        Assert.Equal((3, 2, 0), (result.Pasted, result.Missing, result.Left.Count));
+        Assert.Equal(["write BC-TEST a, passing", "write \r\nBC-TEST b, passing", "write PNG, last"], hands.Writes);
+    }
+
+    /// <summary>
+    /// When the cards after a passing payload turn out to be gone, that payload is written once more as an ordinary copy: the
+    /// clipboard keeps what was pasted last, for the user and for Windows' history.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ThePayloadThatStays_IsAnOrdinaryCopy()
+    {
+        var hands = new Hands { [1] = Text("BC-TEST a") };
+        var result = await PasteSequence.RunAsync(hands.Steps(1, 2), hands);
+
+        Assert.Equal((1, 1), (result.Pasted, result.Missing));
+        Assert.Equal(["write BC-TEST a, passing", "write BC-TEST a, last"], hands.Writes);
+        Assert.Equal("write BC-TEST a, last", hands.Log[^1]);
+    }
+
+    /// <summary>
+    /// A text after another text begins on a new line, plain and in HTML, whatever was pasted between them; not when the one
+    /// before ended its line, and never the first.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ALaterText_BeginsOnANewLine()
+    {
+        var html = HtmlClipboardFormatTests.Build("<b>BC-TEST b</b>");
+        var hands = new Hands
+        {
+            [1] = Text("BC-TEST a"),
+            [2] = Picture(),
+            [3] = [.. Text("BC-TEST b\r\n"), new ClipFormatData(ClipFormatNames.Html, html), new ClipFormatData(ClipFormatNames.Rtf, [1, 2])],
+            [4] = Picture(),
+            [5] = Text("BC-TEST c"),
+        };
+        await PasteSequence.RunAsync(hands.Steps(1, 2, 3, 4, 5), hands);
+
+        Assert.Equal(
+            ["write BC-TEST a, passing", "write PNG, passing", "write \r\nBC-TEST b\r\n, passing", "write PNG, passing", "write BC-TEST c, last"],
+            hands.Writes);
+        var rich = hands.Written[2];
+        Assert.Equal([ClipFormatNames.UnicodeText, ClipFormatNames.Html, ClipFormatNames.Rtf], rich.Select(f => f.Name));
+        Assert.Equal("<br><b>BC-TEST b</b>", HtmlClipboardFormat.ExtractFragment(rich[1].Data));
+        Assert.Equal([1, 2], rich[2].Data);
+    }
+
+    /// <summary>
+    /// A target that let a picture pass is not waited for as long at the next picture, but still at the next text: every
+    /// class of content is judged on its own.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AClassTheTargetIgnores_IsWaitedForLessNextTime()
+    {
+        var hands = new Hands { [1] = Picture(), [2] = Text("BC-TEST a"), [3] = Picture(), [4] = Text("BC-TEST b"), [5] = Picture(), IgnoresPictures = true };
+        await PasteSequence.RunAsync(hands.Steps(1, 2, 3, 4, 5), hands);
+
+        Assert.Equal([false, false, true, false], hands.Waits);
+    }
+
+    /// <summary>
+    /// The clipboard can be held by another program between two pastes: what is left goes back like the rest of a paste whose
+    /// target went away. Before the first one it is a paste that failed, and the caller hears of it.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AClipboardNobodyLetsGoOf_LeavesTheRest()
+    {
+        var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Text("BC-TEST b"), FailsAtWrite = 2 };
+        var result = await PasteSequence.RunAsync(hands.Steps(1, 2, 3), hands);
+        Assert.Equal((1, 0), (result.Pasted, result.Missing));
+        Assert.Equal([2, 3], result.Left.Select(step => step.StoredCard!.Id));
+
+        var held = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), FailsAtWrite = 1 };
+        await Assert.ThrowsAsync<IOException>(() => PasteSequence.RunAsync(held.Steps(1, 2), held));
+    }
+
+    /// <summary>Cards that BetterClipboard can paste are planned and pasted in order; as text they are one paste.</summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Cards_ArePastedInOrder()
+    {
+        var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Picture(), [4] = Text("BC-TEST b") };
+        var delivery = await DeliverAsync(hands, plainText: false, canPaste: true, 1, 2, 3, 4);
+        Assert.Equal((3, 0, 0), (delivery.Pastes, delivery.Missing, delivery.Waiting));
+        Assert.Equal([1, 2, 3, 4], delivery.Contents.Cards.Select(card => card.Card.Entry.Id));
+        Assert.Equal(["write BC-TEST a, passing", "write p.png|p (2).png, passing", "write \r\nBC-TEST b, last"], hands.Writes);
+
+        var text = new Hands { [1] = Text("BC-TEST a"), [2] = Picture() };
+        delivery = await DeliverAsync(text, plainText: true, canPaste: true, 1, 2);
+        Assert.Equal((1, 0, 0), (delivery.Pastes, delivery.Missing, delivery.Waiting));
+        Assert.Equal(["write BC-TEST a\r\nC:\\BC-TEST\\p.png, last"], text.Writes);
+    }
+
+    /// <summary>
+    /// Where BetterClipboard does not paste (a copy, a window that runs as administrator), everything goes on the clipboard at
+    /// once: nothing is sent, and nothing counts as waiting, for the user asked for no more.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task CardsThatAreOnlyCopied_AreOnePayload()
+    {
+        var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [4] = Text("BC-TEST b") };
+        var delivery = await DeliverAsync(hands, plainText: false, canPaste: false, 1, 2, 3, 4);
+
+        Assert.Equal((0, 1, 0), (delivery.Pastes, delivery.Missing, delivery.Waiting));
+        Assert.Equal("write p.png and BC-TEST a\r\nBC-TEST b, last", hands.Log[^1]);
+        Assert.Single(hands.Writes);
+        Assert.DoesNotContain("paste", hands.Log);
+    }
+
+    /// <summary>
+    /// The target goes away between two pastes: all that did not arrive goes on the clipboard together. A picture that was to
+    /// go as a bitmap is a file now, under a name none of the files that arrived has.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ATargetThatIsGone_LeavesTheRestOnTheClipboard()
+    {
+        var hands = new Hands { [1] = Picture(), [2] = Picture(), [3] = Text("BC-TEST a"), [4] = Picture(), [5] = Text("BC-TEST b"), TargetLeavesBeforePaste = 2 };
+        var delivery = await DeliverAsync(hands, plainText: false, canPaste: true, 1, 2, 3, 4, 5);
+
+        Assert.Equal((1, 0, 3), (delivery.Pastes, delivery.Missing, delivery.Waiting));
+        Assert.Equal(["write p.png|p (2).png, passing", "write BC-TEST a, passing", "write p (3).png and BC-TEST a\r\nBC-TEST b, last"], hands.Writes);
+
+        // As text it stays a text.
+        var text = new Hands { [1] = Picture(), [2] = Text("BC-TEST a"), TargetLeavesBeforePaste = 1 };
+        delivery = await DeliverAsync(text, plainText: true, canPaste: true, 1, 2);
+        Assert.Equal((0, 0, 2), (delivery.Pastes, delivery.Missing, delivery.Waiting));
+        Assert.Equal("write C:\\BC-TEST\\p.png\r\nBC-TEST a, last", text.Log[^1]);
+    }
+
+    /// <summary>What was read as a file for the paste keeps that file on the clipboard: it is neither read nor written twice.</summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task TheRest_KeepsTheFilesItHas()
+    {
+        var hands = new Hands { [1] = Picture(), [2] = Picture(), TargetLeavesBeforePaste = 1 };
+        var delivery = await DeliverAsync(hands, plainText: false, canPaste: true, 1, 2);
+
+        Assert.Equal((0, 0, 2), (delivery.Pastes, delivery.Missing, delivery.Waiting));
+        Assert.Equal(["read 1", "read 2", "write p.png|p (2).png, last", "paste", "write p.png|p (2).png, last"], hands.Log);
+    }
+
+    /// <summary>A card of the rest that is gone by then is missing, not waiting; with none left nothing is written.</summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ACardOfTheRestThatIsGone_IsMissing()
+    {
+        var hands = new Hands { [1] = Picture(), [2] = Text("BC-TEST a"), [3] = Picture(), TargetLeavesBeforePaste = 1, GoneAfterPaste = 3 };
+        var delivery = await DeliverAsync(hands, plainText: false, canPaste: true, 1, 2, 3);
+        Assert.Equal((0, 1, 2), (delivery.Pastes, delivery.Missing, delivery.Waiting));
+
+        var last = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), TargetLeavesBeforePaste = 2, GoneAfterPaste = 2 };
+        delivery = await DeliverAsync(last, plainText: false, canPaste: true, 1, 2);
+        Assert.Equal((1, 1, 0), (delivery.Pastes, delivery.Missing, delivery.Waiting));
+        Assert.Equal(["write BC-TEST a, passing", "write PNG, last"], last.Writes);
+    }
+
+    /// <summary>
+    /// The log tells what became of the cards, in counts and times: how many went in with how many Ctrl+V, how many wait on the
+    /// clipboard, how many had nothing left. One Ctrl+V is no "first" one.
+    /// </summary>
+    /// <param name="cards">How many cards were chosen.</param>
+    /// <param name="pastes">How many Ctrl+V were sent.</param>
+    /// <param name="missing">How many cards had nothing left.</param>
+    /// <param name="waiting">How many wait on the clipboard.</param>
+    /// <param name="expected">The line.</param>
+    [Theory]
+    [InlineData(5, 3, 0, 0, "Pasted 5 cards with 3 Ctrl+V, the first sent 84 ms after the key (cards 30 ms, sent 54 ms); the last 1212 ms after it.")]
+    [InlineData(3, 1, 1, 0, "Pasted 2 cards with one Ctrl+V, sent 84 ms after the key (cards 30 ms, sent 54 ms); 1 card had nothing left.")]
+    [InlineData(6, 2, 2, 1, "Pasted 3 cards with 2 Ctrl+V, the first sent 84 ms after the key (cards 30 ms, sent 54 ms); the last 1212 ms after it; 1 card did not arrive, on the clipboard now; 2 cards had nothing left.")]
+    [InlineData(2, 0, 0, 2, "No card was pasted; 2 cards did not arrive, on the clipboard now.")]
+    [InlineData(4, 0, 0, 0, "Copied 4 cards at once (cards 30 ms, sent 54 ms).")]
+    [InlineData(2, 0, 2, 0, "No card was pasted or copied; 2 cards had nothing left.")]
+    public void TheLog_CountsTheCards(int cards, int pastes, int missing, int waiting, string expected)
+    {
+        var timeline = new PasteTimeline(1);
+        timeline.Mark("cards", 1 + (Stopwatch.Frequency * 30 / 1000));
+        timeline.Mark("sent", 1 + (Stopwatch.Frequency * 84 / 1000));
+        var contents = new CardContents([.. Enumerable.Range(1, cards).Select(id => new CardContent(new ChosenCard(new ClipEntry { Id = id }), [], "BC-TEST"))]);
+
+        Assert.Equal(expected, new CardDelivery(contents, pastes, missing, waiting).Describe(timeline, TimeSpan.FromMilliseconds(1212)));
+    }
+
+    /// <summary>Plans a choice of cards and delivers it, as the app does.</summary>
+    /// <param name="hands">The history, the clipboard and the target.</param>
+    /// <param name="plainText">Everything as text.</param>
+    /// <param name="canPaste">Whether BetterClipboard sends the Ctrl+V.</param>
+    /// <param name="ids">The cards, in order.</param>
+    /// <returns>What became of them.</returns>
+    private static async Task<CardDelivery> DeliverAsync(Hands hands, bool plainText, bool canPaste, params long[] ids)
+    {
+        var plan = await PastePlan.MakeAsync(hands.Cards(ids), PastePlan.MannerFor(plainText, canPaste), hands.ReadAsync);
+        return await PasteSequence.DeliverAsync(plan, canPaste, hands.ReadAsync, hands);
+    }
+
+    /// <summary>The formats of a text card.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>One format.</returns>
+    private static ClipFormatData[] Text(string text) => [ReplayFormats.ForText(text)];
+
+    /// <summary>The formats of a picture card.</summary>
+    /// <returns>One format.</returns>
+    private static ClipFormatData[] Picture() => [new ClipFormatData(ClipFormatNames.Png, [1])];
+
+    /// <summary>A history, a clipboard and a target that write down what is done to them.</summary>
+    private sealed class Hands : IPasteHands
+    {
+        /// <summary>The formats of the entries that are there.</summary>
+        private readonly Dictionary<long, IReadOnlyList<ClipFormatData>> entries = [];
+
+        /// <summary>How many times Ctrl+V was sent.</summary>
+        private int pastes;
+
+        /// <summary>Everything that happened, in order.</summary>
+        public List<string> Log { get; } = [];
+
+        /// <summary>The payloads, in order.</summary>
+        public List<IReadOnlyList<ClipFormatData>> Written { get; } = [];
+
+        /// <summary>What every wait was told about the class of what it waits for.</summary>
+        public List<bool> Waits { get; } = [];
+
+        /// <summary>The writes of <see cref="Log"/>.</summary>
+        public IEnumerable<string> Writes => Log.Where(line => line.StartsWith("write", StringComparison.Ordinal));
+
+        /// <summary>The paste (from 1) before which the target loses the keyboard; 0 for never.</summary>
+        public int TargetLeavesBeforePaste { get; init; }
+
+        /// <summary>The entry whose loading fails; 0 for none.</summary>
+        public long Unreadable { get; init; }
+
+        /// <summary>The write (from 1) that finds the clipboard held by another program; 0 for none.</summary>
+        public int FailsAtWrite { get; init; }
+
+        /// <summary>The entry that is deleted while the target goes away; 0 for none.</summary>
+        public long GoneAfterPaste { get; init; }
+
+        /// <summary>Whether the target reads texts only.</summary>
+        public bool IgnoresPictures { get; init; }
+
+        /// <summary>Puts an entry into the history.</summary>
+        /// <param name="id">Its id.</param>
+        /// <returns>Never read by the tests.</returns>
+        public IReadOnlyList<ClipFormatData> this[long id]
+        {
+            get => entries[id];
+            init => entries[id] = value;
+        }
+
+        /// <summary>One step per entry, each pasting its card as a whole.</summary>
+        /// <param name="ids">The entries' ids, also of entries that are gone.</param>
+        /// <returns>The steps; a picture's for the entries that are one, a text's for the others.</returns>
+        public IReadOnlyList<PasteStep> Steps(params long[] ids) =>
+            [.. ids.Select(id => new PasteStep(
+                [new CardContent(new ChosenCard(new ClipEntry { Id = id }), [], null) { IsWhole = true }],
+                entries.TryGetValue(id, out var formats) && formats[0].Name == ClipFormatNames.Png ? PasteOffer.Picture : PasteOffer.Text))];
+
+        /// <summary>The cards of entries, as a panel hands them over.</summary>
+        /// <param name="ids">The entries' ids, also of entries that are gone.</param>
+        /// <returns>The cards.</returns>
+        public IReadOnlyList<ChosenCard> Cards(params long[] ids) => [.. ids.Select(id => new ChosenCard(new ClipEntry { Id = id, Kind = IsPicture(id) ? ClipKind.Image : ClipKind.Text }))];
+
+        /// <summary>Reads a card as the app does: a picture is a file, all of them called the same.</summary>
+        /// <param name="card">The card.</param>
+        /// <param name="whole">Whether it may go as the history keeps it.</param>
+        /// <param name="names">The names given away.</param>
+        /// <returns>Its content; none for an entry that is gone.</returns>
+        public Task<CardContent> ReadAsync(ChosenCard card, bool whole, PasteFileNames names)
+        {
+            long id = card.Entry.Id;
+            if (!whole)
+            {
+                Log.Add($"read {id}");
+            }
+
+            return Task.FromResult(
+                !entries.TryGetValue(id, out var formats) ? new CardContent(card, [], null)
+                : whole ? new CardContent(card, [], null) { IsWhole = true }
+                : IsPicture(id) ? new CardContent(card, [@"C:\BC-TEST\" + names.Claim("p.png")], null)
+                : new CardContent(card, [], ReplayFormats.TextOf(formats)));
+        }
+
+        /// <inheritdoc/>
+        public Task<IReadOnlyList<ClipFormatData>> LoadAsync(ClipEntry entry)
+        {
+            Log.Add($"load {entry.Id}");
+            return entry.Id == Unreadable ? throw new IOException("BC-TEST") : Task.FromResult(entries.GetValueOrDefault(entry.Id) ?? []);
+        }
+
+        /// <inheritdoc/>
+        public Task WriteAsync(IReadOnlyList<ClipFormatData> formats, bool last)
+        {
+            if (Written.Count + 1 == FailsAtWrite)
+            {
+                throw new IOException("BC-TEST the clipboard is held");
+            }
+
+            Written.Add(formats);
+            string? files = formats.FirstOrDefault(format => format.Name == ClipFormatNames.HDrop) is { } drop
+                ? string.Join('|', DropFilesCodec.Decode(drop.Data).Select(path => path[(path.LastIndexOf('\\') + 1)..]))
+                : null;
+            string? text = ReplayFormats.TextOf(formats);
+            Log.Add($"write {(files is null ? text ?? formats[0].Name : text is null ? files : $"{files} and {text}")}, {(last ? "last" : "passing")}");
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc/>
+        public Task<bool> PasteAsync()
+        {
+            Log.Add("paste");
+            bool sent = ++pastes != TargetLeavesBeforePaste;
+            if (!sent)
+            {
+                entries.Remove(GoneAfterPaste);
+            }
+
+            return Task.FromResult(sent);
+        }
+
+        /// <inheritdoc/>
+        public Task<bool> WaitUntilTakenAsync(bool ignoredBefore)
+        {
+            Log.Add("wait");
+            Waits.Add(ignoredBefore);
+            return Task.FromResult(!IgnoresPictures || ReplayFormats.TextOf(Written[^1]) is not null);
+        }
+
+        /// <summary>Whether an entry is a picture.</summary>
+        /// <param name="id">Its id.</param>
+        /// <returns><see langword="true"/> for a picture that is there.</returns>
+        private bool IsPicture(long id) => entries.TryGetValue(id, out var formats) && formats[0].Name == ClipFormatNames.Png;
+    }
+}

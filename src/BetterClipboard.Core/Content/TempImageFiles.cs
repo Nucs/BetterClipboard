@@ -131,6 +131,11 @@ public static class TempImageFiles
     /// <param name="fileName">The name to give it (<see cref="FileNameFor"/>).</param>
     /// <param name="png">The picture's PNG bytes.</param>
     /// <param name="nowUtc">The time to touch an earlier copy with.</param>
+    /// <param name="claimName">
+    /// Asked for every numbered name before it is used, for a picture that goes out together with others
+    /// (<see cref="PasteFileNames.TryClaim"/>): one that belongs to another of them is passed over. <see langword="null"/>
+    /// for a picture on its own.
+    /// </param>
     /// <returns>The saved file's full path.</returns>
     /// <exception cref="ArgumentException">An argument is empty, or <paramref name="fileName"/> is not a plain name.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="png"/> is <see langword="null"/>.</exception>
@@ -139,7 +144,7 @@ public static class TempImageFiles
     /// <see cref="MaxCopiesPerName"/> differing copies of the name (<see cref="TooManyCopies"/>).
     /// </exception>
     /// <exception cref="UnauthorizedAccessException">Windows refused the write.</exception>
-    public static string Save(string root, string contentHash, string fileName, byte[] png, DateTimeOffset nowUtc)
+    public static string Save(string root, string contentHash, string fileName, byte[] png, DateTimeOffset nowUtc, Func<string, bool>? claimName = null)
     {
         ArgumentNullException.ThrowIfNull(png);
         ArgumentException.ThrowIfNullOrEmpty(fileName);
@@ -150,11 +155,15 @@ public static class TempImageFiles
 
         var folder = FolderFor(root, contentHash);
         Directory.CreateDirectory(folder);
-        var stem = Path.GetFileNameWithoutExtension(fileName);
-        var extension = Path.GetExtension(fileName);
         for (int number = 1; number <= MaxCopiesPerName; number++)
         {
-            var path = Path.Combine(folder, number == 1 ? fileName : $"{stem} ({number.ToString(CultureInfo.InvariantCulture)}){extension}");
+            string name = Numbered(fileName, number);
+            if (number > 1 && claimName?.Invoke(name) == false)
+            {
+                continue; // another picture of the same paste is called that
+            }
+
+            var path = Path.Combine(folder, name);
             if (File.Exists(path))
             {
                 if (SameBytes(path, png))
@@ -181,6 +190,15 @@ public static class TempImageFiles
         // Only a folder filled by hand (or a runaway caller) gets here: refuse rather than loop on.
         throw new IOException(string.Format(CultureInfo.CurrentCulture, TooManyCopies, MaxCopiesPerName));
     }
+
+    /// <summary>The name of a further copy, numbered as Explorer does it: <c>name (2).png</c> after <c>name.png</c>.</summary>
+    /// <param name="fileName">The first copy's name (no folder).</param>
+    /// <param name="number">Which copy, from 1.</param>
+    /// <returns><paramref name="fileName"/> itself for 1.</returns>
+    internal static string Numbered(string fileName, int number) =>
+        number == 1
+            ? fileName
+            : $"{Path.GetFileNameWithoutExtension(fileName)} ({number.ToString(CultureInfo.InvariantCulture)}){Path.GetExtension(fileName)}";
 
     /// <summary>
     /// Whether the start deletes a saved picture: older than <paramref name="keepDays"/> by its last write (every one when 0).

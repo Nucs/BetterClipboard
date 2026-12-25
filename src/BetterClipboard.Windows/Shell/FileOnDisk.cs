@@ -24,15 +24,16 @@ public enum FilePresence
 /// Local fixed, removable and RAM drives are checked (a lookup in the file system's cache, microseconds; a removable drive
 /// without its medium answers "not there" at once). A UNC path, a mapped network drive, an optical drive or a drive of an
 /// unknown kind is never touched — a dead share blocks for tens of seconds (the Everything tab's rule, CLAUDE.md §2.14) — and
-/// answers <see cref="FilePresence.Unknown"/>. Only files count: a folder at the path is <see cref="FilePresence.Missing"/>,
-/// since every action that asks acts on a file.
+/// answers <see cref="FilePresence.Unknown"/>. Only files count unless the caller says otherwise: a folder at the path is
+/// <see cref="FilePresence.Missing"/>, since the actions on a picture act on a file.
 /// </remarks>
 public static class FileOnDisk
 {
     /// <summary>Checks whether a file exists, when that is safe and fast (see the class remarks).</summary>
     /// <param name="path">An absolute path; anything else (empty, relative, a bare name) is <see cref="FilePresence.Missing"/>.</param>
+    /// <param name="orFolder">Whether a folder counts as well: a copied file list and Everything's results hold both.</param>
     /// <returns>Whether the file is there, not there, or was not checked.</returns>
-    public static FilePresence Check(string? path)
+    public static FilePresence Check(string? path, bool orFolder = false)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -78,7 +79,7 @@ public static class FileOnDisk
             case DriveType.Fixed or DriveType.Removable or DriveType.Ram:
                 try
                 {
-                    return File.Exists(path) ? FilePresence.OnDisk : FilePresence.Missing;
+                    return File.Exists(path) || (orFolder && Directory.Exists(path)) ? FilePresence.OnDisk : FilePresence.Missing;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BetterClipboard.Windows.Input;
 using BetterClipboard.Windows.Interop;
 
@@ -168,6 +169,36 @@ public sealed class PasteKeyGuardTests
         // Waited for by condition: the watchdog releases on the guard's own thread.
         Assert.True(SpinWait.SpinUntil(() => !guard.IsEngaged, TimeSpan.FromSeconds(30)), "The watchdog did not release the guard.");
         Assert.Equal(default, await guard.ReleaseAsync());
+    }
+
+    /// <summary>
+    /// Several cards are pasted within one engagement (CLAUDE.md §2.94): every paste that joins starts its time anew, so what
+    /// the user types comes after the last card however long they take. Once nobody joins any more it ends by itself all the
+    /// same. Opt-in outside CI: it hooks the session's keyboard for some seconds.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task APasteThatJoins_KeepsTheEngagementAlive()
+    {
+        SkipUnlessHooksAllowed();
+        var longest = TimeSpan.FromSeconds(1);
+        using var guard = new PasteKeyGuard(longest);
+        Assert.SkipUnless(await guard.EngageAsync(), "No low-level keyboard hook here (no interactive window station).");
+
+        long start = Stopwatch.GetTimestamp();
+        long joined = start;
+        while (Stopwatch.GetElapsedTime(start) < longest * 2.5)
+        {
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+            await guard.EngageAsync();
+            var gap = Stopwatch.GetElapsedTime(joined);
+            joined = Stopwatch.GetTimestamp();
+            await guard.ReleaseAsync();
+            Assert.SkipUnless(gap < longest * 0.9, "This PC was too busy to join in time, which proves nothing.");
+            Assert.True(guard.IsEngaged, "The guard let go between two pastes of one engagement.");
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => !guard.IsEngaged, TimeSpan.FromSeconds(30)), "The watchdog did not release the guard.");
     }
 
     /// <summary>

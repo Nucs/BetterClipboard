@@ -47,10 +47,10 @@ public readonly record struct HeldKeysRelease(int Held, int Typed);
 /// too and follow them, so the order is the person's.
 /// </para>
 /// <para>
-/// <b>Safety.</b> A hook that keeps keys could take the session's keyboard, so: it is engaged around one paste only and the
-/// caller releases it on every path; should the caller never come back, it releases itself after
-/// <see cref="MaximumEngagement"/>; it keeps at most <see cref="MaximumHeldKeys"/> events and lets the rest pass; and its
-/// callback does nothing but remember the event. When Windows drops the hook (a callback later than the hooks' timeout on an
+/// <b>Safety.</b> A hook that keeps keys could take the session's keyboard, so: it is engaged around one paste only (of one card
+/// or of several, CLAUDE.md §2.94) and the caller releases it on every path; should the caller never come back, it releases
+/// itself after <see cref="MaximumEngagement"/>; it keeps at most <see cref="MaximumHeldKeys"/> events and lets the rest pass;
+/// and its callback does nothing but remember the event. When Windows drops the hook (a callback later than the hooks' timeout on an
 /// overloaded PC), keys reach the window as they did without it. Footgun: the keys typed again arrive as injected keys — a
 /// program that ignores injected input sees them so, and a window running as administrator that came to the front meanwhile
 /// does not get them (logged).
@@ -60,7 +60,9 @@ public sealed class PasteKeyGuard : IDisposable
 {
     /// <summary>
     /// The longest a guard stays engaged without its release: longer than any paste's hold (the injection's hooks, then at most
-    /// <see cref="InputThreadWatch.HoldCap"/>), short enough that a lost release cannot keep the keyboard for long.
+    /// <see cref="InputThreadWatch.HoldCap"/>), short enough that a lost release cannot keep the keyboard for long. Another
+    /// paste that joins the engagement starts it anew: several cards are pasted within one engagement, each paste joining it,
+    /// and take as long as they take.
     /// </summary>
     public static readonly TimeSpan MaximumEngagement = TimeSpan.FromSeconds(5);
 
@@ -245,6 +247,8 @@ public sealed class PasteKeyGuard : IDisposable
     {
         if (depth++ > 0)
         {
+            // A sign of life: the caller that engaged first is not lost, it is pasting its next card.
+            watchdog?.Change(maximumEngagement, Timeout.InfiniteTimeSpan);
             return true;
         }
 

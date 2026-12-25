@@ -263,6 +263,37 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     });
 
     /// <summary>
+    /// Marks several entries as used together: they move to the top in one change and keep the order they had among
+    /// themselves (<see cref="ClipStore.Touch(IReadOnlyList{long}, DateTimeOffset)"/>). One after the other they would also
+    /// end up on top, in the order they were used, and any copy made meanwhile among them.
+    /// </summary>
+    /// <remarks>
+    /// Every entry is announced on its own (<see cref="ClipChangeKind.Updated"/>, the one used longest ago first), never as a
+    /// <see cref="ClipChangeKind.Reset"/>: a panel that stays open after a paste updates its cards in place and does not move
+    /// under the mouse.
+    /// </remarks>
+    /// <param name="ids">Entry ids, in any order; one that was deleted meanwhile is passed over.</param>
+    /// <returns>A task completing after the change is persisted.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ids"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The service is shutting down.</exception>
+    public Task MarkUsedAsync(IReadOnlyList<long> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        return EnqueueAsync(() =>
+        {
+            foreach (long id in store.Touch(ids, time.GetUtcNow()))
+            {
+                if (store.GetEntry(id) is { } entry)
+                {
+                    Raise(new ClipChangedEventArgs(ClipChangeKind.Updated, entry));
+                }
+            }
+
+            return Task.FromResult(true);
+        });
+    }
+
+    /// <summary>
     /// Deletes an entry (and tombstones it against re-import).
     /// </summary>
     /// <param name="id">Entry id.</param>

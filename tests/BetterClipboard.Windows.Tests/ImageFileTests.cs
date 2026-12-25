@@ -41,6 +41,10 @@ public sealed class ImageFileTests : IDisposable
         Assert.Equal(FilePresence.Missing, FileOnDisk.Check(path));
         Assert.Equal(FilePresence.Missing, FileOnDisk.Check(folder));
 
+        // A copied file list and Everything's results hold folders too (CLAUDE.md §2.94).
+        Assert.Equal(FilePresence.OnDisk, FileOnDisk.Check(folder, orFolder: true));
+        Assert.Equal(FilePresence.Missing, FileOnDisk.Check(path, orFolder: true));
+
         Assert.Equal(FilePresence.Missing, FileOnDisk.Check(null));
         Assert.Equal(FilePresence.Missing, FileOnDisk.Check("   "));
         Assert.Equal(FilePresence.Missing, FileOnDisk.Check(@"relative\shot.png"));
