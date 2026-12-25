@@ -11,7 +11,7 @@ same code as an MSIX package).
 - Current state only: what exists and what is decided, as dash lines of one to three lines, in the present tense. No dates,
   versions, measurements, QA records or history: those belong in commit messages (extensive, per the global rules).
 - A feature line ends with its tag (§N.N); code comments cite it as `CLAUDE.md §N.N`. A new feature takes the next free number
-  (§2.94 on). A changed feature edits its line; a removed one deletes it.
+  (§2.95 on). A changed feature edits its line; a removed one deletes it.
 - The design notes, verified facts and history behind every tag, up to this rewrite: `git show a8393fb:CLAUDE.md`.
 - Longer write-ups live in `docs/`: `ditto.md`, `rich-previews.md`, `app-formats.md`, `microsoft-store.md`, `store-listing.md`
   (the Store listing kit), `chocolatey.md`, `code-signing.md`, `localization.md`, `release-notes-languages.md`,
@@ -52,6 +52,7 @@ same code as an MSIX package).
 - One watcher or thread per integration, only while its switch is on; the update timer on the pool; the bclip pipe only while
   Command line is on; the crash watcher is a process of its own.
 - Nothing heavy on a hook thread (Windows silently drops slow low-level hooks); the clipboard thread copies bytes and closes.
+- What a drag of cards holds is asked for on COM's threads and read on the pool, never on the UI thread (§2.94).
 
 ### Data and overrides
 - `%LOCALAPPDATA%\BetterClipboard\`: `stores\{id}\history.db` + `history.key`, `settings.json`, `interface-language.txt` (the
@@ -213,7 +214,30 @@ same code as an MSIX package).
 - A tab change nobody asked for (WinUI selecting by itself) is undone and logged (§2.72).
 - Keys: Enter paste, Shift+Enter paste as plain text, Ctrl+1…9 paste the nth row, Ctrl+P pin, Del delete, F2 edit, Ctrl+T title,
   F3 view, Ctrl+G groups column, Ctrl+F search box, Ctrl+Enter / Ctrl+Shift+Enter run a Win+R command, Alt+C/W/E/F search
-  toggles, Esc (closes a popup, then ends the search, then closes), Menu / Shift+F10 the card menu (§2.28, §2.11).
+  toggles, Esc (closes a popup, then ends the selection, then the search, then closes), Menu / Shift+F10 the card menu (§2.28,
+  §2.11, §2.94).
+
+### Several cards at once
+- Ctrl+click selects a card or takes it out, Shift+click the run from the last one, Ctrl+Shift+click adds a run; Ctrl+Space and
+  Shift (with Ctrl: adding) with the arrow and page keys do the same, *Select* in a card's menu does it by touch (§2.94).
+- While cards are selected a plain click selects too and never pastes. With nothing selected Shift+click selects a picture and
+  pastes any other card as plain text (§2.94).
+- The number in a selected card's corner is its place in the paste; nothing on a card moves by it. The selection outlives tabs,
+  searches, groups and new copies; it ends with its use, Esc, × and every summon (§2.94).
+- Enter, Shift+Enter (as text), Ctrl+C, Del (asks, unless it is one card in view), Ctrl+P, the menu of a selected card, a group and
+  a drag take all of them; F2, F3, Ctrl+T and Ctrl+1…9 stay with one card (§2.94).
+- The bottom row counts the selected cards and those the list does not show, with Paste, Copy and ×, also with *Bottom bar* off
+  (§2.94).
+- A pinned panel that has left its keys to the app takes them again for cards selected with a click, and for the search box opened
+  with one; the click that ends it gives them back (§2.94, §2.59).
+- No hover peek opens while cards are selected or a button is down. A click made as one opens, and one with Ctrl or Shift on an open
+  one, is the card's (§2.94, §2.24).
+- Cards are dragged out of the panel with the mouse, a selected one with all of them, Ctrl at the press selecting it first. Programs
+  get files for pictures and files, text for texts, both for a mixed choice, and every format of a single text card (§2.94).
+- The panel stays while the button is down. A drop into a program ends like a paste, one on a group's icon adds the cards; Esc, or a
+  place that takes nothing, changes nothing (§2.94).
+- A quick press that comes up on its own card is a click, however far the hand slipped; a slow one that went far is a drag given up
+  (§2.94).
 
 ### Search
 - The list follows the search 0.4 s after the last key; Enter cuts the wait short and pastes the best match; arrow keys pressed
@@ -256,11 +280,19 @@ same code as an MSIX package).
   injects Ctrl+V once the window's input thread answers: nothing runs between the Enter and the Ctrl+V; the rest of putting
   the panel away follows (§2.5, §2.52).
 - A paste never types "v": Ctrl stays down until the window took the V, and keys typed meanwhile are held back and replayed
-  after the paste (§2.54).
+  after the paste, with the modifiers that were down before it (§2.54).
 - Formats are read ahead while a card is selected; plain text strips formats; a stored "cut" becomes "copy" (§2.5, §2.52).
 - Into a window running as administrator a non-elevated copy injects nothing: the item stays on the clipboard with one
   notification per window (§2.5).
 - *Paste after choosing an item* (on) and *Move pasted items to the top* (on); a choice that pastes nothing logs why (§2.52).
+- A plain edit box that was turned away because another program had the clipboard open gets the Ctrl+V again (§2.54).
+- Several cards go in as few Ctrl+V as keep their order: neighboring pictures and files as one list of files, neighboring texts as
+  one text. The next follows once the target has read the last, and goes only to the window that took the first (§2.94).
+- In a paste of several a picture is its own file while that still holds it, else a PNG in the temporary pictures folder under a name
+  of its own; alone in its Ctrl+V a card keeps every format. Without a Ctrl+V (Copy only, no target, one as administrator) files and
+  text go together (§2.94).
+- Cards with nothing left are left out, what no longer gets to its window waits on the clipboard, and the user is told. What stays on
+  the clipboard of several cards is marked, so that no clipboard history records it as a copy (§2.94).
 
 ### Groups
 - The groups column (the ribbon button or Ctrl+G) grows the panel to the left; "+" makes a group with a name and one of 192
@@ -462,7 +494,14 @@ same code as an MSIX package).
   damaged; a page that lists the tables, damaged, takes the whole history with it (set aside, §2.89).
 - A hand-made Ctrl+V into Explorer's rename box records the copy again (§2.59).
 - Windows Terminal, Explorer's address bar and the Settings app keep their caret from MSAA: the panel opens at the mouse (§2.64).
-- Cards dragged onto a group can keep a selection bar until a restart (§2.11).
+- Paint, Notepad and rich edit boxes take no list of files, so nothing of pictures selected side by side; one picture between texts
+  arrives. Several uncompressed 4K pictures without files take seconds each (§2.94).
+- Explorer reads every copy, once per open folder and up to a quarter of a second later, and a program that asks for the clipboard
+  just then may paste nothing: Windows Terminal and WPF now and then lose a text that follows another card (§2.54, §2.94).
+- Fingers and pens drag cards only onto groups, with the column open; such a drop ends a rename in the app, and the card can keep a
+  selection bar until a restart (§2.94, §2.11).
+- A card thrown out of the panel within some 70 ms is not taken along (§2.94).
+- "n not shown" also counts the rows a long list has not loaded yet (§2.94).
 - DirectWrite breaks a line before the "+" of a shortcut name outside the Delete stored dialog (§2.43).
 - Failures of Settings' Allow again, Clear… and Delete everything… show only in the log (§2.12).
 - Right after Settings opens, Page Down, End and the arrow keys do not move its page: they do once a control on it has the keyboard,
@@ -550,8 +589,16 @@ same code as an MSIX package).
   long): Windows refuses to rename a file over one that anybody has open, whatever the reader shares (§2.21, §2.10).
 - Clipboard writes go through `ClipboardMonitor.WriteAsync`; nothing goes between a paste's Enter and its Ctrl+V, or between the
   shortcut and the panel (later work queues after them).
+- What only passes through the clipboard within one paste is promised (`OfferAsync`), which shows when the target has read it; how
+  long to wait is `PasteTakeRule`'s and `TargetHabits`' alone. Such a paste holds the turn (`TakePasteTurnAsync`), its later Ctrl+V
+  go through `PasteSeries`, and bitmaps become files only through `PictureGate`.
+- A live check of pastes runs with folders open in Explorer, which opens the clipboard after every change of it. That a Ctrl+V pasted
+  nothing is `EditBox`'s to say, and of plain edit boxes only: others paste later or ask again, and would get the text twice.
+- `ChosenCard.IsFile` says whether a card goes as a file, for the paste and the drag alike. Cards that are stored or used one after
+  the other go in the order of `CardOrder.OldestFirst`.
 - A modifier BetterClipboard injects stays down until the window took the key, with the user's keys held back meanwhile; never
-  judge another thread's key state (ping its window with `WM_NULL`); decide UIPI before injecting.
+  judge another thread's key state (ping its window with `WM_NULL`); decide UIPI before injecting. A modifier is let go of by its side
+  (`KeyboardInput.Modifiers`): a key-up of plain Shift, Ctrl or Alt leaves the right key down.
 - A new network request needs the owner's word, a Settings switch, an installer option and the README's Privacy paragraph first;
   everyday network failures log at Info.
 - Every third party is credited in `ThirdPartyCatalog` and `THIRD-PARTY-NOTICES.md`; a new integration's entry is added by hand.
@@ -579,6 +626,22 @@ same code as an MSIX package).
   has a `CardPanel.Role`, by which `CardPanel` places it (`CardGeometry`'s arithmetic). A new one needs a `CardPart` with a group,
   a label (`CardPartLabels`), an example that shows it (`CardSamples`) and its twin in `SampleCard.xaml`; `CardLayoutTests` and
   `CardPartsTests` fail until all are there. Names of parts, places and sides are stored: never rename.
+- `SetCardSelection` alone changes the selected cards; `ItemsList.SelectedItem` is the current card. What acts on cards takes them
+  from `CardsFor(item)` or `SelectedCards` and ends with `ClearCardSelection` when they were used; a key of the selection goes into
+  `CardSelectionKeys`, which both key handlers ask. Its mark is `CardPanel`'s own, outside its size (`CardSelectionSourceTests`).
+- A click asks `KeysOfClick()`, never `IsKeyDown`: a busy panel handles it after the key was let go, and the Ctrl of a paste is not
+  the user's (`KeysAt` asks the paste's guard first).
+- A key the hook took waits for the clicks made before it (`KeyAfterClick`): whatever deals with the end of a press sets
+  `clickDoneAt`. WinUI makes no click when the list changes under a press; `FinishLostClick` does.
+- What a click begins and keys go on with calls `TakeKeysAgain`, the click that ends it `LeaveKeysAgain`: a pinned panel has left its
+  keys to the app. A thread that was joined to another's input calls `KeyboardInput.ForgetMissedReleases` afterwards.
+- Cards are dragged by the panel's own drag (`ClipboardFlyout.DragOut.cs`): the list's is for fingers and pens, `DoDragDrop` never
+  ends in a WinUI process. `DragStarting` is answered without a deferral, for a drag that hangs stops every program's drags. What
+  would take the panel away or act on a key asks `IsCarryingCards` first (`CardDragSourceTests`).
+- A drag hears of the mouse through the window its press was made on, and the window of a closed popup goes with the garbage
+  collector: a press through a peek holds the popup to the end of the drag (`CardPress.Through`).
+- Nothing of the panel takes a drop from the mouse: Windows would put the panel in front and end the app's rename. A place says what
+  a drop would do and notices the release (`LeaveGroupIconAsync`).
 - A card is held (`HoldCard`) only where the user came to it, with the mouse or the arrow keys, never by a load or a summon, and one
   at a time; what comes with it may move nothing that shows at rest.
 - The panel's search box is never collapsed, it holds WinUI's focus: closed it is invisible and lets clicks through
@@ -627,6 +690,7 @@ same code as an MSIX package).
   their referenced project changed; mutation checks restore with `cp`/`touch`, never `mv` of an older copy.
 - Theory rows that need a comment go into a `TheoryData` property: the documentation hook climbs only over lines ending in `]`;
   run its `find_gaps` yourself on work done in a scratchpad worktree (the hook skips it).
+- A test that reads sources reads them with `ReplaceLineEndings("\n")`: GitHub's Windows runner checks out CRLF.
 
 ### Installer, PowerShell, Windows
 - `install.ps1 -Update -Package -PackageSha256 -InstallDir -ResultPath -LogPath` and the portable helper's switches are contracts
