@@ -176,19 +176,20 @@ public sealed class PasteTakeRuleTests
     }
 
     /// <summary>
-    /// Only files and pictures give a page work, and only a browser's page keeps its reading of a text to itself: an editor with
-    /// a picture in it, or a page with nothing but texts, costs no such rest.
+    /// Only a browser's page keeps its reading of a text to itself, so only a browser costs the long rest after a look, and from
+    /// the first text on: a chat page that was busy when the paste began lost its text without a word, with the pictures behind it
+    /// in place (seen on 2026-12-25). An editor with a picture in it costs no such rest.
     /// </summary>
     [Fact]
-    public void OnlyAPageThatGotFiles_IsGivenTimeForItsWork()
+    public void OnlyABrowsersPage_IsGivenTimeBehindALook()
     {
         var editor = new TargetHabits(isBrowser: false);
         editor.Note(PasteOffer.Picture, new PayloadReadings([Read(30)], AnythingUnread: false));
         Assert.Equal(PasteTakeRule.RestAfterUnknown, editor.PatienceFor(PasteOffer.Text).AfterALook);
 
         var page = new TargetHabits(isBrowser: true);
+        Assert.Equal(PasteTakeRule.RestOfAPageAtWork, page.PatienceFor(PasteOffer.Text).AfterALook);
         page.Note(PasteOffer.Text, new PayloadReadings([Read(30, PayloadReader.Unknown, isPlainText: true)], AnythingUnread: false));
-        Assert.Equal(PasteTakeRule.RestAfterUnknown, page.PatienceFor(PasteOffer.Text).AfterALook);
         page.Note(PasteOffer.Files, new PayloadReadings([Read(60, PayloadReader.Unknown)], AnythingUnread: false));
         Assert.Equal(PasteTakeRule.RestOfAPageAtWork, page.PatienceFor(PasteOffer.Text).AfterALook);
     }

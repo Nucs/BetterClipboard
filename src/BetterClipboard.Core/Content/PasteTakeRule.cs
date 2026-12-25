@@ -89,8 +89,10 @@ public static class PasteTakeRule
     public static readonly TimeSpan RestAfterUnknown = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
-    /// The rest after a browser's look at a text (<see cref="PayloadRead.MayBeALook"/>) while its page may be at work on the
-    /// files or pictures it got before: the page pastes the text when it is done with them, unseen.
+    /// The rest after a browser's look at a text (<see cref="PayloadRead.MayBeALook"/>): its page may be at work, on the files or
+    /// pictures it got before or on a long chat, and pastes the text when it is done, unseen. The text is lost without a word when
+    /// the next payload comes first, for a browser gives its page nothing of a clipboard that has changed since the key. Only a
+    /// text with something behind it costs this time.
     /// </summary>
     public static readonly TimeSpan RestOfAPageAtWork = TimeSpan.FromMilliseconds(1500);
 
@@ -179,8 +181,8 @@ public static class PasteTakeRule
 /// had got lost two of five payloads so, and had another three times. Taken for busy while it is not interested, it only costs
 /// the user time. So a target gets patience once it has shown that it takes such content. A browser gets it from the first payload
 /// on, for its window has the keys long before its page looks at them, and the page of a long chat needs seconds for every key;
-/// only one that has let something pass, and taken nothing, is a field with no use for more. A browser that has got files or
-/// pictures also gets time for each later text, whose reading by the page does not show.
+/// only one that has let something pass, and taken nothing, is a field with no use for more. For the same reason every text gets a
+/// browser's page more time after the browser's own look at it, for the page's reading of the text does not show.
 /// </remarks>
 /// <param name="isBrowser">Whether the paste goes into a browser, or into a program built on one.</param>
 public sealed class TargetHabits(bool isBrowser)
@@ -191,9 +193,6 @@ public sealed class TargetHabits(bool isBrowser)
     /// <summary>Whether a browser's page has taken anything: it is one that handles pastes, only maybe later.</summary>
     private bool pageTakes;
 
-    /// <summary>Whether that page has got files or pictures, which give it work.</summary>
-    private bool pageHasWork;
-
     /// <summary>How patient the wait for the next payload is.</summary>
     /// <param name="offer">The payload's class.</param>
     /// <returns>The patience.</returns>
@@ -201,7 +200,7 @@ public sealed class TargetHabits(bool isBrowser)
         taken.TryGetValue(offer, out bool before)
             ? before ? PasteTakeRule.LimitWhenBusy : PasteTakeRule.LimitAfterIgnored
             : pageTakes || (isBrowser && taken.Count == 0) ? PasteTakeRule.LimitWhenBusy : PasteTakeRule.Limit,
-        pageHasWork ? PasteTakeRule.RestOfAPageAtWork : PasteTakeRule.RestAfterUnknown);
+        isBrowser ? PasteTakeRule.RestOfAPageAtWork : PasteTakeRule.RestAfterUnknown);
 
     /// <summary>Notes what became of a payload. One whose reading could not be seen changes nothing.</summary>
     /// <param name="offer">The payload's class.</param>
@@ -214,7 +213,6 @@ public sealed class TargetHabits(bool isBrowser)
         {
             taken[offer] = was;
             pageTakes |= isBrowser && was;
-            pageHasWork |= isBrowser && was && offer != PasteOffer.Text;
         }
     }
 }

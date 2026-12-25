@@ -135,7 +135,7 @@ public sealed class PasteSequenceTests
 
     /// <summary>
     /// A browser's page that has got a picture may be at work on it: the text after it, the first of the paste, gets the long
-    /// limit and the long rest. The first payload gets the long limit as well, for nobody knows what the page is doing.
+    /// limit and the long rest. The first payload gets both as well, for nobody knows what the page is doing.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -145,7 +145,7 @@ public sealed class PasteSequenceTests
         await PasteSequence.RunAsync(hands.Steps(1, 2, 3, 4), hands);
 
         var atWork = new PastePatience(PasteTakeRule.LimitWhenBusy, PasteTakeRule.RestOfAPageAtWork);
-        Assert.Equal([new PastePatience(PasteTakeRule.LimitWhenBusy, PasteTakeRule.RestAfterUnknown), atWork, atWork], hands.Waits);
+        Assert.Equal([atWork, atWork, atWork], hands.Waits);
     }
 
     /// <summary>
