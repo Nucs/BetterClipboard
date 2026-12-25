@@ -75,14 +75,30 @@ public sealed class CardDragSourceTests
         Assert.Matches(@"\bcardDrag is (?:not )?null\b", Method(file, method));
 
     /// <summary>
+    /// A group's icon takes no drop from the mouse: Windows would put the panel in front for it, and the app the user types in
+    /// would lose the keyboard and end its rename. The cards let go there are noticed as they leave the icon.
+    /// </summary>
+    [Fact]
+    public void GroupIcons_TakeNoDropFromTheMouse()
+    {
+        string accept = Method("ClipboardFlyout.DragOut.cs", "AcceptCardDrag");
+        Assert.Contains("e.AcceptedOperation = byMouse ? DataPackageOperation.None : DataPackageOperation.Copy;", accept, StringComparison.Ordinal);
+        string leave = Method("ClipboardFlyout.DragOut.cs", "LeaveGroupIconAsync");
+        Assert.Contains("!MouseState.IsPrimaryButtonDown()", leave, StringComparison.Ordinal);
+        Assert.Contains("JoinGroupAsync(run, group)", leave, StringComparison.Ordinal);
+        Assert.Contains("button.DragLeave += (_, _) => _ = LeaveGroupIconAsync(button, group);", Code(Path.Combine(AppFolder(), "Views", "ClipboardFlyout.xaml.cs")), StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// The list's own drag is for fingers and pens. Allowed for the mouse too, it would begin at half the way and swallow clicks
     /// of an unsteady hand, beside the panel's own drag. One place decides, so the property must not stand in XAML either.
     /// </summary>
     [Fact]
     public void TheListsOwnDrag_IsNeverTheMouses()
     {
-        string place = Assert.Single(Directory.EnumerateFiles(Path.Combine(AppFolder(), "Views"), "ClipboardFlyout*.cs")
-            .Where(file => Regex.IsMatch(Code(file), @"\bCanDragItems\s*=[^=]")));
+        string place = Assert.Single(
+            Directory.EnumerateFiles(Path.Combine(AppFolder(), "Views"), "ClipboardFlyout*.cs"),
+            file => Regex.IsMatch(Code(file), @"\bCanDragItems\s*=[^=]"));
         Assert.Equal("ClipboardFlyout.DragOut.cs", Path.GetFileName(place));
         Assert.Contains("listPointer is PointerDeviceType.Touch or PointerDeviceType.Pen", Method("ClipboardFlyout.DragOut.cs", "ApplyListDrag"), StringComparison.Ordinal);
         Assert.DoesNotMatch(@"CanDragItems\s*=\s*""", File.ReadAllText(Path.Combine(AppFolder(), "Views", "ClipboardFlyout.xaml")));

@@ -12,6 +12,8 @@ param(
     [switch] $Hide,
     [switch] $Flick,
     [switch] $Jump,
+    [switch] $Refuse,
+    [switch] $Guard,
     [switch] $Pictures
 )
 $ErrorActionPreference = 'Stop'
@@ -67,6 +69,23 @@ public static class Hand
             Move(fromX + (toX - fromX) * step / steps, fromY + (toY - fromY) * step / steps);
             Thread.Sleep(pause);
         }
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct CURSORINFO { public int cbSize, flags; public IntPtr hCursor; public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] struct ICONINFO { public bool fIcon; public int xHotspot, yHotspot; public IntPtr hbmMask, hbmColor; }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO info);
+    [DllImport("user32.dll")] static extern bool GetIconInfo(IntPtr icon, out ICONINFO info);
+    [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int width, int height, uint step, IntPtr brush, uint flags);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
+
+    /// <summary>Draws the mouse pointer as it looks now, which a picture of the screen leaves out.</summary>
+    public static void DrawPointer(IntPtr dc)
+    {
+        var info = new CURSORINFO { cbSize = Marshal.SizeOf(typeof(CURSORINFO)) };
+        ICONINFO icon;
+        if (!GetCursorInfo(ref info) || info.hCursor == IntPtr.Zero || !GetIconInfo(info.hCursor, out icon)) return;
+        DrawIconEx(dc, info.x - icon.xHotspot, info.y - icon.yHotspot, info.hCursor, 0, 0, 0, IntPtr.Zero, 3);
+        DeleteObject(icon.hbmMask); DeleteObject(icon.hbmColor);
     }
 
     public static void Escape() { keybd_event(0x1B, 1, 0, UIntPtr.Zero); Thread.Sleep(80); keybd_event(0x1B, 1, 2, UIntPtr.Zero); }
@@ -140,6 +159,7 @@ function Save-Screen([string] $Name) {
     $picture = New-Object Drawing.Bitmap $b.Width, $b.Height
     $g = [Drawing.Graphics]::FromImage($picture)
     $g.CopyFromScreen(0, 0, 0, 0, $picture.Size)
+    $dc = $g.GetHdc(); [Hand]::DrawPointer($dc); $g.ReleaseHdc($dc)
     $picture.Save((Join-Path $Out "$Name.png")); $g.Dispose(); $picture.Dispose()
 }
 
@@ -193,7 +213,7 @@ foreach ($target in $Targets) {
             [Hand]::Place($window, $X, $Y, $W, $H)
             [Hand]::Click($X + [int]($W / 2), $Y + 12)
             $front = [bool](Wait-For { [Hand]::GetForegroundWindow() -eq $window } 1500)
-            $options = "--mode $mode --cards $kind --log `"$log`" --slow $Slow" + $(if ($target -eq 'esc') { ' --esc' } else { '' }) + $(if ($Hide) { ' --hide' } else { '' })
+            $options = "--mode $mode --cards $kind --log `"$log`" --slow $Slow" + $(if ($target -eq 'esc') { ' --esc' } else { '' }) + $(if ($Hide) { ' --hide' } else { '' }) + $(if ($Refuse) { ' --refuse' } else { '' }) + $(if ($Guard) { ' --guard' } else { '' })
             $process = Start-Process $Lab $options -PassThru
             $ready = Wait-For { if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'ready mode' -Quiet)) { $true } } 20000
             if (-not $ready) { $line = "$name | the lab did not start"; $line; Add-Content $results $line; Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue; continue }

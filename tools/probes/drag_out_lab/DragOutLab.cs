@@ -2,7 +2,8 @@
 // Drag-out lab: which way of dragging a card out of a window like BetterClipboard's panel gives other programs what they
 // need (files made late, texts, both), while another program keeps the keyboard (CLAUDE.md §2.94, issue #19).
 //
-//   DragOutLab.exe --mode W1|W1b|W2|W2p|W2t --cards text|file|files|mixed --log FILE [--esc] [--slow MS] [--hide]
+//   DragOutLab.exe --mode W1|W1b|W2|W2p|W2t --cards text|file|files|mixed --log FILE [--esc] [--slow MS] [--hide] [--refuse]
+//                  [--guard]
 //
 //   W1    WinUI's ListView drag (CanDragItems); the DataPackage makes its data late (SetDataProvider).
 //   W1b   WinUI's ListView drag; the DataPackage carries BetterClipboard's own data object (DragData.Give).
@@ -18,7 +19,9 @@
 // The panel takes W2: the way that lets it say when a drag begins, draw the picture, and end the drag with Esc while another
 // program has the keyboard. Two more things to know: a window that is hidden right after the button came up can end the drag
 // before the target took anything (Explorer got nothing, the receiver everything: --hide --slow 2500), and a drop on a button
-// of the window makes that window the one in front, whatever its style says.
+// of the window makes that window the one in front, whatever its style says: the app the user types in loses the keyboard, and a
+// rename in it is over. A hook that refuses activations is not even asked (--guard). A button that says what a drop would do
+// but takes none, and sees by itself that the cards were let go on it, leaves the front alone (--refuse); the panel does that.
 //
 // The window is always on top and never becomes the window in front (WS_EX_NOACTIVATE), as the panel is while the app keeps
 // the keyboard. It has a list of rows and two "groups" that take drops. Everything goes into the log with a time: what
@@ -101,6 +104,18 @@ public sealed partial class LabApp : Application
     /// <summary>Whether the window goes away a moment after the button came up, as the panel does, with the drop still at work.</summary>
     private readonly bool hide;
 
+    /// <summary>Whether the groups say what a drop would do, but take none: nothing then puts the window in front.</summary>
+    private readonly bool refuse;
+
+    /// <summary>Whether a hook refuses every activation of the window while a drag runs (<see cref="OnCbt"/>).</summary>
+    private readonly bool guard;
+
+    /// <summary>The hook's procedure; kept, because Windows holds only its address.</summary>
+    private static HookProcedure? cbt;
+
+    /// <summary>The lab, for the hook's procedure.</summary>
+    private static LabApp? hooked;
+
     /// <summary>When the button came up during the drag; 0 before.</summary>
     private long upSince;
 
@@ -159,6 +174,8 @@ public sealed partial class LabApp : Application
         esc = args.Contains("--esc");
         slow = int.Parse(Option(args, "--slow") ?? "0", CultureInfo.InvariantCulture);
         hide = args.Contains("--hide");
+        refuse = args.Contains("--refuse");
+        guard = args.Contains("--guard");
         InitializeComponent();
     }
 
@@ -247,6 +264,9 @@ public sealed partial class LabApp : Application
         root.Children.Add(columns);
         window.Content = root;
         WireDrag();
+        hooked = this;
+        cbt = OnCbt;
+        SetWindowsHookEx(5, cbt, 0, GetCurrentThreadId());
 
         nint handle = WinRT.Interop.WindowNative.GetWindowHandle(window);
         SetWindowLongPtr(handle, -20, GetWindowLongPtr(handle, -20) | 0x08000000);
@@ -298,14 +318,14 @@ public sealed partial class LabApp : Application
         button.DragEnter += (_, args) =>
         {
             Log($"group {index} enter: {string.Join('|', args.DataView.AvailableFormats)}");
-            args.AcceptedOperation = DataPackageOperation.Copy;
+            args.AcceptedOperation = refuse ? DataPackageOperation.None : DataPackageOperation.Copy;
         };
         button.DragOver += (_, args) =>
         {
-            args.AcceptedOperation = DataPackageOperation.Copy;
+            args.AcceptedOperation = refuse ? DataPackageOperation.None : DataPackageOperation.Copy;
             args.DragUIOverride.Caption = $"Add to group {index}";
         };
-        button.DragLeave += (_, _) => Log($"group {index} leave");
+        button.DragLeave += (_, _) => Log($"group {index} leave; left button {((GetAsyncKeyState(1) & 0x8000) != 0 ? "down" : "up")}");
         button.Drop += (_, args) =>
         {
             args.AcceptedOperation = DataPackageOperation.Copy;
@@ -467,6 +487,42 @@ public sealed partial class LabApp : Application
         longestGap = 0;
         lastTick = clock.ElapsedMilliseconds;
         Log($"begin on row {(pressedRow is null ? "?" : list!.IndexFromContainer(pressedRow).ToString(CultureInfo.InvariantCulture))}");
+    }
+
+    /// <summary>
+    /// Windows is about to activate a window of this thread, or to give one the keyboard: says who asks, by the modules on the
+    /// stack, and refuses it with --guard while a drag runs.
+    /// </summary>
+    /// <param name="code">What is about to happen (5 activation, 9 focus).</param>
+    /// <param name="wide">The window.</param>
+    /// <param name="small">More about it.</param>
+    /// <returns>1 to refuse it.</returns>
+    private static nint OnCbt(int code, nint wide, nint small)
+    {
+        if (code is 5 or 9 && hooked is { } lab)
+        {
+            var frames = new nint[48];
+            int count = RtlCaptureStackBackTrace(0, frames.Length, frames, 0);
+            var modules = new List<string>();
+            for (int i = 0; i < count; i++)
+            {
+                var path = new char[260];
+                string name = GetModuleHandleEx(6, frames[i], out nint module) ? Path.GetFileName(new string(path, 0, GetModuleFileName(module, path, path.Length))) : "managed";
+                if (modules.Count == 0 || modules[^1] != name)
+                {
+                    modules.Add(name);
+                }
+            }
+
+            bool refused = lab.guard && lab.dragging;
+            lab.Log($"about to {(code == 5 ? "activate" : "focus")} {wide:X}{(refused ? ", refused" : string.Empty)}: {string.Join(" < ", modules)}");
+            if (refused)
+            {
+                return 1;
+            }
+        }
+
+        return CallNextHookEx(0, code, wide, small);
     }
 
     /// <summary>A drag is over.</summary>
@@ -642,6 +698,61 @@ public sealed partial class LabApp : Application
     /// <returns>Success.</returns>
     [DllImport("user32.dll")]
     private static extern bool ClientToScreen(nint window, ref POINT point);
+
+    /// <summary>What Windows calls before it activates a window or moves the focus.</summary>
+    /// <param name="code">What is about to happen.</param>
+    /// <param name="wide">The window.</param>
+    /// <param name="small">More about it.</param>
+    /// <returns>0 to allow it.</returns>
+    private delegate nint HookProcedure(int code, nint wide, nint small);
+
+    /// <summary>Installs a hook on a thread.</summary>
+    /// <param name="kind">5: activation and focus.</param>
+    /// <param name="procedure">What Windows calls.</param>
+    /// <param name="module">0.</param>
+    /// <param name="thread">The thread.</param>
+    /// <returns>The hook.</returns>
+    [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW")]
+    private static extern nint SetWindowsHookEx(int kind, HookProcedure procedure, nint module, uint thread);
+
+    /// <summary>Asks the next hook.</summary>
+    /// <param name="hook">0.</param>
+    /// <param name="code">What is about to happen.</param>
+    /// <param name="wide">The window.</param>
+    /// <param name="small">More about it.</param>
+    /// <returns>Its answer.</returns>
+    [DllImport("user32.dll")]
+    private static extern nint CallNextHookEx(nint hook, int code, nint wide, nint small);
+
+    /// <summary>This thread.</summary>
+    /// <returns>Its id.</returns>
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    /// <summary>Who called whom.</summary>
+    /// <param name="skip">Frames to leave out.</param>
+    /// <param name="count">The room.</param>
+    /// <param name="frames">Receives the return addresses.</param>
+    /// <param name="hash">0.</param>
+    /// <returns>How many.</returns>
+    [DllImport("kernel32.dll")]
+    private static extern ushort RtlCaptureStackBackTrace(int skip, int count, [Out] nint[] frames, nint hash);
+
+    /// <summary>The module an address lies in.</summary>
+    /// <param name="flags">6: by address, without holding it.</param>
+    /// <param name="address">The address.</param>
+    /// <param name="module">Receives the module.</param>
+    /// <returns>Whether it lies in one.</returns>
+    [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleExW")]
+    private static extern bool GetModuleHandleEx(uint flags, nint address, out nint module);
+
+    /// <summary>A module's file.</summary>
+    /// <param name="module">The module.</param>
+    /// <param name="path">Receives the path.</param>
+    /// <param name="length">The room.</param>
+    /// <returns>Its length.</returns>
+    [DllImport("kernel32.dll", EntryPoint = "GetModuleFileNameW", CharSet = CharSet.Unicode)]
+    private static extern int GetModuleFileName(nint module, [Out] char[] path, int length);
 
     /// <summary>Where the pointer is.</summary>
     /// <param name="point">Receives it, in pixels of the screen.</param>
