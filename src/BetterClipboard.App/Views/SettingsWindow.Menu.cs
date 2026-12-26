@@ -321,12 +321,16 @@ public sealed partial class SettingsWindow
     /// <summary>
     /// A digit key goes to the section that has its number in the menu, from anywhere in the window ("no ctrl, just number
     /// click"), but never while it could mean something else: in a box that takes text, with Ctrl, Alt, Shift or a Windows key, or
-    /// while a list, a menu or a dialog is open. Esc puts the menu away that lies over the page.
+    /// while a list, a menu or a dialog is open. Esc puts the menu away that lies over the page. The first key of all has the rest
+    /// of the page made (<see cref="MakeAllLooks"/>).
     /// </summary>
     /// <param name="sender">The window's root element.</param>
     /// <param name="e">The key.</param>
     private void Root_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        // Whatever hears the key, it hears it on the whole page: Shift+Tab goes to the page's last control, which would move out of
+        // the view again as the areas above it come in.
+        MakeAllLooks();
         if (e.Key == VirtualKey.Escape && menuOver)
         {
             e.Handled = true;
@@ -386,6 +390,9 @@ public sealed partial class SettingsWindow
     private void GoTo(SettingsPlace place, bool glides = true)
     {
         CloseMenuOver(FocusState.Programmatic);
+
+        // Before anything is measured: what is below them stands higher until they are there.
+        MakeAllLooks();
         var stops = PageStops();
         int at = stops.FindIndex(stop => stop.Place == place);
         if (at < 0)
@@ -420,6 +427,12 @@ public sealed partial class SettingsWindow
     /// <param name="e">Whether it is still moving.</param>
     private void Scroller_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
     {
+        if (Scroller.VerticalOffset > 0)
+        {
+            // Nothing of the page may come in above what the user has scrolled to.
+            MakeAllLooks();
+        }
+
         if (menuMoves.IsByUser(Scroller.VerticalOffset, e.IsIntermediate))
         {
             FollowPage();
@@ -459,11 +472,28 @@ public sealed partial class SettingsWindow
         }
     }
 
-    /// <summary>The layout of a new width has come to rest: the place goes where it belongs in it, and the user's moves count again.</summary>
+    /// <summary>
+    /// The layout of a new width has come to rest: the place goes where it belongs in it, and the user's moves count again. One that
+    /// came meanwhile, while the page had no place to keep, moves the mark now.
+    /// </summary>
     private void EndNewWidth()
     {
         menuMoves.EndNewWidth();
-        KeepPlace();
+
+        // The window can close before this runs: its page is not there to be asked any more.
+        if (closed)
+        {
+            return;
+        }
+
+        if (SettingsPageMoves.MissedTheUsers(Scroller.VerticalOffset, keepsPlace: menuSpot is not null))
+        {
+            FollowPage();
+        }
+        else
+        {
+            KeepPlace();
+        }
     }
 
     /// <summary>Puts the marked place back where it stood in the view (<see cref="menuSpot"/>), as far as the page goes.</summary>

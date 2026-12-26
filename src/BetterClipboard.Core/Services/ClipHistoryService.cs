@@ -222,6 +222,31 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     });
 
     /// <summary>
+    /// Pins or unpins several entries in one step (<see cref="ClipStore.SetPinnedEach"/>):
+    /// the cards selected in the panel.
+    /// </summary>
+    /// <param name="ids">Entry ids; ids of entries that are gone are skipped.</param>
+    /// <param name="pinned">New pin state.</param>
+    /// <returns>How many entries have that state now; each was announced like a single one.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ids"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The service is shutting down.</exception>
+    /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The write failed; no entry was changed.</exception>
+    public Task<int> SetPinnedEachAsync(IReadOnlyList<long> ids, bool pinned)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        return EnqueueAsync(() =>
+        {
+            var changed = store.SetPinnedEach(ids, pinned, time.GetUtcNow());
+            foreach (var entry in changed)
+            {
+                Raise(new ClipChangedEventArgs(ClipChangeKind.Updated, entry));
+            }
+
+            return Task.FromResult(changed.Count);
+        });
+    }
+
+    /// <summary>
     /// Marks an entry as just pasted from history (moves it to the top).
     /// </summary>
     /// <param name="id">Entry id.</param>
@@ -238,6 +263,37 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     });
 
     /// <summary>
+    /// Marks several entries as used together: they move to the top in one change and keep the order they had among
+    /// themselves (<see cref="ClipStore.Touch(IReadOnlyList{long}, DateTimeOffset)"/>). One after the other they would also
+    /// end up on top, in the order they were used, and any copy made meanwhile among them.
+    /// </summary>
+    /// <remarks>
+    /// Every entry is announced on its own (<see cref="ClipChangeKind.Updated"/>, the one used longest ago first), never as a
+    /// <see cref="ClipChangeKind.Reset"/>: a panel that stays open after a paste updates its cards in place and does not move
+    /// under the mouse.
+    /// </remarks>
+    /// <param name="ids">Entry ids, in any order; one that was deleted meanwhile is passed over.</param>
+    /// <returns>A task completing after the change is persisted.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ids"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The service is shutting down.</exception>
+    public Task MarkUsedAsync(IReadOnlyList<long> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        return EnqueueAsync(() =>
+        {
+            foreach (long id in store.Touch(ids, time.GetUtcNow()))
+            {
+                if (store.GetEntry(id) is { } entry)
+                {
+                    Raise(new ClipChangedEventArgs(ClipChangeKind.Updated, entry));
+                }
+            }
+
+            return Task.FromResult(true);
+        });
+    }
+
+    /// <summary>
     /// Deletes an entry (and tombstones it against re-import).
     /// </summary>
     /// <param name="id">Entry id.</param>
@@ -252,6 +308,30 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
 
         return Task.FromResult(true);
     });
+
+    /// <summary>
+    /// Deletes several entries in one step (<see cref="ClipStore.DeleteEach"/>): the cards
+    /// selected in the panel.
+    /// </summary>
+    /// <param name="ids">Entry ids; ids of entries that are gone are skipped.</param>
+    /// <returns>How many entries were deleted; each was announced like a single one.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ids"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The service is shutting down.</exception>
+    /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The write failed; no entry was deleted.</exception>
+    public Task<int> DeleteEachAsync(IReadOnlyList<long> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        return EnqueueAsync(() =>
+        {
+            var deleted = store.DeleteEach(ids, time.GetUtcNow());
+            foreach (long id in deleted)
+            {
+                Raise(new ClipChangedEventArgs(ClipChangeKind.Removed, entryId: id));
+            }
+
+            return Task.FromResult(deleted.Count);
+        });
+    }
 
     /// <summary>
     /// Forgets an entry forever through the worker: it and its stored look-alikes are deleted, and its content
@@ -472,6 +552,20 @@ public sealed partial class ClipHistoryService : IAsyncDisposable
     /// <param name="id">Entry id.</param>
     /// <returns>The entry, or <see langword="null"/> when it does not exist.</returns>
     public Task<ClipEntry?> GetEntryAsync(long id) => ReadAsync(() => store.GetEntry(id));
+
+    /// <summary>
+    /// Reads several entries on the thread pool, to find out which of them are still there and what they are now, after a change
+    /// that named none of them (<see cref="ClipChangeKind.Reset"/>).
+    /// </summary>
+    /// <param name="ids">Entry ids.</param>
+    /// <returns>The entries that exist, in the order asked; the others are left out.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ids"/> is <see langword="null"/>.</exception>
+    /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The read failed.</exception>
+    public Task<IReadOnlyList<ClipEntry>> GetEntriesAsync(IReadOnlyList<long> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        return ReadAsync<IReadOnlyList<ClipEntry>>(() => [.. ids.Select(store.GetEntry).OfType<ClipEntry>()]);
+    }
 
     /// <summary>
     /// Reads the search text of the most recent entries on the thread pool, for regular-expression

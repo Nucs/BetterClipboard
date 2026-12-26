@@ -34,6 +34,27 @@ public sealed record SourceFile(string Path, long? SizeBytes, DateTimeOffset? Cr
     public string? Folder => System.IO.Path.GetDirectoryName(Path) is { Length: > 0 } folder ? folder : null;
 
     /// <summary>
+    /// Whether a file still is the one that was read, by its size and its last change. A picture saved over it since is another one,
+    /// and must not go where the card's picture is meant to go.
+    /// </summary>
+    /// <remarks>
+    /// Two seconds of difference count as none: some drives (FAT, exFAT) keep times no better than that, and a copy to such a drive
+    /// and back changes them so. What was not known when the file was read cannot tell it from another one.
+    /// </remarks>
+    /// <param name="info">The file at <see cref="Path"/> as it is now.</param>
+    /// <returns><see langword="false"/> for a changed file, and for one that is gone.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="info"/> is <see langword="null"/>.</exception>
+    /// <exception cref="IOException">The file system did not answer.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file may not be looked at.</exception>
+    public bool IsUnchanged(FileInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return info.Exists
+            && (SizeBytes is not { } size || size == info.Length)
+            && (ModifiedUtc is not { } modified || (info.LastWriteTimeUtc - modified.UtcDateTime).Duration() <= TimeSpan.FromSeconds(2));
+    }
+
+    /// <summary>
     /// Describes a file just read from disk: its path, the size and dates the file system reports now, and the format its
     /// first bytes are in.
     /// </summary>

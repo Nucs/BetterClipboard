@@ -229,16 +229,18 @@ public sealed partial class ClipboardFlyout
     /// <summary>Whether a peek may open right now (the panel is up and nothing else — menu, viewer, drag — is in the way).</summary>
     /// <returns><see langword="true"/> when a peek is allowed.</returns>
     /// <remarks>
-    /// <see cref="drag"/> is the window move, <see cref="draggedClipIds"/> a card being dragged onto a group; a peek during
-    /// either would be noise. <see cref="openPopups"/> being 0 rules out an open context menu or the viewer itself. Beside
+    /// <see cref="drag"/> is the window move, <see cref="cardDrag"/> cards being dragged; a peek during either would be noise. While
+    /// the button is down or cards are selected it would be in the way (ClipboardFlyout.PeekClicks.cs); the button is asked of
+    /// Windows as well, since the event of a press can still wait for this thread.
+    /// <see cref="openPopups"/> being 0 rules out an open context menu or the viewer itself. Beside
     /// Start or Search (<see cref="besideSurface"/>) no peek opens: it covers the monitor, and Start would hide most of it.
     /// Nor while Settings › Panel › Peek on hover › <i>Pictures</i> is off (<see cref="PeekOn"/>): a countdown that runs when
     /// it is switched off ends in nothing.
     /// </remarks>
     private bool CanShowPeek() =>
         IsOpen && !besideSurface && peekPopup is null && viewerPopup is null && textPeekPopup is null && textViewer is null &&
-        drag is null && draggedClipIds is null && openPopups == 0 && hoverCard is { Kind: ClipKind.Image } &&
-        PeekOn(HoverPeekKind.Picture);
+        drag is null && cardDrag is null && cardPress is null && cardSelection.IsEmpty && openPopups == 0 &&
+        hoverCard is { Kind: ClipKind.Image } && PeekOn(HoverPeekKind.Picture) && !MouseState.IsPrimaryButtonDown();
 
     /// <summary>
     /// (Re)starts the rest timer so the peek opens one picture delay (<see cref="PeekDelay(HoverPeekKind)"/>, the slider next to
@@ -420,7 +422,7 @@ public sealed partial class ClipboardFlyout
         };
         surface.Children.Add(frame);
         surface.PointerMoved += Peek_PointerMoved;      // dismiss only when the cursor really moved (see PeekMoveThresholdPx)
-        surface.PointerPressed += Peek_Dismiss;         // a click is deliberate
+        surface.PointerPressed += Peek_PointerPressed;  // a click is deliberate, and a drag takes the picture along
         surface.PointerWheelChanged += Peek_Dismiss;    // so is a scroll
 
         peekPopup = new Popup
@@ -439,6 +441,7 @@ public sealed partial class ClipboardFlyout
         openPopups++;
         peekAnchor = ScreenPointer.Cursor(); // the rest spot; the peek closes only once the cursor leaves it
         peekPopup.IsOpen = true;
+        NotePeekOpened();
     }
 
     /// <summary>
@@ -456,10 +459,23 @@ public sealed partial class ClipboardFlyout
         }
     }
 
-    /// <summary>A deliberate pointer action over the peek (press or wheel) dismisses it immediately.</summary>
+    /// <summary>The wheel over the peek dismisses it immediately: a deliberate action, as a press is.</summary>
     /// <param name="sender">The peek surface.</param>
     /// <param name="e">Pointer data.</param>
     private void Peek_Dismiss(object sender, PointerRoutedEventArgs e) => HidePeek();
+
+    /// <summary>
+    /// A press over the peek dismisses it, and is a press on the card under it for a drag (ClipboardFlyout.DragOut.cs): the peek
+    /// opens after half a second over exactly the picture the user is about to take, and without this the first try to drag it
+    /// would only have closed the peek. Whether a press without a drag is a click on the card, ClipboardFlyout.PeekClicks.cs says.
+    /// </summary>
+    /// <param name="sender">The peek surface.</param>
+    /// <param name="e">Pointer data.</param>
+    private void Peek_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        long at = MomentOf(e);
+        PressThroughPeek(KeysAt(at), e, isNew: WasPeekNewAt(at));
+    }
 
     /// <summary>Whether the mouse cursor has moved past <see cref="PeekMoveThresholdPx"/> from where the peek opened.</summary>
     /// <returns>

@@ -22,9 +22,15 @@
               dark theme's own critical brush (#FF99A4, a pink) would not. High contrast uses the system's highlight colors.
 
               PlaceMarkBrush points at a place in Settings (CLAUDE.md §2.93): the bar beside the title in view in the side menu, and
-              the ring round a card one came to by it. In light and dark it is WinUI's AccentFillColorDefaultBrush, which in high
-              contrast is the window's own color, so that both could not be seen there. MenuRowHoverEdgeBrush is a menu row's edge
-              under the pointer: only high contrast has one, where the fill that shows it otherwise is the window's color too.
+              the ring round a card one came to by it; also the lines in the small panels that Settings draws (§2.92). In light and
+              dark it is WinUI's AccentFillColorDefaultBrush, which in high contrast is the window's own color, so that both could
+              not be seen there. MenuRowHoverEdgeBrush is a menu row's edge under the pointer, and that of the example card with the
+              mouse on it (§2.87): only high contrast has one, where the fill that shows it otherwise is the window's color too.
+
+              SelectedCardTintBrush lies under the words of a card selected together with others (§2.94), a tint of the accent that
+              its box beside it is filled with. High contrast has no half tones, so no tint: there the box alone says it. The two
+              SelectedCardNumber* brushes are the count on the picture of dragged cards, on the PlaceMarkBrush: its digits, and its
+              edge, which only high contrast draws, in the color that stands on its highlight.
             -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">
@@ -34,6 +40,9 @@
                     <SolidColorBrush x:Key="DangerButtonForeground" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="DangerButtonForegroundPressed" Color="#E6FFFFFF" />
                     <SolidColorBrush x:Key="PlaceMarkBrush" Color="{ThemeResource SystemAccentColorLight2}" />
+                    <SolidColorBrush x:Key="SelectedCardTintBrush" Opacity="0.14" Color="{ThemeResource SystemAccentColorLight2}" />
+                    <SolidColorBrush x:Key="SelectedCardNumberBrush" Color="#000000" />
+                    <SolidColorBrush x:Key="SelectedCardNumberEdgeBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="MenuRowHoverEdgeBrush" Color="Transparent" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
@@ -43,6 +52,9 @@
                     <SolidColorBrush x:Key="DangerButtonForeground" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="DangerButtonForegroundPressed" Color="#E6FFFFFF" />
                     <SolidColorBrush x:Key="PlaceMarkBrush" Color="{ThemeResource SystemAccentColorDark1}" />
+                    <SolidColorBrush x:Key="SelectedCardTintBrush" Opacity="0.1" Color="{ThemeResource SystemAccentColorDark1}" />
+                    <SolidColorBrush x:Key="SelectedCardNumberBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="SelectedCardNumberEdgeBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="MenuRowHoverEdgeBrush" Color="Transparent" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
@@ -52,6 +64,9 @@
                     <SolidColorBrush x:Key="DangerButtonForeground" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="DangerButtonForegroundPressed" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="PlaceMarkBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="SelectedCardTintBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="SelectedCardNumberBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                    <SolidColorBrush x:Key="SelectedCardNumberEdgeBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="MenuRowHoverEdgeBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
@@ -157,6 +172,50 @@
                 <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
+            </Style>
+
+            <!--
+                What follows the pointer while cards are dragged out of the panel (CLAUDE.md §2.94), drawn from these by
+                Controls/DraggedCardsPicture.cs: a card on a solid ground, since the panel's glass stays behind, and how many cards
+                there are, at its corner, in the accent of the selected cards' own numbers.
+            -->
+            <Style x:Key="DraggedCardStyle" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource PlaceMarkBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="VerticalAlignment" Value="Top" />
+            </Style>
+            <!--
+                The card itself, as the row draws it in the list (ClipItemContainerStyle below), on that ground. As large as the card and
+                not as its row, so the padding is the row's less what WinUI leaves unfilled there (Core's CardTintReach).
+            -->
+            <Style x:Key="DraggedCardFaceStyle" TargetType="Border">
+                <Setter Property="Padding" Value="8,8,8,8" />
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+            </Style>
+            <Style x:Key="DraggedCardCountStyle" TargetType="Border">
+                <Setter Property="MinWidth" Value="22" />
+                <Setter Property="Height" Value="22" />
+                <Setter Property="Padding" Value="6,0,6,0" />
+                <Setter Property="Background" Value="{ThemeResource PlaceMarkBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource SelectedCardNumberEdgeBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="11" />
+                <Setter Property="HorizontalAlignment" Value="Right" />
+                <Setter Property="VerticalAlignment" Value="Top" />
+            </Style>
+            <Style x:Key="DraggedCardCountTextStyle" TargetType="TextBlock">
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{ThemeResource SelectedCardNumberBrush}" />
+                <Setter Property="HighContrastAdjustment" Value="None" />
             </Style>
 
             <!--
@@ -542,6 +601,20 @@
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
+            </Style>
+
+            <!--  The × at the end of a search box behind a glass (ClipboardFlyout.SearchPlace.cs): as large as the toggles it stands beside.  -->
+            <Style
+                x:Key="SearchCloseButtonStyle"
+                BasedOn="{StaticResource IconButtonStyle}"
+                TargetType="Button">
+                <Setter Property="Width" Value="24" />
+                <Setter Property="Height" Value="24" />
+                <Setter Property="CornerRadius" Value="4" />
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="IsTabStop" Value="False" />
+                <Setter Property="AllowFocusOnInteraction" Value="False" />
             </Style>
 
             <!--
@@ -1037,7 +1110,18 @@
                                     Content="{TemplateBinding PlaceholderText}"
                                     Foreground="{ThemeResource TextControlPlaceholderForeground}"
                                     IsHitTestVisible="False"
-                                    IsTabStop="False" />
+                                    IsTabStop="False">
+                                    <!--
+                                        Ours, not WinUI's: a placeholder longer than its room ends with "…". In the header
+                                        (CLAUDE.md §2.92) the box is narrower than in its row, and "Search prompts you sent to
+                                        Claude Code…" was cut in the middle of a letter.
+                                    -->
+                                    <ContentControl.ContentTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </ContentControl.ContentTemplate>
+                                </ContentControl>
                                 <Button
                                     x:Name="DeleteButton"
                                     Grid.Row="1"
@@ -1100,6 +1184,79 @@
                 <Setter Property="CornerRadius" Value="8" />
             </Style>
 
+            <!--
+                While cards are selected (CLAUDE.md §2.94): the tint of a selected card, made by its card panel only then
+                (Controls/CardPanel.cs), exactly over what WinUI fills of the container above, with the round corners WinUI gives it
+                (not the container's: its presenter takes this resource). And the boxes beside the cards (Controls/CardBoxes.cs, by the
+                measures of Core's CardBox): empty, or filled with the card's number, in the colors of WinUI's own check box, which
+                hold in every theme, high contrast included. The current row keeps its gray fill and the bar at its left, so a card
+                can be either, both or neither.
+
+                The room around a box takes the mouse; the box and the tint let it through. The box grows with no text size of
+                Windows, so the number does not either; and in high contrast WinUI's plate behind every text would cover the box but
+                for its edges: not behind the number, whose two colors belong together there already. The number is left out of the
+                accessibility tree, where the row says it in words.
+
+                A filled box's color goes on under its edge, which has the same color: where the two only met, a darker arc stood in each
+                round corner from 150 % on. And its digits are all of one width, or the boxes of 829 and 831 differed.
+            -->
+            <Style x:Key="SelectedCardTintStyle" TargetType="Border">
+                <Setter Property="IsHitTestVisible" Value="False" />
+                <Setter Property="Background" Value="{ThemeResource SelectedCardTintBrush}" />
+                <Setter Property="CornerRadius" Value="{ThemeResource ListViewItemCornerRadius}" />
+            </Style>
+            <Style x:Key="CardBoxRoomStyle" TargetType="Border">
+                <Setter Property="Background" Value="Transparent" />
+            </Style>
+            <Style x:Key="CardBoxStyle" TargetType="Border">
+                <Setter Property="IsHitTestVisible" Value="False" />
+                <Setter Property="MinWidth" Value="18" />
+                <Setter Property="Height" Value="18" />
+                <Setter Property="Padding" Value="1,0,1,0" />
+                <Setter Property="Background" Value="{ThemeResource CheckBoxCheckBackgroundFillUnchecked}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CheckBoxCheckBackgroundStrokeUnchecked}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="4" />
+            </Style>
+            <Style x:Key="CardBoxSelectedStyle" TargetType="Border" BasedOn="{StaticResource CardBoxStyle}">
+                <Setter Property="Background" Value="{ThemeResource CheckBoxCheckBackgroundFillChecked}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CheckBoxCheckBackgroundStrokeChecked}" />
+                <Setter Property="BackgroundSizing" Value="OuterBorderEdge" />
+            </Style>
+            <Style x:Key="CardBoxNumberStyle" TargetType="TextBlock">
+                <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{ThemeResource CheckBoxCheckGlyphForegroundChecked}" />
+                <Setter Property="IsTextScaleFactorEnabled" Value="False" />
+                <Setter Property="HighContrastAdjustment" Value="None" />
+                <Setter Property="TextLineBounds" Value="Tight" />
+                <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+            </Style>
+
+            <!--
+                The two buttons of the bar that counts the selected cards (Views/ClipboardFlyout.xaml: SelectionBar), as high as its ×
+                (SearchCloseButtonStyle), and higher only with a larger text size of Windows. Like every button of the panel they
+                leave the keyboard where it is.
+            -->
+            <Style x:Key="SelectionButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="MinHeight" Value="24" />
+                <Setter Property="MinWidth" Value="32" />
+                <Setter Property="Padding" Value="9,2,9,3" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="IsTabStop" Value="False" />
+                <Setter Property="AllowFocusOnInteraction" Value="False" />
+            </Style>
+            <Style x:Key="SelectionPasteButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+                <Setter Property="MinHeight" Value="24" />
+                <Setter Property="MinWidth" Value="32" />
+                <Setter Property="Padding" Value="9,2,9,3" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="IsTabStop" Value="False" />
+                <Setter Property="AllowFocusOnInteraction" Value="False" />
+            </Style>
+
             <!-- Small rounded "pill" used for status chips. -->
             <Style x:Key="ChipBorderStyle" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
@@ -1107,6 +1264,65 @@
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="12" />
                 <Setter Property="Padding" Value="10,4,10,4" />
+            </Style>
+
+            <!--  Settings › Panel's looks (CLAUDE.md §2.87): a heading over a column of circles (Controls/CircleTable.cs).  -->
+            <Style x:Key="CircleHeadingStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Margin" Value="3,0" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="VerticalAlignment" Value="Bottom" />
+                <Setter Property="TextAlignment" Value="Center" />
+                <Setter Property="TextWrapping" Value="WrapWholeWords" />
+            </Style>
+
+            <!--  What an example is of, over it (Controls/CardExamples.xaml, Controls/PanelPreviews.xaml).  -->
+            <Style x:Key="ExampleCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Margin" Value="2,0,0,0" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <!--  A line of explanation between an area's choices.  -->
+            <Style x:Key="LookNoteStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <!--  The line between two areas of one card.  -->
+            <Style x:Key="LookDividerStyle" TargetType="Border">
+                <Setter Property="Height" Value="1" />
+                <Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+            </Style>
+
+            <!--  Reset, Shuffle and Undo: a little lower than a usual button, three of them stand under every area.  -->
+            <Style x:Key="LookActionStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="Padding" Value="10,4,12,5" />
+                <Setter Property="FontSize" Value="13" />
+            </Style>
+
+            <!--  A toggle of the search box in a small panel, drawn only.  -->
+            <Style x:Key="PreviewToggleStyle" TargetType="TextBlock">
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
+
+            <!--  A word of the lines' order and its two arrows (Controls/WordOrderChips.cs).  -->
+            <Style x:Key="WordChipStyle" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="14" />
+                <Setter Property="Padding" Value="2" />
+            </Style>
+            <Style x:Key="WordChipArrowStyle" TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+                <Setter Property="Width" Value="24" />
+                <Setter Property="Height" Value="24" />
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="FontSize" Value="9" />
             </Style>
 
             <!-- Section title above a group of settings cards. -->

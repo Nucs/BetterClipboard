@@ -325,12 +325,12 @@ public sealed partial class ClipboardFlyout
     public void ApplyCardTitles() => ViewModel.ApplyCardTitles(controller.Settings.Current.BoldCardTitles);
 
     /// <summary>
-    /// Makes the cards show the parts Settings › Panel › What cards show leaves ticked (<see
-    /// cref="Core.Settings.AppSettings.HiddenCardParts"/>, CLAUDE.md §2.87), the listed ones in place, also while the panel
-    /// shows. Called by the controller after every settings change; cheap when the choice did not change. The view model applied
-    /// it when the panel was made.
+    /// Arranges the cards as Settings › Panel › What cards show and Card titles say (<see
+    /// cref="Core.Settings.AppSettings.CardArrangement"/>, CLAUDE.md §2.87), the listed ones in place, also while the panel shows.
+    /// Called by the controller after every settings change; cheap when the choice did not change. The view model applied it
+    /// when the panel was made.
     /// </summary>
-    public void ApplyCardParts() => ViewModel.ApplyCardParts(controller.Settings.Current.CardPartsShown);
+    public void ApplyCardArrangement() => ViewModel.ApplyCardArrangement(controller.Settings.Current.CardArrangement);
 
     /// <summary>
     /// Draws the cards' text in the cards' font (<see cref="AppController.CopiedTextFonts"/>, Settings › Panel › Text font,
@@ -797,13 +797,14 @@ public sealed partial class ClipboardFlyout
     /// Whether a text peek may open now: the panel is up, nothing else is open over it (a menu, an overlay), nothing is being
     /// dragged, the mouse rests on a cut-off card, the panel does not stand beside Start or Search
     /// (<see cref="besideSurface"/>: the peek is centered on the panel and up to 900 DIPs wide, so Start would hide part of it),
+    /// no button is down and no cards are selected (a peek would be in the way: ClipboardFlyout.PeekClicks.cs),
     /// and Settings › Panel › Peek on hover › <i>Long texts</i> is on (<see cref="PeekOn"/>).
     /// </summary>
     /// <returns><see langword="true"/> when it may.</returns>
     private bool CanShowTextPeek() =>
         IsOpen && !besideSurface && textPeekPopup is null && textViewer is null && peekPopup is null && viewerPopup is null &&
-        drag is null && draggedClipIds is null && openPopups == 0 && textHoverCard is { IsCutOff: true } &&
-        PeekOn(HoverPeekKind.Text);
+        drag is null && cardDrag is null && cardPress is null && cardSelection.IsEmpty && openPopups == 0 &&
+        textHoverCard is { IsCutOff: true } && PeekOn(HoverPeekKind.Text) && !MouseState.IsPrimaryButtonDown();
 
     /// <summary>
     /// Forgets the card the mouse rested on once its countdown ended with the mouse elsewhere: no peek of it opens until
@@ -1213,6 +1214,7 @@ public sealed partial class ClipboardFlyout
         textPeekAnchor = ScreenPointer.Cursor();
         openPopups++;
         popup.IsOpen = true;
+        NotePeekOpened();
         presenter.Show(prepared.View, prepared.Page, prepared.Rtf, prepared.Style, palette, wrap, lineNumbers);
     }
 
@@ -1243,11 +1245,25 @@ public sealed partial class ClipboardFlyout
         }
     }
 
-    /// <summary>A press outside the frame closes the peek (and does nothing else); a press inside belongs to the text.</summary>
+    /// <summary>
+    /// A press outside the frame closes the peek (and does nothing else); a press inside belongs to the text. But the peek lies over
+    /// the card the mouse rests on, and a press with Ctrl or Shift is meant for that card, as is one in the peek's first moments
+    /// (ClipboardFlyout.PeekClicks.cs). The text loses nothing: the mouse cannot mark any of it, for a move closes the peek.
+    /// </summary>
     /// <param name="sender">The surface.</param>
     /// <param name="e">Pointer data.</param>
     private void TextPeek_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
+        long at = MomentOf(e);
+        bool isNew = WasPeekNewAt(at);
+        if (textPeekPopup is not null && !textPeekMenuOpen && e.GetCurrentPoint(null).Properties.IsLeftButtonPressed && StillOverHoveredCard(textHoverElement)
+            && KeysAt(at) is var keys && (isNew || CardClick.CountsThroughPeek(keys.Ctrl, keys.Shift, selecting: !cardSelection.IsEmpty)))
+        {
+            PressThroughPeek(keys, e, isNew);
+            e.Handled = true;
+            return;
+        }
+
         if (textPeekFrame is not null && sender is UIElement surface && !FrameContains(surface, e))
         {
             HideTextPeek();

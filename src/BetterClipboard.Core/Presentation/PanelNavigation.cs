@@ -279,6 +279,42 @@ public static class PanelNavigation
     }
 
     /// <summary>
+    /// Where the current card goes when it leaves the list together with others (several cards deleted at once): the next row that
+    /// stays, else the one before, as after deleting a single card.
+    /// </summary>
+    /// <param name="current">The current row, or -1 for none.</param>
+    /// <param name="count">How many rows the list has.</param>
+    /// <param name="leaves">Whether a row leaves; asked for the current row and, from it outwards, until one stays.</param>
+    /// <returns>The row to go to: <paramref name="current"/> itself when it stays; -1 when there is none.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="leaves"/> is <see langword="null"/>.</exception>
+    public static int NearestRowThatStays(int current, int count, Func<int, bool> leaves)
+    {
+        ArgumentNullException.ThrowIfNull(leaves);
+        if (current < 0 || current >= count)
+        {
+            return -1;
+        }
+
+        for (int row = current; row < count; row++)
+        {
+            if (!leaves(row))
+            {
+                return row;
+            }
+        }
+
+        for (int row = current - 1; row >= 0; row--)
+        {
+            if (!leaves(row))
+            {
+                return row;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
     /// Where an Up, Down, Page Up or Page Down key takes the list's selection: to another row (clamped to the list), or —
     /// for a new press of Up on the top row — into the groups column.
     /// </summary>
@@ -468,6 +504,21 @@ public static class PanelNavigation
         // 245 — or asking again with the room in place would not always give the room back.
         return Math.Ceiling(needed - RoomTolerance);
     }
+
+    /// <summary>
+    /// Where a row is to begin that should stay where it is, after the view has lost some of its height at its lower edge: there, or as much
+    /// higher as the edge has come up over it. For the card the user has just chosen, when that brings a bar over the end of the list.
+    /// </summary>
+    /// <param name="fromTop">How far below the view's upper edge the row begins; negative when its top is scrolled past.</param>
+    /// <param name="rowHeight">The row's height.</param>
+    /// <param name="viewBefore">The view's height when <paramref name="fromTop"/> was read.</param>
+    /// <param name="viewNow">The view's height now.</param>
+    /// <returns>
+    /// <paramref name="fromTop"/> as long as the view has not become lower, or the row still ends in it. A row higher than the view keeps
+    /// its beginning in view, or the part of it that was at the upper edge.
+    /// </returns>
+    public static double StaysInView(double fromTop, double rowHeight, double viewBefore, double viewNow) =>
+        viewNow < viewBefore && fromTop + rowHeight > viewNow ? Math.Max(Math.Min(fromTop, 0), viewNow - rowHeight) : fromTop;
 
     /// <summary>
     /// How far a need for room may lie above a whole number and still count as that number (<see cref="RoomBelowRows"/>):

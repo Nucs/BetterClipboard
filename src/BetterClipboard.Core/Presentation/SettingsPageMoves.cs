@@ -64,8 +64,27 @@ public sealed class SettingsPageMoves
         return first;
     }
 
-    /// <summary>The page has its new layout: its reports count again.</summary>
+    /// <summary>
+    /// The page has its new layout: its reports count again. Whether one was lost that should have counted says
+    /// <see cref="MissedTheUsers"/>.
+    /// </summary>
     public void EndNewWidth() => newWidth = false;
+
+    /// <summary>
+    /// Whether the user scrolled while a new width was laid out and no report counted, so that the mark has to follow once that has
+    /// come to rest.
+    /// </summary>
+    /// <param name="offset">How far the page is scrolled then.</param>
+    /// <param name="keepsPlace">Whether the page has a place to go back to in its new layout. At its very top it has none.</param>
+    /// <returns>
+    /// <see langword="true"/> for a page that was at its top, where a new width leaves it, and is not there any more.
+    /// </returns>
+    /// <remarks>
+    /// A window that opens gets its first width this way, and whoever is quick does something to it before that has come to rest:
+    /// Shift+Tab right after the first frame went to the page's last setting, and the mark stayed on the first one (the test
+    /// desktop, 2026-12-24).
+    /// </remarks>
+    public static bool MissedTheUsers(double offset, bool keepsPlace) => !keepsPlace && !AreSame(offset, 0);
 
     /// <summary>Whether a report means that the user scrolled, so that the mark has to follow.</summary>
     /// <param name="offset">How far the page is scrolled.</param>

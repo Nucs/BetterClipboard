@@ -25,8 +25,8 @@ namespace BetterClipboard.Windows.Clipboard;
 /// losing anything, so this is an upper bound on losses, not a count of them.
 /// </param>
 /// <param name="SelfWrites">
-/// Notifications caused by our own <see cref="ClipboardMonitor.WriteAsync"/>, or by another program changing what it wrote
-/// without emptying the clipboard (ignored on purpose: the content is still ours).
+/// Notifications caused by our own <see cref="ClipboardMonitor.WriteAsync"/> and <see cref="ClipboardMonitor.OfferAsync"/>, or
+/// by another program changing what they wrote without emptying the clipboard (ignored on purpose: the content is still ours).
 /// </param>
 /// <param name="LockedOut">
 /// Changes given up because another application kept the clipboard open for <see cref="ClipboardMonitor.MaxLockWait"/>
@@ -92,7 +92,7 @@ public readonly record struct ClipboardMonitorStatistics(
 /// because a slow handler widens the miss window for the next copy.
 /// </para>
 /// </remarks>
-public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
+public sealed partial class ClipboardMonitor : IDisposable, IClipboardWriter
 {
     private const nuint RetryTimerId = 1;
     private const nuint WatchdogTimerId = 2;
@@ -291,12 +291,37 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
     /// <exception cref="IOException">The clipboard stayed locked by another application.</exception>
     /// <exception cref="Win32Exception">Emptying the clipboard failed.</exception>
     /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
-    public async Task WriteAsync(IReadOnlyList<ClipFormatData> formats)
+    public Task WriteAsync(IReadOnlyList<ClipFormatData> formats) => ReplaceAsync(formats, keptOutOfHistories: false);
+
+    /// <summary>
+    /// Replaces the clipboard content like <see cref="WriteAsync"/>, with something that is no copy the user would look for later:
+    /// several cards in one, a text behind the line break of its paste (<see cref="Core.Content.PayloadStay.OutOfHistories"/>).
+    /// Every program can paste it; Windows' history, other clipboard managers and this one at its next start are asked to leave it
+    /// alone, by Windows' own marker.
+    /// </summary>
+    /// <param name="formats">Formats to place; privacy markers among them are skipped, for they belong to another copy.</param>
+    /// <returns>A task completing once the clipboard is closed again.</returns>
+    /// <exception cref="InvalidOperationException">The monitor is not running.</exception>
+    /// <exception cref="IOException">The clipboard stayed locked by another application.</exception>
+    /// <exception cref="Win32Exception">Emptying the clipboard failed.</exception>
+    /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
+    public Task WriteOutOfHistoriesAsync(IReadOnlyList<ClipFormatData> formats) => ReplaceAsync(formats, keptOutOfHistories: true);
+
+    /// <summary>Completes the formats off the monitor's thread and places them on it, for both ways to write.</summary>
+    /// <param name="formats">Formats to place.</param>
+    /// <param name="keptOutOfHistories">Whether clipboard histories are asked to leave the copy alone.</param>
+    /// <returns>A task completing once the clipboard is closed again.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="formats"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The monitor is not running.</exception>
+    /// <exception cref="IOException">The clipboard stayed locked by another application.</exception>
+    /// <exception cref="Win32Exception">Emptying the clipboard failed.</exception>
+    /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
+    private async Task ReplaceAsync(IReadOnlyList<ClipFormatData> formats, bool keptOutOfHistories)
     {
         ArgumentNullException.ThrowIfNull(formats);
         var host = window ?? throw new InvalidOperationException("The clipboard monitor is not running.");
         var complete = await ImageCodec.WithBitmapAsync(formats).ConfigureAwait(false);
-        await host.InvokeAsync(() => WriteCore(host.Handle, complete)).ConfigureAwait(false);
+        await host.InvokeAsync(() => WriteCore(host.Handle, complete, keptOutOfHistories)).ConfigureAwait(false);
     }
 
     /// <summary>Unsubscribes and destroys the listener window.</summary>
@@ -337,6 +362,12 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
     /// <returns>0 when handled, otherwise <see langword="null"/>.</returns>
     private nint? OnMessage(uint msg, nint wParam, nint lParam)
     {
+        // Before the look at the window: Dispose lets go of it first, and a promise is kept while the window is destroyed.
+        if (OnOfferMessage(msg, wParam) is { } answered)
+        {
+            return answered;
+        }
+
         var host = window;
         if (host is null)
         {
@@ -754,19 +785,13 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
     /// <summary>Places formats on the clipboard (monitor thread).</summary>
     /// <param name="hwnd">Owner window for <c>EmptyClipboard</c>.</param>
     /// <param name="formats">Formats in placement order.</param>
-    private void WriteCore(nint hwnd, IReadOnlyList<ClipFormatData> formats)
+    /// <param name="keptOutOfHistories">Whether clipboard histories are asked to leave the copy alone.</param>
+    /// <exception cref="IOException">The clipboard stayed locked by another application.</exception>
+    /// <exception cref="Win32Exception">Emptying the clipboard failed.</exception>
+    /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
+    private void WriteCore(nint hwnd, IReadOnlyList<ClipFormatData> formats, bool keptOutOfHistories)
     {
-        bool opened = false;
-        for (int attempt = 0; attempt < 20 && !(opened = OpenClipboard(hwnd)); attempt++)
-        {
-            Thread.Sleep(15);
-        }
-
-        if (!opened)
-        {
-            throw new IOException($"The clipboard is locked by another application (window 0x{GetOpenClipboardWindow():X}).");
-        }
-
+        OpenForWriting(hwnd);
         try
         {
             if (!EmptyClipboard())
@@ -776,46 +801,17 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
 
             foreach (var format in formats)
             {
-                if (ClipFormatNames.IsPrivacyMarker(format.Name))
+                uint id = IdToWrite(format);
+                if (id != 0)
                 {
-                    continue;
+                    Place(id, format);
                 }
+            }
 
-                uint id = ClipboardFormatRegistry.GetOrRegisterId(format.Name);
-                if (id == 0 || ClipboardFormatRegistry.IsHandleFormat(id))
-                {
-                    continue;
-                }
-
-                nint memory = GlobalAlloc(GMEM_MOVEABLE, (nuint)Math.Max(1, format.Data.Length));
-                if (memory == 0)
-                {
-                    throw new OutOfMemoryException($"GlobalAlloc failed for {format.Data.Length:N0} bytes ({format.Name}).");
-                }
-
-                nint pointer = GlobalLock(memory);
-                if (pointer == 0)
-                {
-                    GlobalFree(memory);
-                    throw new OutOfMemoryException($"GlobalLock failed ({format.Name}).");
-                }
-
-                try
-                {
-                    Marshal.Copy(format.Data, 0, pointer, format.Data.Length);
-                }
-                finally
-                {
-                    GlobalUnlock(memory);
-                }
-
-                // Ownership passes to the system only on success; on failure the block is still ours to free.
-                if (SetClipboardData(id, memory) == 0)
-                {
-                    int error = Marshal.GetLastPInvokeError(); // read before GlobalFree overwrites it
-                    GlobalFree(memory);
-                    AppLog.Warn($"SetClipboardData failed for '{format.Name}' (error {error}).");
-                }
+            if (keptOutOfHistories)
+            {
+                // Zero is the documented "no" of this marker; the content itself is there for every program that pastes it.
+                Place(ClipboardFormatRegistry.GetOrRegisterId(ClipFormatNames.CanIncludeInHistory), new ClipFormatData(ClipFormatNames.CanIncludeInHistory, new byte[4]));
             }
         }
         finally
@@ -827,5 +823,62 @@ public sealed class ClipboardMonitor : IDisposable, IClipboardWriter
         // formats), and the notification for this write carries the final value. Our own notification is
         // posted to this thread, so it cannot be handled before this assignment.
         selfWriteSequence = GetClipboardSequenceNumber();
+    }
+
+    /// <summary>
+    /// The id under which a format goes back to the clipboard: not a privacy marker, which describes the copy it came with, and
+    /// no format whose data is a handle of the program that made it.
+    /// </summary>
+    /// <param name="format">The format.</param>
+    /// <returns>The id, or 0 for a format to leave out.</returns>
+    private static uint IdToWrite(ClipFormatData format)
+    {
+        if (ClipFormatNames.IsPrivacyMarker(format.Name))
+        {
+            return 0;
+        }
+
+        uint id = ClipboardFormatRegistry.GetOrRegisterId(format.Name);
+        return ClipboardFormatRegistry.IsHandleFormat(id) ? 0 : id;
+    }
+
+    /// <summary>
+    /// Copies one format's data to the clipboard, which is open: by this window for a write, by the reader for a promise.
+    /// A format Windows refuses is logged and left out; the others still go.
+    /// </summary>
+    /// <param name="id">The format's id.</param>
+    /// <param name="format">The format.</param>
+    /// <exception cref="OutOfMemoryException">A global memory block could not be allocated.</exception>
+    private static void Place(uint id, ClipFormatData format)
+    {
+        nint memory = GlobalAlloc(GMEM_MOVEABLE, (nuint)Math.Max(1, format.Data.Length));
+        if (memory == 0)
+        {
+            throw new OutOfMemoryException($"GlobalAlloc failed for {format.Data.Length:N0} bytes ({format.Name}).");
+        }
+
+        nint pointer = GlobalLock(memory);
+        if (pointer == 0)
+        {
+            GlobalFree(memory);
+            throw new OutOfMemoryException($"GlobalLock failed ({format.Name}).");
+        }
+
+        try
+        {
+            Marshal.Copy(format.Data, 0, pointer, format.Data.Length);
+        }
+        finally
+        {
+            GlobalUnlock(memory);
+        }
+
+        // Ownership passes to the system only on success; on failure the block is still ours to free.
+        if (SetClipboardData(id, memory) == 0)
+        {
+            int error = Marshal.GetLastPInvokeError(); // read before GlobalFree overwrites it
+            GlobalFree(memory);
+            AppLog.Warn($"SetClipboardData failed for '{format.Name}' (error {error}).");
+        }
     }
 }

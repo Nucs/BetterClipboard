@@ -15,6 +15,15 @@ internal static partial class NativeMethods
     /// <summary><c>WM_LBUTTONDOWN</c>, as a low-level mouse hook reports a left press anywhere (client area or not).</summary>
     internal const uint WM_LBUTTONDOWN = 0x0201;
 
+    /// <summary><c>WM_LBUTTONUP</c>: the left button came up.</summary>
+    internal const uint WM_LBUTTONUP = 0x0202;
+
+    /// <summary><c>WM_RBUTTONUP</c>: the right button came up, which clicks for a user who has swapped the two.</summary>
+    internal const uint WM_RBUTTONUP = 0x0205;
+
+    /// <summary><c>QS_KEY</c> for <see cref="GetQueueStatus"/>: key events.</summary>
+    internal const uint QS_KEY = 0x0001;
+
     /// <summary><c>WM_RBUTTONDOWN</c>: a right press.</summary>
     internal const uint WM_RBUTTONDOWN = 0x0204;
 
@@ -118,4 +127,62 @@ internal static partial class NativeMethods
     /// <returns>The state bits.</returns>
     [LibraryImport("user32.dll")]
     internal static partial short GetKeyState(int nVirtKey);
+
+    /// <summary>Every key's state as the calling thread sees it, what <see cref="GetKeyState"/> tells one by one.</summary>
+    /// <param name="lpKeyState">The first of 256 bytes to fill: bit 7 set for a key that is down, bit 0 for a toggled one.</param>
+    /// <returns><see langword="true"/> on success.</returns>
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool GetKeyboardState(ref byte lpKeyState);
+
+    /// <summary>Changes what the calling thread takes the keys for; no other thread and no window hears of it.</summary>
+    /// <param name="lpKeyState">The first of 256 bytes, as <see cref="GetKeyboardState"/> gives them.</param>
+    /// <returns><see langword="true"/> on success.</returns>
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool SetKeyboardState(ref byte lpKeyState);
+
+    /// <summary>What waits in the calling thread's message queue.</summary>
+    /// <param name="flags">The kinds asked for (<see cref="QS_KEY"/>).</param>
+    /// <returns>In the high word the kinds that are there now; in the low one those that came since the last look.</returns>
+    [LibraryImport("user32.dll")]
+    internal static partial uint GetQueueStatus(uint flags);
+
+    /// <summary><c>WM_GETTEXTLENGTH</c>: how many characters a control's text has.</summary>
+    internal const uint WM_GETTEXTLENGTH = 0x000E;
+
+    /// <summary><c>EM_GETSEL</c>: where an edit box's selection begins and ends.</summary>
+    internal const uint EM_GETSEL = 0x00B0;
+
+    /// <summary><c>GWL_STYLE</c> for <see cref="GetWindowLong"/>: the window's style bits.</summary>
+    internal const int GWL_STYLE = -16;
+
+    /// <summary><c>ES_READONLY</c>: the edit box takes no text.</summary>
+    internal const int ES_READONLY = 0x0800;
+
+    /// <summary><c>WS_DISABLED</c>: the window takes no input.</summary>
+    internal const int WS_DISABLED = 0x08000000;
+
+    /// <summary>One of a window's numbers.</summary>
+    /// <param name="hWnd">The window.</param>
+    /// <param name="nIndex">Which one (<see cref="GWL_STYLE"/>).</param>
+    /// <returns>The number; 0 also for a window that is gone.</returns>
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+    internal static partial int GetWindowLong(nint hWnd, int nIndex);
+
+    /// <summary>
+    /// The class that does a control's work: for one of Windows' own controls that a framework registered under another name, the
+    /// name Windows knows it by.
+    /// </summary>
+    /// <param name="hwnd">The window.</param>
+    /// <param name="ptszClassName">Receives the name.</param>
+    /// <param name="cchClassNameMax">The room for it, in characters; a longer name is cut off.</param>
+    /// <returns>The name's length; 0 on failure.</returns>
+    [LibraryImport("user32.dll", EntryPoint = "RealGetWindowClassW", SetLastError = true)]
+    internal static unsafe partial uint RealGetWindowClass(nint hwnd, char* ptszClassName, uint cchClassNameMax);
+
+    /// <summary>How long after a click a second one makes it a double click: 500 ms unless the user chose another time.</summary>
+    /// <returns>The time in milliseconds.</returns>
+    [LibraryImport("user32.dll")]
+    internal static partial uint GetDoubleClickTime();
 }

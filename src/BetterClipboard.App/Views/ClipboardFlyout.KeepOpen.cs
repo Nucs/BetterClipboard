@@ -101,6 +101,13 @@ public sealed partial class ClipboardFlyout
     public bool StaysOpen => controller.Settings.Current.PanelStaysOpen;
 
     /// <summary>
+    /// Whether this pinned panel is to have the keyboard again once the paste under way is over: the paste has taken it for its
+    /// target, and the user goes on selecting cards here (CLAUDE.md §2.94). Asked on the paste's thread; it only reads.
+    /// </summary>
+    /// <remarks>Never for a panel that leaves the keyboard with the app, which has its keys without it.</remarks>
+    internal bool WantsKeyboardBack => presented && !focusless && StaysOpen && SelectsMore;
+
+    /// <summary>
     /// The header's buttons, shown or hidden and in the order Settings says, the pin's look, the following of the foreground
     /// window while pinned, and the glass's transparency (ClipboardFlyout.Backdrop.cs). Called from the constructor, and by
     /// the controller after every settings change (idempotent and cheap: only what changed is touched).
@@ -155,7 +162,8 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// Puts the header's buttons in the user's order from left to right (<see cref="AppSettings.PanelButtonOrder"/>, completed
-    /// by <see cref="PanelButtons.Arrange"/>), with the Settings button last, where it always stays (CLAUDE.md §2.58).
+    /// by <see cref="PanelButtons.Arrange"/>), with the search box's glass first and the Settings button last, where they always
+    /// stay (CLAUDE.md §2.58).
     /// </summary>
     /// <remarks>
     /// <para>
@@ -173,7 +181,7 @@ public sealed partial class ClipboardFlyout
     private void ApplyHeaderOrder(IReadOnlyList<PanelButton> order)
     {
         var children = HeaderButtons.Children;
-        var wanted = new List<UIElement>(order.Count + 1);
+        var wanted = new List<UIElement>(order.Count + 2) { SearchGlass };
         foreach (var button in order)
         {
             wanted.Add(HeaderButtonOf(button));
@@ -304,8 +312,9 @@ public sealed partial class ClipboardFlyout
         CloseUpdateDialog();
         KeepOnTop();
 
-        // Without the keyboard, the keys go back to the app, as the keyboard does here for a panel that had it.
-        if (focusless)
+        // Without the keyboard, the keys go back to the app, as the keyboard does here for a panel that had it. Not from under
+        // cards the user has selected while this use waited for its turn: the Enter for them comes next (CLAUDE.md §2.94).
+        if (focusless && !SelectsMore)
         {
             LeaveKeysToApp();
         }
@@ -492,11 +501,16 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// The narrowest the panel may be now, in DIPs without the groups column: what its header's buttons need
-    /// (<see cref="AppSettings.MinFlyoutWidthFor"/>), counting the update button only when this copy has one.
+    /// (<see cref="AppSettings.MinFlyoutWidthFor"/>), counting the update button only when this copy has one, and the search
+    /// box's glass while the box is behind it.
     /// </summary>
     /// <returns>The minimum width in DIPs.</returns>
-    private int MinWidthDip() =>
-        AppSettings.MinFlyoutWidthFor(PanelButtons.CountShown(controller.Settings.Current.HiddenPanelButtons, hasUpdateButton: controller.UpdateStatus is not null));
+    private int MinWidthDip()
+    {
+        var settings = controller.Settings.Current;
+        int glass = SearchBoxPlaces.HasGlass(settings.SearchBoxPlaceValue) ? 1 : 0;
+        return AppSettings.MinFlyoutWidthFor(PanelButtons.CountShown(settings.HiddenPanelButtons, hasUpdateButton: controller.UpdateStatus is not null) + glass);
+    }
 
     /// <summary>
     /// The width a summon opens the panel at, in DIPs without the groups column: the remembered width, widened to what the

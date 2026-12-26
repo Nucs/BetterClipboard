@@ -60,6 +60,9 @@ public sealed class CopyCostTests : IDisposable
         var never = TimeSpan.FromDays(9_000);
         yield return ("a new text", store => Store(store, TestData.Text($"BC-TEST {Guid.NewGuid()}", TestData.Now.AddDays(1))), []);
         yield return ("the same text again", store => Store(store, TestData.Text("BC-TEST again", TestData.Now.AddDays(1))), []);
+
+        // Not after a copy, but after every paste of several cards, while the user goes on working.
+        yield return ("several entries used", store => Assert.Equal(20, store.Touch([.. Enumerable.Range(1, 20).Select(id => (long)id)], TestData.Now.AddDays(1)).Count), []);
         foreach (var (what, policy) in new (string, RetentionPolicy)[]
         {
             ("no limit", new(0, null, 0)),
@@ -90,8 +93,10 @@ public sealed class CopyCostTests : IDisposable
             yield return ($"the footer, hidden: {string.Join('+', hidden)}", store => store.GetStats(hidden, withBytes: false), hidden);
         }
 
-        // Not after a copy, but at every start, and whatever it looks for is not there: entries nobody decided on yet.
+        // Not after a copy, but at every start, and whatever they look for is not there: entries nobody decided on yet, and
+        // titles whose place nobody decided about (one entry in twenty has a title).
         yield return ("a start", store => store.Initialize(), []);
+        yield return ("the titles at a start", store => Assert.Equal(0, store.SortTitlePlaces(TitlePlace.Start)), []);
     }
 
     /// <summary>
@@ -133,7 +138,7 @@ public sealed class CopyCostTests : IDisposable
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND (name IN ('ix_clips_tabs', 'ix_clips_size', 'ix_clips_retention', 'ix_clips_files', 'ix_clips_apps', 'ix_clips_undecided')) ORDER BY name;";
+            command.CommandText = "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND (name IN ('ix_clips_tabs', 'ix_clips_size', 'ix_clips_retention', 'ix_clips_files', 'ix_clips_apps', 'ix_clips_undecided', 'ix_clips_title_places')) ORDER BY name;";
             using var reader = command.ExecuteReader();
             var there = new List<string>();
             while (reader.Read())
@@ -417,8 +422,9 @@ public sealed class CopyCostTests : IDisposable
         private long cacheSize;
 
         /// <summary>
-        /// Makes the history: one entry in twenty of ShareX's, one of Snipping Tool's, one a path, a fifth pictures. Each is
-        /// as long as a page and more before the columns the tabs and limits look at, so whoever reads an entry pays for it.
+        /// Makes the history: one entry in twenty of ShareX's, one of Snipping Tool's, one a path, one with a title, a fifth
+        /// pictures. Each is as long as a page and more before the columns the tabs and limits look at, so whoever reads an
+        /// entry pays for it.
         /// </summary>
         /// <param name="path">The database.</param>
         /// <param name="entries">How many.</param>
@@ -445,10 +451,11 @@ public sealed class CopyCostTests : IDisposable
             insert.CommandText =
                 """
                 WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < $count)
-                INSERT INTO clips (kind, preview, search_text, content_hash, created_utc, last_used_utc, size_bytes, is_pinned, origin, path_count, source_app_name, source_app_path)
+                INSERT INTO clips (kind, preview, search_text, content_hash, created_utc, last_used_utc, size_bytes, is_pinned, origin, path_count, source_app_name, source_app_path, title, title_place, title_own_place)
                 SELECT CASE WHEN i % 5 = 1 THEN $image ELSE $text END, 'BC-TEST ' || i || replace(hex(zeroblob(3000)), '00', 'x '), 'BC-TEST ' || i, 'h' || i, i, $now + i * 60000, 100 + i % 900,
                        i < 12, CASE WHEN i % 20 = 2 THEN $shareX ELSE 0 END, i % 20 = 4,
-                       CASE WHEN i % 20 = 3 THEN 'Snipping Tool' ELSE 'BC-TEST' END, CASE WHEN i % 20 = 3 THEN 'C:\BC-TEST\SnippingTool.exe' ELSE 'C:\BC-TEST\app.exe' END
+                       CASE WHEN i % 20 = 3 THEN 'Snipping Tool' ELSE 'BC-TEST' END, CASE WHEN i % 20 = 3 THEN 'C:\BC-TEST\SnippingTool.exe' ELSE 'C:\BC-TEST\app.exe' END,
+                       CASE WHEN i % 20 = 5 THEN 'BC-TEST title' END, CASE WHEN i % 40 = 5 THEN 1 END, CASE WHEN i % 40 = 5 THEN 1 END
                 FROM n;
                 INSERT INTO clip_groups (clip_id, group_id, added_utc) SELECT id, $group, 0 FROM clips ORDER BY id LIMIT 15;
                 """;

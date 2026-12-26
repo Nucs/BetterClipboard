@@ -150,8 +150,8 @@ public sealed partial class ClipboardFlyout
     /// panel's own selection — or the panel went away (its next summon selects its tab anyway). Brings that tab back into
     /// view when the stray selection scrolled the strip away from it.
     /// </summary>
-    /// <param name="stray">The tab the strip selected by itself.</param>
-    private void RestoreShownTab(SelectorBarItem stray)
+    /// <param name="stray">The tab the strip selected by itself; <see langword="null"/> when it was left with none (a Ctrl+click on the shown one).</param>
+    private void RestoreShownTab(SelectorBarItem? stray)
     {
         try
         {

@@ -144,6 +144,28 @@ public sealed class PanelNavigationTests
     }
 
     /// <summary>
+    /// Several rows leave the list at once: the current card goes to the next one that stays, to the one before when none does,
+    /// and nowhere when it stays itself.
+    /// </summary>
+    /// <param name="current">The current row.</param>
+    /// <param name="leaving">The rows that leave a list of six.</param>
+    /// <param name="expected">The row to go to.</param>
+    [Theory]
+    [InlineData(2, new[] { 2 }, 3)]
+    [InlineData(2, new[] { 0, 2, 3 }, 4)]
+    [InlineData(5, new[] { 5 }, 4)]
+    [InlineData(4, new[] { 1, 3, 4, 5 }, 2)]
+    [InlineData(1, new[] { 0, 2, 3 }, 1)]
+    [InlineData(3, new[] { 0, 1, 2, 3, 4, 5 }, -1)]
+    [InlineData(-1, new[] { 0 }, -1)]
+    [InlineData(6, new[] { 0 }, -1)]
+    public void NearestRowThatStays_GoesOnThenBack(int current, int[] leaving, int expected)
+    {
+        Assert.Equal(expected, PanelNavigation.NearestRowThatStays(current, 6, leaving.Contains));
+        Assert.Throws<ArgumentNullException>(() => PanelNavigation.NearestRowThatStays(current, 6, null!));
+    }
+
+    /// <summary>
     /// Only a new press of Up on the top row walks into the groups column — and only while there is a column with groups
     /// to walk. A held Up stops at the top row (holding it to return from far down a list must not run on through the
     /// groups), Page Up never leaves the list, and Up from below the top row or without a selection moves in the list.
@@ -298,6 +320,29 @@ public sealed class PanelNavigationTests
     {
         Assert.Equal(expected, PanelNavigation.RoomBelowRows(rowTop, extent, viewport, room));
     }
+
+    /// <summary>
+    /// With <em>Bottom bar</em> off, the first selected card brings the bar that counts it, right over the end of the list: the card
+    /// chosen there goes up with the view's lower edge, or the bar would hide the very card it tells of (QA of 2026-12-26: 4 of 4). A card
+    /// that is still in view stays under the mouse, one that is higher than the view keeps the part that was seen, and a view that did
+    /// not get lower moves nothing, also not a card that was cut off before.
+    /// </summary>
+    /// <param name="fromTop">Where the row began in the view.</param>
+    /// <param name="height">Its height.</param>
+    /// <param name="before">The view's height before.</param>
+    /// <param name="now">And now.</param>
+    /// <param name="expected">Where the row is to begin.</param>
+    [Theory]
+    [InlineData(462, 60, 530, 500, 440)]
+    [InlineData(500, 60, 530, 500, 440)]
+    [InlineData(300, 60, 530, 500, 300)]
+    [InlineData(440, 60, 530, 500, 440)]
+    [InlineData(500, 60, 530, 530, 500)]
+    [InlineData(100, 700, 530, 500, 0)]
+    [InlineData(-120, 700, 530, 500, -120)]
+    [InlineData(-300, 700, 530, 500, -300)]
+    public void StaysInView_FollowsTheLowerEdge(double fromTop, double height, double before, double now, double expected) =>
+        Assert.Equal(expected, PanelNavigation.StaysInView(fromTop, height, before, now));
 
     /// <summary>
     /// For any list, the room lets the row reach the top of the view (the scroll range covers its top, to the thousandth of

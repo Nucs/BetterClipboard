@@ -20,8 +20,8 @@ namespace BetterClipboard.App.Views;
 /// kept for a large one.
 /// </para>
 /// <para>
-/// <b>Minimum:</b> what the header's buttons need (<see cref="AppSettings.MinFlyoutWidthFor"/>: 432 DIPs with all six, 36
-/// fewer for each one Settings hides, never below <see cref="AppSettings.MinFlyoutWidth"/>) × <see cref="AppSettings.MinFlyoutHeight"/>
+/// <b>Minimum:</b> what the header's buttons need (<see cref="AppSettings.MinFlyoutWidthFor"/>: 432 DIPs with six, 36 more or
+/// fewer for each one Settings shows or hides, the search box's glass among them, never below <see cref="AppSettings.MinFlyoutWidth"/>) × <see cref="AppSettings.MinFlyoutHeight"/>
 /// DIPs, plus the groups column while it is open, answered per monitor scale through <c>WM_GETMINMAXINFO</c>
 /// (<see cref="FlyoutSizing.MinimumTrackSize"/>), so the header never gets cut off. Read each time Windows asks, so it follows
 /// a button shown or hidden meanwhile.

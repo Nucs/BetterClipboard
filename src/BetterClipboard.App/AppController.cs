@@ -486,7 +486,9 @@ public sealed partial class AppController
         // Windows has, read on the pool and again at every font change Windows broadcasts (AppController.Fonts.cs).
         StartFonts();
 
-        history = new ClipHistoryService(NoteStoreOpened(opened), new WinRtImageAnalyzer(), () => captureOptions.Rules);
+        var store = NoteStoreOpened(opened);
+        SortTitlePlaces(store);
+        history = new ClipHistoryService(store, new WinRtImageAnalyzer(), () => captureOptions.Rules);
         history.Changed += (_, e) => ui.TryEnqueueGuarded(() => HistoryChanged?.Invoke(this, e));
 
         // An unsaved edit of a card that left the history goes with it (AppController.Edit.cs).
@@ -1713,6 +1715,14 @@ public sealed partial class AppController
             return;
         }
 
+        // Cards of the panel in the user's hand: it stays where it is until they are let go, and a new summon would take it to
+        // another place under them (ClipboardFlyout.DragOut.cs). The keys typed next are the app's.
+        if (window.IsCarryingCards)
+        {
+            context.TypeAhead?.Cancel();
+            return;
+        }
+
         // In front: its window, or — shown without the keyboard (ClipboardFlyout.Focusless.cs) — taking the keys while the
         // app keeps the focus. Pressed again then, the shortcut closes the panel, as it does with the keyboard.
         bool inFront = ForegroundHelper.IsForeground(window.Handle) || window.TakesKeysWithoutFocus;
@@ -1759,6 +1769,18 @@ public sealed partial class AppController
         // A panel shown without the keyboard takes the keys again over the window the user types in now; from the tray (no
         // window) it takes the keyboard the usual way.
         window.BringForward(context);
+    }
+
+    /// <summary>
+    /// A click in the pinned panel has begun something that goes on with keys (<c>ClipboardFlyout.TakeKeysAgain</c>): the panel takes
+    /// them as if the shortcut had been pressed in the window its next paste goes into.
+    /// </summary>
+    internal void GiveKeysToPanel()
+    {
+        if (!ClosingDown && flyout is { IsOpen: true } panel)
+        {
+            BringPinnedForward(panel, pasteTarget ?? ForegroundContext.CursorOnly());
+        }
     }
 
     /// <summary>
@@ -1912,6 +1934,37 @@ public sealed partial class AppController
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Decides about the titles an earlier version gave their places: the ones that stand where Settings puts titles go where it
+    /// says from now on, the others keep their place (<see cref="ClipStore.SortTitlePlaces"/>, CLAUDE.md §2.73). Before anything
+    /// reads the history, so no card is drawn with what was decided about it still open.
+    /// </summary>
+    /// <remarks>
+    /// Not while the user's settings could not be read (CLAUDE.md §2.88): where they put titles is not known then, and it is
+    /// decided once. The next start does it. Nor does a failure keep the app from starting: every title stands where it stood.
+    /// </remarks>
+    /// <param name="store">The opened history.</param>
+    private void SortTitlePlaces(ClipStore store)
+    {
+        if (settings is not { HasUnreadFile: false } known)
+        {
+            return;
+        }
+
+        try
+        {
+            int sorted = store.SortTitlePlaces(known.Current.CardTitlePlaceValue);
+            if (sorted > 0)
+            {
+                AppLog.Info($"{sorted:N0} card title(s) an earlier version placed were looked at: the ones at the place Settings names follow it from now on.");
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"The places of the titles an earlier version gave could not be looked at; the next start tries again: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -2132,17 +2185,20 @@ public sealed partial class AppController
         .Add("error reports", ApplyErrorReportSetting)
 
         // The header's buttons follow Settings › Buttons in the panel, the pin its state, and a pinned panel starts or stops
-        // following the window in front (ClipboardFlyout.KeepOpen.cs). The cards show the parts Settings › What cards show
-        // leaves ticked and the lines Settings › Lines per card asks for, and draw their titles bold or not as Settings › Card
-        // titles says, also while the panel shows (ClipboardFlyout.TextPreview.cs). Always open in All, turned on while the
+        // following the window in front (ClipboardFlyout.KeepOpen.cs). The search box and the bottom bar follow their settings
+        // (ClipboardFlyout.SearchPlace.cs). The cards are arranged as Settings › What cards show and Card titles say, show the
+        // lines Settings › Lines per card asks for, and draw their titles bold or not, also while the panel shows
+        // (ClipboardFlyout.TextPreview.cs). Always open in All, turned on while the
         // panel is closed, sends it back to All at once (ClipboardFlyout.Navigation.cs). A peek switched off in Settings ›
         // Panel › Peek on hover stops waiting at once, and the change is logged (ClipboardFlyout.HoverPeek.cs). The fonts
         // copied text is drawn in follow Settings › Panel › Text font: the cards at once, the viewers at their next text
         // (AppController.Fonts.cs). A panel not built yet reads them all when it is.
         .Add("the panel", _ =>
         {
+            flyout?.ApplySearchBoxPlace();
+            flyout?.ApplyBottomBar();
             flyout?.ApplyHeaderButtons();
-            flyout?.ApplyCardParts();
+            flyout?.ApplyCardArrangement();
             flyout?.ApplyCardLines();
             flyout?.ApplyCardTitles();
             flyout?.ApplyAlwaysOpenInAll();

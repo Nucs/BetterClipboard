@@ -53,6 +53,35 @@ public sealed class SourceFileTests : IAsyncLifetime
         temp.Dispose();
     }
 
+    /// <summary>
+    /// A file is the card's picture only while its size and its last change are those it was read with. Two seconds are none (a drive
+    /// that keeps times no better), and what was not known when it was read cannot tell it from another. A picture saved over an old
+    /// screenshot was pasted in place of the one on the card (found in the QA of 2026-12-25).
+    /// </summary>
+    [Fact]
+    public void AFileSavedOver_IsNoLongerTheCardsPicture()
+    {
+        string path = Path.Combine(temp.Path, "BC-TEST shot.png");
+        File.WriteAllBytes(path, new byte[64]);
+        var read = SourceFile.FromDisk(new FileInfo(path), new byte[64]);
+        Assert.True(read.IsUnchanged(new FileInfo(path)));
+
+        File.SetLastWriteTimeUtc(path, read.ModifiedUtc!.Value.UtcDateTime.AddSeconds(1.5));
+        Assert.True(read.IsUnchanged(new FileInfo(path)));
+        File.SetLastWriteTimeUtc(path, read.ModifiedUtc.Value.UtcDateTime.AddSeconds(-5));
+        Assert.False(read.IsUnchanged(new FileInfo(path)));
+        Assert.True((read with { ModifiedUtc = null }).IsUnchanged(new FileInfo(path)));
+
+        // Cropped within the same second.
+        File.WriteAllBytes(path, new byte[40]);
+        File.SetLastWriteTimeUtc(path, read.ModifiedUtc.Value.UtcDateTime);
+        Assert.False(read.IsUnchanged(new FileInfo(path)));
+        Assert.True((read with { SizeBytes = null }).IsUnchanged(new FileInfo(path)));
+
+        File.Delete(path);
+        Assert.False((read with { SizeBytes = null, ModifiedUtc = null }).IsUnchanged(new FileInfo(path)));
+    }
+
     /// <summary>A screenshot stored with its file reads back with every detail, to the millisecond.</summary>
     [Fact]
     public void Insert_KeepsTheFileAndItsDetails()
