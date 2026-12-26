@@ -78,13 +78,6 @@ public sealed partial class CardPanel : Panel
     /// <summary>The width taken where a parent asks how wide the card would like to be, in DIPs: a card of the panel at its default size.</summary>
     private const double UnlimitedWidth = 350;
 
-    /// <summary>
-    /// How far the card reaches past the panel on every side, in DIPs. The panel is inset in its row by the row's padding and border
-    /// (<c>ClipItemContainerStyle</c> in App.xaml: 13 at the sides, 11 above and below), and WinUI's row fills itself 4 and 2 short
-    /// of its own edge: 9 all round (<c>CardSelectionSourceTests</c> does the sum).
-    /// </summary>
-    private const double CardEdge = 9;
-
     /// <summary>Identifies the attached property <c>Role</c>.</summary>
     public static readonly DependencyProperty RoleProperty = DependencyProperty.RegisterAttached(
         "Role", typeof(CardRole), typeof(CardPanel), new PropertyMetadata(CardRole.None, OnRoleChanged));
@@ -112,6 +105,9 @@ public sealed partial class CardPanel : Panel
     /// </summary>
     private Border? selectedTint;
 
+    /// <summary>How far the tint reaches past the panel; see <see cref="TintReach"/>.</summary>
+    private CardTintReach tintReach = CardTintReach.Usual;
+
     /// <summary>
     /// What the card draws and where. A new one lays the card out again; the elements' visibility is bound to the same object by
     /// the template, so both change in one frame. <see langword="null"/> lays nothing out.
@@ -130,6 +126,25 @@ public sealed partial class CardPanel : Panel
     {
         get => (int)GetValue(NumberProperty);
         set => SetValue(NumberProperty, value);
+    }
+
+    /// <summary>
+    /// How far the tint of a selected card reaches past the panel on every side, to end where the card does. The panel cannot know that by
+    /// itself at every scaling of Windows: whoever sees where it ended up in its row says so (<see cref="CardBoxes.Show"/>), and until then,
+    /// and in the picture of dragged cards, it is <see cref="CardTintReach.Usual"/>. A new value moves the tint and nothing else; the same one
+    /// again costs nothing.
+    /// </summary>
+    internal CardTintReach TintReach
+    {
+        get => tintReach;
+        set
+        {
+            if (tintReach != value)
+            {
+                tintReach = value;
+                InvalidateArrange();
+            }
+        }
     }
 
     /// <summary>What an element is on its card.</summary>
@@ -196,7 +211,7 @@ public sealed partial class CardPanel : Panel
 
         // The tint is measured, as WinUI wants of every child, and takes no part in the card's size.
         double height = Rows(layout).Height;
-        selectedTint?.Measure(new Size(width + (2 * CardEdge), height + (2 * CardEdge)));
+        selectedTint?.Measure(new Size(width + tintReach.Left + tintReach.Right, height + tintReach.Top + tintReach.Bottom));
         return new Size(width, height);
     }
 
@@ -230,7 +245,8 @@ public sealed partial class CardPanel : Panel
         }
 
         // Over the whole card, which reaches past the panel on every side and still ends inside its row, which would cut it off.
-        selectedTint?.Arrange(new Rect(-CardEdge, -CardEdge, finalSize.Width + (2 * CardEdge), finalSize.Height + (2 * CardEdge)));
+        selectedTint?.Arrange(new Rect(
+            -tintReach.Left, -tintReach.Top, finalSize.Width + tintReach.Left + tintReach.Right, finalSize.Height + tintReach.Top + tintReach.Bottom));
         return finalSize;
 
         // On a line an icon gets the line's height and centers itself in it, as it did in its grid row. Beside the content it

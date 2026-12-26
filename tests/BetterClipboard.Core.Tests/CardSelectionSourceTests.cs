@@ -23,12 +23,16 @@ public sealed class CardSelectionSourceTests
     public void TintAndBox_StandWhereTheRowIs()
     {
         // ListViewItemPresenter's round fill: 4 DIPs short of the row's edge at the sides, 2 above and below.
-        double[] unfilled = [4, 2, 4, 2];
+        double[] unfilled = [CardTintReach.RowSide, CardTintReach.RowEnd, CardTintReach.RowSide, CardTintReach.RowEnd];
+        Assert.Equal([4, 2, 4, 2], unfilled);
         var row = Style("ClipItemContainerStyle");
         double border = Number(row["BorderThickness"]);
-        double edge = Constant("CardPanel.cs", "CardEdge");
-        Assert.Equal([edge, edge, edge, edge], Sides(row["Padding"]).Zip(unfilled, (side, short_) => side + border - short_));
-        Assert.Equal([unfilled[0], unfilled[1]], new[] { Constant("CardBoxes.cs", "RowSide"), Constant("CardBoxes.cs", "RowEnd") });
+        double[] usual = [CardTintReach.Usual.Left, CardTintReach.Usual.Top, CardTintReach.Usual.Right, CardTintReach.Usual.Bottom];
+        Assert.Equal(usual, Sides(row["Padding"]).Zip(unfilled, (side, short_) => side + border - short_));
+
+        // The picture of dragged cards draws the card without what its row leaves unfilled, so there the tint begins at the picture's edge.
+        var face = Style("DraggedCardFaceStyle");
+        Assert.Equal(usual, Sides(face["Padding"]).Select(side => side + Number(face["BorderThickness"])));
 
         // Its presenter's own, whatever the row's style says.
         Assert.Equal("{ThemeResource ListViewItemCornerRadius}", Style("SelectedCardTintStyle")["CornerRadius"]);
@@ -43,13 +47,6 @@ public sealed class CardSelectionSourceTests
             + Sides(list.Attribute("Margin")!.Value)[0];
         Assert.Equal(CardBox.Room - CardBox.Inset - CardBox.Size, margin + CardBox.Inset);
         Assert.Equal([CardBox.Size, CardBox.Size], new[] { "MinWidth", "Height" }.Select(side => Number(Style("CardBoxStyle")[side])));
-
-        static double Constant(string file, string name)
-        {
-            var value = Regex.Match(Source("Controls", file), $@"const double {name} = (\d+);");
-            Assert.True(value.Success, $"{name} was not found in {file}: this test reads it from the source.");
-            return Number(value.Groups[1].Value);
-        }
 
         static double[] Sides(string thickness) => [.. thickness.Split(',').Select(Number)];
         static double Number(string value) => double.Parse(value, CultureInfo.InvariantCulture);
@@ -69,6 +66,66 @@ public sealed class CardSelectionSourceTests
         Assert.Equal("{ThemeResource CheckBoxCheckBackgroundFillChecked}", filled["Background"]);
         Assert.Equal("{ThemeResource CheckBoxCheckBackgroundStrokeChecked}", filled["BorderBrush"]);
         Assert.Equal("{ThemeResource CheckBoxCheckGlyphForegroundChecked}", Style("CardBoxNumberStyle")["Foreground"]);
+    }
+
+    /// <summary>
+    /// Four small things that only an enlarged picture shows (QA of 2026-12-26). The fill of a box goes under its edge, or a darker arc stands
+    /// in each round corner from 150 % on, where the two only meet. All digits are of one width, or boxes with three of them differ from row
+    /// to row. A box is measured anew when Windows' scaling changes, or its right and lower edges stay blurred. And the tint is told how far
+    /// it is to the edge of the card, by what WinUI has filled of the row: worked out from the row it was a pixel off at 125 %.
+    /// </summary>
+    [Fact]
+    public void BoxAndTint_AreSharp()
+    {
+        Assert.Equal("OuterBorderEdge", Style("CardBoxSelectedStyle").GetValueOrDefault("BackgroundSizing"));
+        Assert.Equal("Tabular", Style("CardBoxNumberStyle").GetValueOrDefault("Typography.NumeralAlignment"));
+        string show = Method("../Controls/CardBoxes.cs", "Show");
+        Assert.Contains("box.Box.InvalidateMeasure();", show);
+        Assert.Contains("TintReach = CardTintReach.Of(PlaceOf(fill), PlaceOf(panel), pixels);", show);
+    }
+
+    /// <summary>
+    /// Where a card stands in the list is read from the layout, never through the scroller: Windows moves that on a thread of its own, and a
+    /// place asked for while the wheel turns mixed two moments. A box stood 12 to 55 pixels off its card for some frames (QA of 2026-12-26).
+    /// </summary>
+    [Fact]
+    public void Places_AreReadFromTheLayout()
+    {
+        string boxes = Source("Controls", "CardBoxes.cs");
+        Assert.DoesNotContain("TransformToVisual(", boxes[boxes.IndexOf("public sealed partial class CardBoxes", StringComparison.Ordinal)..]);
+        Assert.Contains("PlaceInList(row)", Method("../Controls/CardBoxes.cs", "Show"));
+        Assert.Contains("CardBoxes.PlaceInList(row)", Method("ClipboardFlyout.Navigation.cs", "PlaceOfRow"));
+        Assert.Contains("CardBoxes.PlaceInList(row)", Method("ClipboardFlyout.Navigation.cs", "PutRowAt"));
+    }
+
+    /// <summary>
+    /// A narrower card may cut its text off and gets a line of dots then, but hears of it only behind the layout: the card under the mouse
+    /// slipped by the height of that line, and the way back did not lead to the old place (QA of 2026-12-26). So the cards are asked at once,
+    /// before the place is held; the one that knows is the first text in the only grid that shows a card's content.
+    /// </summary>
+    [Fact]
+    public void Cards_HaveTheirHeightBeforeThePlaceIsHeld()
+    {
+        string room = Method("ClipboardFlyout.SelectionBoxes.cs", "ApplyBoxRoom");
+        Assert.InRange(room.IndexOf("SettleCards();", StringComparison.Ordinal), 0, room.IndexOf("PutRowAt(", StringComparison.Ordinal));
+        Assert.Contains("card.ReportTextTrimmed(text.IsTextTrimmed);", Method("ClipboardFlyout.SelectionBoxes.cs", "SettleCards"));
+
+        var card = XDocument.Parse(Source("Views", "ClipboardFlyout.xaml")).Descendants()
+            .Single(element => element.Name.LocalName == "ListView.ItemTemplate").Descendants().Single(element => element.Name.LocalName == "CardPanel");
+        var content = card.Elements().Single(element => element.Name.LocalName == "Grid" && element.Attributes().Any(its => its.Name.LocalName == "CardPanel.Role" && its.Value == "Content"));
+        Assert.Equal("CardText_IsTextTrimmedChanged", content.Elements().First(element => element.Name.LocalName == "TextBlock").Attribute("IsTextTrimmedChanged")?.Value);
+    }
+
+    /// <summary>
+    /// Whether the user has scrolled since the boxes came is seen by the row that was held then, not by the list's offset: the list corrects
+    /// that by itself when a card above the view gets another height, and Esc then left the list 16 pixels off (QA of 2026-12-26).
+    /// </summary>
+    [Fact]
+    public void TheWayBack_GoesByTheHeldRow()
+    {
+        string back = Method("ClipboardFlyout.SelectionBoxes.cs", "PlaceWithoutBoxes");
+        Assert.Contains("PlaceOfRow(before.Held.Index)", back);
+        Assert.DoesNotContain("VerticalOffset", back);
     }
 
     /// <summary>
@@ -95,7 +152,7 @@ public sealed class CardSelectionSourceTests
     [Theory]
     [InlineData("ClipboardFlyout.Selection.cs", "SetCardSelection", "ApplyBoxRoom();")]
     [InlineData("ClipboardFlyout.Navigation.cs", "ResetViewForShow", "ApplyBoxRoom(atOnce: true);")]
-    [InlineData("ClipboardFlyout.SelectionBoxes.cs", "ApplyBoxRoom", "(!presented || pastesUnderWay > 0)")]
+    [InlineData("ClipboardFlyout.SelectionBoxes.cs", "ApplyBoxRoom", "(!presented || pastesUnderWay > 0 || boxesForMouse)")]
     [InlineData("ClipboardFlyout.SelectionBoxes.cs", "ApplyBoxRoom", "ItemsList.LayoutUpdated += boxesFollow;")]
     [InlineData("ClipboardFlyout.SelectionBoxes.cs", "ApplyBoxRoom", "ItemsList.LayoutUpdated -= boxesFollow;")]
     [InlineData("ClipboardFlyout.Selection.cs", "SetCardSelection", "ShowBoxes();")]
@@ -110,6 +167,27 @@ public sealed class CardSelectionSourceTests
     [InlineData("../Controls/CardBoxes.cs", "Make", "e.Handled = true;")]
     [InlineData("../Controls/CardBoxes.cs", "Clear", "made.Remove(row);")]
     public void Boxes_FollowTheSelection(string file, string method, string calls) => Assert.Contains(calls, Method(file, method));
+
+    /// <summary>
+    /// Three faults of the boxes that only the running panel shows (QA of 2026-12-26). A card was taken out by its box as the last one, and
+    /// the right one clicked where its box had just been: it was pasted, 9 of 9, for the boxes were gone; so they stay under the mouse
+    /// that has clicked one until it has left them, and Esc and × take them away at once. The bar that comes up with the first selected card
+    /// while the bottom bar is off hid that card, 4 of 4. And a panel summoned while its last paste still went in showed the cards aside
+    /// for one picture, 8 of 9, and then its list where the last use had left it.
+    /// </summary>
+    /// <param name="file">The file.</param>
+    /// <param name="method">The method.</param>
+    /// <param name="calls">What stands in it.</param>
+    [Theory]
+    [InlineData("ClipboardFlyout.Selection.cs", "ClickCard", "boxesForMouse = (press ?? pressWithKeys) is { IsOnBox: true, IsMouse: true };")]
+    [InlineData("ClipboardFlyout.Selection.cs", "FollowPresses", "LeaveBoxes(")]
+    [InlineData("ClipboardFlyout.Selection.cs", "GiveUpSelection", "ApplyBoxRoom(atOnce: true);")]
+    [InlineData("ClipboardFlyout.SelectionBoxes.cs", "ApplyBoxRoom", "PanelNavigation.StaysInView(")]
+    [InlineData("ClipboardFlyout.SelectionBoxes.cs", "ApplyBoxRoom", "DrawWithoutBoxesAsync();")]
+    [InlineData("ClipboardFlyout.Summon.cs", "PresentAsync", "isOutdated: sizeChanged || cardsWereAside")]
+    [InlineData("ClipboardFlyout.Summon.cs", "PresentAsync", "cardsWereAside ? RenderedFramesAsync(3, CardsBackTimeout)")]
+    [InlineData("ClipboardFlyout.xaml.cs", "ShowAt", "if (finishPending)\n            {\n                ResetListPosition();")]
+    public void BoxesThatComeAndGo_SurpriseNobody(string file, string method, string calls) => Assert.Contains(calls, Method(file, method));
 
     /// <summary>
     /// Between the key and the Ctrl+V stands nothing that lays the list out: the paste begins, then the cards lose their numbers, and

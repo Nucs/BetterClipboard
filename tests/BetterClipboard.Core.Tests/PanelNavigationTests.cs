@@ -322,6 +322,29 @@ public sealed class PanelNavigationTests
     }
 
     /// <summary>
+    /// With <em>Bottom bar</em> off, the first selected card brings the bar that counts it, right over the end of the list: the card
+    /// chosen there goes up with the view's lower edge, or the bar would hide the very card it tells of (QA of 2026-12-26: 4 of 4). A card
+    /// that is still in view stays under the mouse, one that is higher than the view keeps the part that was seen, and a view that did
+    /// not get lower moves nothing, also not a card that was cut off before.
+    /// </summary>
+    /// <param name="fromTop">Where the row began in the view.</param>
+    /// <param name="height">Its height.</param>
+    /// <param name="before">The view's height before.</param>
+    /// <param name="now">And now.</param>
+    /// <param name="expected">Where the row is to begin.</param>
+    [Theory]
+    [InlineData(462, 60, 530, 500, 440)]
+    [InlineData(500, 60, 530, 500, 440)]
+    [InlineData(300, 60, 530, 500, 300)]
+    [InlineData(440, 60, 530, 500, 440)]
+    [InlineData(500, 60, 530, 530, 500)]
+    [InlineData(100, 700, 530, 500, 0)]
+    [InlineData(-120, 700, 530, 500, -120)]
+    [InlineData(-300, 700, 530, 500, -300)]
+    public void StaysInView_FollowsTheLowerEdge(double fromTop, double height, double before, double now, double expected) =>
+        Assert.Equal(expected, PanelNavigation.StaysInView(fromTop, height, before, now));
+
+    /// <summary>
     /// For any list, the room lets the row reach the top of the view (the scroll range covers its top, to the thousandth of
     /// a unit the rule forgives), and one unit less would not whenever any room is needed; it is a whole number, and asking
     /// again with it in place gives it back unchanged — 2,000 random lists with sizes in hundredths, from a card to a few

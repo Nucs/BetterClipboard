@@ -71,6 +71,13 @@ public sealed partial class ClipboardFlyout
     private static readonly TimeSpan ResizedFramesTimeout = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
+    /// The longest a summon waits for the picture in which the cards are back in their places (<see cref="pictureHasBoxes"/>). It comes
+    /// while several cards of the last use still go in, when a slow PC takes longer for its frames than for those of a new size: at 100 ms
+    /// one opening of eleven still showed the picture before.
+    /// </summary>
+    private static readonly TimeSpan CardsBackTimeout = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>
     /// The longest a summon waits for each step of the panel's very first picture: its content, then its first frames. Together
     /// they take some 250 ms on a fast PC and over half a second on a slow one, once per start. Past the limit the window most
     /// likely draws nothing at all, and an empty panel that takes keys is better than none. The limits of a new size (they were
@@ -451,7 +458,8 @@ public sealed partial class ClipboardFlyout
     /// reach it): one whose size changes (a monitor with another scale, the groups column opened last time) for two rendered
     /// frames (<see cref="ResizedFramesTimeout"/>) — DWM would otherwise show the old picture stretched — and one never drawn (a
     /// summon before the warm-up, or while the warm-up still draws it) also until its XAML tree has loaded
-    /// (<see cref="FirstPictureTimeout"/>): revealed at once, it was an empty white panel (<see cref="PanelPicture"/>).
+    /// (<see cref="FirstPictureTimeout"/>): revealed at once, it was an empty white panel (<see cref="PanelPicture"/>). So does one whose
+    /// cards still stand aside in its picture, right after a paste of several (<see cref="CardsBackTimeout"/>).
     /// </para>
     /// </remarks>
     /// <param name="rect">Where the panel goes, in physical screen pixels.</param>
@@ -540,7 +548,8 @@ public sealed partial class ClipboardFlyout
             timeline?.Mark("activated");
         }
         bool sizeChanged = sizeBefore.Width != rect.Width || sizeBefore.Height != rect.Height;
-        var wait = PanelPicture.WaitBeforeShowing(wasShown, pictureDrawn, sizeChanged);
+        bool cardsWereAside = pictureHasBoxes;
+        var wait = PanelPicture.WaitBeforeShowing(wasShown, pictureDrawn, isOutdated: sizeChanged || cardsWereAside);
         if (wait != PictureWait.None)
         {
             if (wait == PictureWait.LoadAndFrames)
@@ -549,9 +558,10 @@ public sealed partial class ClipboardFlyout
             }
 
             // One frame more for the very first picture: DWM has the window's first frame only a moment after WinUI hands it over,
-            // and after two frames a slow PC still showed the empty window for about 100 ms.
-            await (wait == PictureWait.LoadAndFrames
-                ? RenderedFramesAsync(3, FirstPictureTimeout)
+            // and after two frames a slow PC still showed the empty window for about 100 ms. And for the cards back in their places, whose
+            // old picture differs in nothing that DWM would stretch: it is simply seen.
+            await (wait == PictureWait.LoadAndFrames ? RenderedFramesAsync(3, FirstPictureTimeout)
+                : cardsWereAside ? RenderedFramesAsync(3, CardsBackTimeout)
                 : RenderedFramesAsync(2, ResizedFramesTimeout));
             if (!presented)
             {

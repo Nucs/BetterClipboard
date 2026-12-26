@@ -41,8 +41,11 @@ public static class CardBox
     /// </summary>
     public const double Inset = 1;
 
-    /// <summary>The lowest a box begins, from the top of its card: in the middle of a card with a picture.</summary>
-    private const double LowestTop = 75;
+    /// <summary>
+    /// The lowest a box begins, from the top of its card: in the middle of the highest card with a picture, which has a title and a line
+    /// of words on either side of it.
+    /// </summary>
+    private const double LowestTop = 97;
 
     /// <summary>Where a box begins, from the top of its card.</summary>
     /// <param name="cardHeight">The card's height.</param>
@@ -57,8 +60,19 @@ public static class CardBox
     /// <returns>Plain digits: a separator for thousands would only take room.</returns>
     public static string Text(int number) => number.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>How large the digits are: up to three fit into the box, more of them make it wider.</summary>
+    /// <summary>
+    /// How large the digits are. From three on they make the box wider than high, and it grows towards its card: smaller ones keep it off
+    /// the card, up to the ninety-nine thousandth.
+    /// </summary>
     /// <param name="number">The card's place among the selected cards.</param>
     /// <returns>The font size.</returns>
-    public static double FontSizeFor(int number) => number < 100 ? 11 : 9;
+    public static double FontSizeFor(int number) => number < 100 ? 11 : number < 10_000 ? 9 : 7.5;
+
+    /// <summary>
+    /// What holds the smaller digits in the middle of the box: a font that small stands a pixel low in its line, 7 above and 5 below at
+    /// 100 %. Half of this room is the way they go up.
+    /// </summary>
+    /// <param name="number">The card's place among the selected cards.</param>
+    /// <returns>The room below the digits; none for those of the usual size, which stand in the middle.</returns>
+    public static double RoomBelow(int number) => number < 100 ? 0 : 2;
 }

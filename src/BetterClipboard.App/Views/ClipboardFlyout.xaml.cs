@@ -582,6 +582,13 @@ public sealed partial class ClipboardFlyout : Window
             // the last concealment's PrepareForNextSummon. Cheap; before the panel shows, never after.
             ApplyRatingBanner();
 
+            // The last use is not put away yet: several cards of it still go in, and nobody has put the list to its start. Now, before the
+            // panel shows: otherwise it is seen where that use left it, and jumps.
+            if (finishPending)
+            {
+                ResetListPosition();
+            }
+
             // Show and take focus FIRST, load after (and only if needed): keys typed right after the shortcut must land in
             // our search box. Loading first (even for a few ms, more on a cold start) lets fast typists' keys leak into the
             // document underneath. A list that is not current briefly shows its previous (near-identical) content.

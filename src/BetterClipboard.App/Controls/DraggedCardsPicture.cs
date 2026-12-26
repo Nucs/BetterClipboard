@@ -41,9 +41,6 @@ internal sealed class DraggedCardsPicture(Panel host, DataTemplate template)
     /// <summary>How far the number stands out over the card's corner, in DIPs.</summary>
     private const double CountOverlap = 9;
 
-    /// <summary>How solid the picture is: the place under it stays recognizable.</summary>
-    private const double Solidity = 0.92;
-
     /// <summary>What holds the picture's elements in the panel; collapsed between two drags.</summary>
     private Canvas? stage;
 
@@ -70,7 +67,7 @@ internal sealed class DraggedCardsPicture(Panel host, DataTemplate template)
 
     /// <summary>Lays the picture out for a drag.</summary>
     /// <param name="item">The card the drag began on, as the list shows it.</param>
-    /// <param name="row">Its row, whose size the card keeps.</param>
+    /// <param name="row">Its row, which says how large the card is.</param>
     /// <param name="press">Where the user took it, in the row's coordinates.</param>
     /// <param name="cards">How many cards are dragged.</param>
     /// <returns>
@@ -79,7 +76,11 @@ internal sealed class DraggedCardsPicture(Panel host, DataTemplate template)
     /// </returns>
     public (UIElement Picture, PointerPoint Press)? Arrange(object item, FrameworkElement row, PointerPoint press, int cards)
     {
-        var layout = CardDragPicture.Of(row.ActualWidth, row.ActualHeight, press.Position.X, press.Position.Y, cards);
+        // The card as it is seen. Its row is a little larger, by a rim that WinUI leaves unfilled: with it, a ring of the bare ground stood
+        // between the picture's outline and the tint of a selected card.
+        double width = row.ActualWidth - (2 * CardTintReach.RowSide);
+        double height = row.ActualHeight - (2 * CardTintReach.RowEnd);
+        var layout = CardDragPicture.Of(width, height, press.Position.X - CardTintReach.RowSide, press.Position.Y - CardTintReach.RowEnd, cards);
         if (layout.Sheets == 0)
         {
             return null;
@@ -98,10 +99,10 @@ internal sealed class DraggedCardsPicture(Panel host, DataTemplate template)
         }
 
         content!.Content = item;
-        card!.Width = row.ActualWidth;
-        card.Height = row.ActualHeight;
-        shrink!.Width = row.ActualWidth * layout.Scale;
-        shrink.Height = row.ActualHeight * layout.Scale;
+        card!.Width = width;
+        card.Height = height;
+        shrink!.Width = width * layout.Scale;
+        shrink.Height = height * layout.Scale;
         count!.Visibility = cards > 1 ? Visibility.Visible : Visibility.Collapsed;
         countText!.Text = cards.ToString("N0", CultureInfo.CurrentCulture);
 
@@ -147,7 +148,9 @@ internal sealed class DraggedCardsPicture(Panel host, DataTemplate template)
         countText = new TextBlock { Style = (Style)styles["DraggedCardCountTextStyle"] };
         count = new Border { Style = (Style)styles["DraggedCardCountStyle"], Child = countText };
 
-        var picture = new Grid { Opacity = Solidity };
+        // Solid, not a little transparent as Explorer's: WinUI blends every element by itself, and the edge of the card behind would show
+        // through the front one as a thin line.
+        var picture = new Grid();
         foreach (var sheet in sheets)
         {
             picture.Children.Add(sheet);

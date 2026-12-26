@@ -187,9 +187,12 @@
                 <Setter Property="HorizontalAlignment" Value="Left" />
                 <Setter Property="VerticalAlignment" Value="Top" />
             </Style>
-            <!--  The card itself, as the row draws it in the list (ClipItemContainerStyle below), on that ground.  -->
+            <!--
+                The card itself, as the row draws it in the list (ClipItemContainerStyle below), on that ground. As large as the card and
+                not as its row, so the padding is the row's less what WinUI leaves unfilled there (Core's CardTintReach).
+            -->
             <Style x:Key="DraggedCardFaceStyle" TargetType="Border">
-                <Setter Property="Padding" Value="12,10,12,10" />
+                <Setter Property="Padding" Value="8,8,8,8" />
                 <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
@@ -1193,6 +1196,9 @@
                 Windows, so the number does not either; and in high contrast WinUI's plate behind every text would cover the box but
                 for its edges: not behind the number, whose two colors belong together there already. The number is left out of the
                 accessibility tree, where the row says it in words.
+
+                A filled box's color goes on under its edge, which has the same color: where the two only met, a darker arc stood in each
+                round corner from 150 % on. And its digits are all of one width, or the boxes of 829 and 831 differed.
             -->
             <Style x:Key="SelectedCardTintStyle" TargetType="Border">
                 <Setter Property="IsHitTestVisible" Value="False" />
@@ -1215,6 +1221,7 @@
             <Style x:Key="CardBoxSelectedStyle" TargetType="Border" BasedOn="{StaticResource CardBoxStyle}">
                 <Setter Property="Background" Value="{ThemeResource CheckBoxCheckBackgroundFillChecked}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource CheckBoxCheckBackgroundStrokeChecked}" />
+                <Setter Property="BackgroundSizing" Value="OuterBorderEdge" />
             </Style>
             <Style x:Key="CardBoxNumberStyle" TargetType="TextBlock">
                 <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
@@ -1225,6 +1232,7 @@
                 <Setter Property="IsTextScaleFactorEnabled" Value="False" />
                 <Setter Property="HighContrastAdjustment" Value="None" />
                 <Setter Property="TextLineBounds" Value="Tight" />
+                <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
             </Style>
 
             <!--

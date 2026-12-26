@@ -107,9 +107,14 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// The user gives the selection up: Esc, the bar's ×, the menu's <em>Clear selection</em>. Like
-    /// <see cref="ClearCardSelection"/>, and a screen reader says so.
+    /// <see cref="ClearCardSelection"/>, but a screen reader says so, and the boxes go at once, wherever the mouse is and whatever is
+    /// still being pasted: the user has just said that they are done.
     /// </summary>
-    private void GiveUpSelection() => SelectByUser(CardSelection.None);
+    private void GiveUpSelection()
+    {
+        SelectByUser(CardSelection.None);
+        ApplyBoxRoom(atOnce: true);
+    }
 
     /// <summary>
     /// Wires what the selection follows (constructor, once): every load of the list brings its cards as they are now.
@@ -253,12 +258,14 @@ public sealed partial class ClipboardFlyout
             new PointerEventHandler((_, e) =>
             {
                 LetBarTakeClicks();
+                LeaveBoxes(e);
                 if (pressWithKeys is { } press)
                 {
                     press.NoteMove(e.GetCurrentPoint(null).Position);
                 }
             }),
             handledEventsToo: true);
+        Root.PointerExited += (_, _) => LeaveBoxes();
         var ended = new PointerEventHandler((_, e) => EndPress(e, released: false));
         Root.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, e) => EndPress(e, released: true)), handledEventsToo: true);
         Root.AddHandler(UIElement.PointerCanceledEvent, ended, handledEventsToo: true);
@@ -372,7 +379,10 @@ public sealed partial class ClipboardFlyout
     {
         var (ctrl, shift) = press is { } made ? (made.Ctrl, made.Shift) : KeysOfClick();
 
-        // A box is there to select with, also in the moment after a paste has taken the last selection (ApplyBoxRoom).
+        // Set before the selection changes: the boxes stay where they are for a mouse that is on them (ApplyBoxRoom).
+        boxesForMouse = (press ?? pressWithKeys) is { IsOnBox: true, IsMouse: true };
+
+        // A box is there to select with, also when no card is selected any more (ApplyBoxRoom).
         bool selecting = !cardSelection.IsEmpty
             || (press ?? pressWithKeys) is { IsOnBox: true }
             || (takenOutLast is { } last && CardClick.GoesOnSelecting(last.Card == item.Key, Stopwatch.GetElapsedTime(last.At), MouseState.DoubleClickTime));

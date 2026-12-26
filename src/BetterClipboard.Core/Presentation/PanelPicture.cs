@@ -6,7 +6,10 @@ public enum PictureWait
     /// <summary>Nothing: the panel's window holds a finished picture at the size it is about to have. Nearly every summon.</summary>
     None,
 
-    /// <summary>A few rendered frames: the panel was drawn, but at another size, and Windows would show that picture stretched.</summary>
+    /// <summary>
+    /// A few rendered frames: the panel was drawn, but has changed since. At another size Windows would show that picture stretched; and with
+    /// the cards elsewhere they would be seen to jump.
+    /// </summary>
     Frames,
 
     /// <summary>The panel's content, then a few rendered frames: the window has never been drawn and would show empty.</summary>
@@ -26,11 +29,13 @@ public static class PanelPicture
     /// <summary>Decides what a summon waits for before it reveals the panel's window.</summary>
     /// <param name="isShown">Whether the window is shown already, cloaked or not (it was made so by the warm-up or an earlier summon).</param>
     /// <param name="isDrawn">Whether the window has ever finished drawing its content.</param>
-    /// <param name="sizeChanged">Whether this summon gives it another size than the one it was drawn at.</param>
+    /// <param name="isOutdated">
+    /// Whether what it was drawn with last is not the panel any more: this summon gives it another size, or its cards moved a moment ago.
+    /// </param>
     /// <returns>What to wait for.</returns>
-    public static PictureWait WaitBeforeShowing(bool isShown, bool isDrawn, bool sizeChanged) =>
+    public static PictureWait WaitBeforeShowing(bool isShown, bool isDrawn, bool isOutdated) =>
         // Shown is not drawn: the warm-up shows the cloaked window first and draws into it over the next few hundred milliseconds.
         !isShown || !isDrawn ? PictureWait.LoadAndFrames
-        : sizeChanged ? PictureWait.Frames
+        : isOutdated ? PictureWait.Frames
         : PictureWait.None;
 }

@@ -30,27 +30,21 @@ namespace BetterClipboard.App.Controls;
 /// </para>
 /// <para>
 /// <b>Placed by transforms, never by a layout.</b> The boxes follow the rows in the event that comes after every layout
-/// (<see cref="Show"/>): what asked for another one there would be answered by the same event again, and WinUI ends such a circle
-/// with an exception.
+/// (<see cref="Show"/>): what asked for another one there each time would be answered by the same event again, and WinUI ends such a
+/// circle with an exception. What does ask for one, asks once: a new number, another scaling, a tint that ended a pixel before its card.
 /// </para>
 /// <para>UI thread only, like every XAML element.</para>
 /// </remarks>
 public sealed partial class CardBoxes : Canvas
 {
     /// <summary>
-    /// How far a card begins inside its row, in DIPs: WinUI's row fills itself this much short of its own edge at the sides
-    /// (<c>CardSelectionSourceTests</c> does the sum with the list's margins).
-    /// </summary>
-    private const double RowSide = 4;
-
-    /// <summary>The same above and below the card.</summary>
-    private const double RowEnd = 2;
-
-    /// <summary>
     /// The boxes made so far, each for the one row it was made for: the list uses its rows again for other cards, so there are never
     /// many, and none has to change its place because another row went.
     /// </summary>
     private readonly Dictionary<SelectorItem, RowBox> made = [];
+
+    /// <summary>How many pixels a DIP had when the boxes were measured last; 0 before the first time.</summary>
+    private double measuredAt;
 
     /// <summary>Makes the layer, without a box. It is no part of what a screen reader reads: the rows say it in words.</summary>
     public CardBoxes() => AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
@@ -76,8 +70,31 @@ public sealed partial class CardBoxes : Canvas
         source is Border { Tag: SelectorItem row } room && made.TryGetValue(row, out var box) && ReferenceEquals(box.Room, room) ? row : null;
 
     /// <summary>
-    /// Gives every row its box, where the row is now, and hides those of all other rows. Called after every layout of the list while
-    /// boxes show: what stands right already is only compared.
+    /// Where an element of a list stands, from the upper left corner of all that the list scrolls, added up from the layout.
+    /// </summary>
+    /// <remarks>
+    /// Not by <c>TransformToVisual</c>. That goes by way of the scroller, also between two elements the scroller moves together, and Windows
+    /// moves it on a thread of its own: while the wheel turned, a row's place and the layer's were from two moments, and one box after the
+    /// other stood up to 55 pixels off its card for some frames (QA of 2026-12-26: 16 times in eleven scrolls).
+    /// </remarks>
+    /// <param name="element">A row, or what stands in a row or in the list's header.</param>
+    /// <returns>Its upper left corner in DIPs, the same however far the list is scrolled.</returns>
+    public static (double X, double Y) PlaceInList(UIElement element)
+    {
+        double x = 0, y = 0;
+        for (DependencyObject? at = element; at is UIElement part and not ItemsPresenter; at = VisualTreeHelper.GetParent(at))
+        {
+            var offset = part.ActualOffset;
+            x += offset.X;
+            y += offset.Y;
+        }
+
+        return (x, y);
+    }
+
+    /// <summary>
+    /// Gives every row its box, where the row is now, and hides those of all other rows; and tells the tint of a selected card how far it is
+    /// to the card's edges. Called after every layout of the list while boxes show: what stands right already is only compared.
     /// </summary>
     /// <param name="rows">The rows that show a card, each with its card and the card's number; 0 for one that is not selected.</param>
     /// <exception cref="ArgumentNullException"><paramref name="rows"/> is <see langword="null"/>.</exception>
@@ -85,6 +102,19 @@ public sealed partial class CardBoxes : Canvas
     {
         ArgumentNullException.ThrowIfNull(rows);
         double pixels = XamlRoot is { RasterizationScale: > 0 } root ? root.RasterizationScale : 1;
+        if (measuredAt != pixels)
+        {
+            // WinUI rounds a size to whole pixels when it measures, and does not measure again because these have changed: the right and the
+            // lower edge of every box stayed blurred until the next selection.
+            measuredAt = pixels;
+            foreach (var box in made.Values)
+            {
+                box.Box.InvalidateMeasure();
+                box.Box.Child.InvalidateMeasure();
+            }
+        }
+
+        var layer = PlaceInList(this);
         var spare = made.Values.ToHashSet();
         foreach (var (row, card, number) in rows)
         {
@@ -95,15 +125,50 @@ public sealed partial class CardBoxes : Canvas
             }
 
             spare.Remove(box);
-            var at = row.TransformToVisual(this).TransformPoint(default);
-            box.StandAt(at.X + RowSide - CardBox.Room, at.Y, row.ActualHeight, pixels);
+            var at = PlaceInList(row);
+            box.StandAt(at.X - layer.X + CardTintReach.RowSide - CardBox.Room, at.Y - layer.Y, row.ActualHeight, pixels);
             box.Give(card, number);
+            if (number > 0 && row.ContentTemplateRoot is CardPanel panel && FillOf(row) is { } fill)
+            {
+                panel.TintReach = CardTintReach.Of(PlaceOf(fill), PlaceOf(panel), pixels);
+            }
         }
 
         foreach (var box in spare)
         {
             box.Hide();
         }
+
+        static (double X, double Y, double Width, double Height) PlaceOf(FrameworkElement part)
+        {
+            var (x, y) = PlaceInList(part);
+            return (x, y, part.ActualWidth, part.ActualHeight);
+        }
+    }
+
+    /// <summary>
+    /// What WinUI fills a row with, the card as it is seen: a border that the row's presenter makes for itself (WinUI 2.3.9). Not by its
+    /// place among the presenter's children, for the bar of the current row may be one too.
+    /// </summary>
+    /// <param name="row">The row.</param>
+    /// <returns>The border; <see langword="null"/> when there is none like it (another version): the tint keeps its usual reach then.</returns>
+    private static Border? FillOf(SelectorItem row)
+    {
+        if (VisualTreeHelper.GetChildrenCount(row) == 0 || VisualTreeHelper.GetChild(row, 0) is not ListViewItemPresenter presenter)
+        {
+            return null;
+        }
+
+        int parts = VisualTreeHelper.GetChildrenCount(presenter);
+        for (int i = 0; i < parts; i++)
+        {
+            if (VisualTreeHelper.GetChild(presenter, i) is Border border && border.ActualWidth > row.ActualWidth / 2)
+            {
+                return border;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -236,7 +301,7 @@ public sealed partial class CardBoxes : Canvas
             roomPlace.TranslateY = top;
             roomPlace.ScaleY = height;
             boxPlace.X = OnPixel(left + CardBox.Inset);
-            boxPlace.Y = OnPixel(top + RowEnd + CardBox.TopIn(height - (2 * RowEnd)));
+            boxPlace.Y = OnPixel(top + CardTintReach.RowEnd + CardBox.TopIn(height - (2 * CardTintReach.RowEnd)));
 
             double OnPixel(double value) => Math.Round(value * pixels) / pixels;
         }
@@ -261,6 +326,7 @@ public sealed partial class CardBoxes : Canvas
                 shown = its;
                 number.Text = its > 0 ? CardBox.Text(its) : string.Empty;
                 number.FontSize = CardBox.FontSizeFor(its);
+                number.Margin = new Thickness(0, 0, 0, CardBox.RoomBelow(its));
             }
 
             if (!visible)

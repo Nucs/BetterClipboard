@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BetterClipboard.App.Controls;
 using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Presentation;
@@ -584,8 +585,8 @@ public sealed partial class ClipboardFlyout
     /// when the list has not made that row, or has no scroll viewer yet.
     /// </returns>
     private (int Index, double FromTop)? PlaceOfRow(int index) =>
-        index >= 0 && scrollViewer is { Content: UIElement content } viewer && ItemsList.ContainerFromIndex(index) is FrameworkElement row
-            ? (index, row.TransformToVisual(content).TransformPoint(default).Y - viewer.VerticalOffset)
+        index >= 0 && scrollViewer is { } viewer && ItemsList.ContainerFromIndex(index) is UIElement row
+            ? (index, CardBoxes.PlaceInList(row).Y - viewer.VerticalOffset)
             : null;
 
     /// <summary>
@@ -605,19 +606,19 @@ public sealed partial class ClipboardFlyout
     /// </param>
     private void PutRowAt(int index, double fromTop, bool addsRoom)
     {
-        if (scrollViewer is not { } viewer || viewer.Content is not UIElement content)
+        if (scrollViewer is not { } viewer)
         {
             return;
         }
 
         for (int pass = 0; pass < 3; pass++)
         {
-            if (ItemsList.ContainerFromIndex(index) is not FrameworkElement row)
+            if (ItemsList.ContainerFromIndex(index) is not UIElement row)
             {
                 return; // no longer realized: the list stays where the layout put it
             }
 
-            double target = Math.Max(0, row.TransformToVisual(content).TransformPoint(default).Y - fromTop);
+            double target = Math.Max(0, CardBoxes.PlaceInList(row).Y - fromTop);
             double room = listRoom;
             if (addsRoom)
             {

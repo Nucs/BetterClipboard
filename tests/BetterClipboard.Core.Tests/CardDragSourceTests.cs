@@ -136,8 +136,9 @@ public sealed class CardDragSourceTests
     }
 
     /// <summary>
-    /// The card under the pointer is drawn as its row draws it: the same padding, border and corners, or its words would stand
-    /// elsewhere than in the list and the mark of a selected card beside its edge.
+    /// The card under the pointer is drawn as its row draws it: the same border and corners, in the size of the card and not of its row,
+    /// which WinUI leaves unfilled at its edges (a ring of the bare ground stood between the outline and the tint of a selected card, QA of
+    /// 2026-12-26). The padding, so that the words stand as in the list, is <c>CardSelectionSourceTests</c>' sum.
     /// </summary>
     [Fact]
     public void TheDraggedCard_LooksLikeItsRow()
@@ -145,12 +146,19 @@ public sealed class CardDragSourceTests
         string app = File.ReadAllText(Path.Combine(AppFolder(), "App.xaml"));
         string face = StyleOf(app, "DraggedCardFaceStyle");
         string row = StyleOf(app, "ClipItemContainerStyle");
-        foreach (string property in (string[])["Padding", "Background", "BorderBrush", "BorderThickness", "CornerRadius"])
+        foreach (string property in (string[])["Background", "BorderBrush", "BorderThickness", "CornerRadius"])
         {
             string setter = Regex.Match(row, $"<Setter Property=\"{property}\" Value=\"[^\"]*\" />").Value;
             Assert.NotEqual(string.Empty, setter);
             Assert.Contains(setter, face, StringComparison.Ordinal);
         }
+
+        string picture = File.ReadAllText(Path.Combine(AppFolder(), "Controls", "DraggedCardsPicture.cs"));
+        Assert.Contains("row.ActualWidth - (2 * CardTintReach.RowSide)", picture, StringComparison.Ordinal);
+        Assert.Contains("row.ActualHeight - (2 * CardTintReach.RowEnd)", picture, StringComparison.Ordinal);
+
+        // Solid but for what hides it in the panel: WinUI blends every element by itself, and the card behind shone through as a line.
+        Assert.Equal(["Opacity = 0,"], Regex.Matches(picture, @"Opacity = [^,;}]+[,;}]").Select(match => match.Value));
 
         static string StyleOf(string xaml, string key)
         {
