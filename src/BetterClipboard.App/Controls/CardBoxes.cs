@@ -106,12 +106,21 @@ public sealed partial class CardBoxes : Canvas
         }
     }
 
-    /// <summary>Hides all boxes and lets go of their cards; the elements stay for the next selection.</summary>
+    /// <summary>
+    /// Hides all boxes and lets go of their cards; the elements stay for the next selection, but for those of rows the list has thrown
+    /// away since: a row nobody shows any more would be kept alive by its box.
+    /// </summary>
     public void Clear()
     {
-        foreach (var box in made.Values)
+        foreach (var (row, box) in made.ToList())
         {
             box.Hide();
+            if (VisualTreeHelper.GetParent(row) is null)
+            {
+                made.Remove(row);
+                Children.Remove(box.Room);
+                Children.Remove(box.Box);
+            }
         }
     }
 

@@ -108,6 +108,7 @@ public sealed class CardSelectionSourceTests
     [InlineData("ClipboardFlyout.SelectionBoxes.cs", "ReleaseBox", "FinishLostClick(press);")]
     [InlineData("../Controls/CardBoxes.cs", "Make", "RowReleased?.Invoke(row, e);")]
     [InlineData("../Controls/CardBoxes.cs", "Make", "e.Handled = true;")]
+    [InlineData("../Controls/CardBoxes.cs", "Clear", "made.Remove(row);")]
     public void Boxes_FollowTheSelection(string file, string method, string calls) => Assert.Contains(calls, Method(file, method));
 
     /// <summary>
