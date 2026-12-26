@@ -182,6 +182,9 @@ public sealed class FocuslessPanelInput : IDisposable
     /// </summary>
     private bool searchIsEmpty;
 
+    /// <summary>Whether every key goes on to the app for now (<see cref="LetsKeysPass"/>; any thread).</summary>
+    private bool letsKeysPass;
+
     /// <summary>Each engagement needs the state just before its first event, including any release on the previous hook chain.</summary>
     private bool needModifierSnapshot;
 
@@ -302,6 +305,17 @@ public sealed class FocuslessPanelInput : IDisposable
     {
         get => Volatile.Read(ref searchIsEmpty);
         set => Volatile.Write(ref searchIsEmpty, value);
+    }
+
+    /// <summary>
+    /// Whether every key goes on to the app for now, although the panel has not given them up: it is out of sight, because cards dragged out of it were let go and
+    /// the program under them still works on that (CLAUDE.md §2.95). Unlike after <see cref="StopTaking"/>, the panel goes on being told when the user leaves, and has its
+    /// keys back at once when this is <see langword="false"/> again. A new engagement begins with <see langword="false"/>.
+    /// </summary>
+    public bool LetsKeysPass
+    {
+        get => Volatile.Read(ref letsKeysPass);
+        set => Volatile.Write(ref letsKeysPass, value);
     }
 
     /// <summary>
@@ -522,6 +536,7 @@ public sealed class FocuslessPanelInput : IDisposable
 
         // The hook notes Ctrl and Shift from here on; both would note every change twice.
         clickKeyWatch.Stop();
+        Volatile.Write(ref letsKeysPass, false);
         Volatile.Write(ref taking, true);
         return true;
     }
@@ -837,7 +852,7 @@ public sealed class FocuslessPanelInput : IDisposable
 
         bool isRepeat = !down.Add(virtualKey);
         Follow(virtualKey, isUp: false, isRepeat);
-        if (!Volatile.Read(ref taking))
+        if (!Volatile.Read(ref taking) || Volatile.Read(ref letsKeysPass))
         {
             // The repeats of a key whose press was taken go with the press, as its key-up does. Let through, they would tell Windows
             // that the key went down, and nothing would tell it that it came up again: after a Del held for half a second in
@@ -906,7 +921,9 @@ public sealed class FocuslessPanelInput : IDisposable
             {
                 var data = (MSLLHOOKSTRUCT*)lParam;
                 nint under = RootOf(WindowFromPoint(data->pt));
-                if (under != panel)
+
+                // Not the click BetterClipboard makes before a paste where cards were let go (PointerClick): the user went nowhere.
+                if (under != panel && data->dwExtraInfo != (nuint)KeyboardInput.OwnInjectionMarker)
                 {
                     onLeave(FocuslessLeave.ClickedOutside, under);
                 }

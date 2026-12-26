@@ -26,6 +26,12 @@ public enum CardDragEnd
     /// items to the top* applies, and the panel goes away unless it is pinned.
     /// </summary>
     Program,
+
+    /// <summary>
+    /// Over a place that takes a paste but no drop (<see cref="DropPlaces"/>, CLAUDE.md §2.95): BetterClipboard pastes the cards there. All that
+    /// follows is that paste's, the keyboard, the history and the panel's going included.
+    /// </summary>
+    Paste,
 }
 
 /// <summary>Which window is in front when a drag of cards is over, compared with its beginning (<see cref="CardDrag.KeyboardAfter"/>).</summary>
@@ -148,8 +154,11 @@ public static class CardDrag
     /// where it ended, so a card carried across the screen and brought back is not a click.
     /// </param>
     /// <param name="quick">Whether the button came up within the time of a click (<see cref="IsClick"/>).</param>
+    /// <param name="onPlace">
+    /// Whether the cards were let go where BetterClipboard pastes them itself, for the program there takes no drop (CLAUDE.md §2.95).
+    /// </param>
     /// <returns>The end; <see cref="CardDragEnd.GivenUp"/> when nothing else fits.</returns>
-    public static CardDragEnd EndOf(bool onGroup, bool taken, bool canceled, bool overItsCard, double farthest, bool quick)
+    public static CardDragEnd EndOf(bool onGroup, bool taken, bool canceled, bool overItsCard, double farthest, bool quick, bool onPlace = false)
     {
         if (onGroup)
         {
@@ -159,6 +168,11 @@ public static class CardDrag
         if (taken)
         {
             return CardDragEnd.Program;
+        }
+
+        if (!canceled && onPlace)
+        {
+            return CardDragEnd.Paste;
         }
 
         return !canceled && overItsCard && IsClick(farthest, quick) ? CardDragEnd.Click : CardDragEnd.GivenUp;
@@ -183,7 +197,8 @@ public static class CardDrag
 
     /// <summary>
     /// Who gets the keyboard after a drag. A drop into another program is a paste's twin: the panel, if it had the keyboard,
-    /// hands it to the program. Every other end leaves the user where they were before the drag.
+    /// hands it to the program. Every other end leaves the user where they were before the drag, but for a paste where the cards were
+    /// let go, which sees to the keyboard itself.
     /// </summary>
     /// <param name="end">What the drag was.</param>
     /// <param name="pinned">Whether the panel stays on screen after a use.</param>
@@ -192,6 +207,11 @@ public static class CardDrag
     /// <returns>What is to be done; <see cref="CardDragKeyboard.AsItIs"/> in the usual case.</returns>
     public static CardDragKeyboard KeyboardAfter(CardDragEnd end, bool pinned, bool panelHasKeyboard, CardDragFront front)
     {
+        if (end == CardDragEnd.Paste)
+        {
+            return CardDragKeyboard.AsItIs;
+        }
+
         if (panelHasKeyboard)
         {
             return front != CardDragFront.Other ? (end == CardDragEnd.Program ? CardDragKeyboard.ToDropWindow : CardDragKeyboard.AsItIs)

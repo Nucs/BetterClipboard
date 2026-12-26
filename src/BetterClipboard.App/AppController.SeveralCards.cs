@@ -47,10 +47,15 @@ public sealed partial class AppController
     /// <param name="plainText">Everything as text: files and pictures as their paths, one per line.</param>
     /// <param name="paste">Inject Ctrl+V into the target (otherwise only copy).</param>
     /// <param name="timeline">The paste's timeline, started at the key that asked for it; <see langword="null"/> starts one now.</param>
+    /// <param name="spot">
+    /// Where the user let the cards go (CLAUDE.md §2.95): a click there comes before the first Ctrl+V. A single card goes this way then as well.
+    /// <see langword="null"/> pastes into the window the user came from, at its caret.
+    /// </param>
     /// <returns>A task completing when done; failures are logged, never thrown (fire-and-forget safe).</returns>
-    internal async Task PasteCardsAsync(IReadOnlyList<ChosenCard> cards, bool plainText, bool paste = true, PasteTimeline? timeline = null)
+    internal async Task PasteCardsAsync(
+        IReadOnlyList<ChosenCard> cards, bool plainText, bool paste = true, PasteTimeline? timeline = null, DropSpot? spot = null)
     {
-        if (cards.Count <= 1)
+        if (cards.Count <= 1 && spot is null)
         {
             await (cards is [var only] ? PasteCardAsync(only, plainText, paste, timeline) : Task.CompletedTask);
             return;
@@ -71,7 +76,8 @@ public sealed partial class AppController
             await RunDeliveryAsync(paste, timeline, async delivery =>
             {
                 delivery.Activate();
-                bool canPaste = delivery.Inject && !ProcessIntegrity.IsAboveCurrent(delivery.Target);
+                bool pointed = await delivery.PointAsync().ConfigureAwait(false);
+                bool canPaste = delivery.Inject && pointed && !ProcessIntegrity.IsAboveCurrent(delivery.Target);
                 var planning = PastePlan.MakeAsync(cards, PastePlan.MannerFor(plainText, canPaste), ReadCardAsync);
                 if (await Task.WhenAny(planning, Task.Delay(LongReading)).ConfigureAwait(false) != planning)
                 {
@@ -86,10 +92,12 @@ public sealed partial class AppController
                 var hands = new PasteHands(delivery.Writer, delivery.Target, timeline, History.GetFormatsAsync);
                 result = await PasteSequence.DeliverAsync(plan, canPaste, ReadCardAsync, hands).ConfigureAwait(false);
                 lastSent = hands.LastSent;
-                return delivery.Inject && !canPaste && plan.Steps.Count > 0 ? PasteOutcome.TargetElevated : hands.Outcome;
-            });
+                return !pointed ? PasteOutcome.NotForeground
+                    : delivery.Inject && !canPaste && plan.Steps.Count > 0 ? PasteOutcome.TargetElevated
+                    : hands.Outcome;
+            }, spot);
 
-            AppLog.Info(result!.Describe(timeline, lastSent));
+            AppLog.Info(result!.Describe(timeline, lastSent, dropped: spot is not null));
             if (result.Missing < cards.Count)
             {
                 // One use, however many cards (AppController.Rating.cs).

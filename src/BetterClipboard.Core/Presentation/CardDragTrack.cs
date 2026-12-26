@@ -76,6 +76,12 @@ public sealed class CardDragTrack
     /// </remarks>
     public double Farthest { get; private set; }
 
+    /// <summary>
+    /// Whether nobody looked while the button came up, for the panel's thread was busy: then the place at which the mouse was found with the button up is the
+    /// nearest to where the cards were let go that anybody knows (CLAUDE.md §2.95).
+    /// </summary>
+    public bool EndedUnseen { get; private set; }
+
     /// <summary>How long ago the button was found up.</summary>
     /// <param name="now">The present moment, on the clock of the press.</param>
     /// <returns>The time; zero while it is down.</returns>
@@ -102,6 +108,7 @@ public sealed class CardDragTrack
         // away: then it is the nearest to the end of the press that anybody knows.
         if (IsHeld || (wasHeld && at - seen > BlindGap))
         {
+            EndedUnseen = !IsHeld;
             Farthest = Math.Max(Farthest, Math.Max(Math.Abs(right), Math.Abs(down)));
         }
 

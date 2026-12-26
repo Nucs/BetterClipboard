@@ -240,6 +240,10 @@ public sealed partial class ClipboardFlyout
         if (cloaking)
         {
             WindowInterop.SetCloaked(hwnd, true);
+
+            // Stood aside for cards dragged out of it, it is whole again for the next summon, now that nobody sees it
+            // (ClipboardFlyout.DropPaste.cs).
+            ComeBack(asideFor);
         }
 
         if (handTo != 0)
@@ -287,6 +291,7 @@ public sealed partial class ClipboardFlyout
         else
         {
             AppWindow.Hide();
+            ComeBack(asideFor);
         }
 
         // The tab chosen during this use reaches the settings file now (once per use, and only when it changed): the write is

@@ -267,6 +267,43 @@ public sealed class CardDragTests
         Assert.Equal(expected, CardDrag.KeyboardAfter(end, pinned, panelHasKeyboard: true, front));
 
     /// <summary>
+    /// Let go where BetterClipboard pastes itself (CLAUDE.md §2.95), a drag is that paste, however far or quickly it went. What a program
+    /// took, or a group, is theirs all the same, and Esc still ends a drag without anything.
+    /// </summary>
+    /// <param name="onGroup">Let go on a group's icon.</param>
+    /// <param name="taken">Another program took the cards.</param>
+    /// <param name="canceled">Esc ended it.</param>
+    /// <param name="overItsCard">The pointer was over the card's own place, where the panel stands no more.</param>
+    /// <param name="quick">Whether it took no longer than a click.</param>
+    /// <param name="expected">What it was.</param>
+    [Theory]
+    [InlineData(false, false, false, false, false, CardDragEnd.Paste)]
+    [InlineData(false, false, false, true, true, CardDragEnd.Paste)]
+    [InlineData(false, false, true, false, false, CardDragEnd.GivenUp)]
+    [InlineData(false, true, false, false, false, CardDragEnd.Program)]
+    [InlineData(true, false, false, false, false, CardDragEnd.Group)]
+    public void LetGoWhereAPasteGoes(bool onGroup, bool taken, bool canceled, bool overItsCard, bool quick, CardDragEnd expected) =>
+        Assert.Equal(expected, CardDrag.EndOf(onGroup, taken, canceled, overItsCard, farthest: 300, quick, onPlace: true));
+
+    /// <summary>
+    /// A paste where the cards were let go gives the keyboard to its target itself, once the panel is out of the way: nothing else may move
+    /// it meanwhile, whoever is in front.
+    /// </summary>
+    /// <param name="front">Who is in front.</param>
+    [Theory]
+    [InlineData(CardDragFront.AsBefore)]
+    [InlineData(CardDragFront.Panel)]
+    [InlineData(CardDragFront.Other)]
+    public void APasteWhereLetGo_SeesToTheKeyboardItself(CardDragFront front)
+    {
+        foreach (bool pinned in (bool[])[false, true])
+        {
+            Assert.Equal(CardDragKeyboard.AsItIs, CardDrag.KeyboardAfter(CardDragEnd.Paste, pinned, panelHasKeyboard: false, front));
+            Assert.Equal(CardDragKeyboard.AsItIs, CardDrag.KeyboardAfter(CardDragEnd.Paste, pinned, panelHasKeyboard: true, front));
+        }
+    }
+
+    /// <summary>
     /// The way a hand may slip is the same on every screen: 8 device-independent pixels are 8 pixels at 100 % and 12 at 150 %.
     /// </summary>
     /// <param name="scale">The monitor's scale; 0 before the panel's content is loaded counts as 100 %.</param>
@@ -306,6 +343,7 @@ public sealed class CardDragTests
 
         Assert.False(track.Look(900, 900, buttonDown: false, At(430)));
         Assert.False(track.IsHeld);
+        Assert.False(track.EndedUnseen);
         Assert.False(track.Look(1200, 900, buttonDown: true, At(2_000)));
         Assert.False(track.IsHeld);
         Assert.False(track.Look(1200, 900, buttonDown: false, At(4_000)));
@@ -323,7 +361,14 @@ public sealed class CardDragTests
     {
         var flick = new CardDragTrack(0, 0, 1, At(0));
         flick.Look(9, 0, buttonDown: true, At(15));
+        Assert.False(flick.EndedUnseen);
         flick.Look(30, 0, buttonDown: false, At(560));
+        Assert.Equal(30, flick.Farthest);
+
+        // And where it is found then is where the cards were let go, as far as anybody can tell; the next looks change nothing about that.
+        Assert.True(flick.EndedUnseen);
+        flick.Look(500, 0, buttonDown: false, At(575));
+        Assert.True(flick.EndedUnseen);
         Assert.Equal(30, flick.Farthest);
         Assert.False(CardDrag.IsClick(flick.Farthest, quick: false));
 

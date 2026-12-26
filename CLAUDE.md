@@ -11,7 +11,7 @@ same code as an MSIX package).
 - Current state only: what exists and what is decided, as dash lines of one to three lines, in the present tense. No dates,
   versions, measurements, QA records or history: those belong in commit messages (extensive, per the global rules).
 - A feature line ends with its tag (§N.N); code comments cite it as `CLAUDE.md §N.N`. A new feature takes the next free number
-  (§2.95 on). A changed feature edits its line; a removed one deletes it.
+  (§2.96 on). A changed feature edits its line; a removed one deletes it.
 - The design notes, verified facts and history behind every tag, up to this rewrite: `git show a8393fb:CLAUDE.md`.
 - Longer write-ups live in `docs/`: `ditto.md`, `rich-previews.md`, `app-formats.md`, `microsoft-store.md`, `store-listing.md`
   (the Store listing kit), `chocolatey.md`, `code-signing.md`, `localization.md`, `release-notes-languages.md`,
@@ -52,7 +52,8 @@ same code as an MSIX package).
 - One watcher or thread per integration, only while its switch is on; the update timer on the pool; the bclip pipe only while
   Command line is on; the crash watcher is a process of its own.
 - Nothing heavy on a hook thread (Windows silently drops slow low-level hooks); the clipboard thread copies bytes and closes.
-- What a drag of cards holds is asked for on COM's threads and read on the pool, never on the UI thread (§2.94).
+- What a drag of cards holds is asked for on COM's threads and read on the pool, never on the UI thread (§2.94). A thread of its own
+  follows the mouse until the button comes up, and the fields of windows XAML draws are asked for on the pool (§2.95).
 
 ### Data and overrides
 - `%LOCALAPPDATA%\BetterClipboard\`: `stores\{id}\history.db` + `history.key`, `settings.json`, `interface-language.txt` (the
@@ -236,6 +237,9 @@ same code as an MSIX package).
   get files for pictures and files, text for texts, both for a mixed choice, and every format of a single text card (§2.94).
 - The panel stays while the button is down. A drop into a program ends like a paste, one on a group's icon adds the cards; Esc, or a
   place that takes nothing, changes nothing (§2.94).
+- Once the cards have left the panel for good it gets out of their way: it turns see-through, which ends the way back to a group, and
+  then goes, and the mouse goes through it. It comes back when the drag is given up, and a pinned one as soon as the cards are
+  dropped; what is typed after letting go is the program's (§2.95).
 - A quick press that comes up on its own card is a click, however far the hand slipped; a slow one that went far is a drag given up
   (§2.94).
 
@@ -286,6 +290,11 @@ same code as an MSIX package).
   notification per window (§2.5).
 - *Paste after choosing an item* (on) and *Move pasted items to the top* (on); a choice that pastes nothing logs why (§2.52).
 - A plain edit box that was turned away because another program had the clipboard open gets the Ctrl+V again (§2.54).
+- Cards let go over a field whose program takes no drop are pasted there: a file being renamed, the Run box, the fields of dialogs and
+  of Windows Forms, File Explorer's address and search boxes, Settings, the classic console, Remote Desktop. "Paste here" stands
+  beside the pointer instead of the card; BetterClipboard clicks at that very pixel (never in a console, never on a button) and
+  pastes, also with *Paste after choosing an item* off. A program that takes drops goes on taking them (§2.95).
+- A field nobody can see from outside is told by Windows' text pointer, once no program took the cards (§2.95).
 - Several cards go in as few Ctrl+V as keep their order: neighboring pictures and files as one list of files, neighboring texts as
   one text. The next follows once the target has read the last, and goes only to the window that took the first (§2.94).
 - In a paste of several a picture is its own file while that still holds it, else a PNG in the temporary pictures folder under a name
@@ -502,6 +511,10 @@ same code as an MSIX package).
 - Fingers and pens drag cards only onto groups, with the column open; such a drop ends a rename in the app, and the card can keep a
   selection bar until a restart (§2.94, §2.11).
 - A card thrown out of the panel within some 70 ms is not taken along, nor the first one after a start within some 150 ms (§2.94).
+- Over Start, Search and fields that draw themselves, Windows' "no" shows until the cards are let go; then they are pasted. A card
+  thrown into the Run box before "Paste here" stands goes to its end: the box takes that drop itself. Programs that run as
+  administrator get neither a drop nor a paste (§2.95).
+- A copy of BetterClipboard that runs as administrator starts no drag: WinUI refuses it with 0x80004005 (§2.94).
 - "n not shown" also counts the rows a long list has not loaded yet (§2.94).
 - DirectWrite breaks a line before the "+" of a shortcut name outside the Delete stored dialog (§2.43).
 - Failures of Settings' Allow again, Clear… and Delete everything… show only in the log (§2.12).
@@ -643,6 +656,19 @@ same code as an MSIX package).
   collector: a press through a peek holds the popup to the end of the drag (`CardPress.Through`).
 - Nothing of the panel takes a drop from the mouse: Windows would put the panel in front and end the app's rename. A place says what
   a drop would do and notices the release (`LeaveGroupIconAsync`).
+- Only `StandAside` makes the panel see-through, and every way it is put away, summoned, brought forward or done with a drag calls
+  `ComeBack` (`DropPasteSourceTests`): a panel left invisible looks like an app that no longer opens.
+- The "Paste here" window (`DropSign`) catches the mouse: it is hidden before anybody asks what is under the pointer, and before a
+  click. It takes no drop, or Windows would put it in front and end a rename; and it speaks through `CoreDragDropManager`, for beside
+  an `IDropTarget` a WinRT drag says only "Copy".
+- What takes a paste but no drop is a rule of `DropPlaces`, read from real windows with `tools/probes/drop_paste_lab`; one too few is
+  Windows' "no", one too many stands between the user and a program that knows better.
+- A click BetterClipboard makes goes through `PointerClick.At`: it asks `IsAt`, goes where `Aim` says, and carries its place in the
+  press itself. A move sent before the press, even in the same `SendInput`, is lost to the next move of the user's hand.
+- Where cards were let go tells `MouseTrail`, not the panel's looks: its thread is busy right after a drag has begun. The pointer's
+  shape proves nothing before the mouse has really moved (`Nudge`).
+- Windows that XAML draws are asked for their fields through UI Automation, on the pool and never waited for by the panel's thread; a
+  browser is never asked, for that turns on accessibility for all its pages (`DrawnFields`).
 - A card is held (`HoldCard`) only where the user came to it, with the mouse or the arrow keys, never by a load or a summon, and one
   at a time; what comes with it may move nothing that shows at rest.
 - The panel's search box is never collapsed, it holds WinUI's focus: closed it is invisible and lets clicks through
