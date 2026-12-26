@@ -188,10 +188,13 @@ public static class PasteTakeRule
 /// on, for its window has the keys long before its page looks at them, and the page of a long chat needs seconds for every key;
 /// only one that has let something pass, and taken nothing, is a field with no use for more. For the same reason every text gets a
 /// browser's page more time after the browser's own look at it, for the page's reading of the text does not show; and as much when
-/// that look came before the Ctrl+V, or another program reads every copy.
+/// that look came before the Ctrl+V, or another program reads every copy. A terminal is never uninterested: it gets nothing but text
+/// (<see cref="PasteStep.CommandLine"/>), and one it did not ask for met another program at the clipboard. Its paths and its texts are
+/// one class, so such a miss would otherwise cost the next payload its time, and one loss would bring on another.
 /// </remarks>
 /// <param name="isBrowser">Whether the paste goes into a browser, or into a program built on one.</param>
-public sealed class TargetHabits(bool isBrowser)
+/// <param name="isTerminal">Whether it goes into a terminal, as text.</param>
+public sealed class TargetHabits(bool isBrowser, bool isTerminal = false)
 {
     /// <summary>What became of the last payload of each class that could be told: taken or let pass.</summary>
     private readonly Dictionary<PasteOffer, bool> taken = [];
@@ -209,14 +212,16 @@ public sealed class TargetHabits(bool isBrowser)
         isBrowser ? PasteTakeRule.RestOfAPageAtWork : PasteTakeRule.RestAfterUnknown,
         isBrowser && offer.HasFlag(PasteOffer.Text) ? PasteTakeRule.RestOfAPageAtWork : PasteTakeRule.BlindWait);
 
-    /// <summary>Notes what became of a payload. One whose reading could not be seen changes nothing.</summary>
+    /// <summary>
+    /// Notes what became of a payload. One whose reading could not be seen changes nothing, and nor does one a terminal did not ask for.
+    /// </summary>
     /// <param name="offer">The payload's class.</param>
     /// <param name="readings">What was read of it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="readings"/> is <see langword="null"/>.</exception>
     public void Note(PasteOffer offer, PayloadReadings readings)
     {
         ArgumentNullException.ThrowIfNull(readings);
-        if (readings.WasTaken is { } was)
+        if (readings.WasTaken is { } was && (was || !isTerminal))
         {
             taken[offer] = was;
             pageTakes |= isBrowser && was;
