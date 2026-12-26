@@ -205,11 +205,17 @@ internal static partial class NativeMethods
     /// <summary><c>IID_IUIAutomation2</c>: <c>IUIAutomation</c> and how long its questions may take.</summary>
     internal static readonly Guid IID_IUIAutomation2 = new("34723aff-0c9d-49d0-9896-7ab52df8cd8a");
 
-    /// <summary>The method slots of the interfaces of <c>UIAutomationClient.h</c> that <see cref="Input.DrawnFields"/> calls.</summary>
+    /// <summary><c>IID_IUIAutomationTextPattern</c>: what is selected in a field.</summary>
+    internal static readonly Guid IID_IUIAutomationTextPattern = new("32eba289-3583-42c9-9c59-3b6d9a1e9b6a");
+
+    /// <summary>The method slots of the interfaces of <c>UIAutomationClient.h</c> that <see cref="Input.FieldAccessibility"/> calls.</summary>
     internal static class UiaSlots
     {
         /// <summary><c>IUIAutomation::ElementFromHandle</c>.</summary>
         internal const int ElementFromHandle = 6;
+
+        /// <summary><c>IUIAutomation::GetFocusedElementBuildCache</c>.</summary>
+        internal const int GetFocusedElementBuildCache = 12;
 
         /// <summary><c>IUIAutomation::CreateCacheRequest</c>.</summary>
         internal const int CreateCacheRequest = 20;
@@ -229,19 +235,31 @@ internal static partial class NativeMethods
         /// <summary><c>IUIAutomationCacheRequest::AddProperty</c>.</summary>
         internal const int AddProperty = 3;
 
+        /// <summary><c>IUIAutomationCacheRequest::AddPattern</c>.</summary>
+        internal const int AddPattern = 4;
+
         /// <summary><c>IUIAutomationElement::FindAllBuildCache</c>.</summary>
         internal const int FindAllBuildCache = 8;
 
         /// <summary><c>IUIAutomationElement::GetCachedPropertyValue</c>.</summary>
         internal const int GetCachedPropertyValue = 12;
 
+        /// <summary><c>IUIAutomationElement::GetCachedPatternAs</c>.</summary>
+        internal const int GetCachedPatternAs = 15;
+
+        /// <summary><c>IUIAutomationTextPattern::GetSelection</c>.</summary>
+        internal const int GetSelection = 5;
+
+        /// <summary><c>IUIAutomationTextRange::GetText</c>.</summary>
+        internal const int GetText = 12;
+
         /// <summary><c>IUIAutomationElement::get_CachedBoundingRectangle</c>.</summary>
         internal const int CachedBoundingRectangle = 75;
 
-        /// <summary><c>IUIAutomationElementArray::get_Length</c>.</summary>
+        /// <summary><c>IUIAutomationElementArray::get_Length</c>, and that of <c>IUIAutomationTextRangeArray</c>.</summary>
         internal const int Length = 3;
 
-        /// <summary><c>IUIAutomationElementArray::GetElement</c>.</summary>
+        /// <summary><c>IUIAutomationElementArray::GetElement</c>, and that of <c>IUIAutomationTextRangeArray</c>.</summary>
         internal const int GetElement = 4;
     }
 
@@ -254,8 +272,20 @@ internal static partial class NativeMethods
     /// <summary><c>UIA_IsEnabledPropertyId</c>.</summary>
     internal const int UIA_IsEnabled = 30010;
 
+    /// <summary><c>UIA_IsPasswordPropertyId</c>.</summary>
+    internal const int UIA_IsPassword = 30019;
+
     /// <summary><c>UIA_IsOffscreenPropertyId</c>.</summary>
     internal const int UIA_IsOffscreen = 30022;
+
+    /// <summary><c>UIA_IsValuePatternAvailablePropertyId</c>: whether a part has a text that can be asked for; without it <see cref="UIA_Value"/> is empty whatever it holds.</summary>
+    internal const int UIA_HasValue = 30043;
+
+    /// <summary><c>UIA_ValueValuePropertyId</c>: the text of a field.</summary>
+    internal const int UIA_Value = 30045;
+
+    /// <summary><c>UIA_TextPatternId</c>.</summary>
+    internal const int UIA_TextPattern = 10014;
 
     /// <summary><c>UIA_ValueIsReadOnlyPropertyId</c>.</summary>
     internal const int UIA_ValueIsReadOnly = 30046;
@@ -274,6 +304,9 @@ internal static partial class NativeMethods
 
     /// <summary><c>TreeScope_Descendants</c>: everything inside an element.</summary>
     internal const int TreeScope_Descendants = 4;
+
+    /// <summary><c>VT_BSTR</c>: a <c>VARIANT</c> that holds a text, which is the receiver's to free.</summary>
+    internal const ushort VT_BSTR = 8;
 
     /// <summary><c>VT_BOOL</c>: a <c>VARIANT</c> that holds yes (−1) or no (0) in 16 bits.</summary>
     internal const ushort VT_BOOL = 11;

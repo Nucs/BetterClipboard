@@ -141,6 +141,29 @@ public sealed class EditBoxTests
         }
     }
 
+    /// <summary>
+    /// A field its program draws gets the keys again by the same rule: when text and selection are as before. The path of File Explorer's address bar pasted over itself changes only the
+    /// selection, and has arrived; another field of the window has nothing to say about this one.
+    /// </summary>
+    [Fact]
+    public void ADrawnField_GetsTheKeysAgain_OnlyWhenNothingHappened()
+    {
+        var bar = new ScreenRect(500, 40, 900, 70);
+        var before = new DrawnFieldState(bar, @"C:\BC-TEST", @"C:\BC-TEST");
+        Assert.True(Again(new DrawnFieldState(bar, @"C:\BC-TEST", @"C:\BC-TEST")));
+        Assert.False(Again(before with { Text = "BC-TEST words", Selected = string.Empty }));
+        Assert.False(Again(before with { Selected = string.Empty }));
+        Assert.False(Again(before with { Place = new ScreenRect(910, 40, 1100, 70) }));
+        Assert.False(Again(null));
+
+        bool Again(DrawnFieldState? after) => PasteInjector.PastedNothing(before, () => after, () => true, () => true);
+    }
+
+    /// <summary>What a field holds never gets into a text about it, a log's or a failed test's: they are the user's own words.</summary>
+    [Fact]
+    public void ADrawnField_DoesNotTellWhatItHolds() =>
+        Assert.Equal("7 characters, 2 selected", new DrawnFieldState(default, "BC-TEST", "BC").ToString());
+
     /// <summary>Registers a class of windows once more under another name, as frameworks do.</summary>
     /// <param name="className">The class.</param>
     /// <param name="module">Who registered it, or 0 for Windows itself.</param>

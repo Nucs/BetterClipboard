@@ -22,6 +22,12 @@ public sealed record DropPlace(DropPlaceKind Kind, nint Window, nint Control, Sc
     /// </summary>
     public IReadOnlyList<ScreenRect> Buttons { get; init; } = [];
 
+    /// <summary>
+    /// Whether the window draws it, and accessibility told of it (<see cref="DrawnFields"/>). Such a field hears of a click later than its window does, and has to be waited for before
+    /// anything is typed into it (<see cref="FieldKeyboard"/>).
+    /// </summary>
+    public bool IsDrawn { get; init; }
+
     /// <summary>Whether nothing but the pointer's shape told that text goes there (<see cref="DropPlaceFinder.ByPointerShape"/>); for the log.</summary>
     public bool IsToldByPointer { get; init; }
 
@@ -63,7 +69,7 @@ public sealed record DropPlace(DropPlaceKind Kind, nint Window, nint Control, Sc
 /// <para>
 /// <b>Nothing is guessed from what the drag does.</b> Windows tells nobody but the program under the pointer whether a drop would be taken; the
 /// pointer keeps its arrow, and the "no" beside the cards is part of a picture. So the window itself is asked what it is, by its class, its answer
-/// to a dialog's question, and whether it is registered for drops (<see cref="TraitsOf"/>). Those were read from real programs with
+/// to a dialog's question, and whether it is registered for drops (<see cref="TraitsOf(nint)"/>). Those were read from real programs with
 /// <c>tools/probes/drop_paste_lab</c>.
 /// </para>
 /// <para>
@@ -88,8 +94,8 @@ public sealed class DropPlaceFinder
     private const int Questions = 3;
 
     /// <summary>
-    /// How long the text pointer must stay after a real move of the mouse before it is believed. The Settings app showed the one it had last, over its search box,
-    /// at its bare edge, 42 ms after a drag and until the mouse moved; a move put it right within a few milliseconds.
+    /// How long after a real move of the mouse the pointer's shape is believed. Without one it may be anything: the Settings app showed the text pointer of its search box at its
+    /// bare edge, 42 ms after a drag, and Notepad the drag's own over its search box, both until the mouse moved; a move put them right within a few milliseconds.
     /// </summary>
     private static readonly TimeSpan ShapeTime = TimeSpan.FromMilliseconds(35);
 
@@ -132,6 +138,12 @@ public sealed class DropPlaceFinder
     /// <summary>The fields of windows that draw them.</summary>
     private readonly DrawnFields fields;
 
+    /// <summary>Whether the pointer has the shape it has over text.</summary>
+    private readonly Func<bool> showsText;
+
+    /// <summary>Makes the program under the pointer show the shape that belongs to the place (<see cref="PointerClick.Nudge"/>).</summary>
+    private readonly Action nudge;
+
     /// <summary>
     /// The windows over the place that do not count: those that lay there when it was found, for Windows' answer had passed them over, and the
     /// sign itself.
@@ -146,8 +158,11 @@ public sealed class DropPlaceFinder
     /// <summary>The window that draws them.</summary>
     private nint drawing;
 
-    /// <summary>When the mouse was moved to see whether the text pointer stays, a <see cref="Stopwatch.GetTimestamp"/> value; 0 while there was no reason to.</summary>
+    /// <summary>When the mouse was moved to see which pointer belongs to the spot, a <see cref="Stopwatch.GetTimestamp"/> value; 0 while there was no reason to.</summary>
     private long nudgedAt;
+
+    /// <summary>The window asked last whether the pointer's shape counts over it, and the answer. Kept, for one that hangs would hold up every look.</summary>
+    private (nint Window, bool Counts) shapeOver;
 
     /// <summary>For one drag.</summary>
     /// <param name="takes">Whether a kind of place is of use for its cards (<c>DropPlaces.Takes</c>).</param>
@@ -156,15 +171,21 @@ public sealed class DropPlaceFinder
     {
     }
 
-    /// <summary>With the rule for other programs' windows and the fields they draw handed in, for tests, whose windows are their own.</summary>
+    /// <summary>
+    /// With the rule for other programs' windows, the fields they draw and the pointer handed in, for tests: their windows are their own, and the mouse is the user's.
+    /// </summary>
     /// <param name="takes">Whether a kind of place is of use for the cards.</param>
     /// <param name="mayPaste">Whether a paste may go to a top-level window.</param>
     /// <param name="fields">Knows the fields of windows that draw them.</param>
-    internal DropPlaceFinder(Func<DropPlaceKind, bool> takes, Func<nint, bool> mayPaste, DrawnFields fields)
+    /// <param name="showsText">Whether the pointer has the shape it has over text; the real one by default.</param>
+    /// <param name="nudge">Moves the mouse by a pixel and back; the real one by default.</param>
+    internal DropPlaceFinder(Func<DropPlaceKind, bool> takes, Func<nint, bool> mayPaste, DrawnFields fields, Func<bool>? showsText = null, Action? nudge = null)
     {
         this.takes = takes;
         this.mayPaste = mayPaste;
         this.fields = fields;
+        this.showsText = showsText ?? IsTextPointer;
+        this.nudge = nudge ?? PointerClick.Nudge;
     }
 
     /// <summary>The place under the pointer at the last look, or <see langword="null"/>.</summary>
@@ -262,8 +283,8 @@ public sealed class DropPlaceFinder
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>Believed only after a move</b> (<see cref="ShapeTime"/>): some programs show the shape of their last visit until they hear of the mouse. So the first call that sees
-    /// the text pointer moves the mouse by a pixel and back, and a later one believes it when it is still there.
+    /// <b>Believed only after a move</b> (<see cref="ShapeTime"/>): until they hear of the mouse some programs show the shape of their last visit, or the drag's. So the first call
+    /// moves the mouse by a pixel and back, whatever the pointer shows, and a later one believes what it shows then.
     /// </para>
     /// <para>
     /// Not in a browser, whose pointer has that shape over every text of a page, and which takes drops wherever text goes; nor over a field that
@@ -279,13 +300,17 @@ public sealed class DropPlaceFinder
     {
         nint hit = WindowFromPoint(new POINT { X = at.X, Y = at.Y });
         nint window = hit == 0 ? 0 : GetAncestor(hit, GA_ROOT);
-        if (window == 0 || !IsOpen(window) || !IsTextPointer() || PasteHands.IsBrowserClass(MonitorLookup.ClassNameOf(window)))
+        if (window == 0 || !IsOpen(window))
         {
             return null;
         }
 
-        var traits = TraitsOf(hit);
-        if (traits.IsReadOnly || PasteHands.IsBrowserClass(traits.Class))
+        if (shapeOver.Window != hit)
+        {
+            shapeOver = (hit, !PasteHands.IsBrowserClass(MonitorLookup.ClassNameOf(window)) && TraitsOf(hit) is { IsReadOnly: false } traits && !PasteHands.IsBrowserClass(traits.Class));
+        }
+
+        if (!shapeOver.Counts)
         {
             return null;
         }
@@ -293,10 +318,10 @@ public sealed class DropPlaceFinder
         if (nudgedAt == 0)
         {
             nudgedAt = Stopwatch.GetTimestamp();
-            PointerClick.Nudge();
+            nudge();
         }
 
-        return Stopwatch.GetElapsedTime(nudgedAt) < ShapeTime ? null
+        return Stopwatch.GetElapsedTime(nudgedAt) < ShapeTime || !showsText() ? null
             : new DropPlace(DropPlaceKind.TextBox, window, hit, new ScreenRect(at.X, at.Y, at.X + 1, at.Y + 1)) { IsToldByPointer = true };
     }
 
@@ -392,7 +417,7 @@ public sealed class DropPlaceFinder
             return null;
         }
 
-        var place = new DropPlace(known.Kind, window, control, field.Place) { Buttons = field.Buttons };
+        var place = new DropPlace(known.Kind, window, control, field.Place) { Buttons = field.Buttons, IsDrawn = isDrawn };
         if (place.Aim(at) is null)
         {
             return null;

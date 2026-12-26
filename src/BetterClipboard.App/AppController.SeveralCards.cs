@@ -89,7 +89,7 @@ public sealed partial class AppController
 
                 // From here to the last Ctrl+V nothing the user types may come between; still held after a short reading.
                 await delivery.HoldKeysAsync().ConfigureAwait(false);
-                var hands = new PasteHands(delivery.Writer, delivery.Target, timeline, History.GetFormatsAsync);
+                var hands = new PasteHands(delivery.Writer, delivery.Target, timeline, History.GetFormatsAsync) { IntoDrawnField = spot?.Place.IsDrawn == true };
                 result = await PasteSequence.DeliverAsync(plan, canPaste, ReadCardAsync, hands).ConfigureAwait(false);
                 lastSent = hands.LastSent;
                 return !pointed ? PasteOutcome.NotForeground

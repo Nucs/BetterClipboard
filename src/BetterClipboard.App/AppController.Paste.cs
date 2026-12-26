@@ -402,8 +402,8 @@ public sealed partial class AppController
         }
 
         /// <summary>
-        /// Puts the caret where the user let the cards go, by a click there, once the window is in front (CLAUDE.md §2.95); does nothing for every other
-        /// paste, and no click in a console, whose text goes to its prompt.
+        /// Puts the caret where the user let the cards go, by a click there, once the window is in front, and waits until the field has the keyboard (CLAUDE.md §2.95); does nothing
+        /// for every other paste, and no click in a console, whose text goes to its prompt.
         /// </summary>
         /// <returns>
         /// <see langword="false"/> when the place could not be clicked (<see cref="PointerClick.At"/> says why in the log): the paste would go
@@ -422,6 +422,12 @@ public sealed partial class AppController
 
             // The panel, pinned, may stand over the place again: only the click needed it out of the way.
             spot.Clicked();
+            if (pointed)
+            {
+                FieldKeyboard.WaitFor(spot.Place);
+                timeline.Mark("field");
+            }
+
             target = ForegroundHelper.InFrontOfFamily(target);
             return pointed;
         }

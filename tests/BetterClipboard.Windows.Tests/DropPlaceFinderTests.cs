@@ -56,6 +56,7 @@ public sealed class DropPlaceFinderTests : IDisposable
         var finder = Finder();
         var place = finder.Look(At(30, 40), sign: null);
         Assert.Equal(new DropPlace(DropPlaceKind.TextBox, window, field, new ScreenRect(Far + 20, Far + 30, Far + 120, Far + 50)), place! with { Buttons = place.Buttons });
+        Assert.False(place.IsDrawn);
         Assert.Same(place, finder.Look(At(119, 49), sign: null));
         Assert.Same(place, finder.Place);
         Assert.Equal(window, finder.Under);
@@ -234,6 +235,9 @@ public sealed class DropPlaceFinderTests : IDisposable
         {
             var place = finder.Look(At(30, 40), sign: null);
             Assert.Equal((DropPlaceKind.TextBox, window, drawing), (place!.Kind, place.Window, place.Control));
+
+            // Its keyboard is waited for after the click.
+            Assert.True(place.IsDrawn);
             Assert.False(finder.AwaitsAnswer);
             Assert.True(DropPlaceFinder.IsAt(place, At(30, 40)));
 
@@ -320,6 +324,89 @@ public sealed class DropPlaceFinderTests : IDisposable
     /// <returns>Nothing.</returns>
     /// <exception cref="InvalidOperationException">Always.</exception>
     private static bool NobodyIsAsked() => throw new InvalidOperationException("BC-TEST: nobody has to be asked.");
+
+    /// <summary>
+    /// A field nobody can see from outside is told by the text pointer, and only after a real move of the mouse. Notepad's own search box still showed the drag's pointer long after the
+    /// release and the right one only then (live check of 2026-12-26): so the mouse is moved first, whatever the pointer shows, once.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task AFieldNobodySees_IsToldByThePointer_OnceTheMouseHasMoved()
+    {
+        int moves = 0;
+        var (finder, window) = await PlainWindowAsync(showsText: () => moves > 0, nudge: () => moves++);
+        long began = Stopwatch.GetTimestamp();
+        var place = await finder.WaitForPlaceAsync(At(30, 40), () => true, () => At(33, 38));
+        Assert.True(Stopwatch.GetElapsedTime(began) >= TimeSpan.FromMilliseconds(35), "The pointer was believed at once.");
+        Assert.Equal((DropPlaceKind.TextBox, window, window, true), (place!.Kind, place.Window, place.Control, place.IsToldByPointer));
+        Assert.Equal(new ScreenRect(Far + 30, Far + 40, Far + 31, Far + 41), place.Area);
+        Assert.Equal(1, moves);
+    }
+
+    /// <summary>
+    /// A text pointer left over from the last visit is not believed: the Settings app showed that of its search box at its bare edge until the mouse moved, and the card was pasted there
+    /// (live check of 2026-12-26).
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task ATextPointerThatAMoveTakesAway_IsNotBelieved()
+    {
+        int moves = 0;
+        var (finder, _) = await PlainWindowAsync(showsText: () => moves == 0, nudge: () => moves++);
+        Assert.Null(await finder.WaitForPlaceAsync(At(30, 40), () => true, () => At(30, 40)));
+        Assert.Equal(1, moves);
+    }
+
+    /// <summary>
+    /// Where the pointer's shape says nothing the mouse is left alone: in a browser, which shows the text pointer over every text of a page; over a locked field; and when the hand has gone
+    /// on, for it is somewhere else then.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task WhereTheShapeSaysNothing_TheMouseIsLeftAlone()
+    {
+        int moves = 0;
+        var (browser, _) = await PlainWindowAsync(() => true, () => moves++, program: "Chrome_WidgetWin_1", inside: PlainClass);
+        Assert.Null(await browser.WaitForPlaceAsync(At(30, 40), () => true, () => At(30, 40)));
+
+        var (page, _) = await PlainWindowAsync(() => true, () => moves++, inside: "Chrome_RenderWidgetHostHWND");
+        Assert.Null(await page.WaitForPlaceAsync(At(30, 40), () => true, () => At(30, 40)));
+
+        var (locked, _) = await PlainWindowAsync(() => true, () => moves++, inside: "Edit", style: ReadOnly);
+        Assert.Null(await locked.WaitForPlaceAsync(At(30, 40), () => true, () => At(30, 40)));
+
+        var (left, _) = await PlainWindowAsync(() => true, () => moves++);
+        Assert.Null(await left.WaitForPlaceAsync(At(30, 40), () => true, () => At(30, 60)));
+        Assert.Equal(0, moves);
+    }
+
+    /// <summary>A window that says nothing of a field, looked at once.</summary>
+    /// <param name="showsText">Whether the pointer has the shape it has over text.</param>
+    /// <param name="nudge">Moves the mouse.</param>
+    /// <param name="program">The window's class.</param>
+    /// <param name="inside">The class of a window that fills it; none by default.</param>
+    /// <param name="style">Style bits of that one.</param>
+    /// <returns>The finder after that look, and the window.</returns>
+    private Task<(DropPlaceFinder Finder, nint Window)> PlainWindowAsync(
+        Func<bool> showsText, Action nudge, string program = PlainClass, string? inside = null, uint style = 0) => thread.InvokeAsync(() =>
+    {
+        Register(program);
+        nint top = Make(program, Shown, 0, Far, Far, 300, 200, Quiet);
+        if (inside is not null)
+        {
+            if (inside != "Edit")
+            {
+                Register(inside);
+            }
+
+            Make(inside, Child | style, top, 0, 0, 300, 200);
+        }
+
+        SetWindowPos(top, 0, 0, 0, 0, 0, 0x0013);
+        var finder = new DropPlaceFinder(kind => kind != DropPlaceKind.None, _ => true, new DrawnFields(_ => [], () => TimeSpan.Zero), showsText, nudge);
+        Assert.Null(finder.Look(At(30, 40), sign: null));
+        return (finder, top);
+    });
 
     /// <summary>A place that was known when the cards were let go is there at once, unless something has come over it since.</summary>
     /// <returns>A task completing when done.</returns>

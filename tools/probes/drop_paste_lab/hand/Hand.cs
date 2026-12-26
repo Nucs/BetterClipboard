@@ -372,6 +372,13 @@ internal abstract class Place
     /// <returns>Where the drop goes, in pixels of the screen.</returns>
     public abstract (int X, int Y) Prepare();
 
+    /// <summary>The process that has the place, or 0 where nobody asks for it.</summary>
+    public virtual int Owner => 0;
+
+    /// <summary>What the field holds this very moment, without touching anything; nothing where nobody asks.</summary>
+    /// <returns>Its text.</returns>
+    public virtual string Holds() => string.Empty;
+
     /// <summary>What the place holds now.</summary>
     /// <returns>Its text, or what stands for it.</returns>
     public abstract string Read();

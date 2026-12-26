@@ -46,12 +46,16 @@ public sealed class DropPlacesTests
     public void WhatAWindowIs(string windowClass, bool registered, bool edit, bool readOnly, DropPlaceKind expected) =>
         Assert.Equal(expected, DropPlaces.KindOf(new DropWindowTraits(windowClass, registered, edit, readOnly)));
 
-    /// <summary>Only the windows XAML draws into are asked for their fields through accessibility: a browser would turn on its whole support for it.</summary>
+    /// <summary>
+    /// Only windows XAML draws into are asked for their fields through accessibility: a browser would turn on its whole support for it, and a terminal, which XAML draws as well, would do
+    /// several times the work at every change of its text from then on.
+    /// </summary>
     /// <param name="windowClass">The window's class.</param>
     /// <param name="draws">Whether its fields are no windows of their own.</param>
     [Theory]
     [InlineData("Microsoft.UI.Content.DesktopChildSiteBridge", true)]
-    [InlineData("Windows.UI.Composition.DesktopWindowContentBridge", true)]
+    [InlineData("Windows.UI.Composition.DesktopWindowContentBridge", false)]
+    [InlineData("CASCADIA_HOSTING_WINDOW_CLASS", false)]
     [InlineData("Windows.UI.Core.CoreWindow", true)]
     [InlineData("Windows.UI.Input.InputSite.WindowClass", false)]
     [InlineData("Chrome_WidgetWin_1", false)]

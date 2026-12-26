@@ -110,6 +110,38 @@ public sealed class DropPasteSourceTests
     }
 
     /// <summary>
+    /// After the click the paste waits until the field has the keyboard: File Explorer's got it 28 to 45 ms later, just when the Ctrl+V came (live check of 2026-12-26). The panel comes
+    /// back before that wait, for only the click needed it out of the way.
+    /// </summary>
+    [Fact]
+    public void TheField_IsWaitedForAfterTheClick()
+    {
+        string paste = App("AppController.Paste.cs");
+        string point = paste[paste.IndexOf("public async Task<bool> PointAsync()", StringComparison.Ordinal)..paste.IndexOf("public async Task HoldKeysAsync()", StringComparison.Ordinal)];
+        int click = point.IndexOf("PointerClick.At(spot.Place, spot.At)", StringComparison.Ordinal);
+        int back = point.IndexOf("spot.Clicked();", StringComparison.Ordinal);
+        int wait = point.IndexOf("FieldKeyboard.WaitFor(spot.Place);", StringComparison.Ordinal);
+        Assert.InRange(click, 0, back);
+        Assert.InRange(point.IndexOf("if (pointed)", StringComparison.Ordinal), back, wait);
+        Assert.InRange(wait, back, point.IndexOf("return pointed;", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A field its program draws is asked afterwards whether it pasted, and only where cards were let go on one, while its window is in front: no other paste asks a program through
+    /// accessibility, for that is not free for every one.
+    /// </summary>
+    [Fact]
+    public void ADrawnField_IsAskedWhetherItPasted()
+    {
+        Assert.Contains("{ IntoDrawnField = spot?.Place.IsDrawn == true };", App("AppController.SeveralCards.cs"), StringComparison.Ordinal);
+        Assert.Contains("PasteInjector.PasteIntoWithOutcomeAsync(target, writtenAt, last, series, IntoDrawnField)", Windows("PasteHands.cs"), StringComparison.Ordinal);
+        Assert.DoesNotContain("PasteIntoWithOutcomeAsync(delivery.Target, delivery.ActivatedAt, timeline, ", App("AppController.Paste.cs"), StringComparison.Ordinal);
+        Assert.Contains("using var accessibility = intoDrawnField ? AccessibilityOrNone() : null;", Windows("PasteInjector.cs"), StringComparison.Ordinal);
+        Assert.Contains("ForegroundHelper.IsForeground(target) ? accessibility.StateOfFieldWithKeyboard() : null", Windows("PasteInjector.cs"), StringComparison.Ordinal);
+        Assert.Contains("ForegroundHelper.IsForeground(place.Window) ? accessibility.FieldWithKeyboard() : null", Windows("FieldKeyboard.cs"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// "Paste here" pastes there, whatever *Paste after choosing an item* says, and into the window under the cards instead of the one the user came from.
     /// </summary>
     [Fact]
@@ -121,16 +153,14 @@ public sealed class DropPasteSourceTests
     }
 
     /// <summary>
-    /// The text pointer is believed only when it is still there after a real move of the mouse: the Settings app shows the shape of its last visit until then, and the card
-    /// was pasted at its bare edge (found in the live check of 2026-12-26).
+    /// The pointer's shape is asked of the real pointer, and it is the real mouse that is moved for it; what follows from that is tested on windows (<c>DropPlaceFinderTests</c>).
     /// </summary>
     [Fact]
-    public void TheTextPointer_IsBelievedOnlyAfterAMove()
+    public void ThePointer_IsTheRealOne()
     {
-        string shape = Method(Windows("DropPlaceFinder.cs"), "ByPointerShape");
-        int moved = shape.IndexOf("PointerClick.Nudge();", StringComparison.Ordinal);
-        Assert.InRange(moved, 0, shape.IndexOf("return Stopwatch.GetElapsedTime(nudgedAt) < ShapeTime ? null", StringComparison.Ordinal));
-        Assert.InRange(shape.IndexOf("!IsTextPointer()", StringComparison.Ordinal), 0, moved);
+        string finder = Windows("DropPlaceFinder.cs");
+        Assert.Contains("this.showsText = showsText ?? IsTextPointer;", finder, StringComparison.Ordinal);
+        Assert.Contains("this.nudge = nudge ?? PointerClick.Nudge;", finder, StringComparison.Ordinal);
     }
 
     /// <summary>

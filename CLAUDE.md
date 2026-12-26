@@ -297,6 +297,8 @@ same code as an MSIX package).
   beside the pointer instead of the card; BetterClipboard clicks at that very pixel (never in a console, never on a button) and
   pastes, also with *Paste after choosing an item* off. A program that takes drops goes on taking them (§2.95).
 - A field nobody can see from outside is told by Windows' text pointer, once no program took the cards (§2.95).
+- After its click such a paste waits until the field has the keyboard, and a field of File Explorer or Settings that turned the paste
+  away, because a folder window had the clipboard open, gets the Ctrl+V again (§2.95, §2.54).
 - Several cards go in as few Ctrl+V as keep their order: neighboring pictures and files as one list of files, neighboring texts as
   one text. The next follows once the target has read the last, and goes only to the window that took the first (§2.94).
 - In a paste of several a picture is its own file while that still holds it, else a PNG in the temporary pictures folder under a name
@@ -516,6 +518,8 @@ same code as an MSIX package).
 - Over Start, Search and fields that draw themselves, Windows' "no" shows until the cards are let go; then they are pasted. A card
   thrown into the Run box before "Paste here" stands goes to its end: the box takes that drop itself. Programs that run as
   administrator get neither a drop nor a paste (§2.95).
+- On an overloaded PC with many folder windows a card can get lost in a field only the pointer's shape tells of (Notepad's own search
+  box): nobody can ask it whether the paste arrived (§2.95, §2.54).
 - A copy of BetterClipboard that runs as administrator starts no drag: WinUI refuses it with 0x80004005 (§2.94).
 - "n not shown" also counts the rows a long list has not loaded yet (§2.94).
 - DirectWrite breaks a line before the "+" of a shortcut name outside the Delete stored dialog (§2.43).
@@ -668,9 +672,11 @@ same code as an MSIX package).
 - A click BetterClipboard makes goes through `PointerClick.At`: it asks `IsAt`, goes where `Aim` says, and carries its place in the
   press itself. A move sent before the press, even in the same `SendInput`, is lost to the next move of the user's hand.
 - Where cards were let go tells `MouseTrail`, not the panel's looks: its thread is busy right after a drag has begun. The pointer's
-  shape proves nothing before the mouse has really moved (`Nudge`).
-- Windows that XAML draws are asked for their fields through UI Automation, on the pool and never waited for by the panel's thread; a
-  browser is never asked, for that turns on accessibility for all its pages (`DrawnFields`).
+  shape proves nothing before the mouse has really moved: move it first, then look, whatever it shows (`Nudge`).
+- Between that click and the Ctrl+V stands `FieldKeyboard`: a program that draws its fields hears of a click later than of a key.
+- Windows that XAML draws are asked for their fields through UI Automation, on the pool and never waited for by the panel's thread. A
+  browser or a terminal is never asked, not even once: it turns on accessibility for all its text, and the window thread of a Windows
+  Terminal then does several times the work until its tab is closed (`DrawnFields`, `DropPlaces.DrawsItsFields`).
 - A card is held (`HoldCard`) only where the user came to it, with the mouse or the arrow keys, never by a load or a summon, and one
   at a time; what comes with it may move nothing that shows at rest.
 - The panel's search box is never collapsed, it holds WinUI's focus: closed it is invisible and lets clicks through

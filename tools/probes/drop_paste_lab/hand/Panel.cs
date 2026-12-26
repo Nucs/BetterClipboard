@@ -3,7 +3,7 @@
 //   hand panel [--exe C:\bc\BetterClipboard.exe] [--fresh] [--settings "KeepPanelOpen=true,LeaveFocusInApp=false"]
 //              --rows text,file,text+two --places notepad,run [--say FILE] [--out FOLDER] [--pictures] [--more]
 //              [--esc] [--via X,Y] [--rest MS] [--stay MS] [--steps N] [--on PX] [--shift PX] [--type MS] [--hold ctrl|shift|alt] [--hotkey MS]
-//              [--frames] [--cover] [--beside] [--watch]
+//              [--frames] [--cover] [--beside] [--watch] [--trim] [--trace] [--click]
 //              [--limit SECONDS] [--before Words_of_the_places] [--words Words_of_the_card]
 //
 //   --fresh     a new history: the texts, files and the picture of the rows are copied one after the other, and the copy records them
@@ -18,6 +18,9 @@
 //   --hotkey    presses the panel's shortcut so long after the release: while a slow program still works on the drop, the panel has to come back
 //   --watch     the pointer's shape in the first 200 ms after the release
 //   --beside    the panel stands at the left edge and covers no place; for the setting Placement='NearCursor'
+//   --click     no drag: the card is clicked, and pasted at the caret as every day
+//   --trace     what the field holds, which window has the keyboard, and who has the clipboard open, at every change in the first 600 ms after the release
+//   --trim      the program under the cards has no memory in use when they are let go, as after a long rest: it is slow to do what the click asks
 //   --cover     a small window lies over the very spot, and the hand comes to it by way of the uncovered part of the field: nothing may be pasted
 //
 // The copy runs beside nothing else on this desktop, with a data folder of its own and the shortcut Alt+Win+V. A card that has to go to
@@ -321,11 +324,22 @@ internal sealed class Panel
             via = (to.X + 160, to.Y);
         }
 
-        byte held = options.Get("--hold", string.Empty) switch { "ctrl" => 0x11, "shift" => 0x10, "alt" => 0x12, _ => 0 };
+        byte key = options.Get("--hold", string.Empty) switch { "ctrl" => 0x11, "shift" => 0x10, "alt" => 0x12, _ => 0 };
         int seen = LogSince(0).Count;
         int rest = int.Parse(options.Get("--rest", "650"), CultureInfo.InvariantCulture);
         string during = string.Empty;
         List<(long At, string State, System.Drawing.Bitmap Picture)>? frames = null;
+        if (options.Has("--click"))
+        {
+            Hand.Click(from.X, from.Y);
+            var clicked = Stopwatch.StartNew();
+            string story = options.Has("--trace") ? Trace(clicked, place) : string.Empty;
+            Program.Wait(() => LogSince(seen).Any(line => line.Contains("Pasted into") || line.Contains("Pasted ")), 3_000);
+            Thread.Sleep(400);
+            string held = place.Read();
+            return $"{place.Name,-12} | {row,-9} | {"click",-8} | {place.Judge(row, held),-10} | {Short(held),-44} | {Regex.Match(string.Join(" ", LogSince(seen)), @"(\d+) ms after").Groups[1].Value,4} ms |{story}";
+        }
+
         Hand.Drag(from, to, () =>
         {
             during = State();
@@ -340,10 +354,15 @@ internal sealed class Panel
                 Thread.Sleep(250);
             }
 
-            if (held != 0)
+            if (key != 0)
             {
-                Win.keybd_event(held, 0, 0, IntPtr.Zero);
+                Win.keybd_event(key, 0, 0, IntPtr.Zero);
                 Thread.Sleep(60);
+            }
+
+            if (options.Has("--trim"))
+            {
+                Win.Trim(place.Owner);
             }
         }, via, rest, int.Parse(options.Get("--stay", "220"), CultureInfo.InvariantCulture),
             options.Has("--frames") ? () => frames = Frames() : null, int.Parse(options.Get("--steps", "14"), CultureInfo.InvariantCulture));
@@ -358,10 +377,10 @@ internal sealed class Panel
             }
         }
 
-        if (held != 0)
+        if (key != 0)
         {
             Thread.Sleep(Math.Max(0, 350 - (int)released.ElapsedMilliseconds));
-            Win.keybd_event(held, 0, 2, IntPtr.Zero);
+            Win.keybd_event(key, 0, 2, IntPtr.Zero);
             Thread.Sleep(80);
             Hand.Tap(0x58);
         }
@@ -383,7 +402,7 @@ internal sealed class Panel
             summoned = $"{Environment.NewLine}      the shortcut: before {before}, 250 ms later {State()}";
         }
 
-        string shapes = options.Has("--watch") ? Shapes(released) : string.Empty;
+        string shapes = options.Has("--watch") ? Shapes(released) : options.Has("--trace") ? Trace(released, place) : string.Empty;
         bool over = Program.Wait(() => LogSince(seen).Any(line => line.Contains("Card drag over: ")), 5_000);
         string end = Regex.Match(LogSince(seen).LastOrDefault(line => line.Contains("Card drag over: ")) ?? string.Empty, @"Card drag over: (\w+)").Groups[1].Value;
         if (end == "Paste")
@@ -417,6 +436,64 @@ internal sealed class Panel
         string sent = Regex.Match(string.Join("\n", lines), @"sent (\d+) ms after the drop").Groups[1].Value;
         string more = options.Has("--more") ? Environment.NewLine + string.Join(Environment.NewLine, lines.Select(line => "      " + line)) : string.Empty;
         return $"{place.Name,-12} | {row,-9} | {(over ? end : "NO END"),-8} | {place.Judge(row, after),-10} | {Short(after),-44} | {(sent.Length > 0 ? sent + " ms" : "-"),-7} | {(covered ? "covered" : "free"),-7} | during {during} | after {State()} | front {Win.Class(Win.GetForegroundWindow())}{summoned}{leaving}{(shapes.Length > 0 ? Environment.NewLine + "      pointer:" + shapes : string.Empty)}{more}";
+    }
+
+    /// <summary>What a field, the keyboard and the clipboard do, at every change in the first 600 ms after the release.</summary>
+    /// <param name="released">Runs since the release.</param>
+    /// <param name="place">The place, one whose field can be read.</param>
+    /// <returns>The changes.</returns>
+    private static string Trace(Stopwatch released, Place place)
+    {
+        var seen = new List<string>();
+        var turn = new object();
+        void Follow(string name, Func<string> read, int pause)
+        {
+            string last = "?";
+            while (released.ElapsedMilliseconds < 600)
+            {
+                string now;
+                try
+                {
+                    now = read();
+                }
+                catch (Exception ex)
+                {
+                    now = ex.GetType().Name;
+                }
+
+                if (now != last)
+                {
+                    lock (turn)
+                    {
+                        seen.Add($"[{released.ElapsedMilliseconds,3} {name} {now}]");
+                    }
+
+                    last = now;
+                }
+
+                Thread.Sleep(pause);
+            }
+        }
+
+        // The window that has the clipboard open is gone again within a millisecond or two, so that look never rests.
+        var watchers = new[]
+        {
+            new Thread(() => Follow("field", () => $"\"{place.Holds()}\"", 1)),
+            new Thread(() => Follow("keys", Win.KeyboardClass, 1)),
+            new Thread(() => Follow("clipboard", Win.ClipboardHolder, 0)) { Priority = ThreadPriority.AboveNormal },
+        };
+        foreach (var watcher in watchers)
+        {
+            watcher.IsBackground = true;
+            watcher.Start();
+        }
+
+        foreach (var watcher in watchers)
+        {
+            watcher.Join();
+        }
+
+        return $"{Environment.NewLine}      {string.Join(" ", seen)}";
     }
 
     /// <summary>Watches the pointer's shape right after the release, and what lies under it: every change with its time.</summary>

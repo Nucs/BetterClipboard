@@ -30,11 +30,17 @@ internal static class Places
         Place place = name switch
         {
             "notepad" => new EditPlace(OpenNotepad),
+
+            // Drawn by XAML inside a plain window, of which Windows names only that one: nobody can see from outside that there is a field.
+            "notepad-find" => new XamlPlace(OpenFind, "find"),
             "run" => new EditPlace(OpenRun) { ClosesWindow = true },
             "rename" => new RenamePlace(),
             "folder" => new FolderPlace(),
             "conhost" => new ConsolePlace("conhost.exe", "cmd.exe /k prompt $G", "ConsoleWindowClass"),
             "terminal" => new ConsolePlace("wt.exe", "-w new cmd.exe /k prompt $G", "CASCADIA_HOSTING_WINDOW_CLASS"),
+
+            // What a drag leaves behind there: a terminal that is asked through accessibility works more from then on. So it is not read here either.
+            "terminal-busy" => new BusyTerminalPlace(),
             "paint" => new PaintPlace(),
             "address" => new XamlPlace(OpenFolder, "address"),
             "search" => new XamlPlace(OpenFolder, "search"),
@@ -127,6 +133,32 @@ internal static class Places
 
         Win.Place(there, X, Y, W, H);
         return there;
+    }
+
+    /// <summary>Windows Terminal with a command, in a window of its own.</summary>
+    /// <param name="command">What runs in it.</param>
+    /// <returns>The window.</returns>
+    internal static IntPtr OpenTerminal(string command)
+    {
+        const string Kind = "CASCADIA_HOSTING_WINDOW_CLASS";
+        var before = Win.Find((kind, _) => kind == Kind);
+        Process.Start(new ProcessStartInfo("wt.exe", "-w new " + command) { UseShellExecute = true });
+        var window = Win.WaitFor((kind, _) => kind == Kind && Win.Find((again, _) => again == Kind) != before);
+        Thread.Sleep(2500);
+        Win.Place(window, X, Y, W, H);
+        return window;
+    }
+
+    /// <summary>Notepad with its search open.</summary>
+    /// <returns>The window.</returns>
+    private static IntPtr OpenFind()
+    {
+        var window = OpenNotepadWindow();
+        Win.Place(window, X, Y, W, H);
+        Hand.Click(X + 300, Y + 300);
+        Hand.Tap(0x46, 0x11);
+        Thread.Sleep(600);
+        return window;
     }
 
     /// <summary>Windows' Settings.</summary>
@@ -350,6 +382,68 @@ internal sealed class ConsolePlace : Place
     public override void Close() => Win.PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
 }
 
+/// <summary>
+/// Windows Terminal while a program draws its screen anew thirty times a second, as the ones that live in a terminal do: what the thread of its window has to do before the cards
+/// come, and after they are gone.
+/// </summary>
+internal sealed class BusyTerminalPlace : Place
+{
+    /// <summary>What draws, as PowerShell takes it encoded.</summary>
+    private const string Draws =
+        "$line = 'BC-TEST ' + ('x' * 60); $n = 0; while ($true) { $n++; $all = [char]27 + '[H'; foreach ($i in 1..20) { $all += \"$line $i $n`r`n\" }; [Console]::Out.Write($all); [Threading.Thread]::Sleep(33) }";
+
+    /// <summary>The window.</summary>
+    private IntPtr window;
+
+    /// <summary>Millions of cycles a second before.</summary>
+    private double before;
+
+    /// <inheritdoc/>
+    public override (int X, int Y) Prepare()
+    {
+        if (window == IntPtr.Zero)
+        {
+            window = Places.OpenTerminal("powershell -NoProfile -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(Draws)));
+            Thread.Sleep(1500);
+        }
+
+        Win.Place(window, Places.X, Places.Y, Places.W, Places.H);
+        before = Work();
+        return (Places.X + 380, Places.Y + 300);
+    }
+
+    /// <summary>What the thread of the window does: the middle one of five short stretches.</summary>
+    /// <returns>Millions of cycles a second.</returns>
+    private double Work()
+    {
+        var found = new List<double>();
+        for (int turn = 0; turn < 5; turn++)
+        {
+            ulong start = Win.CyclesOf(window);
+            var watch = Stopwatch.StartNew();
+            Thread.Sleep(900);
+            found.Add((Win.CyclesOf(window) - start) / watch.Elapsed.TotalSeconds / 1e6);
+        }
+
+        return found.OrderBy(one => one).ElementAt(2);
+    }
+
+    /// <inheritdoc/>
+    public override string Read()
+    {
+        // The drop itself is over by then.
+        Thread.Sleep(700);
+        return FormattableString.Invariant($"{before:0.0} then {Work():0.0} million cycles a second");
+    }
+
+    /// <inheritdoc/>
+    public override string Judge(string row, string after) =>
+        double.Parse(Regex.Match(after, "then ([0-9.]+)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) > (2 * before) + 3 ? "WORKS MORE" : "as before";
+
+    /// <inheritdoc/>
+    public override void Close() => Win.PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
+}
+
 /// <summary>Paint's canvas; its title and size tell what arrived.</summary>
 internal sealed class PaintPlace : Place
 {
@@ -389,6 +483,15 @@ internal sealed class XamlPlace : Place
     /// <summary>The box.</summary>
     private AutomationElement? box;
 
+    /// <summary>The process that draws it: of the Settings app that is not the one of the window around it.</summary>
+    private int process;
+
+    /// <inheritdoc/>
+    public override int Owner => process;
+
+    /// <inheritdoc/>
+    public override string Holds() => ((ValuePattern)box!.GetCurrentPattern(ValuePattern.Pattern)).Current.Value;
+
     /// <summary>How long the program gets after words were put into the box, in milliseconds.</summary>
     public int Settles { get; set; } = 200;
 
@@ -412,6 +515,7 @@ internal sealed class XamlPlace : Place
                 .Cast<AutomationElement>().Select(element => element.Current.Name + "/" + element.Current.AutomationId)));
         }
 
+        process = box.Current.ProcessId;
         if (StartsEmpty)
         {
             Hand.Click(Places.X + 420, Places.Y + 420);
@@ -509,6 +613,12 @@ internal sealed class CrumbsPlace : Place
 
     /// <summary>The window and the field.</summary>
     private AutomationElement? root, field;
+
+    /// <inheritdoc/>
+    public override int Owner => root?.Current.ProcessId ?? 0;
+
+    /// <inheritdoc/>
+    public override string Holds() => ((ValuePattern)field!.GetCurrentPattern(ValuePattern.Pattern)).Current.Value;
 
     /// <summary>Creates the place.</summary>
     /// <param name="part">The part of the path, or <see langword="null"/>.</param>

@@ -81,8 +81,13 @@ public static class DropPlaces
     /// The classes of the windows that programs draw as a whole with Windows' newer way (XAML): their fields are no windows of their own,
     /// and only accessibility tells where they are. File Explorer's address bar and the Settings app are made so.
     /// </summary>
-    private static readonly string[] DrawnClasses =
-        ["Microsoft.UI.Content.DesktopChildSiteBridge", "Windows.UI.Composition.DesktopWindowContentBridge", "Windows.UI.Core.CoreWindow"];
+    /// <remarks>
+    /// <b>Not <c>Windows.UI.Composition.DesktopWindowContentBridge</c></b>, which holds the newer parts of Notepad and Paint and all of Windows Terminal. Windows never names it under the
+    /// pointer, only the main window around it, so it would find nothing here. And a terminal must not be asked: from the first question on it reports every change of its text to
+    /// accessibility, and the thread of its window did five times the work until its tab was closed (measured with something running in it). Such fields are told by the text
+    /// pointer (<c>DropPlaceFinder.ByPointerShape</c>).
+    /// </remarks>
+    private static readonly string[] DrawnClasses = ["Microsoft.UI.Content.DesktopChildSiteBridge", "Windows.UI.Core.CoreWindow"];
 
     /// <summary>What kind of place a window is.</summary>
     /// <param name="window">The innermost window under the pointer.</param>

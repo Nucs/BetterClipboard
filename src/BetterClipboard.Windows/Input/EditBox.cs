@@ -20,7 +20,8 @@ namespace BetterClipboard.Windows.Input;
 /// </para>
 /// <para>
 /// <b>Why only these kinds.</b> Browsers, Office, WPF and Windows' own newer boxes ask again by themselves, and many paste a while after
-/// they have handled the key: from outside nobody can tell, and a second Ctrl+V could paste twice.
+/// they have handled the key: from outside nobody can tell, and a second Ctrl+V could paste twice. The fields of File Explorer and of Windows' Settings are no such ones, and
+/// are judged where cards were let go on them, through accessibility (<see cref="FieldAccessibility.StateOfFieldWithKeyboard"/>, CLAUDE.md §2.95).
 /// </para>
 /// </remarks>
 internal static class EditBox

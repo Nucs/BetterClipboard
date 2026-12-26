@@ -222,6 +222,99 @@ internal static class Win
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] internal static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wide, IntPtr small);
     [DllImport("user32.dll")] internal static extern bool PostMessage(IntPtr window, uint message, IntPtr wide, IntPtr small);
 
+    /// <summary>Opens a thread.</summary>
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenThread(uint access, bool inherit, uint thread);
+
+    /// <summary>Cycles of the processor a thread has used.</summary>
+    [DllImport("kernel32.dll")] private static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
+
+    /// <summary>Lets go of a handle.</summary>
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+
+    /// <summary>Opens a process.</summary>
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, int process);
+
+    /// <summary>Takes a process's memory out of use; it comes back page by page as the process touches it.</summary>
+    [DllImport("kernel32.dll", EntryPoint = "K32EmptyWorkingSet")] private static extern bool EmptyWorkingSet(IntPtr process);
+
+    /// <summary>Makes a program slow at whatever it does next, as a long rest does.</summary>
+    /// <param name="process">Its process.</param>
+    /// <exception cref="InvalidOperationException">Windows did not let it happen, and the case would test nothing.</exception>
+    public static void Trim(int process)
+    {
+        // PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION.
+        var handle = OpenProcess(0x1100, false, process);
+        bool done = EmptyWorkingSet(handle);
+        CloseHandle(handle);
+        if (!done)
+        {
+            throw new InvalidOperationException($"no memory was taken from process {process}");
+        }
+    }
+
+    /// <summary>How much the thread of a window has worked: finer than its time, which Windows counts in steps of a sixtieth of a second.</summary>
+    /// <param name="window">The window.</param>
+    /// <returns>Cycles of the processor since it began.</returns>
+    public static ulong CyclesOf(IntPtr window)
+    {
+        var thread = OpenThread(0x0800, false, GetWindowThreadProcessId(window, out _));
+        QueryThreadCycleTime(thread, out ulong cycles);
+        CloseHandle(thread);
+        return cycles;
+    }
+
+    /// <summary>The window that has the clipboard open.</summary>
+    [DllImport("user32.dll")] private static extern IntPtr GetOpenClipboardWindow();
+
+    /// <summary>Which window of a thread has the keyboard, and more.</summary>
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+
+    /// <summary>A thread's windows, as Windows tells of them.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GUITHREADINFO
+    {
+        /// <summary>Size, state, and the windows with their parts.</summary>
+        public int Size, Flags;
+
+        /// <summary>The windows.</summary>
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+
+        /// <summary>The caret's rectangle.</summary>
+        public RECT Place;
+    }
+
+    /// <summary>The class of the window that has the keyboard, in the window in front.</summary>
+    /// <returns>The class.</returns>
+    public static string KeyboardClass()
+    {
+        var info = new GUITHREADINFO { Size = Marshal.SizeOf(typeof(GUITHREADINFO)) };
+        GetGUIThreadInfo(0, ref info);
+        return Class(info.Focus);
+    }
+
+    /// <summary>The names of the programs met so far: asked for once each, for the clipboard is held for a millisecond or two.</summary>
+    private static readonly Dictionary<uint, string> programs = new();
+
+    /// <summary>Who has the clipboard open.</summary>
+    /// <returns>The class of its window and its program; "free" for nobody.</returns>
+    public static string ClipboardHolder()
+    {
+        var window = GetOpenClipboardWindow();
+        if (window == IntPtr.Zero)
+        {
+            return "free";
+        }
+
+        GetWindowThreadProcessId(window, out uint process);
+        if (!programs.TryGetValue(process, out string? name))
+        {
+            using var found = Process.GetProcessById((int)process);
+            programs[process] = name = found.ProcessName;
+        }
+
+        return $"{Class(window)} of {name}";
+    }
+
     /// <summary>A window's title.</summary>
     /// <param name="window">The window.</param>
     /// <returns>Its text.</returns>

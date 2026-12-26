@@ -78,6 +78,12 @@ public sealed class PasteHands : IPasteHands
     /// </remarks>
     public bool IntoABrowser => IsBrowserWindow(target) || IsBrowserWindow(InputThreadWatch.KeyboardWindow(target));
 
+    /// <summary>
+    /// Whether the cards go into a field its program draws itself, one that accessibility told of (<see cref="DropPlace.IsDrawn"/>): it is asked then whether each Ctrl+V did anything, and
+    /// gets it again if not (<see cref="PasteInjector"/>). <see langword="false"/> asks no program anything.
+    /// </summary>
+    public bool IntoDrawnField { get; init; }
+
     /// <summary>What became of the last Ctrl+V; <see langword="null"/> when none was asked for (a copy).</summary>
     public PasteOutcome? Outcome { get; private set; }
 
@@ -132,7 +138,7 @@ public sealed class PasteHands : IPasteHands
     {
         bool first = last is null;
         last = first ? timeline : PasteTimeline.StartNow();
-        Outcome = await PasteInjector.PasteIntoWithOutcomeAsync(target, writtenAt, last, series).ConfigureAwait(false);
+        Outcome = await PasteInjector.PasteIntoWithOutcomeAsync(target, writtenAt, last, series, IntoDrawnField).ConfigureAwait(false);
         if (!first)
         {
             timeline.KeysHeldBack += last.KeysHeldBack;
