@@ -30,6 +30,12 @@ public sealed record ChosenCard(ClipEntry Entry, EverythingPick? Pick = null, Sh
     /// </summary>
     public bool IsFile => Pick is not null || (IsStored && Entry.Kind is ClipKind.Image or ClipKind.Files);
 
+    /// <summary>
+    /// Whether the user pinned it, to keep it whatever becomes of the rest. Never true for a live card: pinning keeps that one in the
+    /// history first, and the entry takes its place.
+    /// </summary>
+    public bool IsPinned => IsStored && Entry.IsPinned;
+
     /// <summary>The key that finds this card again after the list was loaded anew (<see cref="CardKey.Of"/>).</summary>
     public CardKey Key => CardKey.Of(this);
 }

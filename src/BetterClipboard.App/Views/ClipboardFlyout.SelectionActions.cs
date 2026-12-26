@@ -38,8 +38,9 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
-    /// The question before selected cards are deleted: how many, and how many of them the list does not show. It opens over the
-    /// bar that counts them, with the keyboard on its one button; Esc or a click beside it keeps the cards and their selection.
+    /// The question before selected cards are deleted: how many, and what is easy to miss about them (<see cref="SeveralCardsText.DeleteNotes"/>).
+    /// It opens over the bar that counts them, with the keyboard on its one button; Esc or a click beside it keeps the cards and their
+    /// selection.
     /// </summary>
     /// <param name="cards">The cards. These are deleted then, also when the history changes the selection meanwhile.</param>
     /// <param name="notShown">How many of them the list does not show.</param>
@@ -58,15 +59,16 @@ public sealed partial class ClipboardFlyout
             Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
             TextWrapping = TextWrapping.Wrap,
         });
-        if (notShown > 0)
+        var notes = new StackPanel { Spacing = 4 };
+        foreach (string note in SeveralCardsText.DeleteNotes(cards.Count, notShown, cards.Count(card => card.IsPinned)))
         {
-            panel.Children.Add(new TextBlock
-            {
-                Text = cards.Count == 1 ? UiText.Translate("It is not shown in this list.")
-                    : UiText.Plural(notShown, $"{notShown:N0} of them is not shown in this list.", $"{notShown:N0} of them are not shown in this list."),
-                Opacity = 0.8,
-                TextWrapping = TextWrapping.Wrap,
-            });
+            notes.Children.Add(new TextBlock { Text = note, Opacity = 0.8, TextWrapping = TextWrapping.Wrap });
+        }
+
+        // Without a note there is no panel for them either: empty, it would still take the space between two children.
+        if (notes.Children.Count > 0)
+        {
+            panel.Children.Add(notes);
         }
 
         panel.Children.Add(delete);
@@ -149,7 +151,7 @@ public sealed partial class ClipboardFlyout
     /// </summary>
     /// <param name="cards">The cards; a live card is never pinned.</param>
     /// <returns><see langword="true"/> when nothing is left to pin.</returns>
-    private static bool AllPinned(IReadOnlyList<ChosenCard> cards) => cards.All(card => card is { IsStored: true, Entry.IsPinned: true });
+    private static bool AllPinned(IReadOnlyList<ChosenCard> cards) => cards.All(card => card.IsPinned);
 
     /// <summary>
     /// Pins the selected cards, or unpins them when all of them are pinned. They stay selected: pinning is a use of the panel, not

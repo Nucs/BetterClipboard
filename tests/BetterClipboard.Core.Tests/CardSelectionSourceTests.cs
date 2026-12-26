@@ -272,6 +272,11 @@ public sealed class CardSelectionSourceTests
     public void ATerminal_IsKnownBeforeThePlan() => Assert.Contains(
         "PastePlan.MannerFor(plainText, canPaste, PasteHands.IntoATerminal(delivery.Target))", Method("../AppController.SeveralCards.cs", "PasteCardsAsync"));
 
+    /// <summary>The question before several cards are deleted says what the tested text says, with the pinned ones counted.</summary>
+    [Fact]
+    public void TheQuestionBeforeDeleting_CountsThePinnedOnes() => Assert.Contains(
+        "SeveralCardsText.DeleteNotes(cards.Count, notShown, cards.Count(card => card.IsPinned))", Method("ClipboardFlyout.SelectionActions.cs", "AskBeforeDeleting"));
+
     /// <summary>
     /// With the bottom bar hidden, the selection's bar comes up where the last cards stood, under the mouse that just clicked one: the
     /// same click again, to take the card out, hit <em>Paste</em>. It takes no click before the mouse has moved.
