@@ -232,37 +232,47 @@ public sealed class PasteSequenceTests
     }
 
     /// <summary>
-    /// A terminal gets one write and one Ctrl+V whatever was chosen: with several, one that met another program at the clipboard lost
-    /// its card (7 of 24 on an overloaded PC, 2026-12-26). The text is no card of its own, and histories are told so.
+    /// A terminal gets one Ctrl+V after the other like any window, each waited for. A text behind paths goes on in their line: the line
+    /// break it begins with elsewhere would be an Enter there, and run what stands before it.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
-    public async Task ATerminal_IsOnePaste()
+    public async Task ATerminal_GetsItsPastesOnOneLine()
     {
         var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Picture(), [4] = Text("BC-TEST b") };
         var delivery = await DeliverAsync(hands, plainText: false, canPaste: true, intoATerminal: true, 1, 2, 3, 4, 5);
 
-        Assert.Equal((1, 1, 0), (delivery.Pastes, delivery.Missing, delivery.Waiting));
-        Assert.Equal(["write BC-TEST a C:\\BC-TEST\\p.png \"C:\\BC-TEST\\p (2).png\" BC-TEST b, last", "paste"], hands.Log.Where(line => !line.StartsWith("read", StringComparison.Ordinal)));
-        Assert.Equal([true], hands.KeptOut);
-        Assert.Empty(hands.Waits);
+        Assert.Equal((3, 1, 0), (delivery.Pastes, delivery.Missing, delivery.Waiting));
+        Assert.Equal(
+            [
+                "write BC-TEST a , passing", "paste", "wait",
+                "write C:\\BC-TEST\\p.png \"C:\\BC-TEST\\p (2).png\", passing", "paste", "wait",
+                "write  BC-TEST b, last", "paste",
+            ],
+            hands.Log.Where(line => !line.StartsWith("read", StringComparison.Ordinal)));
+        Assert.Equal([false, false, true], hands.KeptOut);
     }
 
     /// <summary>
-    /// A terminal that is gone before its paste changes nothing about what waits on the clipboard: the files as files and the texts as
-    /// one text, for whatever window the user goes to. No picture is read or written twice for it.
+    /// A terminal that is gone changes nothing about what waits on the clipboard: the files as files and the texts as one text, without
+    /// the spaces of the line they were meant for, whatever window the user goes to. No picture is read or written twice for it.
     /// </summary>
+    /// <param name="leaves">The paste before which it goes.</param>
+    /// <param name="waiting">How many cards wait then.</param>
+    /// <param name="payload">What waits.</param>
     /// <returns>A task.</returns>
-    [Fact]
-    public async Task ATerminalThatIsGone_LeavesFilesAndText()
+    [Theory]
+    [InlineData(1, 4, "p.png|p (2).png and BC-TEST a\r\nBC-TEST b")]
+    [InlineData(2, 3, "p.png|p (2).png and BC-TEST b")]
+    public async Task ATerminalThatIsGone_LeavesFilesAndText(int leaves, int waiting, string payload)
     {
         foreach (bool terminal in new[] { true, false })
         {
-            var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Picture(), [4] = Text("BC-TEST b"), TargetLeavesBeforePaste = 1 };
+            var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Picture(), [4] = Text("BC-TEST b"), TargetLeavesBeforePaste = leaves };
             var delivery = await DeliverAsync(hands, plainText: false, canPaste: true, intoATerminal: terminal, 1, 2, 3, 4);
 
-            Assert.Equal((0, 0, 4), (delivery.Pastes, delivery.Missing, delivery.Waiting));
-            Assert.Equal("write p.png|p (2).png and BC-TEST a\r\nBC-TEST b, last", hands.Log[^1]);
+            Assert.Equal((leaves - 1, 0, waiting), (delivery.Pastes, delivery.Missing, delivery.Waiting));
+            Assert.Equal($"write {payload}, last", hands.Log[^1]);
             Assert.Equal(["read 2", "read 3"], hands.Log.Where(line => line is "read 2" or "read 3"));
         }
     }

@@ -5,8 +5,8 @@ using BetterClipboard.Core.Presentation;
 namespace BetterClipboard.Core.Tests;
 
 /// <summary>
-/// What several cards are as one text for a terminal (<see cref="CommandLineText"/>): where a space stands, where a line break, and
-/// which paths need quotes.
+/// What the pastes of several cards hold for a terminal (<see cref="CommandLineText"/>): where a space stands and in which paste, where a
+/// line break, and which paths need quotes.
 /// </summary>
 public sealed class CommandLineTextTests
 {
@@ -14,7 +14,7 @@ public sealed class CommandLineTextTests
     private const string Files = "files:";
 
     /// <summary>
-    /// What the terminal gets, and the cards it is made of in their order: files (<see cref="Files"/>) or a text.
+    /// The line the terminal shows in the end, and the cards it is made of in their order: files (<see cref="Files"/>) or a text.
     /// </summary>
     public static TheoryData<string, string[]> Lines => new()
     {
@@ -47,22 +47,41 @@ public sealed class CommandLineTextTests
         // Neighbors that are one file, a picture's card and a card of its file, are there once, as in a list of files.
         { @"C:\1.png C:\2.png", [@"files:C:\1.png", @"files:c:\1.PNG|C:\2.png"] },
 
-        // With a text between them each has its place: left out, two texts would come together, and with them a line break.
+        // With a text between them each has its place.
         { @"C:\1.png a C:\1.png b", [@"files:C:\1.png", "a", @"files:C:\1.png", "b"] },
-
-        // A card with nothing left has no place at all.
-        { @"a C:\1.png", ["a", Files, @"files:C:\1.png"] },
     };
 
     /// <summary>
-    /// The paths stand beside one another and the texts between them, and no line break comes in that is not the user's own: in a
-    /// terminal it would be an Enter.
+    /// Pasted one after the other, the paths stand beside one another and the texts between them, and no line break comes in that is not
+    /// the user's own: in a terminal it would be an Enter. And a paste of paths holds nothing else, not even a space at an end.
     /// </summary>
-    /// <param name="expected">What the terminal gets.</param>
+    /// <param name="expected">The line in the end.</param>
     /// <param name="cards">The cards.</param>
     [Theory]
     [MemberData(nameof(Lines))]
-    public void Of_StandsOnOneLine(string expected, string[] cards) => Assert.Equal(expected, CommandLineText.Of(cards.Select(Card)));
+    public void Of_MakesOneLine(string expected, string[] cards)
+    {
+        var runs = Runs(cards);
+        var pastes = CommandLineText.Of(runs);
+
+        Assert.Equal(expected, string.Concat(pastes));
+        Assert.All(runs.Zip(pastes).Where(run => run.First[0].Files.Count > 0), run => Assert.Equal(
+            string.Join(' ', run.First.SelectMany(card => card.Files).Distinct(StringComparer.OrdinalIgnoreCase).Select(CommandLineText.Quoted)), run.Second));
+    }
+
+    /// <summary>
+    /// The space between a text and a path is in the paste of the text: at its end when a path follows, at its beginning when one comes
+    /// before it, and nowhere when white space stands there already.
+    /// </summary>
+    [Fact]
+    public void Of_LeavesTheSpacesToTheTexts()
+    {
+        Assert.Equal(["a ", @"C:\1.png C:\2.png", " b"], CommandLineText.Of(Runs("a", @"files:C:\1.png", @"files:C:\2.png", "b")));
+        Assert.Equal([@"C:\1.png", " a\r\nb ", @"C:\2.png"], CommandLineText.Of(Runs(@"files:C:\1.png", "a", "b", @"files:C:\2.png")));
+        Assert.Equal(["a\r\n", @"C:\1.png", "\tb"], CommandLineText.Of(Runs("a\r\n", @"files:C:\1.png", "\tb")));
+        Assert.Equal([@"C:\1.png", " ", @"C:\2.png"], CommandLineText.Of(Runs(@"files:C:\1.png", " ", @"files:C:\2.png")));
+        Assert.Equal(["a\r\nb"], CommandLineText.Of(Runs("a", "b")));
+    }
 
     /// <summary>
     /// A path is one word to a shell: with a space or a sign that means something to one it stands in quotes, and without any it goes
@@ -104,6 +123,25 @@ public sealed class CommandLineTextTests
     {
         Assert.Equal("\"\\\\bc-test\\my share\"", CommandLineText.Quoted(@"\\bc-test\my share\"));
         Assert.Equal(@"D:\", CommandLineText.Quoted(@"D:\"));
+    }
+
+    /// <summary>The cards of the rows above, neighbors of one class together, as the plan cuts them.</summary>
+    /// <param name="cards">The cards.</param>
+    /// <returns>The runs.</returns>
+    private static List<List<CardContent>> Runs(params string[] cards)
+    {
+        var runs = new List<List<CardContent>>();
+        foreach (var card in cards.Select(Card))
+        {
+            if (runs.Count == 0 || runs[^1][0].Files.Count > 0 != card.Files.Count > 0)
+            {
+                runs.Add([]);
+            }
+
+            runs[^1].Add(card);
+        }
+
+        return runs;
     }
 
     /// <summary>A card of the rows above.</summary>

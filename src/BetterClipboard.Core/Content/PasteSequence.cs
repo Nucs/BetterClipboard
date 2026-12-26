@@ -209,7 +209,8 @@ public static class PasteSequence
     /// <para>
     /// A text that comes after another text begins on a new line, as it would in one paste with it
     /// (<see cref="ReplayFormats.OnNewLine"/>): a chat shows the picture between them somewhere else, and an editor drops it,
-    /// so the two texts would stand in one word.
+    /// so the two texts would stand in one word. Not in a terminal, where the paths stand between them and a line break would run the
+    /// line (<see cref="PasteStep.CommandLine"/>).
     /// </para>
     /// <para>
     /// The next step's formats are loaded while the target takes the current one, so a big picture costs the user no time of
@@ -243,7 +244,7 @@ public static class PasteSequence
             }
 
             bool isACard = step.IsACard;
-            string? text = ReplayFormats.TextOf(formats);
+            string? text = step.CommandLine is null ? ReplayFormats.TextOf(formats) : null;
             if (!string.IsNullOrEmpty(text))
             {
                 if (lineIsOpen)
