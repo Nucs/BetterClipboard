@@ -106,6 +106,90 @@ public sealed class PastePlanTests : IDisposable
     }
 
     /// <summary>
+    /// For a terminal everything is one text in one Ctrl+V, with the paths on one line. It gets the plain text of every card and
+    /// nothing beside it, and the text is no card that a clipboard history should keep.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ATerminal_GetsOneTextWithThePathsOnOneLine()
+    {
+        var plan = await PlanAsync(
+            PasteManner.AsCommandLine,
+            Text(1, "BC-TEST a"),
+            Picture(2, @"C:\BC-TEST\p.png"),
+            FileCard(3, @"C:\BC TEST\a.txt", @"C:\BC-TEST\folder"),
+            PickCard(-1, @"\\bc-test\share\found.txt"),
+            Text(4, "BC-TEST b"),
+            CommandCard(-2));
+
+        var step = Assert.Single(plan.Steps);
+        Assert.Equal((PasteManner.AsCommandLine, PasteOffer.Text, false), (plan.Manner, step.Offer, step.IsACard));
+        Assert.Equal(ClipFormatNames.UnicodeText, Assert.Single(step.Formats()).Name);
+        Assert.Equal(
+            "BC-TEST a C:\\BC-TEST\\p.png \"C:\\BC TEST\\a.txt\" C:\\BC-TEST\\folder \\\\bc-test\\share\\found.txt BC-TEST b\r\nBC-TEST dir",
+            ReplayFormats.TextOf(step.Formats()));
+        Assert.DoesNotContain(reads, read => read.EndsWith('*'));
+        Assert.Equal(0, plan.Contents.Missing);
+    }
+
+    /// <summary>
+    /// Texts alone go into a terminal as into any other window, to the last format: the cut, the cards that go as a whole, what stays
+    /// on the clipboard. Also when they are what is left of a choice whose files are gone.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ATerminal_GetsTextsAloneAsEveryOtherWindow()
+    {
+        var formatted = Formatted(2);
+        var gone = new ChosenCard(new ClipEntry { Id = 9, Kind = ClipKind.Files });
+        ChosenCard[][] choices =
+        [
+            [Text(1, "BC-TEST a"), Text(3, "BC-TEST b\r\n"), CommandCard(-1), PromptCard(-2)],
+            [Text(1, "BC-TEST a"), formatted, Text(3, "BC-TEST b"), Text(4, "BC-TEST c")],
+            [Text(1, "BC-TEST a"), gone],
+            [gone, Text(1, "BC-TEST a"), Text(3, "BC-TEST b")],
+        ];
+        foreach (var cards in choices)
+        {
+            var other = await PlanAsync(PasteManner.InOrder, cards);
+            var terminal = await PlanAsync(PasteManner.AsCommandLine, cards);
+
+            Assert.Equal(PasteManner.InOrder, terminal.Manner);
+            Assert.Equal(other.Steps.Select(Describe), terminal.Steps.Select(Describe));
+            Assert.Equal(other.Contents.Missing, terminal.Contents.Missing);
+        }
+
+        static string Describe(PasteStep step) =>
+            $"{step.Offer}, {step.IsACard}, {step.StoredCard?.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ReplayFormats.TextOf(step.Formats())}";
+    }
+
+    /// <summary>
+    /// What has nothing left, and what has no plain text, cannot go into a terminal: it is left out and counted, so the user hears of
+    /// it, and the others go. The path of the only card that is left is no card of its own either, wherever it comes from.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ATerminal_GetsWhatIsLeft()
+    {
+        var gone = new ChosenCard(new ClipEntry { Id = 9, Kind = ClipKind.Files });
+        var picture = await PlanAsync(PasteManner.AsCommandLine, gone, Picture(2, @"C:\BC-TEST\p.png"));
+        Assert.Equal(@"C:\BC-TEST\p.png", ReplayFormats.TextOf(Assert.Single(picture.Steps).Formats()));
+        Assert.Equal((1, false), (picture.Contents.Missing, picture.Steps[0].IsACard));
+
+        var pick = await PlanAsync(PasteManner.AsCommandLine, PickCard(-1, @"C:\BC TEST\found.txt"), gone);
+        Assert.Equal("\"C:\\BC TEST\\found.txt\"", ReplayFormats.TextOf(Assert.Single(pick.Steps).Formats()));
+        Assert.False(pick.Steps[0].IsACard);
+
+        var formatted = await PlanAsync(PasteManner.AsCommandLine, Formatted(3), Picture(2, @"C:\BC-TEST\p.png"), Text(4, "BC-TEST a"));
+        Assert.Equal(@"C:\BC-TEST\p.png BC-TEST a", ReplayFormats.TextOf(Assert.Single(formatted.Steps).Formats()));
+        Assert.Equal([false, true, true], formatted.Contents.Cards.Select(card => card.HasContent));
+
+        var nothing = await PlanAsync(PasteManner.AsCommandLine, gone, new ChosenCard(new ClipEntry { Id = 8, Kind = ClipKind.Image }));
+        Assert.Empty(nothing.Steps);
+        Assert.Equal(2, nothing.Contents.Missing);
+    }
+
+    /// <summary>
     /// A card with nothing left leaves no gap: its neighbors come together as if it had not been chosen, and it is counted.
     /// </summary>
     /// <returns>A task.</returns>
@@ -212,7 +296,8 @@ public sealed class PastePlanTests : IDisposable
     public void JoinLines_StartsEveryTextOnALine(string expected, params string[] texts) => Assert.Equal(expected, PastePlan.JoinLines(texts));
 
     /// <summary>
-    /// As text whenever that was asked for; in order only with a window BetterClipboard can paste into; otherwise one payload.
+    /// As text whenever that was asked for; in order only with a window BetterClipboard can paste into; otherwise one payload. A
+    /// terminal makes a difference only where it gets the Ctrl+V: what is copied is for any program.
     /// </summary>
     [Fact]
     public void Manner_FollowsTheKeyAndTheTarget()
@@ -221,6 +306,11 @@ public sealed class PastePlanTests : IDisposable
         Assert.Equal(PasteManner.Together, PastePlan.MannerFor(plainText: false, canPaste: false));
         Assert.Equal(PasteManner.AsText, PastePlan.MannerFor(plainText: true, canPaste: true));
         Assert.Equal(PasteManner.AsText, PastePlan.MannerFor(plainText: true, canPaste: false));
+
+        Assert.Equal(PasteManner.AsCommandLine, PastePlan.MannerFor(plainText: false, canPaste: true, intoATerminal: true));
+        Assert.Equal(PasteManner.Together, PastePlan.MannerFor(plainText: false, canPaste: false, intoATerminal: true));
+        Assert.Equal(PasteManner.AsText, PastePlan.MannerFor(plainText: true, canPaste: true, intoATerminal: true));
+        Assert.Equal(PasteManner.AsText, PastePlan.MannerFor(plainText: true, canPaste: false, intoATerminal: true));
     }
 
     /// <summary>
@@ -345,6 +435,19 @@ public sealed class PastePlanTests : IDisposable
     /// <returns>The card.</returns>
     private ChosenCard Text(long id, string text) =>
         Known(new ChosenCard(new ClipEntry { Id = id, FormatNames = [ClipFormatNames.UnicodeText] }), [], text);
+
+    /// <summary>
+    /// A stored text that was copied with formatting alone, without a plain text. Like the app's reader, these tests find it only as a
+    /// whole: there is no text in it to join.
+    /// </summary>
+    /// <param name="id">Its id.</param>
+    /// <returns>The card.</returns>
+    private ChosenCard Formatted(long id)
+    {
+        var card = new ChosenCard(new ClipEntry { Id = id, Kind = ClipKind.RichText, FormatNames = [ClipFormatNames.Rtf] });
+        found[id] = new CardContent(card, [], null) { IsWhole = true };
+        return card;
+    }
 
     /// <summary>A stored picture that is a file on the disk, or will be written as one.</summary>
     /// <param name="id">Its id.</param>

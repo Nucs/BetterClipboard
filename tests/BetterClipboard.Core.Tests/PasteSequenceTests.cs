@@ -232,6 +232,42 @@ public sealed class PasteSequenceTests
     }
 
     /// <summary>
+    /// A terminal gets one write and one Ctrl+V whatever was chosen: with several, one that met another program at the clipboard lost
+    /// its card (7 of 24 on an overloaded PC, 2026-12-26). The text is no card of its own, and histories are told so.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ATerminal_IsOnePaste()
+    {
+        var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Picture(), [4] = Text("BC-TEST b") };
+        var delivery = await DeliverAsync(hands, plainText: false, canPaste: true, intoATerminal: true, 1, 2, 3, 4, 5);
+
+        Assert.Equal((1, 1, 0), (delivery.Pastes, delivery.Missing, delivery.Waiting));
+        Assert.Equal(["write BC-TEST a C:\\BC-TEST\\p.png \"C:\\BC-TEST\\p (2).png\" BC-TEST b, last", "paste"], hands.Log.Where(line => !line.StartsWith("read", StringComparison.Ordinal)));
+        Assert.Equal([true], hands.KeptOut);
+        Assert.Empty(hands.Waits);
+    }
+
+    /// <summary>
+    /// A terminal that is gone before its paste changes nothing about what waits on the clipboard: the files as files and the texts as
+    /// one text, for whatever window the user goes to. No picture is read or written twice for it.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ATerminalThatIsGone_LeavesFilesAndText()
+    {
+        foreach (bool terminal in new[] { true, false })
+        {
+            var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Picture(), [4] = Text("BC-TEST b"), TargetLeavesBeforePaste = 1 };
+            var delivery = await DeliverAsync(hands, plainText: false, canPaste: true, intoATerminal: terminal, 1, 2, 3, 4);
+
+            Assert.Equal((0, 0, 4), (delivery.Pastes, delivery.Missing, delivery.Waiting));
+            Assert.Equal("write p.png|p (2).png and BC-TEST a\r\nBC-TEST b, last", hands.Log[^1]);
+            Assert.Equal(["read 2", "read 3"], hands.Log.Where(line => line is "read 2" or "read 3"));
+        }
+    }
+
+    /// <summary>
     /// Where BetterClipboard does not paste (a copy, a window that runs as administrator), everything goes on the clipboard at
     /// once: nothing is sent, and nothing counts as waiting, for the user asked for no more.
     /// </summary>
@@ -371,9 +407,19 @@ public sealed class PasteSequenceTests
     /// <param name="canPaste">Whether BetterClipboard sends the Ctrl+V.</param>
     /// <param name="ids">The cards, in order.</param>
     /// <returns>What became of them.</returns>
-    private static async Task<CardDelivery> DeliverAsync(Hands hands, bool plainText, bool canPaste, params long[] ids)
+    private static Task<CardDelivery> DeliverAsync(Hands hands, bool plainText, bool canPaste, params long[] ids) =>
+        DeliverAsync(hands, plainText, canPaste, intoATerminal: false, ids);
+
+    /// <summary>The same for a window that may be a terminal's.</summary>
+    /// <param name="hands">The history, the clipboard and the target.</param>
+    /// <param name="plainText">Everything as text.</param>
+    /// <param name="canPaste">Whether BetterClipboard sends the Ctrl+V.</param>
+    /// <param name="intoATerminal">Whether the target is a terminal.</param>
+    /// <param name="ids">The cards, in order.</param>
+    /// <returns>What became of them.</returns>
+    private static async Task<CardDelivery> DeliverAsync(Hands hands, bool plainText, bool canPaste, bool intoATerminal, params long[] ids)
     {
-        var plan = await PastePlan.MakeAsync(hands.Cards(ids), PastePlan.MannerFor(plainText, canPaste), hands.ReadAsync);
+        var plan = await PastePlan.MakeAsync(hands.Cards(ids), PastePlan.MannerFor(plainText, canPaste, intoATerminal), hands.ReadAsync);
         return await PasteSequence.DeliverAsync(plan, canPaste, hands.ReadAsync, hands);
     }
 

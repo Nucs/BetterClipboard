@@ -71,6 +71,23 @@ public sealed class PasteHands : IPasteHands
     /// </summary>
     private static readonly string[] BrowserClasses = ["Chrome_", "Mozilla"];
 
+    /// <summary>
+    /// The window classes of terminals that paste text and make little or nothing of a list of files, each as the source of its program
+    /// names it (read on 2026-12-26). A new one belongs here only when its class is known for certain and no other program has it.
+    /// </summary>
+    /// <remarks>
+    /// Left out on purpose: mintty (Git Bash), which writes a list of files itself, with the paths its shells understand; Alacritty,
+    /// whose "Window Class" any program made with winit has; PuTTY, where Ctrl+V cannot be made to paste; and editors with a terminal
+    /// inside (VS Code), where nobody can tell from outside which part has the keyboard.
+    /// </remarks>
+    private static readonly string[] TerminalClasses =
+    [
+        "CASCADIA_HOSTING_WINDOW_CLASS", // Windows Terminal and what is built from its source: IslandWindow.cpp
+        "ConsoleWindowClass", // the classic console: conhost's window.cpp
+        "VirtualConsoleClass", // ConEmu, and Cmder, which is made of it: Common.h
+        "org.wezfurlong.wezterm", // WezTerm: DEFAULT_WINDOW_CLASS
+    ];
+
     /// <inheritdoc/>
     /// <remarks>
     /// By the window that has the keyboard, not only by the top-level one: a web view inside another program is a browser's
@@ -173,6 +190,23 @@ public sealed class PasteHands : IPasteHands
 
     /// <inheritdoc/>
     public void KeepHoldingKeys() => PasteKeyGuard.TryGetShared()?.KeepEngaged();
+
+    /// <summary>
+    /// Whether a paste into a window goes into a terminal, which gets all cards as one text (<see cref="PasteManner.AsCommandLine"/>).
+    /// Asked before the cards are read: whether a picture needs a file depends on it.
+    /// </summary>
+    /// <remarks>
+    /// By the class of the window alone, which costs nothing. A terminal that is not known by it gets its cards like any other window: of
+    /// several pictures the first path, or nothing. A known one gets the text wherever in its window the keyboard is, in a search box too.
+    /// </remarks>
+    /// <param name="window">The top-level window the paste goes into; 0 is none.</param>
+    /// <returns><see langword="true"/> for one of <see cref="TerminalClasses"/>; <see langword="false"/> also for a window that is gone.</returns>
+    public static bool IntoATerminal(nint window) => window != 0 && IsTerminalClass(MonitorLookup.ClassNameOf(window));
+
+    /// <summary>Whether a window class is a terminal's.</summary>
+    /// <param name="name">The class name; empty when it could not be read.</param>
+    /// <returns><see langword="true"/> for one of <see cref="TerminalClasses"/>, ignoring case as Windows does for class names.</returns>
+    internal static bool IsTerminalClass(string name) => TerminalClasses.Contains(name, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether a window is a browser's, by its class.</summary>
     /// <param name="window">The window; 0 is none.</param>
