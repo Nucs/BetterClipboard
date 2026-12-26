@@ -264,18 +264,30 @@ internal sealed class RenamePlace : EditPlace
 
     /// <summary>Opens a rename in the lab's folder.</summary>
     /// <returns>The box.</returns>
+    /// <remarks>
+    /// Explorer ends a rename by itself about a second after the file came into its folder (0 of 5 were left in a folder nobody else touched, 16 of
+    /// 16 with a file that had lain there), as if a program had taken the keyboard. So the file of the last time is kept, and a change in the folder
+    /// gets its time first.
+    /// </remarks>
     private static IntPtr Open()
     {
         Directory.CreateDirectory(Places.Folder);
-        foreach (string file in Directory.GetFiles(Places.Folder))
+        string name = Path.Combine(Places.Folder, "BC-TEST name");
+        bool changed = !File.Exists(name);
+        foreach (string file in Directory.GetFiles(Places.Folder).Where(file => file != name))
         {
             File.Delete(file);
+            changed = true;
         }
 
-        File.WriteAllText(Path.Combine(Places.Folder, "BC-TEST name"), "BC-TEST");
+        if (!File.Exists(name))
+        {
+            File.WriteAllText(name, "BC-TEST");
+        }
+
         var window = Places.OpenFolder();
         Hand.Tap(0x1B);
-        Thread.Sleep(300);
+        Thread.Sleep(changed ? 1_800 : 300);
         AutomationElement? item = null;
         Program.Wait(() => (item = AutomationElement.FromHandle(window).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "BC-TEST name"))) is not null, 4_000);
         IntPtr box = IntPtr.Zero;
@@ -803,13 +815,26 @@ internal sealed class OwnPlace : Place
         box.SetFocus();
         Hand.Tap(0x24, 0x11);
         Thread.Sleep(80);
-        return Uia.PointOf(box, Program.At);
+
+        // Accessibility tells no character's place in these two. With the middle of the box instead, right of the text, every card went to the end of
+        // it, and rightly so: the middle of the text was never tried.
+        return id is "wf-combo" or "wf-password" ? EditPlace.PointOf(Classic, Program.At) : Uia.PointOf(box, Program.At);
+    }
+
+    /// <summary>The classic edit control of this place: the control itself, or the one that Windows puts into a combo box.</summary>
+    private IntPtr Classic
+    {
+        get
+        {
+            var own = new IntPtr(box!.Current.NativeWindowHandle);
+            return id is "wf-combo" ? Win.FindBelow(own, child => Win.Class(child) == "Edit") : own;
+        }
     }
 
     /// <inheritdoc/>
     public override string Read() =>
         id is "wf-own" ? box!.Current.Name
-        : id is "wf-password" ? new string('*', Win.TextOf(new IntPtr(box!.Current.NativeWindowHandle)).Length)
+        : id is "wf-combo" or "wf-password" ? Win.TextOf(Classic)
         : id is "wf-button" ? box!.Current.Name
         : box!.TryGetCurrentPattern(TextPattern.Pattern, out object text) ? ((TextPattern)text).DocumentRange.GetText(4000)
         : box.TryGetCurrentPattern(ValuePattern.Pattern, out object value) ? ((ValuePattern)value).Current.Value
