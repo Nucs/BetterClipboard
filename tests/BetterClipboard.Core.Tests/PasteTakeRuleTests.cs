@@ -118,6 +118,22 @@ public sealed class PasteTakeRuleTests
     }
 
     /// <summary>
+    /// A terminal that did not ask for a text was turned away from the clipboard: that changes nothing about the next, neither while
+    /// nothing is known of it nor once it has taken one.
+    /// </summary>
+    [Fact]
+    public void ATerminal_IsNeverWithoutAUseForTexts()
+    {
+        var habits = new TargetHabits(isBrowser: false, isTerminal: true);
+        habits.Note(PasteOffer.Text, new PayloadReadings([], AnythingUnread: true));
+        Assert.Equal(PasteTakeRule.Limit, habits.PatienceFor(PasteOffer.Text).Limit);
+
+        habits.Note(PasteOffer.Text, new PayloadReadings([Read(20)], AnythingUnread: false));
+        habits.Note(PasteOffer.Text, new PayloadReadings([], AnythingUnread: true));
+        Assert.Equal(PasteTakeRule.LimitWhenBusy, habits.PatienceFor(PasteOffer.Text).Limit);
+    }
+
+    /// <summary>
     /// A browser's page may be busy with the pictures it just got when a text comes, the first of this paste: what was never
     /// offered before gets the long limit too, once the page has taken anything. So does the very first payload, for a page may be
     /// busy before any of it: a chat page that got to its first Ctrl+V after 1.5 s got the third payload in place of the first two

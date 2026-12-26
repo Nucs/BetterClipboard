@@ -280,7 +280,7 @@ public static class PasteSequence
             if (!last)
             {
                 ahead = FormatsOfAsync(steps[index + 1], hands);
-                habits ??= new TargetHabits(hands.IntoABrowser);
+                habits ??= new TargetHabits(hands.IntoABrowser, isTerminal: step.CommandLine is not null);
                 habits.Note(step.Offer, await WaitUntilTakenAsync(hands, habits.PatienceFor(step.Offer)).ConfigureAwait(false));
             }
         }

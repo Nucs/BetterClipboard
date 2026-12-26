@@ -254,6 +254,23 @@ public sealed class PasteSequenceTests
     }
 
     /// <summary>
+    /// A terminal has a use for every text, and all it gets is text. When it missed one, for another program had the clipboard open just
+    /// then, the next is waited for as long as if nothing were known. In any other window that is a target without a use for texts.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task ATerminalThatMissedAText_IsWaitedForAsLongAgain()
+    {
+        var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Text("BC-TEST b"), MissesTheFirst = true };
+        await DeliverAsync(hands, plainText: false, canPaste: true, intoATerminal: true, 1, 2, 3);
+        Assert.Equal([PasteTakeRule.Limit, PasteTakeRule.Limit], hands.Waits.Select(patience => patience.Limit));
+
+        var editor = new Hands { [1] = Text("BC-TEST a"), [2] = Text("BC-TEST b"), [3] = Text("BC-TEST c"), MissesTheFirst = true };
+        await PasteSequence.RunAsync(editor.Steps(1, 2, 3), editor);
+        Assert.Equal([PasteTakeRule.Limit, PasteTakeRule.LimitAfterIgnored], editor.Waits.Select(patience => patience.Limit));
+    }
+
+    /// <summary>
     /// A terminal that is gone changes nothing about what waits on the clipboard: the files as files and the texts as one text, without
     /// the spaces of the line they were meant for, whatever window the user goes to. No picture is read or written twice for it.
     /// </summary>
@@ -487,6 +504,9 @@ public sealed class PasteSequenceTests
         /// <summary>Whether the target reads texts only.</summary>
         public bool IgnoresPictures { get; init; }
 
+        /// <summary>Whether the target asks for nothing of the first payload.</summary>
+        public bool MissesTheFirst { get; init; }
+
         /// <summary>How often the paste must say that it goes on before a slow target takes its first payload; 0 for a quick one.</summary>
         public int TakesAfterSignsOfLife { get; init; }
 
@@ -586,7 +606,7 @@ public sealed class PasteSequenceTests
                 await slowTarget.Task;
             }
 
-            bool takes = !IgnoresPictures || ReplayFormats.TextOf(Written[^1]) is not null;
+            bool takes = (!IgnoresPictures || ReplayFormats.TextOf(Written[^1]) is not null) && (!MissesTheFirst || Written.Count > 1);
             return new PayloadReadings(takes ? [new PayloadRead(TimeSpan.FromMilliseconds(20), PayloadReader.Target)] : [], AnythingUnread: !takes);
         }
 
