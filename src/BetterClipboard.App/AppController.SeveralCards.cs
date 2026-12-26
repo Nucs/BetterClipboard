@@ -41,7 +41,8 @@ public sealed partial class AppController
     /// <remarks>
     /// The target gets the foreground before the cards are read, unlike with one card: reading writes a file for every picture
     /// that needs one, and meanwhile the user's window stands there as it will be pasted into, and settles. What the user types
-    /// from the Enter on is held back until the last Ctrl is up.
+    /// from the Enter on is held back until the last Ctrl is up. A terminal is told from other windows here, for the cards are read
+    /// for it as files and texts, never as a whole.
     /// </remarks>
     /// <param name="cards">The cards, in paste order; a single one pastes exactly as it does alone.</param>
     /// <param name="plainText">Everything as text: files and pictures as their paths, one per line.</param>
@@ -72,14 +73,16 @@ public sealed partial class AppController
             {
                 delivery.Activate();
                 bool canPaste = delivery.Inject && !ProcessIntegrity.IsAboveCurrent(delivery.Target);
-                var planning = PastePlan.MakeAsync(cards, PastePlan.MannerFor(plainText, canPaste), ReadCardAsync);
+                var planning = PastePlan.MakeAsync(cards, PastePlan.MannerFor(plainText, canPaste, PasteHands.IntoATerminal(delivery.Target)), ReadCardAsync);
                 if (await Task.WhenAny(planning, Task.Delay(LongReading)).ConfigureAwait(false) != planning)
                 {
                     await delivery.ReleaseKeysAsync().ConfigureAwait(false);
                 }
 
                 var plan = await planning.ConfigureAwait(false);
-                timeline.Mark("cards");
+
+                // Named for what happened: a report that a terminal got only the first of several files tells by it whether it was known as one.
+                timeline.Mark(plan.Manner == PasteManner.AsCommandLine ? "cards for a terminal" : "cards");
 
                 // From here to the last Ctrl+V nothing the user types may come between; still held after a short reading.
                 await delivery.HoldKeysAsync().ConfigureAwait(false);

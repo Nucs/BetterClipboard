@@ -265,6 +265,14 @@ public sealed class CardSelectionSourceTests
     public void WhatTheQaFound_StaysMended(string file, string method, string calls) => Assert.Contains(calls, Method(file, method));
 
     /// <summary>
+    /// Whether the window is a terminal is asked before the cards are read: a paste of several cards would otherwise be planned for it
+    /// as for any window, and a terminal pastes the first file of a list at most.
+    /// </summary>
+    [Fact]
+    public void ATerminal_IsKnownBeforeThePlan() => Assert.Contains(
+        "PastePlan.MannerFor(plainText, canPaste, PasteHands.IntoATerminal(delivery.Target))", Method("../AppController.SeveralCards.cs", "PasteCardsAsync"));
+
+    /// <summary>
     /// With the bottom bar hidden, the selection's bar comes up where the last cards stood, under the mouse that just clicked one: the
     /// same click again, to take the card out, hit <em>Paste</em>. It takes no click before the mouse has moved.
     /// </summary>

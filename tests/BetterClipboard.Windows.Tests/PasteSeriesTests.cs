@@ -121,6 +121,36 @@ public sealed class PasteSeriesTests
     [InlineData("", false)]
     public void ABrowser_IsKnownByItsWindow(string name, bool isBrowser) => Assert.Equal(isBrowser, PasteHands.IsBrowserClass(name));
 
+    /// <summary>
+    /// What a terminal's window is called: Windows Terminal's, the classic console's, ConEmu's and WezTerm's. Editors with a terminal
+    /// inside have a browser's window or their own, and nobody can tell where in them the keyboard is; "Window Class" is what every
+    /// program made with winit has, Alacritty among them; mintty takes a list of files whole and writes it better itself.
+    /// </summary>
+    /// <param name="name">The window class.</param>
+    /// <param name="isTerminal">Whether it is one.</param>
+    [Theory]
+    [InlineData("CASCADIA_HOSTING_WINDOW_CLASS", true)]
+    [InlineData("ConsoleWindowClass", true)]
+    [InlineData("VirtualConsoleClass", true)]
+    [InlineData("org.wezfurlong.wezterm", true)]
+    [InlineData("Chrome_WidgetWin_1", false)]
+    [InlineData("SunAwtFrame", false)]
+    [InlineData("Window Class", false)]
+    [InlineData("mintty", false)]
+    [InlineData("Notepad", false)]
+    [InlineData("CabinetWClass", false)]
+    [InlineData("ConsoleWindowClassic", false)]
+    [InlineData("", false)]
+    public void ATerminal_IsKnownByItsWindow(string name, bool isTerminal) => Assert.Equal(isTerminal, PasteHands.IsTerminalClass(name));
+
+    /// <summary>No window, and one that is gone, is no terminal: the paste then goes as into any other.</summary>
+    [Fact]
+    public void NoWindow_IsNoTerminal()
+    {
+        Assert.False(PasteHands.IntoATerminal(0));
+        Assert.False(PasteHands.IntoATerminal(0x7FFFFFF0));
+    }
+
     /// <summary>One look of the wait.</summary>
     /// <param name="milliseconds">When, from its start.</param>
     /// <param name="front">What is in front.</param>
