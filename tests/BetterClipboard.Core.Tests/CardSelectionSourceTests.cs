@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using BetterClipboard.Core.Presentation;
 
 namespace BetterClipboard.Core.Tests;
 
@@ -14,41 +15,123 @@ public sealed class CardSelectionSourceTests
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
 
     /// <summary>
-    /// The card panel draws the mark of a selected card round the row it stands in, which it cannot measure: its idea of where that
-    /// is comes from the row's padding and border, from how far short of its edge WinUI fills a row, and from the frame's own
-    /// thickness. Otherwise the frame would lie beside the card or over its words.
+    /// The tint of a selected card and the box beside it go by measures nobody can take from the running list: the row's padding and
+    /// border, how far short of its edge WinUI fills a row and how round, and what the list leaves free at its left. Otherwise the tint
+    /// would lie beside the card, and the box over it or out of the list's view.
     /// </summary>
     [Fact]
-    public void Mark_StandsRoundTheCard()
+    public void TintAndBox_StandWhereTheRowIs()
     {
-        // ListViewItemPresenter's round fill: 4 DIPs short of the row's edge at the sides, 2 above and below. At the sides the
-        // frame leaves one of them free.
-        double[] unfilled = [4 - 1, 2, 4 - 1, 2];
+        // ListViewItemPresenter's round fill: 4 DIPs short of the row's edge at the sides, 2 above and below.
+        double[] unfilled = [4, 2, 4, 2];
         var row = Style("ClipItemContainerStyle");
-        var frame = Style("SelectedCardFrameStyle");
         double border = Number(row["BorderThickness"]);
-        double line = Number(frame["BorderThickness"]);
-        double[] padding = [.. row["Padding"].Split(',').Select(Number)];
+        double edge = Constant("CardPanel.cs", "CardEdge");
+        Assert.Equal([edge, edge, edge, edge], Sides(row["Padding"]).Zip(unfilled, (side, short_) => side + border - short_));
+        Assert.Equal([unfilled[0], unfilled[1]], new[] { Constant("CardBoxes.cs", "RowSide"), Constant("CardBoxes.cs", "RowEnd") });
 
-        var edge = Regex.Match(Source("Controls", "CardPanel.cs"), @"Thickness CardEdge = new\((\d+), (\d+), (\d+), (\d+)\);");
-        Assert.True(edge.Success, "CardPanel's CardEdge was not found: this test reads it from the source.");
-        Assert.Equal(padding.Zip(unfilled, (side, short_) => side + border - short_ + line), edge.Groups.Values.Skip(1).Select(side => Number(side.Value)));
+        // Its presenter's own, whatever the row's style says.
+        Assert.Equal("{ThemeResource ListViewItemCornerRadius}", Style("SelectedCardTintStyle")["CornerRadius"]);
 
-        // Outside the card's round corner by its thickness, and the number's corner lies in the frame's.
-        Assert.Equal(Number(row["CornerRadius"]) + line, Number(frame["CornerRadius"]));
-        Assert.Equal(frame["CornerRadius"], Style("SelectedCardNumberStyle")["CornerRadius"].Split(',')[0]);
+        // From the list's edge to the card: the list's padding at rest, the step aside, and what WinUI leaves unfilled.
+        var flyout = XDocument.Parse(Source("Views", "ClipboardFlyout.xaml")).Descendants().ToList();
+        var list = flyout.Single(element => element.Attribute(X + "Name")?.Value == "ItemsList");
+        Assert.Equal(CardBox.Room, Sides(list.Attribute("Padding")!.Value)[0] + CardBox.Step + unfilled[0]);
 
+        // As much air between the panel's edge and the box as between the box and its card.
+        double margin = Sides(flyout.Single(element => element.Attribute(X + "Name")?.Value == "Root").Attribute("Padding")!.Value)[0]
+            + Sides(list.Attribute("Margin")!.Value)[0];
+        Assert.Equal(CardBox.Room - CardBox.Inset - CardBox.Size, margin + CardBox.Inset);
+        Assert.Equal([CardBox.Size, CardBox.Size], new[] { "MinWidth", "Height" }.Select(side => Number(Style("CardBoxStyle")[side])));
+
+        static double Constant(string file, string name)
+        {
+            var value = Regex.Match(Source("Controls", file), $@"const double {name} = (\d+);");
+            Assert.True(value.Success, $"{name} was not found in {file}: this test reads it from the source.");
+            return Number(value.Groups[1].Value);
+        }
+
+        static double[] Sides(string thickness) => [.. thickness.Split(',').Select(Number)];
         static double Number(string value) => double.Parse(value, CultureInfo.InvariantCulture);
     }
 
     /// <summary>
+    /// A box has the colors of WinUI's own check box, empty and filled: those hold in light, dark and every high contrast theme, where
+    /// the accent of a brush of our own could be the color of the window.
+    /// </summary>
+    [Fact]
+    public void Box_HasTheColorsOfWindowsOwn()
+    {
+        var empty = Style("CardBoxStyle");
+        var filled = Style("CardBoxSelectedStyle");
+        Assert.Equal("{ThemeResource CheckBoxCheckBackgroundFillUnchecked}", empty["Background"]);
+        Assert.Equal("{ThemeResource CheckBoxCheckBackgroundStrokeUnchecked}", empty["BorderBrush"]);
+        Assert.Equal("{ThemeResource CheckBoxCheckBackgroundFillChecked}", filled["Background"]);
+        Assert.Equal("{ThemeResource CheckBoxCheckBackgroundStrokeChecked}", filled["BorderBrush"]);
+        Assert.Equal("{ThemeResource CheckBoxCheckGlyphForegroundChecked}", Style("CardBoxNumberStyle")["Foreground"]);
+    }
+
+    /// <summary>
+    /// The mouse goes through the box and the tint to the room under the one and to the card under the other, and the room takes it:
+    /// a transparent ground does, none at all would let a click beside the box fall through to the list, which does nothing with it.
+    /// </summary>
+    [Fact]
+    public void Room_TakesTheClicks()
+    {
+        Assert.Equal("Transparent", Style("CardBoxRoomStyle")["Background"]);
+        Assert.DoesNotContain("IsHitTestVisible", Style("CardBoxRoomStyle").Keys);
+        Assert.Equal("False", Style("CardBoxStyle")["IsHitTestVisible"]);
+        Assert.Equal("False", Style("SelectedCardTintStyle")["IsHitTestVisible"]);
+    }
+
+    /// <summary>
+    /// The boxes and their room follow the selection wherever that changes, and the rows wherever those go, but the room waits for a paste
+    /// and for a panel on its way off the screen. A press beside a card is one on it, for a click, a drag, the hovering mouse and the
+    /// card's menu; and a click on a box never pastes.
+    /// </summary>
+    /// <param name="file">The file.</param>
+    /// <param name="method">The method.</param>
+    /// <param name="calls">What stands in it.</param>
+    [Theory]
+    [InlineData("ClipboardFlyout.Selection.cs", "SetCardSelection", "ApplyBoxRoom();")]
+    [InlineData("ClipboardFlyout.Navigation.cs", "ResetViewForShow", "ApplyBoxRoom(atOnce: true);")]
+    [InlineData("ClipboardFlyout.SelectionBoxes.cs", "ApplyBoxRoom", "(!presented || pastesUnderWay > 0)")]
+    [InlineData("ClipboardFlyout.SelectionBoxes.cs", "ApplyBoxRoom", "ItemsList.LayoutUpdated += boxesFollow;")]
+    [InlineData("ClipboardFlyout.SelectionBoxes.cs", "ApplyBoxRoom", "ItemsList.LayoutUpdated -= boxesFollow;")]
+    [InlineData("ClipboardFlyout.Selection.cs", "SetCardSelection", "ShowBoxes();")]
+    [InlineData("ClipboardFlyout.Selection.cs", "FollowPresses", "press.IsOnBox = boxes?.RowOf(e.OriginalSource) is not null;")]
+    [InlineData("ClipboardFlyout.Selection.cs", "ClickCard", "is { IsOnBox: true }")]
+    [InlineData("ClipboardFlyout.DragOut.cs", "ItemsList_PressedForDrag", "PressCard(its, beside, e);")]
+    [InlineData("ClipboardFlyout.Navigation.cs", "CardUnder", "boxes?.RowOf(element)")]
+    [InlineData("ClipboardFlyout.SelectionBoxes.cs", "MakeBoxes", "made.RowEntered += Card_PointerEntered;")]
+    [InlineData("ClipboardFlyout.SelectionBoxes.cs", "MakeBoxes", "made.RowReleased += ReleaseBox;")]
+    [InlineData("ClipboardFlyout.SelectionBoxes.cs", "ReleaseBox", "FinishLostClick(press);")]
+    [InlineData("../Controls/CardBoxes.cs", "Make", "RowReleased?.Invoke(row, e);")]
+    [InlineData("../Controls/CardBoxes.cs", "Make", "e.Handled = true;")]
+    public void Boxes_FollowTheSelection(string file, string method, string calls) => Assert.Contains(calls, Method(file, method));
+
+    /// <summary>
+    /// Between the key and the Ctrl+V stands nothing that lays the list out: the paste begins, then the cards lose their numbers, and
+    /// the room of their boxes closes only when the paste is over, also when it failed.
+    /// </summary>
+    [Fact]
+    public void Room_ClosesBehindThePaste()
+    {
+        string paste = Method("ClipboardFlyout.Selection.cs", "PasteSelectedCardsAsync");
+        string[] order = ["controller.PasteCardsAsync(", "pastesUnderWay++;", "ClearCardSelection();", "await used;", "finally", "pastesUnderWay--;", "ApplyBoxRoom();"];
+        int[] places = [.. order.Select(step => paste.IndexOf(step, StringComparison.Ordinal))];
+        Assert.DoesNotContain(-1, places);
+        Assert.Equal(places.Order(), places);
+    }
+
+    /// <summary>
     /// What stands on the highlight color in high contrast has the color made for it, and Windows' plate behind each text would only
-    /// cover the highlight: the number of a selected card, the count of the cards in hand, the word on the button that pastes them.
+    /// cover the highlight: the number in a box, the count of the cards in hand, the word on the button that pastes them.
     /// </summary>
     [Fact]
     public void OnTheHighlight_NoPlateInHighContrast()
     {
-        Assert.Equal("None", Style("SelectedCardNumberTextStyle")["HighContrastAdjustment"]);
+        Assert.Equal("None", Style("CardBoxNumberStyle")["HighContrastAdjustment"]);
         Assert.Equal("None", Style("DraggedCardCountTextStyle")["HighContrastAdjustment"]);
         var word = XDocument.Parse(Source("Views", "ClipboardFlyout.xaml")).Descendants().Single(element => element.Attribute(X + "Name")?.Value == "PasteSelectedWord");
         Assert.Equal("None", word.Attribute("HighContrastAdjustment")?.Value);

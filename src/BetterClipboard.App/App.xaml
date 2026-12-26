@@ -27,10 +27,10 @@
               not be seen there. MenuRowHoverEdgeBrush is a menu row's edge under the pointer, and that of the example card with the
               mouse on it (§2.87): only high contrast has one, where the fill that shows it otherwise is the window's color too.
 
-              The Selected* brushes belong to a card selected together with others (§2.94), whose frame and corner are the
-              PlaceMarkBrush: a tint of the same accent under the card's words, the number in the corner, and the corner's edge.
-              Only high contrast draws that edge, in the color that stands on its highlight: the current card is filled with the
-              highlight there, and the corner would be lost on it. No tint there either: high contrast has no half tones.
+              SelectedCardTintBrush lies under the words of a card selected together with others (§2.94), a tint of the accent that
+              its box beside it is filled with. High contrast has no half tones, so no tint: there the box alone says it. The two
+              SelectedCardNumber* brushes are the count on the picture of dragged cards, on the PlaceMarkBrush: its digits, and its
+              edge, which only high contrast draws, in the color that stands on its highlight.
             -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">
@@ -1182,44 +1182,49 @@
             </Style>
 
             <!--
-                The mark of a card selected together with others (CLAUDE.md §2.94), made by the card panel only for such cards
-                (Controls/CardPanel.cs) and drawn round the card that the container above fills: a frame just outside it, its corners
-                rounder by the frame's thickness, with a tint under the card's words, and the card's number in the free corner before
-                its first line, 13 DIPs high so that it ends just above the type icon; that corner grows with no text size of
-                Windows, so the number does not either. In high contrast WinUI puts a plate of its own behind every text, which
-                would cover the corner but for its edges: not behind the number, whose two colors belong together there already. The
-                current row keeps its gray fill and the bar at its left, so a card can be either, both or neither. Both let the mouse
-                through: the card's own parts are under them. The number is left out of the accessibility tree, where the row says it
-                in words.
+                While cards are selected (CLAUDE.md §2.94): the tint of a selected card, made by its card panel only then
+                (Controls/CardPanel.cs), exactly over what WinUI fills of the container above, with the round corners WinUI gives it
+                (not the container's: its presenter takes this resource). And the boxes beside the cards (Controls/CardBoxes.cs, by the
+                measures of Core's CardBox): empty, or filled with the card's number, in the colors of WinUI's own check box, which
+                hold in every theme, high contrast included. The current row keeps its gray fill and the bar at its left, so a card
+                can be either, both or neither.
+
+                The room around a box takes the mouse; the box and the tint let it through. The box grows with no text size of
+                Windows, so the number does not either; and in high contrast WinUI's plate behind every text would cover the box but
+                for its edges: not behind the number, whose two colors belong together there already. The number is left out of the
+                accessibility tree, where the row says it in words.
             -->
-            <Style x:Key="SelectedCardFrameStyle" TargetType="Border">
+            <Style x:Key="SelectedCardTintStyle" TargetType="Border">
                 <Setter Property="IsHitTestVisible" Value="False" />
                 <Setter Property="Background" Value="{ThemeResource SelectedCardTintBrush}" />
-                <Setter Property="BorderBrush" Value="{ThemeResource PlaceMarkBrush}" />
-                <Setter Property="BorderThickness" Value="2" />
-                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="CornerRadius" Value="{ThemeResource ListViewItemCornerRadius}" />
             </Style>
-            <Style x:Key="SelectedCardNumberStyle" TargetType="Border">
+            <Style x:Key="CardBoxRoomStyle" TargetType="Border">
+                <Setter Property="Background" Value="Transparent" />
+            </Style>
+            <Style x:Key="CardBoxStyle" TargetType="Border">
                 <Setter Property="IsHitTestVisible" Value="False" />
-                <Setter Property="MinWidth" Value="19" />
-                <Setter Property="Height" Value="13" />
-                <Setter Property="Padding" Value="5,0,5,0" />
-                <Setter Property="Background" Value="{ThemeResource PlaceMarkBrush}" />
-                <Setter Property="BorderBrush" Value="{ThemeResource SelectedCardNumberEdgeBrush}" />
+                <Setter Property="MinWidth" Value="18" />
+                <Setter Property="Height" Value="18" />
+                <Setter Property="Padding" Value="1,0,1,0" />
+                <Setter Property="Background" Value="{ThemeResource CheckBoxCheckBackgroundFillUnchecked}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CheckBoxCheckBackgroundStrokeUnchecked}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="10,0,7,0" />
+                <Setter Property="CornerRadius" Value="4" />
             </Style>
-            <Style x:Key="SelectedCardNumberTextStyle" TargetType="TextBlock">
+            <Style x:Key="CardBoxSelectedStyle" TargetType="Border" BasedOn="{StaticResource CardBoxStyle}">
+                <Setter Property="Background" Value="{ThemeResource CheckBoxCheckBackgroundFillChecked}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CheckBoxCheckBackgroundStrokeChecked}" />
+            </Style>
+            <Style x:Key="CardBoxNumberStyle" TargetType="TextBlock">
                 <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
                 <Setter Property="HorizontalAlignment" Value="Center" />
                 <Setter Property="VerticalAlignment" Value="Center" />
-                <Setter Property="FontSize" Value="11" />
                 <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Foreground" Value="{ThemeResource SelectedCardNumberBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource CheckBoxCheckGlyphForegroundChecked}" />
                 <Setter Property="IsTextScaleFactorEnabled" Value="False" />
                 <Setter Property="HighContrastAdjustment" Value="None" />
-                <Setter Property="LineHeight" Value="11" />
-                <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+                <Setter Property="TextLineBounds" Value="Tight" />
             </Style>
 
             <!--

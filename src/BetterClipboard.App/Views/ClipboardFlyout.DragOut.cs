@@ -140,6 +140,18 @@ public sealed partial class ClipboardFlyout
         // the list makes no click, and the press must (LookAtCardDrag).
         var keys = peekPopup is null && textPeekPopup is null ? null : KeysAt(MomentOf(e));
         HidePeek();
+        if (boxes?.RowOf(e.OriginalSource) is { } beside)
+        {
+            // On the box beside a card, which is no part of the row for WinUI: a press on the card all the same, for a click
+            // (ReleaseBox) and for a drag.
+            if (ItemsList.ItemFromContainer(beside) is ClipItemViewModel its)
+            {
+                PressCard(its, beside, e);
+            }
+
+            return;
+        }
+
         for (var element = e.OriginalSource as DependencyObject; element is not null; element = VisualTreeHelper.GetParent(element))
         {
             if (element is ButtonBase)
@@ -472,7 +484,8 @@ public sealed partial class ClipboardFlyout
             }
 
             // The panel's own window takes nothing but a drop on a group; if something of it ever does, the panel must not go.
-            bool overItsCard = CursorIsOver(run.Row) && ReferenceEquals(ItemsList.ItemFromContainer(run.Row), run.Card);
+            // A hand that slipped on a card's box is still on its card: the row begins where the list's padding ends.
+            bool overItsCard = CursorIsOver(run.Row, boxRoomOpen ? ItemsList.Padding.Left : 0) && ReferenceEquals(ItemsList.ItemFromContainer(run.Row), run.Card);
             var end = CardDrag.EndOf(
                 run.OnGroup, taken && run.Under != hwnd, givenUp, overItsCard,
                 run.Track?.Farthest ?? double.PositiveInfinity, quick: run.Track?.Lasted <= MouseState.DoubleClickTime);

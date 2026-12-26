@@ -20,9 +20,9 @@ namespace BetterClipboard.App.Views;
 
 /// <summary>
 /// Selecting several cards, to paste, copy, drag, pin, group or delete them together (CLAUDE.md §2.94; asked for in issue #19).
-/// Explorer's keys: Ctrl+click selects a card or takes it out, Shift+click selects the run from the last one, and the cards show
-/// the order they will be pasted in as numbers. The rules are <see cref="CardSelection"/>'s and <see cref="CardClick"/>'s; here
-/// they meet the list.
+/// Explorer's keys: Ctrl+click selects a card or takes it out, Shift+click selects the run from the last one. Every card has a box
+/// beside it then, and the boxes of the selected ones number the order they will be pasted in. The rules are
+/// <see cref="CardSelection"/>'s and <see cref="CardClick"/>'s; here they meet the list.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -32,7 +32,7 @@ namespace BetterClipboard.App.Views;
 /// <para>
 /// <b>Not the list's own selection.</b> <c>ItemsList.SelectedItem</c> stays what it always was, the current card: the row the
 /// mouse and the arrow keys are on. It moves with the mouse, so it could never hold a choice; and the list in WinUI's multiple
-/// mode would forget cards the list stops showing, and draw check boxes that move every card.
+/// mode would forget cards the list stops showing, and its check boxes know no order.
 /// </para>
 /// <para>
 /// <b>How long it lives.</b> Through reloads, new copies, tabs, groups and searches, for one use of the panel: it ends when it was
@@ -162,8 +162,8 @@ public sealed partial class ClipboardFlyout
     }
 
     /// <summary>
-    /// Makes a selection the panel's and shows it: the numbers on the cards, the words on the rows, the bar that counts them. The
-    /// only place that changes it.
+    /// Makes a selection the panel's and shows it: the boxes beside the cards and the numbers in them, the words on the rows, the bar
+    /// that counts them. The only place that changes it.
     /// </summary>
     /// <param name="next">The new selection; the present one again changes nothing and costs a comparison.</param>
     private void SetCardSelection(CardSelection next)
@@ -182,6 +182,9 @@ public sealed partial class ClipboardFlyout
             item.SelectionNumber = NumberOf(item);
         }
 
+        // The room first: the boxes stand in it.
+        ApplyBoxRoom();
+        ShowBoxes();
         rowsSaySelected = true;
         foreach (var row in RowsInView())
         {
@@ -213,8 +216,8 @@ public sealed partial class ClipboardFlyout
     private int NumberOf(ClipItemViewModel item) => cardSelection.IsEmpty ? 0 : cardSelection.NumberOf(item.Key);
 
     /// <summary>
-    /// Says on a row what its card shows as a number, for screen readers and for UI tests, which see neither the number nor the
-    /// frame. The list's own "selected" is the current card's.
+    /// Says on a row what its card's box shows as a number, for screen readers and for UI tests, which see neither the box nor the
+    /// tint. The list's own "selected" is the current card's.
     /// </summary>
     /// <param name="row">The row.</param>
     /// <param name="number">The card's number; 0 takes the words away.</param>
@@ -241,6 +244,7 @@ public sealed partial class ClipboardFlyout
             {
                 var press = KeysAt(MomentOf(e), e.GetCurrentPoint(null).Position);
                 press.IsMouse = e.Pointer.PointerDeviceType == PointerDeviceType.Mouse;
+                press.IsOnBox = boxes?.RowOf(e.OriginalSource) is not null;
                 pressWithKeys = press;
             }),
             handledEventsToo: true);
@@ -355,9 +359,9 @@ public sealed partial class ClipboardFlyout
         pressWithKeys is { } press ? (press.Ctrl, press.Shift) : (IsKeyDown(VirtualKey.Control), IsKeyDown(VirtualKey.Shift));
 
     /// <summary>
-    /// A click on a card, by the keys held and by whether cards are selected (<see cref="CardClick.ActionFor"/>): it pastes, or it
-    /// changes the selection and leaves the panel as it is. The click that takes the last card out gives a pinned panel's keys back
-    /// (<see cref="LeaveKeysAgain"/>).
+    /// A click on a card or its box, by the keys held and by whether cards are selected (<see cref="CardClick.ActionFor"/>): it
+    /// pastes, or it changes the selection and leaves the panel as it is. The click that takes the last card out gives a pinned
+    /// panel's keys back (<see cref="LeaveKeysAgain"/>).
     /// </summary>
     /// <param name="item">The clicked card.</param>
     /// <param name="press">
@@ -367,7 +371,10 @@ public sealed partial class ClipboardFlyout
     private void ClickCard(ClipItemViewModel item, PressWithKeys? press = null)
     {
         var (ctrl, shift) = press is { } made ? (made.Ctrl, made.Shift) : KeysOfClick();
+
+        // A box is there to select with, also in the moment after a paste has taken the last selection (ApplyBoxRoom).
         bool selecting = !cardSelection.IsEmpty
+            || (press ?? pressWithKeys) is { IsOnBox: true }
             || (takenOutLast is { } last && CardClick.GoesOnSelecting(last.Card == item.Key, Stopwatch.GetElapsedTime(last.At), MouseState.DoubleClickTime));
         takenOutLast = null;
         switch (CardClick.ActionFor(ctrl, shift, selecting, isPicture: item.Kind == ClipKind.Image))
@@ -397,7 +404,8 @@ public sealed partial class ClipboardFlyout
     /// <summary>
     /// Runs the click of a press that WinUI lost: the list changed before the button came up, because the card pasted just before moved to
     /// the top or a new copy came. WinUI makes no click then, on this card or the one that is there now (0 of 18 in the QA of
-    /// 2026-12-25); but the user clicked the card they saw.
+    /// 2026-12-25); but the user clicked the card they saw. And of a press on the box beside a card, which is no part of the row for WinUI
+    /// (<see cref="Controls.CardBoxes"/>).
     /// </summary>
     /// <remarks>
     /// WinUI's own click comes before the release reaches the panel's root (180 of 180), so by now it has been made, or never will be.
@@ -470,11 +478,24 @@ public sealed partial class ClipboardFlyout
     private async Task PasteSelectedCardsAsync(bool plainText, bool paste = true, PasteTimeline? timeline = null)
     {
         // Under way before the cards lose their numbers, so that nothing stands between the key and the paste; and let go before
-        // it is done, so that cards the user selects meanwhile on a panel that stays open are theirs to keep.
+        // it is done, so that cards the user selects meanwhile on a panel that stays open are theirs to keep. The boxes go last.
         usedSelection = cardSelection;
         var used = controller.PasteCardsAsync(SelectedCards, plainText, paste, timeline);
-        ClearCardSelection();
-        await used;
+        pastesUnderWay++;
+        try
+        {
+            ClearCardSelection();
+            await used;
+        }
+        finally
+        {
+            pastesUnderWay--;
+        }
+
+        if (!closingForExit)
+        {
+            ApplyBoxRoom();
+        }
     }
 
     /// <summary>
@@ -559,6 +580,9 @@ public sealed partial class ClipboardFlyout
 
         /// <summary>Whether the mouse made it, rather than a finger or a pen.</summary>
         public bool IsMouse { get; set; }
+
+        /// <summary>Whether it was made on the box beside a card (<see cref="Controls.CardBoxes.RowOf"/>): a click that comes of it never pastes.</summary>
+        public bool IsOnBox { get; set; }
 
         /// <summary>
         /// The farthest the pointer went from the press on either axis, in DIPs (<see cref="CardDrag.IsClick"/>). By the pointer's

@@ -222,8 +222,11 @@ same code as an MSIX package).
   Shift (with Ctrl: adding) with the arrow and page keys do the same, *Select* in a card's menu does it by touch (§2.94).
 - While cards are selected a plain click selects too and never pastes. With nothing selected Shift+click selects a picture and
   pastes any other card as plain text (§2.94).
-- The number in a selected card's corner is its place in the paste; nothing on a card moves by it. The selection outlives tabs,
-  searches, groups and new copies; it ends with its use, Esc, × and every summon (§2.94).
+- The first selected card makes all cards step 20 DIPs aside for a box at their left, and the last one let go brings them back, the
+  list in its place both times. The box of a selected card holds its place in the paste, and the card has a soft tint (§2.94).
+- The strip left of a card is its box: a click there selects and never pastes. In a pinned panel the boxes go once the paste is over
+  (§2.94).
+- The selection outlives tabs, searches, groups and new copies; it ends with its use, Esc, × and every summon (§2.94).
 - Enter, Shift+Enter (as text), Ctrl+C, Del (asks, unless it is one card in view), Ctrl+P, the menu of a selected card, a group and
   a drag take all of them; F2, F3, Ctrl+T and Ctrl+1…9 stay with one card (§2.94).
 - The bottom row counts the selected cards and those the list does not show, with Paste, Copy and ×, also with *Bottom bar* off
@@ -503,6 +506,8 @@ same code as an MSIX package).
   selection bar until a restart (§2.94, §2.11).
 - A card thrown out of the panel within some 70 ms is not taken along, nor the first one after a start within some 150 ms (§2.94).
 - "n not shown" also counts the rows a long list has not loaded yet (§2.94).
+- With *Leave the keyboard with your app* off an Enter within some 20 ms of a click comes before it, and pastes without that card
+  (§2.94).
 - DirectWrite breaks a line before the "+" of a shortcut name outside the Delete stored dialog (§2.43).
 - Failures of Settings' Allow again, Clear… and Delete everything… show only in the log (§2.12).
 - Right after Settings opens, Page Down, End and the arrow keys do not move its page: they do once a control on it has the keyboard,
@@ -662,6 +667,9 @@ same code as an MSIX package).
 - x:Bind on a `Window` starts at its first activation (call `Bindings?.Initialize()` for a window shown without one); no x:Bind on
   a `Run` in a `DataTemplate`; no function as the argument of another in x:Bind (WMC9999: the real error is in the App project's
   `obj/…/output.json`); popup colors come from App.xaml styles, never `Application.Current.Resources` in code.
+- A list row cuts off what it draws outside its round corners, and its template holds nothing but its presenter. What stands beside
+  the cards is a layer in the list's header (`CardBoxes`), which scrolls with them: placed by transforms in `LayoutUpdated`, where
+  asking for a layout ends in a layout cycle. Only `ApplyBoxRoom` changes the list's left padding (§2.94).
 - A `TextHighlighter` needs its `Foreground` too: the dark theme's own is black. In high contrast the accent brush is the window's
   color, and so is a subtle ground: what points at something takes `PlaceMarkBrush`, and a ground under the mouse the edge of
   `MenuRowHoverEdgeBrush` (`ExamplesInHighContrastTests`). `TabFocusNavigation="Once"` stands on every list down to the rows.

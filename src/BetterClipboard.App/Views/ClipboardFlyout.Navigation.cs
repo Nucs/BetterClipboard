@@ -408,8 +408,10 @@ public sealed partial class ClipboardFlyout
         CloseSearchBox();
         LetGoOfCard();
 
-        // Cards selected in the last use and never pasted are not waiting for this one (ClipboardFlyout.Selection.cs).
+        // Cards selected in the last use and never pasted are not waiting for this one (ClipboardFlyout.Selection.cs), and the room
+        // of the boxes closes before the list is put to its start (ClipboardFlyout.SelectionBoxes.cs).
         ClearCardSelection();
+        ApplyBoxRoom(atOnce: true);
     }
 
     /// <summary>
@@ -565,6 +567,78 @@ public sealed partial class ClipboardFlyout
             viewer.ChangeView(null, top, null, disableAnimation: true);
             ItemsList.UpdateLayout();
             if (roomHolds && viewer.VerticalOffset >= top - 0.5)
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>The row at the top of the view, which may have begun above it: the first visible one, ListView's own panel knows it.</summary>
+    /// <returns>Its index; -1 while the list shows none.</returns>
+    private int FirstRowInView() => ItemsList.ItemsPanelRoot is ItemsStackPanel panel ? panel.FirstVisibleIndex : -1;
+
+    /// <summary>Where a row begins in the view, for <see cref="PutRowAt"/> after the rows have changed.</summary>
+    /// <param name="index">The row; -1 is none.</param>
+    /// <returns>
+    /// The row and how far below the view's upper edge it begins, negative when its top is scrolled past; <see langword="null"/>
+    /// when the list has not made that row, or has no scroll viewer yet.
+    /// </returns>
+    private (int Index, double FromTop)? PlaceOfRow(int index) =>
+        index >= 0 && scrollViewer is { Content: UIElement content } viewer && ItemsList.ContainerFromIndex(index) is FrameworkElement row
+            ? (index, row.TransformToVisual(content).TransformPoint(default).Y - viewer.VerticalOffset)
+            : null;
+
+    /// <summary>
+    /// Scrolls the list so that a row begins again where it did (<see cref="PlaceOfRow"/>), after the rows or the view changed their
+    /// size. Without animation, in the layout the caller has just asked for.
+    /// </summary>
+    /// <remarks>
+    /// Setting an old offset again after one layout pass does not hold: the list moves by itself in that pass. So the row is measured,
+    /// as <see cref="ScrollPinsOutOfView"/> measures the armed card, and the offset that puts it where it was is set in up to three
+    /// passes.
+    /// </remarks>
+    /// <param name="index">The row.</param>
+    /// <param name="fromTop">How far below the view's upper edge it is to begin.</param>
+    /// <param name="addsRoom">
+    /// Whether a list too short to be scrolled that far gets the room it lacks below its last card
+    /// (<see cref="PanelNavigation.RoomBelowRows"/>); otherwise the row ends as close to its place as the list allows.
+    /// </param>
+    private void PutRowAt(int index, double fromTop, bool addsRoom)
+    {
+        if (scrollViewer is not { } viewer || viewer.Content is not UIElement content)
+        {
+            return;
+        }
+
+        for (int pass = 0; pass < 3; pass++)
+        {
+            if (ItemsList.ContainerFromIndex(index) is not FrameworkElement row)
+            {
+                return; // no longer realized: the list stays where the layout put it
+            }
+
+            double target = Math.Max(0, row.TransformToVisual(content).TransformPoint(default).Y - fromTop);
+            double room = listRoom;
+            if (addsRoom)
+            {
+                room = PanelNavigation.RoomBelowRows(target, viewer.ExtentHeight, viewer.ViewportHeight, listRoom);
+            }
+            else
+            {
+                target = Math.Min(target, viewer.ScrollableHeight);
+            }
+
+            // As in ScrollPinsOutOfView: within a unit counts as held (layout rounds to physical pixels).
+            bool roomHolds = Math.Abs(room - listRoom) <= 1;
+            if (!roomHolds)
+            {
+                SetListRoom(room);
+                ItemsList.UpdateLayout();
+            }
+
+            viewer.ChangeView(null, target, null, disableAnimation: true);
+            ItemsList.UpdateLayout();
+            if (roomHolds && Math.Abs(viewer.VerticalOffset - target) <= 0.5)
             {
                 return;
             }
@@ -1367,11 +1441,16 @@ public sealed partial class ClipboardFlyout
         HoldCard(card, byPointer: true);
     }
 
-    /// <summary>The card of the list row an element belongs to (itself or an ancestor inside the list).</summary>
+    /// <summary>The card of the list row an element belongs to: itself or an ancestor inside the list, or the box beside it.</summary>
     /// <param name="element">The element under the pointer (an event's original source).</param>
     /// <returns>The card, or <see langword="null"/> for the list's empty space or anything outside it.</returns>
     private ClipItemViewModel? CardUnder(DependencyObject? element)
     {
+        if (boxes?.RowOf(element) is { } beside)
+        {
+            return ItemsList.ItemFromContainer(beside) as ClipItemViewModel;
+        }
+
         for (var current = element; current is not null && !ReferenceEquals(current, ItemsList); current = VisualTreeHelper.GetParent(current))
         {
             if (current is SelectorItem row)
