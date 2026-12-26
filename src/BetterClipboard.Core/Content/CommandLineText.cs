@@ -12,9 +12,14 @@ namespace BetterClipboard.Core.Content;
 /// and two texts side by side have one between them, as in every other paste.
 /// </para>
 /// <para>
-/// <b>A paste of paths holds nothing but paths:</b> the space between a text and a path is the text's. Claude Code shows the pictures of
-/// such a paste as attached pictures. With a text or only a line break among them it takes all of it for text (2.1.358, tried on
-/// 2026-12-26).
+/// <b>No text in a paste of paths:</b> Claude Code shows the pictures of such a paste as attached pictures. With a text or only a line
+/// break among them it takes all of it for text; the space before them does no harm (2.1.358, tried on 2026-12-26).
+/// </para>
+/// <para>
+/// <b>The space between a text and a path begins the paste that comes second,</b> never ends the first: Windows Terminal cuts white space
+/// off the end of what it pastes (its setting <c>trimPaste</c>, on by default; 1.25 for a shell, 1.18 for every program), and
+/// "compare " and the path behind it stood there as one word. A line break at the end of a text goes the same way. So paths behind a text
+/// have a space in front whatever the text ends with; where nothing is cut off, there are two, which no shell minds.
 /// </para>
 /// <para>
 /// The quotes are double ones: cmd, PowerShell and bash all read one word between them, and an AI agent takes them off. What they do not
@@ -33,7 +38,7 @@ internal static class CommandLineText
     public static IReadOnlyList<string> Of(IReadOnlyList<IReadOnlyList<CardContent>> runs)
     {
         ArgumentNullException.ThrowIfNull(runs);
-        return [.. runs.Select((run, index) => IsOfFiles(run) ? Paths(run) : Texts(run, afterPaths: index > 0, beforePaths: index < runs.Count - 1))];
+        return [.. runs.Select((run, index) => IsOfFiles(run) ? Paths(run, afterText: index > 0) : Texts(run, afterPaths: index > 0))];
     }
 
     /// <summary>
@@ -58,22 +63,21 @@ internal static class CommandLineText
     /// a list of files; with a text between them they are in two runs, and each has its place.
     /// </summary>
     /// <param name="run">The run.</param>
-    /// <returns>The paths, without white space at either end.</returns>
-    private static string Paths(IReadOnlyList<CardContent> run) => string.Join(' ', new CardContents(run).Files.Select(Quoted));
+    /// <param name="afterText">Whether a text comes before it.</param>
+    /// <returns>The paths, behind a space when a text comes before them.</returns>
+    private static string Paths(IReadOnlyList<CardContent> run, bool afterText) =>
+        (afterText ? " " : string.Empty) + string.Join(' ', new CardContents(run).Files.Select(Quoted));
 
     /// <summary>
-    /// The texts of a run as in every other paste, with the space that keeps them apart from the paths before and behind them: none where
-    /// they begin or end with white space already, a line break included.
+    /// The texts of a run as in every other paste, behind the space that keeps them apart from paths before them. A text that begins with
+    /// white space, a line break included, needs none: no terminal cuts anything off there.
     /// </summary>
     /// <param name="run">The run.</param>
     /// <param name="afterPaths">Whether paths come before it.</param>
-    /// <param name="beforePaths">Whether paths come behind it.</param>
     /// <returns>The text.</returns>
-    private static string Texts(IReadOnlyList<CardContent> run, bool afterPaths, bool beforePaths)
+    private static string Texts(IReadOnlyList<CardContent> run, bool afterPaths)
     {
         string text = PastePlan.JoinLines(run.Select(card => card.Text!));
-        string before = afterPaths && !char.IsWhiteSpace(text[0]) ? " " : string.Empty;
-        string behind = beforePaths && !char.IsWhiteSpace(text[^1]) ? " " : string.Empty;
-        return before + text + behind;
+        return afterPaths && !char.IsWhiteSpace(text[0]) ? " " + text : text;
     }
 }

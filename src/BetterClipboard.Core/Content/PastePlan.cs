@@ -65,12 +65,12 @@ public sealed record PasteStep(IReadOnlyList<CardContent> Cards, PasteOffer Offe
     public ClipEntry? StoredCard => Cards is [{ IsWhole: true } only] ? only.Card.Entry : null;
 
     /// <summary>
-    /// All it pastes, when it goes into a terminal: its paths, or its texts with the spaces that part them from the paths beside them.
+    /// All it pastes, when it goes into a terminal: its paths or its texts, behind the space that parts them from the paste before.
     /// <see langword="null"/> for every other window.
     /// </summary>
     /// <remarks>
-    /// Made with the plan, not when its turn comes: which spaces a text needs depends on the pastes before and behind it. Nothing may be
-    /// put in front of it any more, least of all a line break, which is an Enter there.
+    /// Made with the plan, not when its turn comes: whether it needs the space depends on what comes before it. Nothing else may be put in
+    /// front of it any more, least of all a line break, which is an Enter there.
     /// </remarks>
     public string? CommandLine { get; init; }
 
@@ -130,7 +130,7 @@ public sealed record PasteStep(IReadOnlyList<CardContent> Cards, PasteOffer Offe
 /// </para>
 /// <para>
 /// A terminal takes text and nothing else, so pictures and files go there as their paths, but in the same pastes: an AI agent in it knows
-/// pictures by a paste that holds nothing but their paths.
+/// pictures by a paste that holds their paths and no text.
 /// </para>
 /// <para>
 /// A card with nothing left is dropped before the pastes are cut, so its neighbors come together as if it had never been
