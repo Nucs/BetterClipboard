@@ -235,6 +235,7 @@ same code as an MSIX package).
   one, is the card's (§2.94, §2.24).
 - Cards are dragged out of the panel with the mouse, a selected one with all of them, Ctrl at the press selecting it first. Programs
   get files for pictures and files, text for texts, both for a mixed choice, and every format of a single text card (§2.94).
+- The dragged card hangs below the pointer: the line of text at its tip, and the program's caret in it, stay in sight (§2.94, §2.95).
 - The panel stays while the button is down. A drop into a program ends like a paste, one on a group's icon adds the cards; Esc, or a
   place that takes nothing, changes nothing (§2.94).
 - Once the cards have left the panel for good it gets out of their way: it turns see-through, which ends the way back to a group, and

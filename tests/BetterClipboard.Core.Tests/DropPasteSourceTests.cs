@@ -191,6 +191,19 @@ public sealed class DropPasteSourceTests
     }
 
     /// <summary>
+    /// The card hangs below the pointer by a ground nobody sees: WinUI holds a drag's picture by its corner at the most, and cuts off what is wholly transparent around it. Without
+    /// the ground the card covers the line again, and the caret the program shows in it.
+    /// </summary>
+    [Fact]
+    public void TheDraggedCard_HangsBelowThePointer()
+    {
+        string picture = App("DraggedCardsPicture.cs");
+        Assert.Contains("whole.Padding = new Thickness(CardDragPicture.Beside, CardDragPicture.Below - overlap, 0, 0);", picture, StringComparison.Ordinal);
+        Assert.Contains("return (whole, press.GetTransformedPoint(new Placed(default)));", picture, StringComparison.Ordinal);
+        Assert.Contains("Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(1, ", picture, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// The click BetterClipboard makes is no click of the user's: the hook that tells the panel when the user goes elsewhere passes over it, by the mark every event of
     /// it carries.
     /// </summary>
