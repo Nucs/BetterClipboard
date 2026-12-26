@@ -245,8 +245,8 @@ public sealed class PasteSequenceTests
         Assert.Equal((3, 1, 0), (delivery.Pastes, delivery.Missing, delivery.Waiting));
         Assert.Equal(
             [
-                "write BC-TEST a , passing", "paste", "wait",
-                "write C:\\BC-TEST\\p.png \"C:\\BC-TEST\\p (2).png\", passing", "paste", "wait",
+                "write BC-TEST a, passing", "paste", "wait",
+                "write  C:\\BC-TEST\\p.png \"C:\\BC-TEST\\p (2).png\", passing", "paste", "wait",
                 "write  BC-TEST b, last", "paste",
             ],
             hands.Log.Where(line => !line.StartsWith("read", StringComparison.Ordinal)));

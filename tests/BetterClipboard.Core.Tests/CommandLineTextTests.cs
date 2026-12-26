@@ -32,14 +32,15 @@ public sealed class CommandLineTextTests
         { "a C:\\1.png b\r\nc", ["a", @"files:C:\1.png", "b", "c"] },
         { "a\r\nb C:\\1.png", ["a\r\n", "b", @"files:C:\1.png"] },
 
-        // What parts the two already needs no space on top, on either side of the seam.
-        { "a\r\nC:\\1.png", ["a\r\n", @"files:C:\1.png"] },
-        { "a\nC:\\1.png", ["a\n", @"files:C:\1.png"] },
-        { "a C:\\1.png", ["a ", @"files:C:\1.png"] },
-        { "a\tC:\\1.png", ["a\t", @"files:C:\1.png"] },
+        // White space at the end of a text may be gone when the terminal has pasted it, so a path has its space there all the same. At the
+        // beginning of a text it stays, and needs none on top.
+        { "a\r\n C:\\1.png", ["a\r\n", @"files:C:\1.png"] },
+        { "a\n C:\\1.png", ["a\n", @"files:C:\1.png"] },
+        { "a  C:\\1.png", ["a ", @"files:C:\1.png"] },
+        { "a\t C:\\1.png", ["a\t", @"files:C:\1.png"] },
         { "C:\\1.png\r\nb", [@"files:C:\1.png", "\r\nb"] },
         { "C:\\1.png  b", [@"files:C:\1.png", "  b"] },
-        { "C:\\1.png C:\\2.png", [@"files:C:\1.png", " ", @"files:C:\2.png"] },
+        { "C:\\1.png  C:\\2.png", [@"files:C:\1.png", " ", @"files:C:\2.png"] },
 
         // A text stays as it is, whatever it has inside and at its end.
         { "a \"b\"\nc C:\\1.png d\r\n", ["a \"b\"\nc", @"files:C:\1.png", "d\r\n"] },
@@ -53,7 +54,9 @@ public sealed class CommandLineTextTests
 
     /// <summary>
     /// Pasted one after the other, the paths stand beside one another and the texts between them, and no line break comes in that is not
-    /// the user's own: in a terminal it would be an Enter. And a paste of paths holds nothing else, not even a space at an end.
+    /// the user's own: in a terminal it would be an Enter. A paste of paths holds nothing else but the space before them. And every paste
+    /// begins apart from the one before it: Windows Terminal cuts white space off the end of what it pastes, and a word and the path
+    /// behind it stood there as one (found in the live round of 2026-12-26).
     /// </summary>
     /// <param name="expected">The line in the end.</param>
     /// <param name="cards">The cards.</param>
@@ -65,21 +68,22 @@ public sealed class CommandLineTextTests
         var pastes = CommandLineText.Of(runs);
 
         Assert.Equal(expected, string.Concat(pastes));
+        Assert.All(pastes.Skip(1), paste => Assert.True(char.IsWhiteSpace(paste[0]), paste));
         Assert.All(runs.Zip(pastes).Where(run => run.First[0].Files.Count > 0), run => Assert.Equal(
-            string.Join(' ', run.First.SelectMany(card => card.Files).Distinct(StringComparer.OrdinalIgnoreCase).Select(CommandLineText.Quoted)), run.Second));
+            string.Join(' ', run.First.SelectMany(card => card.Files).Distinct(StringComparer.OrdinalIgnoreCase).Select(CommandLineText.Quoted)), run.Second.TrimStart(' ')));
     }
 
     /// <summary>
-    /// The space between a text and a path is in the paste of the text: at its end when a path follows, at its beginning when one comes
-    /// before it, and nowhere when white space stands there already.
+    /// The space between a text and a path begins the paste that comes second, whichever of the two it is. The first paste begins as it
+    /// is, and none is given a space at its end, where it would be lost.
     /// </summary>
     [Fact]
-    public void Of_LeavesTheSpacesToTheTexts()
+    public void Of_BeginsTheNextPasteWithTheSpace()
     {
-        Assert.Equal(["a ", @"C:\1.png C:\2.png", " b"], CommandLineText.Of(Runs("a", @"files:C:\1.png", @"files:C:\2.png", "b")));
-        Assert.Equal([@"C:\1.png", " a\r\nb ", @"C:\2.png"], CommandLineText.Of(Runs(@"files:C:\1.png", "a", "b", @"files:C:\2.png")));
-        Assert.Equal(["a\r\n", @"C:\1.png", "\tb"], CommandLineText.Of(Runs("a\r\n", @"files:C:\1.png", "\tb")));
-        Assert.Equal([@"C:\1.png", " ", @"C:\2.png"], CommandLineText.Of(Runs(@"files:C:\1.png", " ", @"files:C:\2.png")));
+        Assert.Equal(["a", @" C:\1.png C:\2.png", " b"], CommandLineText.Of(Runs("a", @"files:C:\1.png", @"files:C:\2.png", "b")));
+        Assert.Equal([@"C:\1.png", " a\r\nb", @" C:\2.png"], CommandLineText.Of(Runs(@"files:C:\1.png", "a", "b", @"files:C:\2.png")));
+        Assert.Equal(["a\r\n", @" C:\1.png", "\tb"], CommandLineText.Of(Runs("a\r\n", @"files:C:\1.png", "\tb")));
+        Assert.Equal([@"C:\1.png", " ", @" C:\2.png"], CommandLineText.Of(Runs(@"files:C:\1.png", " ", @"files:C:\2.png")));
         Assert.Equal(["a\r\nb"], CommandLineText.Of(Runs("a", "b")));
     }
 
