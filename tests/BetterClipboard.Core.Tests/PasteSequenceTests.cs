@@ -232,8 +232,9 @@ public sealed class PasteSequenceTests
     }
 
     /// <summary>
-    /// A terminal gets one Ctrl+V after the other like any window, each waited for. A text behind paths goes on in their line: the line
-    /// break it begins with elsewhere would be an Enter there, and run what stands before it.
+    /// A terminal gets one Ctrl+V after the other like any window, each waited for, the last one too; then that is written once more, to stay.
+    /// A text behind paths goes on in their line: the line break it begins with elsewhere would be an Enter there, and run what stands
+    /// before it.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -246,28 +247,73 @@ public sealed class PasteSequenceTests
         Assert.Equal(
             [
                 "write BC-TEST a, passing", "paste", "wait",
-                "write  C:\\BC-TEST\\p.png \"C:\\BC-TEST\\p (2).png\", passing", "paste", "wait",
-                "write  BC-TEST b, last", "paste",
+                "write  \"C:\\BC-TEST\\p.png\" \"C:\\BC-TEST\\p (2).png\", passing", "paste", "wait",
+                "write  BC-TEST b, passing", "paste", "wait", "write  BC-TEST b, last",
             ],
             hands.Log.Where(line => !line.StartsWith("read", StringComparison.Ordinal)));
-        Assert.Equal([false, false, true], hands.KeptOut);
+        Assert.Equal([false, false, false, true], hands.KeptOut);
+        Assert.All(hands.Waits, patience => Assert.Equal(PasteTakeRule.Limit, patience.Limit));
     }
 
     /// <summary>
-    /// A terminal has a use for every text, and all it gets is text. When it missed one, for another program had the clipboard open just
-    /// then, the next is waited for as long as if nothing were known. In any other window that is a target without a use for texts.
+    /// A terminal has a use for every text, and all it gets is text. One it does not come for has met something in the way: the terminal asks
+    /// whether to paste several lines or so long a text, shows its settings, or found the clipboard open. The next would meet the same, so
+    /// the paste ends there, and that text and all behind it wait on the clipboard, in the line they were meant for: the user answers and
+    /// presses Ctrl+V. They were lost without a word, but for the last (QA of 2026-12-26: a long log, two pictures and a sentence for
+    /// Claude Code). The last one counts too, or two pastes of which the second is lost would pass for a success.
+    /// </summary>
+    /// <param name="misses">The text it does not come for.</param>
+    /// <param name="waiting">How many of the five cards wait then.</param>
+    /// <param name="line">What waits.</param>
+    /// <returns>A task.</returns>
+    [Theory]
+    [InlineData(1, 5, "BC-TEST a \"C:\\BC-TEST\\p.png\" \"C:\\BC-TEST\\p (2).png\" BC-TEST b\r\nBC-TEST c")]
+    [InlineData(2, 4, " \"C:\\BC-TEST\\p.png\" \"C:\\BC-TEST\\p (2).png\" BC-TEST b\r\nBC-TEST c")]
+    [InlineData(3, 2, " BC-TEST b\r\nBC-TEST c")]
+    public async Task ATerminalThatDoesNotComeForAText_LeavesTheRestAsOneLine(int misses, int waiting, string line)
+    {
+        var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Picture(), [4] = Text("BC-TEST b"), [5] = Text("BC-TEST c"), Misses = misses };
+        var delivery = await DeliverAsync(hands, plainText: false, canPaste: true, intoATerminal: true, 1, 2, 3, 4, 5);
+
+        Assert.Equal((misses - 1, 0, waiting, 0), (delivery.Pastes, delivery.Missing, delivery.Waiting, delivery.Lost));
+        Assert.Equal(misses, hands.Log.Count(entry => entry == "paste"));
+        Assert.Equal($"write {line}, last", hands.Log[^1]);
+        Assert.True(hands.KeptOut[^1]);
+
+        // Read once, however it goes: a picture keeps the file that was written for it.
+        Assert.Equal(["read 2", "read 3"], hands.Log.Where(entry => entry is "read 2" or "read 3"));
+
+        // And when the clipboard is held just then, the user hears that they are gone.
+        var held = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), Misses = 2, FailsAtWrite = 3 };
+        delivery = await DeliverAsync(held, plainText: false, canPaste: true, intoATerminal: true, 1, 2);
+        Assert.Equal((1, 0, 1), (delivery.Pastes, delivery.Waiting, delivery.Lost));
+    }
+
+    /// <summary>
+    /// The terminal has everything, but the last text cannot be written once more, to stay: another program holds the clipboard. That is no
+    /// paste that failed.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
-    public async Task ATerminalThatMissedAText_IsWaitedForAsLongAgain()
+    public async Task ATerminalThatHasItAll_IsDone()
     {
-        var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), [3] = Text("BC-TEST b"), MissesTheFirst = true };
-        await DeliverAsync(hands, plainText: false, canPaste: true, intoATerminal: true, 1, 2, 3);
-        Assert.Equal([PasteTakeRule.Limit, PasteTakeRule.Limit], hands.Waits.Select(patience => patience.Limit));
+        var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Picture(), FailsAtWrite = 3 };
+        var delivery = await DeliverAsync(hands, plainText: false, canPaste: true, intoATerminal: true, 1, 2);
+        Assert.Equal((2, 0, 0, 0), (delivery.Pastes, delivery.Missing, delivery.Waiting, delivery.Lost));
+    }
 
-        var editor = new Hands { [1] = Text("BC-TEST a"), [2] = Text("BC-TEST b"), [3] = Text("BC-TEST c"), MissesTheFirst = true };
-        await PasteSequence.RunAsync(editor.Steps(1, 2, 3), editor);
-        Assert.Equal([PasteTakeRule.Limit, PasteTakeRule.LimitAfterIgnored], editor.Waits.Select(patience => patience.Limit));
+    /// <summary>
+    /// Any other window that does not come for a text may simply have no use for one: the next goes in after a shorter wait, and nothing is
+    /// said.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task AnyOtherWindowThatDoesNotComeForAText_GetsTheNext()
+    {
+        var hands = new Hands { [1] = Text("BC-TEST a"), [2] = Text("BC-TEST b"), [3] = Text("BC-TEST c"), Misses = 1 };
+        var result = await PasteSequence.RunAsync(hands.Steps(1, 2, 3), hands);
+        Assert.Equal((3, 0), (result.Pasted, result.Left.Count));
+        Assert.Equal([PasteTakeRule.Limit, PasteTakeRule.LimitAfterIgnored], hands.Waits.Select(patience => patience.Limit));
     }
 
     /// <summary>
@@ -504,8 +550,8 @@ public sealed class PasteSequenceTests
         /// <summary>Whether the target reads texts only.</summary>
         public bool IgnoresPictures { get; init; }
 
-        /// <summary>Whether the target asks for nothing of the first payload.</summary>
-        public bool MissesTheFirst { get; init; }
+        /// <summary>The payload (from 1) of which the target asks for nothing; 0 for none.</summary>
+        public int Misses { get; init; }
 
         /// <summary>How often the paste must say that it goes on before a slow target takes its first payload; 0 for a quick one.</summary>
         public int TakesAfterSignsOfLife { get; init; }
@@ -606,7 +652,7 @@ public sealed class PasteSequenceTests
                 await slowTarget.Task;
             }
 
-            bool takes = (!IgnoresPictures || ReplayFormats.TextOf(Written[^1]) is not null) && (!MissesTheFirst || Written.Count > 1);
+            bool takes = (!IgnoresPictures || ReplayFormats.TextOf(Written[^1]) is not null) && Written.Count != Misses;
             return new PayloadReadings(takes ? [new PayloadRead(TimeSpan.FromMilliseconds(20), PayloadReader.Target)] : [], AnythingUnread: !takes);
         }
 

@@ -46,9 +46,9 @@ public sealed partial class ClipboardMonitor
         static target => ClipboardOffer.BystandersOf(target, GetShellWindow(), SourceAppResolver.TryGetImagePath);
 
     /// <summary>
-    /// Puts a payload on the clipboard that is there for one paste only, and tells when it has been read. The last payload of a
-    /// paste goes with <see cref="WriteAsync"/> instead: a promise dies with this process, and the markers would keep it out of
-    /// the user's other clipboard managers.
+    /// Puts a payload on the clipboard that is there for one paste only, and tells when it has been read. The payload that stays there after
+    /// the paste goes with <see cref="WriteAsync"/>, instead or, in a terminal, behind it: a promise dies with this process, and the
+    /// markers would keep it out of the user's other clipboard managers.
     /// </summary>
     /// <remarks>
     /// Runs on the monitor thread like <see cref="WriteAsync"/>, with the same formats left out and the same order. The data is

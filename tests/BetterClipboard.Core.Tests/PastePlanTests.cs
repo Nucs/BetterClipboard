@@ -133,9 +133,9 @@ public sealed class PastePlanTests : IDisposable
         Assert.Equal(
             [
                 "BC-TEST a",
-                " C:\\BC-TEST\\p.png \"C:\\BC TEST\\a.txt\" C:\\BC-TEST\\folder \\\\bc-test\\share\\found.txt",
+                " \"C:\\BC-TEST\\p.png\" \"C:\\BC TEST\\a.txt\" \"C:\\BC-TEST\\folder\" \"\\\\bc-test\\share\\found.txt\"",
                 " BC-TEST b\r\nBC-TEST dir",
-                @" C:\BC-TEST\q.png",
+                " \"C:\\BC-TEST\\q.png\"",
             ],
             plan.Steps.Select(step => ReplayFormats.TextOf(step.Formats())));
         Assert.All(plan.Steps, step => Assert.Equal((PasteOffer.Text, false), (step.Offer, step.IsACard)));
@@ -187,7 +187,7 @@ public sealed class PastePlanTests : IDisposable
     {
         var gone = new ChosenCard(new ClipEntry { Id = 9, Kind = ClipKind.Files });
         var picture = await PlanAsync(PasteManner.AsCommandLine, gone, Picture(2, @"C:\BC-TEST\p.png"));
-        Assert.Equal(@"C:\BC-TEST\p.png", ReplayFormats.TextOf(Assert.Single(picture.Steps).Formats()));
+        Assert.Equal("\"C:\\BC-TEST\\p.png\"", ReplayFormats.TextOf(Assert.Single(picture.Steps).Formats()));
         Assert.Equal((1, false), (picture.Contents.Missing, picture.Steps[0].IsACard));
 
         var pick = await PlanAsync(PasteManner.AsCommandLine, PickCard(-1, @"C:\BC TEST\found.txt"), gone);
@@ -196,7 +196,7 @@ public sealed class PastePlanTests : IDisposable
 
         // Without the formatted card the two texts are neighbors, and one paste.
         var formatted = await PlanAsync(PasteManner.AsCommandLine, Text(1, "BC-TEST a"), Formatted(3), Text(4, "BC-TEST b"), Picture(2, @"C:\BC-TEST\p.png"));
-        Assert.Equal(["BC-TEST a\r\nBC-TEST b", @" C:\BC-TEST\p.png"], formatted.Steps.Select(step => ReplayFormats.TextOf(step.Formats())));
+        Assert.Equal(["BC-TEST a\r\nBC-TEST b", " \"C:\\BC-TEST\\p.png\""], formatted.Steps.Select(step => ReplayFormats.TextOf(step.Formats())));
         Assert.Equal([true, false, true, true], formatted.Contents.Cards.Select(card => card.HasContent));
 
         var nothing = await PlanAsync(PasteManner.AsCommandLine, gone, new ChosenCard(new ClipEntry { Id = 8, Kind = ClipKind.Image }));

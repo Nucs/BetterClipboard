@@ -188,9 +188,9 @@ public static class PasteTakeRule
 /// on, for its window has the keys long before its page looks at them, and the page of a long chat needs seconds for every key;
 /// only one that has let something pass, and taken nothing, is a field with no use for more. For the same reason every text gets a
 /// browser's page more time after the browser's own look at it, for the page's reading of the text does not show; and as much when
-/// that look came before the Ctrl+V, or another program reads every copy. A terminal is never uninterested: it gets nothing but text
-/// (<see cref="PasteStep.CommandLine"/>), and one it did not ask for met another program at the clipboard. Its paths and its texts are
-/// one class, so such a miss would otherwise cost the next payload its time, and one loss would bring on another.
+/// that look came before the Ctrl+V, or another program reads every copy. Of a terminal there is nothing to learn: it gets nothing but
+/// text (<see cref="PasteStep.CommandLine"/>), has a use for all of it, and comes for it at once or not at all; and what it does not come
+/// for ends the paste (<see cref="PasteSequence.RunAsync"/>).
 /// </remarks>
 /// <param name="isBrowser">Whether the paste goes into a browser, or into a program built on one.</param>
 /// <param name="isTerminal">Whether it goes into a terminal, as text.</param>
@@ -204,24 +204,25 @@ public sealed class TargetHabits(bool isBrowser, bool isTerminal = false)
 
     /// <summary>How patient the wait for the next payload is.</summary>
     /// <param name="offer">The payload's class.</param>
-    /// <returns>The patience.</returns>
+    /// <returns>
+    /// The patience. For a terminal never the long one: when it does not come it asks the user something, and the key they answer with is
+    /// held back for as long as this waits.
+    /// </returns>
     public PastePatience PatienceFor(PasteOffer offer) => new(
-        taken.TryGetValue(offer, out bool before)
-            ? before ? PasteTakeRule.LimitWhenBusy : PasteTakeRule.LimitAfterIgnored
+        isTerminal ? PasteTakeRule.Limit
+            : taken.TryGetValue(offer, out bool before) ? before ? PasteTakeRule.LimitWhenBusy : PasteTakeRule.LimitAfterIgnored
             : pageTakes || (isBrowser && taken.Count == 0) ? PasteTakeRule.LimitWhenBusy : PasteTakeRule.Limit,
         isBrowser ? PasteTakeRule.RestOfAPageAtWork : PasteTakeRule.RestAfterUnknown,
         isBrowser && offer.HasFlag(PasteOffer.Text) ? PasteTakeRule.RestOfAPageAtWork : PasteTakeRule.BlindWait);
 
-    /// <summary>
-    /// Notes what became of a payload. One whose reading could not be seen changes nothing, and nor does one a terminal did not ask for.
-    /// </summary>
+    /// <summary>Notes what became of a payload. One whose reading could not be seen changes nothing.</summary>
     /// <param name="offer">The payload's class.</param>
     /// <param name="readings">What was read of it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="readings"/> is <see langword="null"/>.</exception>
     public void Note(PasteOffer offer, PayloadReadings readings)
     {
         ArgumentNullException.ThrowIfNull(readings);
-        if (readings.WasTaken is { } was && (was || !isTerminal))
+        if (readings.WasTaken is { } was)
         {
             taken[offer] = was;
             pageTakes |= isBrowser && was;

@@ -79,10 +79,18 @@ public interface IPasteHands
 /// <param name="Pasted">How many steps reached the target.</param>
 /// <param name="Missing">How many cards turned out to have nothing left when their turn came (deleted during the paste).</param>
 /// <param name="Left">
-/// The steps that did not reach the target, because it lost the keyboard or was closed: none after a paste that went through.
-/// <see cref="PasteSequence.DeliverAsync"/> puts them on the clipboard together.
+/// The steps that did not reach the target, because it lost the keyboard, was closed or, a terminal, did not come for them
+/// (<see cref="WasIgnored"/>): none after a paste that went through. <see cref="PasteSequence.DeliverAsync"/> puts them on the clipboard
+/// together.
 /// </param>
-public sealed record PasteSequenceResult(int Pasted, int Missing, IReadOnlyList<PasteStep> Left);
+public sealed record PasteSequenceResult(int Pasted, int Missing, IReadOnlyList<PasteStep> Left)
+{
+    /// <summary>
+    /// Whether the target is still there, with the keyboard, and only did not come for the first step of <see cref="Left"/>. Known of
+    /// terminals alone: the user goes on in that window, so what is left waits as the line it was made for.
+    /// </summary>
+    public bool WasIgnored { get; init; }
+}
 
 /// <summary>What became of a choice of cards that was pasted or copied, for the history, the log and the user.</summary>
 /// <param name="Contents">Every chosen card with its content: what the history learns from the use.</param>
@@ -153,7 +161,9 @@ public static class PasteSequence
     /// </summary>
     /// <remarks>
     /// The rest is planned anew: a picture that was to go as a bitmap of its own is a file now, for it shares the clipboard with
-    /// others. What has been read as a file or a text is not read again, so a picture keeps the file that was written for it.
+    /// others. What has been read as a file or a text is not read again, so a picture keeps the file that was written for it. Only a
+    /// terminal that is still there and did not come for its text gets the rest as planned, in one line: of files beside a text it would
+    /// paste the text alone.
     /// </remarks>
     /// <param name="plan">The plan, made for the same <paramref name="canPaste"/> (<see cref="PastePlan.MannerFor"/>).</param>
     /// <param name="canPaste">Whether BetterClipboard sends the Ctrl+V itself.</param>
@@ -180,12 +190,12 @@ public static class PasteSequence
         }
 
         CardContent[] left = [.. run.Left.SelectMany(step => step.Cards)];
-        var manner = PastePlan.MannerFor(plainText: plan.Manner == PasteManner.AsText, canPaste: false);
-        var rest = await PastePlan.MakeAsync([.. left.Select(content => content.Card)], manner, ReadAgainAsync, plan.Names).ConfigureAwait(false);
-        int gone = rest.Contents.Missing;
+        var (rest, gone) = run.WasIgnored
+            ? ([new PasteStep(left, PasteOffer.Text) { CommandLine = string.Concat(run.Left.Select(step => step.CommandLine)) }], 0)
+            : await PlanAgainAsync().ConfigureAwait(false);
         try
         {
-            gone += await CopyAsync(rest.Steps, hands).ConfigureAwait(false);
+            gone += await CopyAsync(rest, hands).ConfigureAwait(false);
         }
         catch (IOException ex)
         {
@@ -194,6 +204,13 @@ public static class PasteSequence
         }
 
         return new CardDelivery(plan.Contents, run.Pasted, missing + gone, left.Length - gone);
+
+        async Task<(IReadOnlyList<PasteStep> Steps, int Gone)> PlanAgainAsync()
+        {
+            var manner = PastePlan.MannerFor(plainText: plan.Manner == PasteManner.AsText, canPaste: false);
+            var again = await PastePlan.MakeAsync([.. left.Select(content => content.Card)], manner, ReadAgainAsync, plan.Names).ConfigureAwait(false);
+            return (again.Steps, again.Contents.Missing);
+        }
 
         Task<CardContent> ReadAgainAsync(ChosenCard card, bool whole, PasteFileNames taken) =>
             !whole && left.FirstOrDefault(content => !content.IsWhole && ReferenceEquals(content.Card, card)) is { } known
@@ -211,6 +228,12 @@ public static class PasteSequence
     /// (<see cref="ReplayFormats.OnNewLine"/>): a chat shows the picture between them somewhere else, and an editor drops it,
     /// so the two texts would stand in one word. Not in a terminal, where the paths stand between them and a line break would run the
     /// line (<see cref="PasteStep.CommandLine"/>).
+    /// </para>
+    /// <para>
+    /// <b>A terminal that does not come for its text ends the paste.</b> It has a use for every text, so something is in the way: Windows
+    /// Terminal asks before it pastes several lines or more than 5 KB, and as long as its question shows, every Ctrl+V falls on that; the
+    /// same with its settings page; and up to 1.18 it turns away for good when another program has the clipboard open. What came behind a
+    /// long log was lost without a word (QA of 2026-12-26). So there the last payload is watched too, before it is written to stay.
     /// </para>
     /// <para>
     /// The next step's formats are loaded while the target takes the current one, so a big picture costs the user no time of
@@ -257,10 +280,12 @@ public static class PasteSequence
             }
 
             bool last = index == steps.Count - 1;
+            bool toATerminal = step.CommandLine is not null;
+            bool passes = !last || toATerminal;
             var stay = isACard ? PayloadStay.AsACopy : PayloadStay.OutOfHistories;
             try
             {
-                await hands.WriteAsync(formats, last ? stay : PayloadStay.Passing).ConfigureAwait(false);
+                await hands.WriteAsync(formats, passes ? PayloadStay.Passing : stay).ConfigureAwait(false);
             }
             catch (IOException ex) when (pasted > 0)
             {
@@ -270,25 +295,40 @@ public static class PasteSequence
                 return new PasteSequenceResult(pasted, missing, [.. steps.Skip(index)]);
             }
 
-            passing = last ? null : (formats, stay);
+            passing = passes ? (formats, stay) : null;
             if (!await hands.PasteAsync().ConfigureAwait(false))
             {
                 return new PasteSequenceResult(pasted, missing, [.. steps.Skip(index)]);
             }
 
-            pasted++;
-            if (!last)
+            if (passes)
             {
-                ahead = FormatsOfAsync(steps[index + 1], hands);
-                habits ??= new TargetHabits(hands.IntoABrowser, isTerminal: step.CommandLine is not null);
-                habits.Note(step.Offer, await WaitUntilTakenAsync(hands, habits.PatienceFor(step.Offer)).ConfigureAwait(false));
+                ahead = last ? null : FormatsOfAsync(steps[index + 1], hands);
+                habits ??= new TargetHabits(hands.IntoABrowser, toATerminal);
+                var readings = await WaitUntilTakenAsync(hands, habits.PatienceFor(step.Offer)).ConfigureAwait(false);
+                if (toATerminal && readings.WasTaken == false)
+                {
+                    return new PasteSequenceResult(pasted, missing, [.. steps.Skip(index)]) { WasIgnored = true };
+                }
+
+                habits.Note(step.Offer, readings);
             }
+
+            pasted++;
         }
 
-        // The cards after the last payload were gone: what the target took last was only passing through, and stays now.
+        // What the target took last was only passing through, and stays now: into a terminal, or when the cards after it were gone.
         if (passing is { } left)
         {
-            await hands.WriteAsync(left.Formats, left.Stay).ConfigureAwait(false);
+            try
+            {
+                await hands.WriteAsync(left.Formats, left.Stay).ConfigureAwait(false);
+            }
+            catch (IOException ex)
+            {
+                // Everything has arrived; only the user's next Ctrl+V finds what another program has put there.
+                AppLog.Warn($"The end of a paste of several cards could not stay on the clipboard: {ex.Message}");
+            }
         }
 
         return new PasteSequenceResult(pasted, missing, []);

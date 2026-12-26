@@ -22,8 +22,10 @@ namespace BetterClipboard.Core.Content;
 /// have a space in front whatever the text ends with; where nothing is cut off, there are two, which no shell minds.
 /// </para>
 /// <para>
-/// The quotes are double ones: cmd, PowerShell and bash all read one word between them, and an AI agent takes them off. What they do not
-/// keep from a shell is the name of a variable inside a path: %name% for cmd, $name for PowerShell and bash.
+/// <b>Every path stands in quotes,</b> also one that has nothing but letters: bash takes every backslash out of a path without them, and
+/// Git Bash and WSL run in Windows Terminal like every other shell. They are double ones: cmd, PowerShell and bash all read one word
+/// between them, and an AI agent takes them off. What they do not keep from a shell is the name of a variable inside a path, %name% for
+/// cmd and $name for PowerShell and bash, nor from bash an exclamation mark and one of the two backslashes that a network path begins with.
 /// </para>
 /// </remarks>
 internal static class CommandLineText
@@ -41,17 +43,13 @@ internal static class CommandLineText
         return [.. runs.Select((run, index) => IsOfFiles(run) ? Paths(run, afterText: index > 0) : Texts(run, afterPaths: index > 0))];
     }
 
-    /// <summary>
-    /// A path as one word of a command line: in quotes unless it has nothing but letters, digits and the signs that paths are made of.
-    /// Quotes too many do no harm; a sign without them that means something to some shell would.
-    /// </summary>
+    /// <summary>A path as one word of a command line, whatever it is made of.</summary>
     /// <param name="path">The path.</param>
     /// <returns>
-    /// The path, or the path in quotes, there without a backslash at its end: right before the closing quote it would make that quote a
-    /// part of the path, and the next path with it. A folder is found without one.
+    /// The path in quotes. A backslash at its end, which a drive has, is there twice: a single one right before the closing quote would make
+    /// that quote a part of the path, and the next path with it. Programs, cmd, PowerShell and bash all read the two as one.
     /// </returns>
-    internal static string Quoted(string path) =>
-        path.All(sign => char.IsLetterOrDigit(sign) || sign is '\\' or '/' or ':' or '.' or '_' or '-') ? path : $"\"{path.TrimEnd('\\')}\"";
+    internal static string Quoted(string path) => $"\"{path}{path[path.TrimEnd('\\').Length..]}\"";
 
     /// <summary>Whether a run is one of files and pictures.</summary>
     /// <param name="run">The run.</param>

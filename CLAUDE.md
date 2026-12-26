@@ -224,11 +224,11 @@ same code as an MSIX package).
   pastes any other card as plain text (§2.94).
 - The first selected card makes all cards step 20 DIPs aside for a box at their left, and the last one let go brings them back, the
   list in its place both times. The box of a selected card holds its place in the paste, and the card has a soft tint (§2.94).
-- The strip left of a card is its box: a click there selects and never pastes. In a pinned panel the boxes go once the paste is over
-  (§2.94).
+- The strip left of a card is its box: a click there selects and never pastes. The boxes stay under a mouse that has clicked one until
+  it leaves them, Esc or × ends the selection or the panel goes; in a pinned panel also until the paste is over (§2.94).
 - The selection outlives tabs, searches, groups and new copies; it ends with its use, Esc, × and every summon (§2.94).
-- Enter, Shift+Enter (as text), Ctrl+C, Del (asks, unless it is one card in view), Ctrl+P, the menu of a selected card, a group and
-  a drag take all of them; F2, F3, Ctrl+T and Ctrl+1…9 stay with one card (§2.94).
+- Enter, Shift+Enter (as text), Ctrl+C, Del (asks, unless it is one card in view, and says how many are pinned or not shown), Ctrl+P,
+  the menu of a selected card, a group and a drag take all of them; F2, F3, Ctrl+T and Ctrl+1…9 stay with one card (§2.94).
 - The bottom row counts the selected cards and those the list does not show, with Paste, Copy and ×, also with *Bottom bar* off
   (§2.94).
 - A pinned panel that has left its keys to the app takes them again for cards selected with a click, and for the search box opened
@@ -294,8 +294,12 @@ same code as an MSIX package).
 - In a paste of several a picture is its own file while that still holds it, else a PNG in the temporary pictures folder under a name
   of its own; alone in its Ctrl+V a card keeps every format. Without a Ctrl+V (Copy only, no target, one as administrator) files and
   text go together (§2.94).
+- Into a terminal (known by its window class) the pictures and files of several cards go as their paths, each in quotes, on one line,
+  texts between them where they were chosen: as many Ctrl+V as anywhere, so an AI agent there knows the pictures (§2.94).
 - Cards with nothing left are left out, what no longer gets to its window waits on the clipboard, and the user is told. What stays on
   the clipboard of several cards is marked, so that no clipboard history records it as a copy (§2.94).
+- A terminal that does not come for its text (it asks about several lines or more than 5 KB, shows its settings, met another program
+  at the clipboard) ends the paste: that text and all behind it wait on the clipboard as one line, and the user is told (§2.94).
 
 ### Groups
 - The groups column (the ribbon button or Ctrl+G) grows the panel to the left; "+" makes a group with a name and one of 192
@@ -498,10 +502,13 @@ same code as an MSIX package).
 - A hand-made Ctrl+V into Explorer's rename box records the copy again (§2.59).
 - Windows Terminal, Explorer's address bar and the Settings app keep their caret from MSAA: the panel opens at the mouse (§2.64).
 - Paint, Notepad and rich edit boxes take no list of files, so nothing of pictures selected side by side; one picture between texts
-  arrives. Windows Terminal takes the first file of a list only; pasted as text it gets every path. Several uncompressed 4K pictures
-  without files take seconds each (§2.94).
+  arrives. Several uncompressed 4K pictures without files take seconds each (§2.94).
+- A terminal gets paths only of several cards: of one card with several files it takes the first; pasted as text it gets every path. One
+  inside an editor (VS Code) is not known as one, nor are mintty, Alacritty and PuTTY (§2.94).
+- Claude Code reads large pictures for seconds: a text pasted right behind two of 4K stands before the marks of both (§2.94).
 - Explorer reads every copy, once per open folder and up to a quarter of a second later, and a program that asks for the clipboard
-  just then may paste nothing: Windows Terminal (often on an overloaded PC) and WPF lose a text beside another card (§2.54, §2.94).
+  just then may paste nothing: WPF loses a text beside another card, and Windows Terminal up to 1.18 ends the paste there, often on
+  an overloaded PC (§2.54, §2.94).
 - Fingers and pens drag cards only onto groups, with the column open; such a drop ends a rename in the app, and the card can keep a
   selection bar until a restart (§2.94, §2.11).
 - A card thrown out of the panel within some 70 ms is not taken along, nor the first one after a start within some 150 ms (§2.94).
@@ -595,9 +602,10 @@ same code as an MSIX package).
   long): Windows refuses to rename a file over one that anybody has open, whatever the reader shares (§2.21, §2.10).
 - Clipboard writes go through `ClipboardMonitor.WriteAsync`; nothing goes between a paste's Enter and its Ctrl+V, or between the
   shortcut and the panel (later work queues after them).
-- What only passes through the clipboard within one paste is promised (`OfferAsync`), which shows when the target has read it; how
-  long to wait is `PasteTakeRule`'s and `TargetHabits`' alone. Such a paste holds the turn (`TakePasteTurnAsync`), its later Ctrl+V
-  go through `PasteSeries`, and bitmaps become files only through `PictureGate`.
+- What only passes through the clipboard within one paste is promised (`OfferAsync`), which shows when the target has read it (in a
+  terminal the last payload too, before it is written to stay); how long to wait is `PasteTakeRule`'s and `TargetHabits`' alone. Such a
+  paste holds the turn (`TakePasteTurnAsync`), its later Ctrl+V go through `PasteSeries`, and bitmaps become files only through
+  `PictureGate`.
 - A live check of pastes runs with folders open in Explorer, which opens the clipboard after every change of it. That a Ctrl+V pasted
   nothing is `EditBox`'s to say, and of plain edit boxes only: others paste later or ask again, and would get the text twice.
 - `ChosenCard.IsFile` says whether a card goes as a file, for the paste and the drag alike. Cards that are stored or used one after
@@ -669,7 +677,11 @@ same code as an MSIX package).
   `obj/…/output.json`); popup colors come from App.xaml styles, never `Application.Current.Resources` in code.
 - A list row cuts off what it draws outside its round corners, and its template holds nothing but its presenter. What stands beside
   the cards is a layer in the list's header (`CardBoxes`), which scrolls with them: placed by transforms in `LayoutUpdated`, where
-  asking for a layout ends in a layout cycle. Only `ApplyBoxRoom` changes the list's left padding (§2.94).
+  asking for a layout each time ends in a layout cycle. Only `ApplyBoxRoom` changes the list's left padding (§2.94).
+- Where a row stands is `CardBoxes.PlaceInList`, added up from the layout. `TransformToVisual` goes by way of the scroller, which
+  Windows moves on a thread of its own: between two rows of one list it mixes two moments while the wheel turns (§2.94).
+- WinUI rounds each length to whole pixels by itself, margins included. What has to end where a card does is read off the border WinUI
+  fills the row with (`CardBoxes.FillOf`, `CardTintReach`), not worked out from DIPs (§2.94).
 - A `TextHighlighter` needs its `Foreground` too: the dark theme's own is black. In high contrast the accent brush is the window's
   color, and so is a subtle ground: what points at something takes `PlaceMarkBrush`, and a ground under the mouse the edge of
   `MenuRowHoverEdgeBrush` (`ExamplesInHighContrastTests`). `TabFocusNavigation="Once"` stands on every list down to the rows.

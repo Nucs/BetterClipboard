@@ -118,19 +118,16 @@ public sealed class PasteTakeRuleTests
     }
 
     /// <summary>
-    /// A terminal that did not ask for a text was turned away from the clipboard: that changes nothing about the next, neither while
-    /// nothing is known of it nor once it has taken one.
+    /// A terminal is waited for as long every time, however well it took the text before. It comes at once or not at all: then it asks the user
+    /// something, and their answer is a key that is held back until the wait is over.
     /// </summary>
     [Fact]
-    public void ATerminal_IsNeverWithoutAUseForTexts()
+    public void ATerminal_IsWaitedForAsLongEveryTime()
     {
         var habits = new TargetHabits(isBrowser: false, isTerminal: true);
-        habits.Note(PasteOffer.Text, new PayloadReadings([], AnythingUnread: true));
         Assert.Equal(PasteTakeRule.Limit, habits.PatienceFor(PasteOffer.Text).Limit);
-
         habits.Note(PasteOffer.Text, new PayloadReadings([Read(20)], AnythingUnread: false));
-        habits.Note(PasteOffer.Text, new PayloadReadings([], AnythingUnread: true));
-        Assert.Equal(PasteTakeRule.LimitWhenBusy, habits.PatienceFor(PasteOffer.Text).Limit);
+        Assert.Equal(PasteTakeRule.Limit, habits.PatienceFor(PasteOffer.Text).Limit);
     }
 
     /// <summary>
