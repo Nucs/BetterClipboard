@@ -106,30 +106,44 @@ public sealed class PastePlanTests : IDisposable
     }
 
     /// <summary>
-    /// For a terminal everything is one text in one Ctrl+V, with the paths on one line. It gets the plain text of every card and
-    /// nothing beside it, and the text is no card that a clipboard history should keep.
+    /// A terminal gets the pastes every window gets, cut in the same places, and each as a plain text: files and pictures as their paths
+    /// on one line. A paste of paths holds nothing but paths, or an AI agent would take them for text; the spaces that keep them apart
+    /// from the texts are the texts'. None of it is a card that a clipboard history should keep.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
-    public async Task ATerminal_GetsOneTextWithThePathsOnOneLine()
+    public async Task ATerminal_GetsPathsInPlaceOfFiles()
     {
-        var plan = await PlanAsync(
-            PasteManner.AsCommandLine,
+        ChosenCard[] cards =
+        [
             Text(1, "BC-TEST a"),
             Picture(2, @"C:\BC-TEST\p.png"),
             FileCard(3, @"C:\BC TEST\a.txt", @"C:\BC-TEST\folder"),
             PickCard(-1, @"\\bc-test\share\found.txt"),
             Text(4, "BC-TEST b"),
-            CommandCard(-2));
+            CommandCard(-2),
+            Picture(5, @"C:\BC-TEST\q.png"),
+        ];
+        var other = await PlanAsync(PasteManner.InOrder, cards);
+        reads.Clear();
+        var plan = await PlanAsync(PasteManner.AsCommandLine, cards);
 
-        var step = Assert.Single(plan.Steps);
-        Assert.Equal((PasteManner.AsCommandLine, PasteOffer.Text, false), (plan.Manner, step.Offer, step.IsACard));
-        Assert.Equal(ClipFormatNames.UnicodeText, Assert.Single(step.Formats()).Name);
+        Assert.Equal(PasteManner.AsCommandLine, plan.Manner);
+        Assert.Equal(other.Steps.Select(CardsOf), plan.Steps.Select(CardsOf));
         Assert.Equal(
-            "BC-TEST a C:\\BC-TEST\\p.png \"C:\\BC TEST\\a.txt\" C:\\BC-TEST\\folder \\\\bc-test\\share\\found.txt BC-TEST b\r\nBC-TEST dir",
-            ReplayFormats.TextOf(step.Formats()));
+            [
+                "BC-TEST a ",
+                "C:\\BC-TEST\\p.png \"C:\\BC TEST\\a.txt\" C:\\BC-TEST\\folder \\\\bc-test\\share\\found.txt",
+                " BC-TEST b\r\nBC-TEST dir ",
+                @"C:\BC-TEST\q.png",
+            ],
+            plan.Steps.Select(step => ReplayFormats.TextOf(step.Formats())));
+        Assert.All(plan.Steps, step => Assert.Equal((PasteOffer.Text, false), (step.Offer, step.IsACard)));
+        Assert.All(plan.Steps, step => Assert.Equal(ClipFormatNames.UnicodeText, Assert.Single(step.Formats()).Name));
         Assert.DoesNotContain(reads, read => read.EndsWith('*'));
         Assert.Equal(0, plan.Contents.Missing);
+
+        static string CardsOf(PasteStep step) => string.Join(' ', step.Cards.Select(content => content.Card.Entry.Id));
     }
 
     /// <summary>
@@ -180,9 +194,10 @@ public sealed class PastePlanTests : IDisposable
         Assert.Equal("\"C:\\BC TEST\\found.txt\"", ReplayFormats.TextOf(Assert.Single(pick.Steps).Formats()));
         Assert.False(pick.Steps[0].IsACard);
 
-        var formatted = await PlanAsync(PasteManner.AsCommandLine, Formatted(3), Picture(2, @"C:\BC-TEST\p.png"), Text(4, "BC-TEST a"));
-        Assert.Equal(@"C:\BC-TEST\p.png BC-TEST a", ReplayFormats.TextOf(Assert.Single(formatted.Steps).Formats()));
-        Assert.Equal([false, true, true], formatted.Contents.Cards.Select(card => card.HasContent));
+        // Without the formatted card the two texts are neighbors, and one paste.
+        var formatted = await PlanAsync(PasteManner.AsCommandLine, Text(1, "BC-TEST a"), Formatted(3), Text(4, "BC-TEST b"), Picture(2, @"C:\BC-TEST\p.png"));
+        Assert.Equal(["BC-TEST a\r\nBC-TEST b ", @"C:\BC-TEST\p.png"], formatted.Steps.Select(step => ReplayFormats.TextOf(step.Formats())));
+        Assert.Equal([true, false, true, true], formatted.Contents.Cards.Select(card => card.HasContent));
 
         var nothing = await PlanAsync(PasteManner.AsCommandLine, gone, new ChosenCard(new ClipEntry { Id = 8, Kind = ClipKind.Image }));
         Assert.Empty(nothing.Steps);

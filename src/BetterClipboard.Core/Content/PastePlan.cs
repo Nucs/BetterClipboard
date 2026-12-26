@@ -26,8 +26,8 @@ public enum PasteManner
     AsText,
 
     /// <summary>
-    /// One text in one Ctrl+V for a terminal: files and pictures as their paths beside one another (<see cref="CommandLineText"/>),
-    /// the texts in their places between them. A terminal pastes nothing but text, and of a list of files the first one at most.
+    /// In order, for a terminal: the same pastes, but each of them a text, files and pictures as their paths (<see cref="CommandLineText"/>).
+    /// A terminal pastes nothing but text, and of a list of files the first one at most.
     /// </summary>
     AsCommandLine,
 }
@@ -65,17 +65,21 @@ public sealed record PasteStep(IReadOnlyList<CardContent> Cards, PasteOffer Offe
     public ClipEntry? StoredCard => Cards is [{ IsWhole: true } only] ? only.Card.Entry : null;
 
     /// <summary>
-    /// Whether its only text goes into a terminal, where a line break is an Enter: the paths stand beside one another then
-    /// (<see cref="CommandLineText"/>), not on lines of their own.
+    /// All it pastes, when it goes into a terminal: its paths, or its texts with the spaces that part them from the paths beside them.
+    /// <see langword="null"/> for every other window.
     /// </summary>
-    public bool IsCommandLine { get; init; }
+    /// <remarks>
+    /// Made with the plan, not when its turn comes: which spaces a text needs depends on the pastes before and behind it. Nothing may be
+    /// put in front of it any more, least of all a line break, which is an Enter there.
+    /// </remarks>
+    public string? CommandLine { get; init; }
 
     /// <summary>
     /// Whether the payload is what one card holds, so that a clipboard history finds that card in it: the stored one, or the one a
     /// shell's command, a prompt or a file of Everything becomes with this use. Several cards joined are no card, and nor is one of
     /// which only a part is left, or only its path.
     /// </summary>
-    public bool IsACard => !IsCommandLine && Cards is [{ IsWhole: true } or { Card.IsStored: false }];
+    public bool IsACard => CommandLine is null && Cards is [{ IsWhole: true } or { Card.IsStored: false }];
 
     /// <summary>
     /// Makes the payload of a step that joins cards or holds one that is not stored: a file list as Explorer copies it, one
@@ -90,9 +94,9 @@ public sealed record PasteStep(IReadOnlyList<CardContent> Cards, PasteOffer Offe
             throw new InvalidOperationException("The formats of a card that goes as a whole come from the history.");
         }
 
-        if (IsCommandLine)
+        if (CommandLine is not null)
         {
-            return [ReplayFormats.ForText(CommandLineText.Of(Cards))];
+            return [ReplayFormats.ForText(CommandLine)];
         }
 
         var formats = new List<ClipFormatData>(3);
@@ -125,8 +129,8 @@ public sealed record PasteStep(IReadOnlyList<CardContent> Cards, PasteOffer Offe
 /// pastes. A card that is alone in its paste goes with everything it was copied with: bold text stays bold.
 /// </para>
 /// <para>
-/// A terminal takes text and nothing else, so pictures and files go there as their paths, and the whole choice in one paste. Several
-/// would gain nothing, and each of them can meet another program at the clipboard and be lost.
+/// A terminal takes text and nothing else, so pictures and files go there as their paths, but in the same pastes: an AI agent in it knows
+/// pictures by a paste that holds nothing but their paths.
 /// </para>
 /// <para>
 /// A card with nothing left is dropped before the pastes are cut, so its neighbors come together as if it had never been
@@ -210,7 +214,7 @@ public sealed record PastePlan(PasteManner Manner, CardContents Contents, IReadO
                 return new PastePlan(
                     way,
                     new CardContents([.. cards.Select((card, index) => chosen.GetValueOrDefault(index) ?? new CardContent(card, [], null))]),
-                    [.. runs.Select(run => StepOf([.. run.Select(index => chosen[index])], way))]) { Names = names };
+                    StepsOf([.. runs.Select(run => run.Select(index => chosen[index]).ToList())], way)) { Names = names };
             }
 
             gone.UnionWith(empty.Select(need => need.Index));
@@ -246,7 +250,7 @@ public sealed record PastePlan(PasteManner Manner, CardContents Contents, IReadO
     /// <summary>Cuts the cards that are left into the runs that share a paste.</summary>
     /// <param name="cards">All chosen cards.</param>
     /// <param name="gone">The indexes of those with nothing left.</param>
-    /// <param name="manner">How they go: only in order are there several runs.</param>
+    /// <param name="manner">How they go: only in order, into a terminal or elsewhere, are there several runs.</param>
     /// <returns>The runs, each a list of indexes, in order.</returns>
     private static List<List<int>> CutRuns(IReadOnlyList<ChosenCard> cards, HashSet<int> gone, PasteManner manner)
     {
@@ -258,7 +262,7 @@ public sealed record PastePlan(PasteManner Manner, CardContents Contents, IReadO
                 continue;
             }
 
-            if (runs.Count > 0 && (manner != PasteManner.InOrder || SharePaste(cards[runs[^1][^1]], cards[index])))
+            if (runs.Count > 0 && (manner is PasteManner.Together or PasteManner.AsText || SharePaste(cards[runs[^1][^1]], cards[index])))
             {
                 runs[^1].Add(index);
             }
@@ -287,7 +291,22 @@ public sealed record PastePlan(PasteManner Manner, CardContents Contents, IReadO
     private static bool HasOnlyFormattedText(ChosenCard card) =>
         card.IsStored && card.Entry.Kind == ClipKind.RichText && !card.Entry.FormatNames.Contains(ClipFormatNames.UnicodeText);
 
-    /// <summary>Makes the step that delivers one run.</summary>
+    /// <summary>Makes the steps that deliver the runs.</summary>
+    /// <param name="runs">The runs, each card with content.</param>
+    /// <param name="manner">How they go.</param>
+    /// <returns>One step for each run.</returns>
+    private static IReadOnlyList<PasteStep> StepsOf(IReadOnlyList<IReadOnlyList<CardContent>> runs, PasteManner manner)
+    {
+        if (manner != PasteManner.AsCommandLine)
+        {
+            return [.. runs.Select(run => StepOf(run, manner))];
+        }
+
+        var lines = CommandLineText.Of(runs);
+        return [.. runs.Select((run, index) => new PasteStep(run, PasteOffer.Text) { CommandLine = lines[index] })];
+    }
+
+    /// <summary>Makes the step that delivers one run anywhere but in a terminal.</summary>
     /// <param name="cards">The run's cards, each with content.</param>
     /// <param name="manner">How they go.</param>
     /// <returns>The step.</returns>
@@ -303,9 +322,9 @@ public sealed record PastePlan(PasteManner Manner, CardContents Contents, IReadO
             });
         }
 
-        if (manner is PasteManner.AsText or PasteManner.AsCommandLine)
+        if (manner == PasteManner.AsText)
         {
-            return new PasteStep(cards, PasteOffer.Text) { IsCommandLine = manner == PasteManner.AsCommandLine };
+            return new PasteStep(cards, PasteOffer.Text);
         }
 
         return new PasteStep(

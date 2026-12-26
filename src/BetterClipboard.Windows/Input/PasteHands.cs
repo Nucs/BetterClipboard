@@ -192,12 +192,12 @@ public sealed class PasteHands : IPasteHands
     public void KeepHoldingKeys() => PasteKeyGuard.TryGetShared()?.KeepEngaged();
 
     /// <summary>
-    /// Whether a paste into a window goes into a terminal, which gets all cards as one text (<see cref="PasteManner.AsCommandLine"/>).
+    /// Whether a paste into a window goes into a terminal, which gets pictures and files as their paths (<see cref="PasteManner.AsCommandLine"/>).
     /// Asked before the cards are read: whether a picture needs a file depends on it.
     /// </summary>
     /// <remarks>
     /// By the class of the window alone, which costs nothing. A terminal that is not known by it gets its cards like any other window: of
-    /// several pictures the first path, or nothing. A known one gets the text wherever in its window the keyboard is, in a search box too.
+    /// several pictures the first path, or nothing. A known one gets the paths wherever in its window the keyboard is, in a search box too.
     /// </remarks>
     /// <param name="window">The top-level window the paste goes into; 0 is none.</param>
     /// <returns><see langword="true"/> for one of <see cref="TerminalClasses"/>; <see langword="false"/> also for a window that is gone.</returns>
