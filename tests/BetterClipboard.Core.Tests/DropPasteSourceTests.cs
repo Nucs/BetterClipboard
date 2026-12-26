@@ -34,6 +34,23 @@ public sealed class DropPasteSourceTests
     }
 
     /// <summary>
+    /// A pinned panel is back in its place as soon as the cards are let go (the owner in the design review of 2026-12-26: "if we pinned the window, the window reappears after
+    /// drop"). Where BetterClipboard pastes them it comes with the click already: after the paste would be seconds later for several cards. Where a program takes them, the pin keeps
+    /// the use from putting the panel away.
+    /// </summary>
+    [Fact]
+    public void APinnedPanel_IsBackOnceTheCardsAreLetGo()
+    {
+        Assert.Contains(
+            "Clicked: () => DispatcherQueue.TryEnqueueGuarded(() => ComeBack(run))",
+            Method(App("ClipboardFlyout.DropPaste.cs"), "PasteWhereLetGoAsync"), StringComparison.Ordinal);
+        string dismiss = Method(App("ClipboardFlyout.xaml.cs"), "Dismiss");
+        int pinned = dismiss.IndexOf("if (StaysOpen)", StringComparison.Ordinal);
+        Assert.InRange(pinned, 0, dismiss.IndexOf("CloseByUser(restoreFocus);", StringComparison.Ordinal));
+        Assert.InRange(dismiss.IndexOf("return;", pinned, StringComparison.Ordinal), pinned, dismiss.IndexOf("CloseByUser(restoreFocus);", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// A summon reaches <c>ForgetCardDrag</c> before the panel is placed and shown, and only the one place there is makes the window see-through.
     /// </summary>
     [Fact]
