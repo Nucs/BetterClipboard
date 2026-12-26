@@ -82,7 +82,7 @@ public static class PasteInjector
     }
 
     /// <summary>
-    /// How often the Ctrl+V goes into a plain edit box at most, when it pasted nothing: with one of eight pastes turned away, three
+    /// How often the Ctrl+V goes into an edit box at most, when it pasted nothing: with one of eight pastes turned away, three
     /// lose one of five hundred.
     /// </summary>
     internal const int MostPresses = 3;
@@ -138,7 +138,7 @@ public static class PasteInjector
     /// after the paste, in their order: a key typed meanwhile would otherwise land before the pasted text, or as Ctrl+key.
     /// </para>
     /// <para>
-    /// A plain edit box that took the keys and pasted nothing, because another program had the clipboard open at that moment, gets them
+    /// An edit box, plain or rich, that took the keys and pasted nothing, because another program had the clipboard open at that moment, gets them
     /// again, <see cref="MostPresses"/> times at most (<see cref="EditBox"/> says how that shows and why only there).
     /// </para>
     /// <para>
@@ -287,7 +287,7 @@ public static class PasteInjector
         KeyboardInput.ReleaseModifiers();
         for (int press = 1; ; press++)
         {
-            // Of a plain edit box only: whether the keys did something to any other window, nobody can tell from outside.
+            // Of an edit box only: whether the keys did something to any other window, nobody can tell from outside.
             var before = EditBox.Look(InputThreadWatch.KeyboardWindow(target));
             nint owner = GetClipboardOwner();
             if (!await PressAsync(target, timeline, cancellationToken).ConfigureAwait(false))

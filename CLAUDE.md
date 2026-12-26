@@ -290,7 +290,8 @@ same code as an MSIX package).
 - Into a window running as administrator a non-elevated copy injects nothing: the item stays on the clipboard with one
   notification per window (§2.5).
 - *Paste after choosing an item* (on) and *Move pasted items to the top* (on); a choice that pastes nothing logs why (§2.52).
-- A plain edit box that was turned away because another program had the clipboard open gets the Ctrl+V again (§2.54).
+- An edit box, plain or rich (Notepad), that was turned away because another program had the clipboard open gets the Ctrl+V again
+  (§2.54).
 - Cards let go over a field whose program takes no drop are pasted there: a file being renamed, the Run box, the fields of dialogs and
   of Windows Forms, File Explorer's address and search boxes, Settings, the classic console, Remote Desktop. "Paste here" stands
   beside the pointer instead of the card; BetterClipboard clicks at that very pixel (never in a console, never on a button) and
