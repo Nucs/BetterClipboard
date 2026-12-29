@@ -1,0 +1,113 @@
+{
+  "0.2.17": [
+    { "photos": "desk", "fresh": true, "steps": "stop screenmove:1800,700 wait:8000 screen:desk" },
+    { "photos": "panel-above panel-typed", "steps": "screenmove:900,60 open wait:500 grab:panel-above text:github wait:1500 grab:panel-typed key:esc key:esc" },
+    {
+      "photos": "panel-below",
+      "settings": { "CardPartsBelow": ["TypeIcon", "App", "Document", "Time", "Edited", "Details", "UnsavedEdit", "Groups", "Pin"] },
+      "steps": "screenmove:900,60 open wait:500 grab:panel-below key:esc"
+    },
+    { "photos": "panel-split", "settings": { "CardLineAbove": "Split" }, "steps": "screenmove:900,60 open wait:500 grab:panel-split key:esc" },
+    {
+      "photos": "panel-hover panel-hover-picture",
+      "settings": { "CardPartsOnHover": ["TypeIcon", "App", "Document", "Time", "Edited", "Details"] },
+      "steps": "screenmove:900,60 open wait:700 move:240,280 wait:200 glide:300,297 wait:900 grab:panel-hover glide:262,451 wait:900 grab:panel-hover-picture key:esc"
+    },
+    { "photos": "panel-box", "settings": { "SearchBoxPlace": "Always" }, "steps": "screenmove:900,60 open wait:500 grab:panel-box key:esc" },
+    { "photos": "panel-nobar", "settings": { "ShowBottomBar": false }, "steps": "screenmove:900,60 open wait:500 grab:panel-nobar key:esc" },
+    {
+      "photos": "title1 title2",
+      "steps": "screenmove:900,60 open wait:500 key:down wait:200 key:down wait:300 key:ctrl+t wait:900 text:Project wait:100 key:space text:page wait:700 screen:title1 click:-6.5,667.5 wait:300 click:409.5,748.5 wait:600 screenmove:300,900 wait:300 screen:title2 key:esc key:esc"
+    },
+    {
+      "photos": "settings1",
+      "settings": { "CardPartsBelow": ["TypeIcon", "App", "Time"], "CardPartsOnHover": ["Document", "Edited", "Details"] },
+      "steps": "settings target:settings place:60,20,1300,1010 wait:500 front key:ctrl+f wait:200 text:What wait:50 key:space text:cards wait:50 key:space text:show wait:1500 screen:settings1"
+    },
+    {
+      "about": "The third picture of the demo history shows another program's menu: it is deleted first, so that four pictures without words stand on top. A new history, or a second run would delete one more.",
+      "photos": "several-1 several-2 several-3 several-4 several-pasted",
+      "fresh": true,
+      "settings": { "LastTab": "Images", "FlyoutHeight": 855 },
+      "steps": "chat target:chat place:840,110,746,640 front click:300,560 wait:300 screenmove:382,57 target:panel open wait:500 key:down wait:150 key:down wait:150 key:down wait:300 key:del wait:900 key:esc wait:500 target:chat front click:300,560 wait:300 screenmove:382,57 target:panel open wait:900 ctrlclick:210,201 wait:300 screenmove:700,1000 wait:1800 screen:several-1,300,60,1290,860 ctrlclick:220,368 wait:300 screenmove:700,1000 wait:1800 screen:several-2,300,60,1290,860 ctrlclick:220,546 wait:300 screenmove:700,1000 wait:1800 screen:several-3,300,60,1290,860 ctrlclick:220,723 wait:300 screenmove:700,1000 wait:1800 screen:several-4,300,60,1290,860 click:299,832 wait:300 screenmove:700,1000 wait:2500 screen:several-pasted,300,60,1290,860"
+    },
+    {
+      "about": "After the pictures above, with the same history. folder-after has the four cards chosen and nothing dragged: what the dragged cards are cut out against.",
+      "photos": "folder-drag folder-after folder-done",
+      "settings": { "LastTab": "Images", "FlyoutHeight": 855 },
+      "steps": "explore:Article_pictures target:Article place:845,130,700,620 front wait:500 screenmove:382,57 target:panel open wait:900 ctrlclick:210,201 wait:300 ctrlclick:220,368 wait:300 ctrlclick:220,546 wait:300 ctrlclick:220,723 wait:700 press:180,210 glide:240,240 wait:200 screenglide:1190,470 wait:900 key:esc wait:300 release wait:500 screen:folder-after,300,60,1290,860 press:180,210 glide:240,240 wait:200 screenglide:1190,470 wait:900 screen:folder-drag,300,60,1290,860 release wait:2500 screenmove:700,1000 wait:500 screen:folder-done,300,60,1290,860 target:Article close"
+    }
+  ],
+  "0.2.17 drop": [
+    {
+      "about": "Drop it anywhere (CLAUDE.md §2.95), with a build that has it. Notepad gives the words to drop, the file is renamed where they go.",
+      "photos": "drop-0 drop-1 drop-2 drop-3 drop-6",
+      "fresh": true,
+      "settings": { "FlyoutHeight": 590 },
+      "steps": "copy:Thursday,_3_pm wait:900 copy:final_ wait:900 tidy explore:Offers:Offer_draft target:Offers place:307,70,760,559 front wait:500 key:ctrl+shift+2 wait:900 screenmove:539,280 wait:200 click:226.5,210 wait:500 key:f2 wait:400 key:home wait:80 key:ctrl+right wait:200 screenmove:588.5,113.5 wait:300 screen:drop-0 target:panel open wait:700 screen:drop-1 press:150,135 glide:120,190 wait:100 screenglide:520,480 wait:900 screen:drop-2 screenglide:545,320 wait:900 screen:drop-3 release wait:1500 screenmove:900,800 wait:1400 screen:drop-6 target:Offers front key:esc close"
+    }
+  ],
+  "0.2.16": [
+    { "photos": "look-all", "fresh": true, "steps": "screenmove:900,60 open wait:900 grab:look-all key:esc" },
+    { "photos": "look-calm", "settings": { "HiddenCardParts": ["TypeIcon", "Details"] }, "steps": "screenmove:900,60 open wait:700 grab:look-calm key:esc" },
+    {
+      "photos": "look-content",
+      "settings": { "HiddenCardParts": ["TypeIcon", "App", "Document", "Time", "Edited", "Details", "Groups"] },
+      "steps": "screenmove:900,60 open wait:700 grab:look-content key:esc"
+    },
+    {
+      "photos": "show-all show-only",
+      "steps": "settings target:settings place:60,20,1006,960 wait:600 front click:29,94 wait:1500 wheel:-120@600,600*3 wait:1500 front screenmove:1300,900 wait:900 grab:show-all click:184.5,551 wait:300 screenmove:1300,900 wait:1200 grab:show-only click:184.5,551 wait:800"
+    },
+    {
+      "photos": "menu-1 menu-2",
+      "steps": "settings target:settings place:60,20,1214,640 wait:600 front click:75,58 wait:1500 screenmove:1300,900 wait:3000 grab:menu-1 click:75,332 wait:1000 screenmove:1300,900 wait:4000 grab:menu-2"
+    },
+    {
+      "about": "A PC that never answered the question: the window comes with the first start by hand.",
+      "photos": "report",
+      "fresh": "empty",
+      "settings": { "ErrorReports": null },
+      "steps": "settings wait:5000 screenmove:1700,980 wait:800 screen:report,645.5,116,629,794.5"
+    }
+  ],
+  "0.2.15": [
+    {
+      "about": "The titles of these three cards are in the photos of 0.2.15 and 0.2.14.",
+      "photos": "titles",
+      "build": "0.2.16",
+      "fresh": true,
+      "steps": "screenmove:900,60 open wait:500 key:ctrl+t wait:900 text:Loader wait:100 key:space text:animation wait:300 click:-5.5,699.5 wait:300 click:409.5,742.5 wait:900 key:down wait:300 key:ctrl+t wait:900 text:Blog wait:100 key:space text:intro wait:300 key:enter wait:900 key:esc wait:500 screenmove:900,60 open wait:900 key:down wait:200 key:down wait:300 key:ctrl+t wait:1000 text:BetterClipboard wait:100 key:space text:repo wait:400 click:-5.6,794 wait:500 click:410,897.75 wait:1200 key:esc wait:300 screenmove:900,60 open wait:900 grab:titles key:esc"
+    },
+    { "photos": "first", "build": "0.2.16", "steps": "screenmove:900,60 open wait:900 text:blog wait:1800 grab:first key:esc key:esc" },
+    {
+      "about": "Needs the network, and a newer release than 0.2.15: the check runs a minute after the start.",
+      "photos": "tip-1 tip-2",
+      "settings": { "CheckForUpdates": true, "FlyoutHeight": 560 },
+      "steps": "wait:65000 screenmove:1000,470 open wait:2500 screenmove:1700,1000 wait:1200 screen:tip-1 click:123.5,-67 wait:1500 screenmove:1700,1000 wait:900 screen:tip-2 key:esc"
+    },
+    {
+      "about": "0.2.15 came back without a word; since 0.2.16 a notification says so, 12 to 16 s after the crash. The desk without it is taken first.",
+      "photos": "back-d back-e",
+      "build": "0.2.16",
+      "settings": { "ErrorReports": "ask" },
+      "steps": "screenmove:1100,700 wait:1500 screen:back-d crash wait:18000 screen:back-e"
+    }
+  ],
+  "0.2.14": [
+    { "photos": "fuzzy", "build": "0.2.16", "settings": { "SearchFuzzy": true }, "steps": "screenmove:900,60 open wait:700 text:numpi wait:1800 grab:fuzzy key:esc key:esc" },
+    {
+      "photos": "font-open",
+      "build": "0.2.16",
+      "settings": { "TextFontsByPlace": { "Formatted": "Segoe UI", "AsCopied": "Consolas", "Editor": "Georgia" } },
+      "steps": "settings target:settings place:60,20,1006,960 wait:600 front click:29,94 wait:1500 wheel:-120@600,600*9 wait:900 click:540,389 wait:1200 screenmove:1300,1000 wait:600 grab:font-open close"
+    },
+    { "photos": "icons-a", "build": "0.2.16", "steps": "screenmove:900,60 open wait:900 key:ctrl+g wait:1200 click:29.8,747 wait:1200 screen:icons-a key:esc key:esc" },
+    {
+      "photos": "editor-b",
+      "build": "0.2.16",
+      "settings": { "TextViewerTextSize": 1.6 },
+      "steps": "screenmove:900,60 open wait:700 text:accumulate wait:1800 key:f2 wait:1800 key:ctrl+end wait:200 key:enter text:One wait:60 key:space text:pass wait:60 key:space text:instead wait:60 key:space text:of wait:60 key:space text:a wait:60 key:space text:loop, wait:60 key:space text:and wait:60 key:space text:NumSharp wait:60 key:space text:0.80 wait:60 key:space text:gives wait:60 key:space text:the wait:60 key:space text:same. wait:900 screen:editor-b key:esc key:esc"
+    }
+  ]
+}

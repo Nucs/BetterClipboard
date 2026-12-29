@@ -31,6 +31,8 @@
               its box beside it is filled with. High contrast has no half tones, so no tint: there the box alone says it. The two
               SelectedCardNumber* brushes are the count on the picture of dragged cards, on the PlaceMarkBrush: its digits, and its
               edge, which only high contrast draws, in the color that stands on its highlight.
+
+              SceneBarTrack* are the bars under a picture of the What's new window (§2.96), where they are not filled yet.
             -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">
@@ -44,6 +46,8 @@
                     <SolidColorBrush x:Key="SelectedCardNumberBrush" Color="#000000" />
                     <SolidColorBrush x:Key="SelectedCardNumberEdgeBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="MenuRowHoverEdgeBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="SceneBarTrackBrush" Color="#38FFFFFF" />
+                    <SolidColorBrush x:Key="SceneBarTrackPointerOverBrush" Color="#66FFFFFF" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="DangerButtonBackground" Color="#C42B1C" />
@@ -56,6 +60,8 @@
                     <SolidColorBrush x:Key="SelectedCardNumberBrush" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="SelectedCardNumberEdgeBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="MenuRowHoverEdgeBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="SceneBarTrackBrush" Color="#33000000" />
+                    <SolidColorBrush x:Key="SceneBarTrackPointerOverBrush" Color="#5C000000" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="DangerButtonBackground" Color="{ThemeResource SystemColorHighlightColor}" />
@@ -68,6 +74,8 @@
                     <SolidColorBrush x:Key="SelectedCardNumberBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="SelectedCardNumberEdgeBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="MenuRowHoverEdgeBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="SceneBarTrackBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
+                    <SolidColorBrush x:Key="SceneBarTrackPointerOverBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
@@ -1323,6 +1331,287 @@
                 <Setter Property="Height" Value="24" />
                 <Setter Property="CornerRadius" Value="12" />
                 <Setter Property="FontSize" Value="9" />
+            </Style>
+
+            <!--
+              The rows of the two side menus, Settings' (Controls/SettingsMenuView.xaml, CLAUDE.md §2.93) and the What's new window's
+              (Views/WhatsNewView.xaml, §2.96), so that both lists of the app look and answer alike.
+              A section's title: transparent at rest, WinUI's subtle fills under the pointer, and while the page shows the section
+              the same fill with an accent bar. The bar and the fill are parts of their own, so hovering the current title changes
+              nothing it has to give back afterwards.
+            -->
+            <Style x:Key="MenuRowStyle" TargetType="controls:SettingsMenuRow">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="FontFamily" Value="{ThemeResource ContentControlThemeFontFamily}" />
+                <Setter Property="FontSize" Value="{ThemeResource ControlContentThemeFontSize}" />
+                <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+                <Setter Property="UseSystemFocusVisuals" Value="{StaticResource UseSystemFocusVisuals}" />
+                <Setter Property="FocusVisualMargin" Value="1" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="controls:SettingsMenuRow">
+                            <Grid
+                                x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="{TemplateBinding CornerRadius}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                                <Setter Target="HoverEdge.Visibility" Value="Visible" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                                <Setter Target="Presenter.Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled" />
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="PlaceStates">
+                                        <VisualState x:Name="NotCurrent" />
+                                        <VisualState x:Name="Current">
+                                            <VisualState.Setters>
+                                                <Setter Target="Fill.Visibility" Value="Visible" />
+                                                <Setter Target="Bar.Visibility" Value="Visible" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Border
+                                    x:Name="Fill"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    Visibility="Collapsed" />
+                                <Border
+                                    x:Name="HoverEdge"
+                                    BorderBrush="{ThemeResource MenuRowHoverEdgeBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    Visibility="Collapsed" />
+                                <Border
+                                    x:Name="Bar"
+                                    Width="3"
+                                    Height="16"
+                                    HorizontalAlignment="Left"
+                                    Background="{ThemeResource PlaceMarkBrush}"
+                                    CornerRadius="1.5"
+                                    Visibility="Collapsed" />
+                                <ContentPresenter
+                                    x:Name="Presenter"
+                                    HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                    VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    Content="{TemplateBinding Content}"
+                                    FontFamily="{TemplateBinding FontFamily}"
+                                    FontSize="{TemplateBinding FontSize}"
+                                    Foreground="{TemplateBinding Foreground}" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!--
+              A setting's title under its section: smaller and quieter, hanging on a line that starts under the section's icon. Each
+              row draws its own piece of the line. The one in view is semibold, with the accent bar on the line.
+            -->
+            <Style x:Key="MenuSubRowStyle" TargetType="controls:SettingsMenuRow">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="FontFamily" Value="{ThemeResource ContentControlThemeFontFamily}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="MinHeight" Value="26" />
+                <Setter Property="UseSystemFocusVisuals" Value="{StaticResource UseSystemFocusVisuals}" />
+                <Setter Property="FocusVisualMargin" Value="6,0,1,0" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="controls:SettingsMenuRow">
+                            <Grid Background="{TemplateBinding Background}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                                <Setter Target="HoverEdge.Visibility" Value="Visible" />
+                                                <Setter Target="Presenter.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled" />
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="PlaceStates">
+                                        <VisualState x:Name="NotCurrent" />
+                                        <VisualState x:Name="Current">
+                                            <VisualState.Setters>
+                                                <Setter Target="Bar.Visibility" Value="Visible" />
+                                                <Setter Target="Presenter.FontWeight" Value="SemiBold" />
+                                                <Setter Target="Presenter.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Border
+                                    Width="1"
+                                    HorizontalAlignment="Left"
+                                    Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                                <Border
+                                    x:Name="Chrome"
+                                    Margin="6,0,0,0"
+                                    CornerRadius="{ThemeResource ControlCornerRadius}" />
+                                <Border
+                                    x:Name="HoverEdge"
+                                    Margin="6,0,0,0"
+                                    BorderBrush="{ThemeResource MenuRowHoverEdgeBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{ThemeResource ControlCornerRadius}"
+                                    Visibility="Collapsed" />
+                                <Border
+                                    x:Name="Bar"
+                                    Width="3"
+                                    Height="16"
+                                    Margin="-1,0,0,0"
+                                    HorizontalAlignment="Left"
+                                    Background="{ThemeResource PlaceMarkBrush}"
+                                    CornerRadius="1.5"
+                                    Visibility="Collapsed" />
+                                <ContentPresenter
+                                    x:Name="Presenter"
+                                    Margin="20,5,2,5"
+                                    HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                    VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    Content="{TemplateBinding Content}"
+                                    FontFamily="{TemplateBinding FontFamily}"
+                                    FontSize="{TemplateBinding FontSize}"
+                                    Foreground="{TemplateBinding Foreground}" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!--
+              The picture player of the What's new window (Controls/ScenePlayer.xaml, CLAUDE.md §2.96). ‹ and › lie on the picture
+              itself, so their colors are fixed like the image viewer's: a dark disc with a light edge is seen on any picture.
+            -->
+            <Style x:Key="SceneArrowStyle" TargetType="Button">
+                <Setter Property="Width" Value="34" />
+                <Setter Property="Height" Value="34" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="CornerRadius" Value="17" />
+                <Setter Property="FontFamily" Value="{ThemeResource SymbolThemeFontFamily}" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="Foreground" Value="White" />
+                <Setter Property="Background" Value="#C718181E" />
+                <Setter Property="BorderBrush" Value="#29FFFFFF" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="UseSystemFocusVisuals" Value="{StaticResource UseSystemFocusVisuals}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border
+                                x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="#F234343E" />
+                                                <Setter Target="Chrome.BorderBrush" Value="#59FFFFFF" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="#F2101014" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    Content="{TemplateBinding Content}"
+                                    FontFamily="{TemplateBinding FontFamily}"
+                                    FontSize="{TemplateBinding FontSize}"
+                                    Foreground="{TemplateBinding Foreground}" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <!--
+              One of a player's bars: a thin line that fills while its picture shows, in a press area several times as high. The
+              fill is the content, which the player stretches (a transform: it moves at every frame).
+            -->
+            <Style x:Key="SceneBarStyle" TargetType="Button">
+                <Setter Property="Width" Value="33" />
+                <Setter Property="Height" Value="24" />
+                <Setter Property="Padding" Value="2,10,2,10" />
+                <Setter Property="Background" Value="{ThemeResource SceneBarTrackBrush}" />
+                <Setter Property="UseSystemFocusVisuals" Value="{StaticResource UseSystemFocusVisuals}" />
+                <Setter Property="FocusVisualMargin" Value="-1,3,-1,3" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <!--  Transparent, not empty: the whole height takes the press.  -->
+                            <Grid Padding="{TemplateBinding Padding}" Background="Transparent">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Track.Background" Value="{ThemeResource SceneBarTrackPointerOverBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Track.Background" Value="{ThemeResource SceneBarTrackPointerOverBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Border
+                                    x:Name="Track"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="2">
+                                    <ContentPresenter
+                                        HorizontalContentAlignment="Stretch"
+                                        VerticalContentAlignment="Stretch"
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        Content="{TemplateBinding Content}" />
+                                </Border>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <!--  The part of a bar that is over: the player gives it as the button's content.  -->
+            <Style x:Key="SceneBarFillStyle" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource PlaceMarkBrush}" />
             </Style>
 
             <!-- Section title above a group of settings cards. -->

@@ -41,8 +41,11 @@ public sealed partial class StoreSetupView : UserControl
     /// <summary>What the view shows.</summary>
     public StoreSetupViewModel ViewModel { get; }
 
-    /// <summary>The root element, for the app's theme.</summary>
-    public FrameworkElement ThemeRoot => Root;
+    /// <summary>
+    /// What the app's theme and the text's language are set on: the view itself, the window's outermost element. Mica takes its
+    /// theme from there: with the theme on the element inside, a dark welcome on a light Windows had white words on light ground.
+    /// </summary>
+    public FrameworkElement ThemeRoot => this;
 
     /// <summary>Raised when a button was pressed.</summary>
     public event EventHandler<SetupChoice>? ChoiceMade;

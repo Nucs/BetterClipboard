@@ -7,14 +7,14 @@ using Microsoft.UI.Xaml.Controls;
 namespace BetterClipboard.App.Controls;
 
 /// <summary>
-/// A title in Settings' side menu, a section's or a setting's (CLAUDE.md §2.93): a button that goes there, and that shows
-/// whether the page is there now (<see cref="IsCurrent"/>).
+/// A title in Settings' side menu, a section's or a setting's (CLAUDE.md §2.93), or in the What's new window's list, a version's or
+/// a feature's (§2.96): a button that goes there, and that shows whether the page is there now (<see cref="IsCurrent"/>).
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Why not a list's item.</b> A list selects the item the arrow keys are on, and here the mark follows the page while it
 /// scrolls: two owners of one selection. A button with a state of its own has neither problem, and its template draws the state
-/// with theme resources (<c>SettingsMenuView.xaml</c>: the visual states <c>Current</c> and <c>NotCurrent</c>).
+/// with theme resources (<c>App.xaml</c>'s <c>MenuRowStyle</c> and <c>MenuSubRowStyle</c>: the visual states <c>Current</c> and <c>NotCurrent</c>).
 /// </para>
 /// <para>
 /// A screen reader hears the state as "selected" (<see cref="SettingsMenuRowAutomationPeer"/>), in its own language: no string of

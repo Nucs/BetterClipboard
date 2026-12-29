@@ -177,6 +177,33 @@ public sealed partial class SettingsWindow : Window
     }
 
     /// <summary>
+    /// Brings one card into view, as a click on its title in the side menu does: the What's new window's stories lead to the cards
+    /// they tell of (CLAUDE.md §2.96). A search that hides the card is cleared first. Nothing happens for a title no card has: the
+    /// page then stays where it is.
+    /// </summary>
+    /// <param name="title">The card's English title; the first card of that title when two sections have one.</param>
+    public void ShowCard(string title)
+    {
+        ClearSearchNow();
+        string shown = Core.Localization.UiText.Translate(title);
+
+        // Queued for the reasons ShowHistoryBudget names: a window opened just now has no layout yet.
+        DispatcherQueue.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!closed && menuPlaces.Keys.FirstOrDefault(card => card.Header == shown) is { } card)
+            {
+                Scroller.UpdateLayout();
+                GoTo(menuPlaces[card], glides: false);
+            }
+        });
+    }
+
+    /// <summary>"Open What's new" on that window's card.</summary>
+    /// <param name="sender">The button.</param>
+    /// <param name="e">Click data.</param>
+    private void OpenWhatsNew_Click(object sender, RoutedEventArgs e) => controller.ShowWhatsNew();
+
+    /// <summary>
     /// Draws Windows' title bar of this window dark or light, as the content is: the app's theme setting when it names one,
     /// otherwise the theme the content resolved to (Windows' app mode).
     /// </summary>

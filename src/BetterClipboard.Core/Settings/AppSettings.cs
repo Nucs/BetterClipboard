@@ -1366,6 +1366,27 @@ public sealed record AppSettings
     public string SkippedUpdateVersion { get; init; } = string.Empty;
 
     /// <summary>
+    /// Whether the What's new window opens by itself once after every update (CLAUDE.md §2.96; the owner, 2026-12-29: "After
+    /// every update"). Off, it opens only on request: from the tray icon's menu, from Settings, or from the notification of an
+    /// update that was installed.
+    /// </summary>
+    /// <remarks>
+    /// The one window a background start shows without having something to ask. An administrator who updates many PCs switches
+    /// it off by writing this member into <c>settings.json</c> beforehand.
+    /// </remarks>
+    public bool ShowWhatsNew { get; init; } = true;
+
+    /// <summary>
+    /// The newest version whose news the user was shown ("0.2.17"), or <see langword="null"/> for none yet: what keeps the
+    /// window from opening twice for one version (<see cref="WhatsNew.WhatsNewRules.Find"/>).
+    /// </summary>
+    /// <remarks>
+    /// Written the moment the window shows, and at a first start, where everything is new and nothing is news. Older versions
+    /// drop it when they save their settings: going back and forth between versions shows the window once more, nothing worse.
+    /// </remarks>
+    public string? WhatsNewSeen { get; init; }
+
+    /// <summary>
     /// When the user was last reminded of an update that waits: the update tip that opens by itself at the panel's update
     /// button counted as shown, or they opened the update dialog while an update was offered. <see langword="null"/> for
     /// never.
@@ -1816,6 +1837,9 @@ public sealed record AppSettings
 
             // Free text from the file: kept short, compared as a version by the updater (anything else skips nothing).
             SkippedUpdateVersion = (SkippedUpdateVersion ?? string.Empty).Trim() is { Length: <= 64 } skipped ? skipped : string.Empty,
+
+            // The same for the version whose news was seen; a blank one is none (WhatsNewRules reads any other text as none too).
+            WhatsNewSeen = WhatsNewSeen?.Trim() is { Length: > 0 and <= 64 } seenNews ? seenNews : null,
 
             // One spelling in the file whatever offset a hand edit used. Whether the times make sense is the reader's
             // question (UpdateReminder.StartsNewSeries): this method has no clock. The version, free text from the file, is

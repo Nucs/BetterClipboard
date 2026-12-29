@@ -545,6 +545,25 @@ public static partial class UiText
     }
 
     /// <summary>
+    /// Gives a text of a right-to-left language the marks a catalog's texts get when they are loaded, for words that come from
+    /// somewhere else: the What's new window's content (CLAUDE.md §2.96), whose translations lie in files of their own.
+    /// </summary>
+    /// <remarks>
+    /// Forgotten, a Hebrew sentence with an English name in it stands in the wrong order in the left-to-right window. Never for a
+    /// text that came through this class: it would be embedded twice.
+    /// </remarks>
+    /// <param name="text">The text as its translator wrote it, without direction marks.</param>
+    /// <param name="language">The language it is written in.</param>
+    /// <returns>The embedded text; the same text in a left-to-right language, and when nothing in it reads right to left.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> or <paramref name="language"/> is <see langword="null"/>.</exception>
+    internal static string Embed(string text, UiLanguage language)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(language);
+        return language.IsRightToLeft && HoldsRightToLeftText(text) ? EmbedRightToLeft(text) : text;
+    }
+
+    /// <summary>
     /// Translates a text that was already formatted in English from one of the given templates: a reason or a status
     /// that a component words once, in English, for the log, and that the interface also shows (why Everything was not
     /// trusted, how ShareX was found, why an update failed, why a shortcut cannot be used).

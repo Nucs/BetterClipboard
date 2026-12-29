@@ -1,0 +1,198 @@
+{
+  "features": [
+    {
+      "id": "several",
+      "title": "Several at once",
+      "summary": "Ctrl+click the cards you want. Enter pastes them all, in the order you chose.",
+      "text": "Ctrl+click a card, and a box appears beside every one: click those you want, or Shift+click to take everything in between. The numbers show the order, and Enter pastes them all, four screenshots into one chat message for example. In a terminal their paths go in, on one line. You can also drag them into another program, copy them with Ctrl+C, or pin, group and delete them together.",
+      "action": "panel",
+      "scenes": ["several", "several-folder"]
+    },
+    {
+      "id": "ways",
+      "title": "Your cards, your way",
+      "summary": "App, time, title and icons: above what you copied, below it, only under the mouse, or nowhere.",
+      "text": "[Settings › Panel › What cards show](https://settings/What%20cards%20show) now puts every part of a card where you want it: the app, the time, your title and the icons stand above what you copied, below it, only while the mouse is on the card, or nowhere. Examples beside the choices show the result; *Shuffle* tries a random look and *Undo* takes it back.",
+      "action": "settings",
+      "card": "What cards show",
+      "scenes": ["ways", "ways-settings", "ways-four"]
+    },
+    {
+      "id": "room",
+      "title": "More room for your copies",
+      "summary": "The search box waits behind a magnifying glass. Just start typing.",
+      "text": "The search box now waits behind a magnifying glass: just type, press Ctrl+F or click the glass. [Settings › Panel › Search box](https://settings/Search%20box) keeps it in view instead, and switching off *Bottom bar* hides the line with the key hints.",
+      "action": "settings",
+      "card": "Search box",
+      "scenes": ["room"]
+    },
+    {
+      "id": "titles",
+      "title": "Titles below the content",
+      "summary": "Pick one place for your titles, and they all move there at once.",
+      "text": "Choose a place for titles in [Settings › Panel › Card titles](https://settings/Card%20titles), now also below what you copied, and they all move there at once, except those you gave a place of their own.",
+      "action": "settings",
+      "card": "Card titles",
+      "scenes": ["titles"]
+    }
+  ],
+  "also": [
+    {
+      "title": "This window",
+      "text": "It opens once after every update, when you pause for a moment, and leaves you the keyboard. The menu of BetterClipboard's icon in the notification area opens it at any time; [Settings › Updates › What's new](https://settings/What's%20new) keeps it from opening by itself."
+    }
+  ],
+  "fixes": [
+    {
+      "area": "Pasting",
+      "lines": [
+        "A click on a picture pastes it, also when its large preview is just opening.",
+        "Pasting into simple text fields no longer fails now and then while folders are open in File Explorer.",
+        "Win+V right after a click that pastes opens the panel and no longer leaves a \"v\" in the text.",
+        "Shift+Enter with the right Shift key pastes as plain text, as it does with the left one."
+      ]
+    },
+    {
+      "area": "Settings and themes",
+      "lines": [
+        "A number key pressed while Settings is still opening goes to its section, no longer to the end of the page.",
+        "The Microsoft Store edition's first window is readable when BetterClipboard's theme differs from Windows'."
+      ]
+    }
+  ],
+  "scenes": {
+    "several": {
+      "kind": "clip",
+      "caption": "Choose four, press Paste",
+      "length": 9000,
+      "still": 4500,
+      "size": [1290, 860],
+      "layers": [
+        { "picture": "desk" },
+        { "picture": "chat", "x": 547, "y": 51, "window": true },
+        { "picture": "chat-pasted", "x": 564, "y": 434, "from": 5250, "fade": 220 },
+        { "picture": "several-1", "x": 81, "y": 7, "to": 5250, "window": true },
+        { "picture": "several-2", "x": 89, "y": 126, "from": 1800, "to": 5250 },
+        { "picture": "several-3", "x": 89, "y": 308, "from": 2800, "to": 5250 },
+        { "picture": "several-4", "x": 89, "y": 486, "from": 3800, "to": 5250 }
+      ],
+      "captions": [
+        { "from": 5400, "text": "All four are in the chat" }
+      ],
+      "pointer": {
+        "key": "Ctrl",
+        "keyFrom": 900,
+        "keyTo": 4050,
+        "until": 5300,
+        "clicks": [1800, 2800, 3800, 5000],
+        "path": [[0, 400, 206], [700, 400, 206], [1700, 320, 374], [2000, 320, 374], [2700, 332, 552], [3000, 332, 552], [3700, 320, 729], [4050, 320, 729], [4850, 380, 838]]
+      },
+      "camera": [[0, 0, 0, 560], [900, 0, 0, 560], [1700, 0, 110, 560], [2700, 0, 290, 560], [3700, 0, 430, 560], [5200, 0, 430, 560], [6100, 420, 190, 860]],
+      "closeUp": [[0, 55, 0, 470], [900, 55, 0, 470], [1700, 55, 110, 470], [2700, 55, 290, 470], [3700, 55, 600, 470], [5200, 55, 600, 470], [6100, 540, 330, 640]]
+    },
+    "several-folder": {
+      "kind": "clip",
+      "caption": "Or drag them into a folder",
+      "length": 6600,
+      "still": 2800,
+      "size": [1290, 860],
+      "layers": [
+        { "picture": "desk" },
+        { "picture": "folder", "x": 552, "y": 71, "window": true },
+        { "picture": "folder-done", "x": 565, "y": 175, "from": 3500, "fade": 160 },
+        { "picture": "folder-panel", "x": 81, "y": 7, "to": 3450, "window": true },
+        { "picture": "folder-cards", "x": -120, "y": -95, "follows": true, "from": 950, "to": 3400 }
+      ],
+      "captions": [
+        { "from": 3600, "text": "All four are in the folder" }
+      ],
+      "pointer": {
+        "clicks": [850, 3400],
+        "path": [[0, 330, 300], [700, 250, 206], [1000, 250, 206], [2500, 890, 420], [3500, 890, 420], [4500, 1040, 560]]
+      },
+      "camera": [[0, 0, 40, 860], [1000, 0, 40, 860], [2500, 400, 40, 860]],
+      "closeUp": [[0, 60, 90, 470], [1000, 60, 90, 470], [2500, 650, 190, 470]]
+    },
+    "ways": {
+      "kind": "looks",
+      "caption": "One panel, four looks",
+      "length": 7500,
+      "still": 2975,
+      "closeUpTop": 276,
+      "looks": [
+        { "picture": "panel-above", "name": "Above the content" },
+        { "picture": "panel-below", "name": "Below the content" },
+        { "picture": "panel-hover", "name": "Only under the mouse", "pointer": [318, 318] },
+        { "picture": "panel-split", "name": "Time at the right edge" }
+      ]
+    },
+    "ways-settings": {
+      "kind": "window",
+      "caption": "Settings shows each choice on sample cards",
+      "length": 4400,
+      "still": 2200,
+      "picture": "ways-settings",
+      "closeUp": [150, 8, 400]
+    },
+    "ways-four": {
+      "kind": "grid",
+      "caption": "The same card, four ways",
+      "length": 5200,
+      "still": 4700,
+      "cellSize": [387, 168],
+      "cells": [
+        { "picture": "panel-above", "name": "Above", "x": 16, "y": 449.5 },
+        { "picture": "panel-below", "name": "Below", "x": 16, "y": 449.5 },
+        { "picture": "card-hover", "name": "On hover", "x": 0, "y": 0 },
+        { "picture": "panel-split", "name": "Split", "x": 16, "y": 449.5 }
+      ]
+    },
+    "room": {
+      "kind": "looks",
+      "caption": "40 px more for your cards",
+      "length": 7500,
+      "still": 2975,
+      "closeUpTop": 0,
+      "looks": [
+        { "picture": "panel-box", "name": "The search box, always in view" },
+        { "picture": "panel-above", "name": "Behind the magnifying glass" },
+        { "picture": "panel-typed", "name": "Just type, and it opens" },
+        { "picture": "panel-nobar", "name": "Without the bottom bar", "top": 420 }
+      ]
+    },
+    "titles": {
+      "kind": "window",
+      "caption": "One place for all, or one of its own",
+      "length": 5200,
+      "still": 4700,
+      "picture": "title-follows",
+      "then": "title-own",
+      "thenFrom": 1700,
+      "closeUp": [0, 40, 390]
+    }
+  },
+  "pictures": {
+    "desk": [1290, 860],
+    "chat": [732, 632],
+    "chat-pasted": [698, 210],
+    "several-1": [418, 847],
+    "several-2": [395, 717],
+    "several-3": [395, 535],
+    "several-4": [395, 357],
+    "folder": [686, 612],
+    "folder-done": [673, 503],
+    "folder-panel": [418, 847],
+    "folder-cards": [317, 134],
+    "panel-above": [419, 772],
+    "panel-below": [419, 772],
+    "panel-hover": [419, 772],
+    "panel-split": [419, 772],
+    "ways-settings": [760, 314],
+    "card-hover": [387, 168],
+    "panel-box": [419, 772],
+    "panel-typed": [419, 772],
+    "panel-nobar": [419, 772],
+    "title-follows": [484, 417],
+    "title-own": [484, 439]
+  }
+}

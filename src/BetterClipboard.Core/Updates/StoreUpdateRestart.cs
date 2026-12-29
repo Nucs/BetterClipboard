@@ -58,6 +58,12 @@ public sealed record StoreUpdateState
     /// <summary>The error-report window is open (the question, or a report offered after a failure): the switch would close it.</summary>
     public bool ErrorReportWindowOpen { get; init; }
 
+    /// <summary>
+    /// The What's new window is open (CLAUDE.md §2.96): the switch would close it under its reader. The news of the update
+    /// that waits come with the new version's own window.
+    /// </summary>
+    public bool WhatsNewOpen { get; init; }
+
     /// <summary>The clipboard panel is on screen (presented), with or without a popup of its own.</summary>
     public bool PanelOpen { get; init; }
 
@@ -188,6 +194,7 @@ public static class StoreUpdateRules
             : state.SettingsOpen ? "Settings is open"
             : state.LanguagePickerOpen ? "the language picker is open"
             : state.ErrorReportWindowOpen ? "the error report window is open"
+            : state.WhatsNewOpen ? "the What's new window is open"
             : state.PanelOpen ? "the panel is open"
             : state.SettingsUnsaved ? "a changed setting could not be saved yet"
             : state.CommandLineRequests > 0 ? "a command-line request is being served"
@@ -219,6 +226,7 @@ public static class StoreUpdateRules
             : state.SettingsOpen ? "Settings opened"
             : state.LanguagePickerOpen ? "the language picker opened"
             : state.ErrorReportWindowOpen ? "the error report window opened"
+            : state.WhatsNewOpen ? "the What's new window opened"
             : state.PanelOpen ? "the panel opened"
             : state.SettingsUnsaved ? "a changed setting could not be saved"
             : state.CommandLineRequests > 0 ? "a command-line request came in"

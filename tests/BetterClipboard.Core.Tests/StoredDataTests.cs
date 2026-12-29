@@ -215,7 +215,8 @@ public sealed class StoredDataTests : IAsyncLifetime
 
     /// <summary>
     /// The dialog's texts keep a shortcut on one line: a word joiner on each side of a "+" between two letters or digits
-    /// (the title once broke as "…Win" / "+PrtScn?"), and nothing anywhere else.
+    /// (the title once broke as "…Win" / "+PrtScn?"). A name's own plus signs stay with it as well (the What's new window broke
+    /// "Notepad+" / "+" in Spanish), and a "+" that follows no word is left alone.
     /// </summary>
     /// <param name="text">The text.</param>
     /// <param name="expected">The text as shown.</param>
@@ -223,10 +224,13 @@ public sealed class StoredDataTests : IAsyncLifetime
     [InlineData("Delete what BetterClipboard stored from Snipping Tool and Win+PrtScn?", "Delete what BetterClipboard stored from Snipping Tool and Win\u2060+\u2060PrtScn?")]
     [InlineData("Ctrl+Shift+V", "Ctrl\u2060+\u2060Shift\u2060+\u2060V")]
     [InlineData("截图工具和 Win+PrtScn", "截图工具和 Win\u2060+\u2060PrtScn")]
-    [InlineData("Notepad++", "Notepad++")]
-    [InlineData("C++17", "C++17")]
-    [InlineData("60+ matching", "60+ matching")]
+    [InlineData("Ctrl+לחיצה", "Ctrl\u2060+\u2060לחיצה")]
+    [InlineData("Notepad++", "Notepad\u2060+\u2060+")]
+    [InlineData("the Notepad++ tab, saved with Ctrl+S", "the Notepad\u2060+\u2060+ tab, saved with Ctrl\u2060+\u2060S")]
+    [InlineData("C++17", "C\u2060+\u2060+\u206017")]
+    [InlineData("60+ matching", "60\u2060+ matching")]
     [InlineData("+v", "+v")]
+    [InlineData("a + b, ++c", "a + b, ++c")]
     [InlineData("", "")]
     public void KeepShortcutsTogether_GluesOnlyShortcuts(string text, string expected) =>
         Assert.Equal(expected, StoredText.KeepShortcutsTogether(text));

@@ -637,7 +637,7 @@ public sealed partial class ClipboardFlyout
     /// <param name="frames">Frames to wait for (two: the first one with the new layout has then been handed to DWM).</param>
     /// <param name="timeout">The longest wait.</param>
     /// <returns>A task completing after the frames or the timeout.</returns>
-    private static async Task RenderedFramesAsync(int frames, TimeSpan timeout)
+    internal static async Task RenderedFramesAsync(int frames, TimeSpan timeout)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int seen = 0;

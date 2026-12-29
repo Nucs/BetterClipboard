@@ -1,0 +1,559 @@
+using System.Buffers.Binary;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using BetterClipboard.Core.Localization;
+using BetterClipboard.Core.Presentation;
+using BetterClipboard.Core.Updates;
+using BetterClipboard.Core.WhatsNew;
+
+namespace BetterClipboard.Core.Tests;
+
+/// <summary>
+/// The content of the What's new window (CLAUDE.md §2.96), every version's: it reads, every text has its translation, names a
+/// setting as the reader sees it, its pictures are there in the size its scenes count on, and nothing in a scene lies outside
+/// its picture or its time. A new version adds files and no test: whatever it lacks fails here.
+/// </summary>
+public sealed partial class WhatsNewContentTests
+{
+    /// <summary>
+    /// The text whose code spans are words the reader types to find an icon: each language has its own, where every other code
+    /// span is a key, a command or a file name and stays as it is.
+    /// </summary>
+    private const string IconSearchWords = "`mug`";
+
+    /// <summary>The most all pictures together may weigh, in bytes: they are a fifth of every download already.</summary>
+    private const long MostPictureBytes = 24L * 1024 * 1024;
+
+    /// <summary>Every version there is content for.</summary>
+    public static TheoryData<string> Versions => [.. WhatsNewCatalog.AllVersions().Select(version => version.ToString())];
+
+    /// <summary>Every version with every language but English.</summary>
+    public static TheoryData<string, string> Translations
+    {
+        get
+        {
+            var rows = new TheoryData<string, string>();
+            foreach (var version in WhatsNewCatalog.AllVersions())
+            {
+                foreach (var language in Languages)
+                {
+                    rows.Add(version.ToString(), language.Tag);
+                }
+            }
+
+            return rows;
+        }
+    }
+
+    /// <summary>The languages that need translations.</summary>
+    private static IEnumerable<UiLanguage> Languages => UiText.AllShipped.Where(language => language.Tag != UiText.English.Tag);
+
+    /// <summary>
+    /// The newest version first, none twice, and each with the day it was released. Only the newest may lack one: it is the one
+    /// in the making, and its day is written when it is released.
+    /// </summary>
+    [Fact]
+    public void Versions_AreInOrderAndDated()
+    {
+        var versions = WhatsNewCatalog.AllVersions();
+        Assert.True(versions.Count >= 2);
+        Assert.Equal(versions.OrderByDescending(version => version), versions);
+        var dates = versions.Select(version => WhatsNewCatalog.Read(version, "en").Date).ToList();
+        Assert.DoesNotContain(null, dates.Skip(1));
+        Assert.Equal(dates.Skip(1).OrderByDescending(date => date), dates.Skip(1));
+        Assert.True(dates[0] is null || dates[0] >= dates[1]);
+        Assert.All(versions, version => Assert.False(version.IsPrerelease));
+    }
+
+    /// <summary>A program shows its own version and the older ones; a version newer than it stays unseen.</summary>
+    [Fact]
+    public void Versions_NeverNewerThanTheProgram()
+    {
+        var all = WhatsNewCatalog.AllVersions();
+        Assert.Equal(all, WhatsNewCatalog.Versions(all[0]));
+        Assert.Equal(all.Skip(1), WhatsNewCatalog.Versions(all[1]));
+        Assert.Empty(WhatsNewCatalog.Versions(new SemanticVersion(0, 0, 1)));
+        Assert.Throws<InvalidDataException>(() => WhatsNewCatalog.Read(new SemanticVersion(0, 0, 1), "en"));
+    }
+
+    /// <summary>Every version has something to show, and its features are told apart.</summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Release_HasItsParts(string version)
+    {
+        var release = Read(version, "en");
+        Assert.True(release.NewCount + release.FixCount > 0);
+        Assert.Equal(release.Features.Count, release.Features.Select(feature => feature.Id).Distinct().Count());
+        Assert.Equal(release.Features.Count, release.Features.Select(feature => feature.Title).Distinct().Count());
+        Assert.All(release.Features, feature =>
+        {
+            Assert.NotEmpty(feature.Title);
+            Assert.NotEmpty(feature.Text);
+            Assert.NotEmpty(feature.Scenes);
+            Assert.True(feature.Card is null || feature.Action == WhatsNewAction.Settings, $"{feature.Id}: a card needs the action Settings.");
+        });
+        Assert.All(release.Fixes, group => Assert.NotEmpty(group.Lines));
+        Assert.All(release.Fixes.SelectMany(group => group.Lines), line => Assert.EndsWith(".", line, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Every text of a version has its translation, none is left of a text that is gone, and none is the English itself: a text
+    /// without one shows in English in the middle of a translated window.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    /// <param name="language">The language's tag.</param>
+    [Theory]
+    [MemberData(nameof(Translations))]
+    public void EveryText_IsTranslated(string version, string language)
+    {
+        var texts = WhatsNewCatalog.Texts(Parse(version));
+        var translations = WhatsNewCatalog.ReadTranslations(Parse(version), language);
+        Assert.Empty(texts.Except(translations.Keys));
+        Assert.Empty(translations.Keys.Except(texts));
+        Assert.All(translations, pair => Assert.True(pair.Value.Trim().Length > 0 && pair.Value != pair.Key, $"Not translated: {pair.Key}"));
+    }
+
+    /// <summary>
+    /// The Markdown of a text is read whole in every language, with the same keys, commands and links as in English. A mark left
+    /// over shows as a stray asterisk or bracket, and a link that lost its address leads nowhere.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    /// <param name="language">The language's tag.</param>
+    [Theory]
+    [MemberData(nameof(Translations))]
+    public void Markup_SurvivesTranslation(string version, string language)
+    {
+        var release = Read(version, language);
+        foreach (string english in WhatsNewCatalog.Texts(Parse(version)))
+        {
+            string translated = WhatsNewCatalog.ReadTranslations(Parse(version), language)[english];
+            var here = MarkdownParser.ParseInline(english);
+            var there = MarkdownParser.ParseInline(translated);
+            Assert.Equal(Links(here), Links(there));
+            if (!english.Contains(IconSearchWords, StringComparison.Ordinal))
+            {
+                Assert.Equal(Code(here).Order(), Code(there).Order());
+            }
+
+            foreach (string plain in new[] { Plain(here), Plain(there) })
+            {
+                Assert.DoesNotMatch(LeftOverMarks(), plain);
+            }
+        }
+
+        // The marks of a right-to-left text stand around its Markdown and must not hide any of it from the parser.
+        foreach (var (feature, english) in release.Features.Zip(Read(version, "en").Features))
+        {
+            var shown = MarkdownParser.ParseInline(feature.Text);
+            Assert.Equal(Links(MarkdownParser.ParseInline(english.Text)), Links(shown));
+            Assert.DoesNotMatch(LeftOverMarks(), Plain(shown));
+        }
+    }
+
+    /// <summary>Hebrew comes embedded, every text exactly once, as the interface's own does; no other language is touched.</summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Hebrew_IsEmbeddedOnce(string version)
+    {
+        foreach (var feature in Read(version, "he").Features)
+        {
+            Assert.All(new[] { feature.Title, feature.Summary, feature.Text }, text =>
+            {
+                Assert.StartsWith("\u202B", text, StringComparison.Ordinal);
+                Assert.EndsWith("\u202C", text, StringComparison.Ordinal);
+                Assert.Equal(1, text.Count(c => c == '\u202B'));
+            });
+        }
+
+        Assert.All(Read(version, "ru").Features, feature => Assert.DoesNotContain('\u202B', feature.Text));
+
+        // A language nobody translated shows in English instead of failing.
+        Assert.Equal(Read(version, "en").Features[0].Title, Read(version, "xx").Features[0].Title);
+    }
+
+    /// <summary>
+    /// The keys of a shortcut, and a name with plus signs, stay on one line wherever the window shows them, in every language:
+    /// Windows parts "Shift" / "+click" and "Notepad+" / "+" at a line's end (seen in 0.2.17's first story and in 0.2.16's fixes).
+    /// The address of a link is no text and stays as it is.
+    /// </summary>
+    [Fact]
+    public void Shortcuts_StayOnOneLine()
+    {
+        int glued = 0;
+        foreach (var version in WhatsNewCatalog.AllVersions())
+        {
+            foreach (var language in UiText.AllShipped)
+            {
+                var release = WhatsNewCatalog.Read(version, language.Tag);
+                Assert.All(Shown(release), text =>
+                {
+                    Assert.DoesNotMatch(PartedShortcut(), text);
+                    glued += text.Count(c => c == '\u2060');
+                    Assert.All(Links(MarkdownParser.ParseInline(text)), address => Assert.DoesNotContain("\u2060", Uri.UnescapeDataString(address), StringComparison.Ordinal));
+                });
+            }
+        }
+
+        Assert.True(glued > 0, "No text of any version names a shortcut: does this test still read what the window shows?");
+    }
+
+    /// <summary>
+    /// A story that leads into Settings names the way as its reader sees it there, in every language: the words of the link are
+    /// the interface's own names of Settings, the section and the card.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Links_NameTheSettingAsItIsCalled(string version)
+    {
+        var sections = SettingsCards();
+        foreach (var language in UiText.AllShipped)
+        {
+            var release = Read(version, language.Tag);
+            var texts = release.Features.Select(feature => feature.Text).Concat(release.Also.Select(note => note.Text)).Concat(release.Fixes.SelectMany(group => group.Lines));
+            foreach (var link in texts.SelectMany(text => MarkdownParser.ParseInline(text)).Where(run => run.Link is not null))
+            {
+                string? card = WhatsNewCatalog.SettingsCard(link.Link!);
+                if (card is null)
+                {
+                    continue;
+                }
+
+                Assert.True(sections.TryGetValue(card, out string? section), $"Settings has no card \"{card}\".");
+                string expected = string.Join(" › ", new[] { "Settings", section!, card }.Select(name => UiText.Translate(name, language)));
+                Assert.Equal(Unmarked(expected), Unmarked(link.Text));
+            }
+        }
+
+        // The buttons beside the stories lead to cards too.
+        Assert.All(Read(version, "en").Features.Where(feature => feature.Card is not null), feature => Assert.Contains(feature.Card!, sections.Keys));
+        Assert.Null(WhatsNewCatalog.SettingsCard(new Uri("https://github.com/Nucs/BetterClipboard")));
+        Assert.Equal("What cards show", WhatsNewCatalog.SettingsCard(new Uri("https://settings/What%20cards%20show")));
+    }
+
+    /// <summary>
+    /// A tile has room for three or four short lines: a summary beyond that makes the whole row of tiles grow, and in a wide tile
+    /// it stands taller than its picture.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Summaries_FitTheirTile(string version) => Assert.All(
+        UiText.AllShipped.SelectMany(language => Read(version, language.Tag).Features),
+        feature => Assert.InRange(feature.Summary.Length, 10, 122));
+
+    /// <summary>Quotation marks are the language's own, and Chinese has no space where its signs bring their own.</summary>
+    /// <param name="version">The version.</param>
+    /// <param name="language">The language's tag.</param>
+    [Theory]
+    [MemberData(nameof(Translations))]
+    public void Marks_AreTheLanguagesOwn(string version, string language)
+    {
+        string wrong = language switch
+        {
+            "zh-Hans" => "\"«»„",
+            "ru" => "\"“”",
+            "es" => "\"«»„",
+            "he" => "“”«»„",
+            _ => string.Empty,
+        };
+        foreach (var (english, translated) in WhatsNewCatalog.ReadTranslations(Parse(version), language))
+        {
+            string plain = Plain(MarkdownParser.ParseInline(translated));
+            Assert.True(plain.IndexOfAny([.. wrong]) < 0, $"A quotation mark of another language: {translated}");
+            Assert.DoesNotContain("  ", translated, StringComparison.Ordinal);
+            if (language == "zh-Hans")
+            {
+                Assert.DoesNotMatch(ChineseSpace(), plain);
+            }
+
+            // A sentence stays a sentence, a title a title.
+            Assert.Equal(EndsASentence(english), EndsASentence(translated));
+        }
+    }
+
+    /// <summary>
+    /// Every picture a scene draws lies beside the program in English, sharp enough and in the shape its scene counts on; a
+    /// picture in another language has the same shape. No file lies there that nothing shows.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Pictures_AreThereInTheirShape(string version)
+    {
+        var sizes = WhatsNewCatalog.PictureSizes(Parse(version));
+        var used = Read(version, "en").Features.SelectMany(feature => feature.Scenes).SelectMany(scene => scene.PictureNames()).ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(sizes.Keys.Order(StringComparer.Ordinal), used.Order(StringComparer.Ordinal));
+        var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, size) in sizes)
+        {
+            foreach (var language in UiText.AllShipped)
+            {
+                var files = WhatsNewCatalog.PictureFiles(Parse(version), name, language.Tag);
+                Assert.True(File.Exists(AppFile(files[^1])), $"{files[^1]} is missing.");
+                foreach (string file in files.Where(file => File.Exists(AppFile(file))))
+                {
+                    expected.Add(Path.GetFullPath(AppFile(file)));
+                    var (width, height) = PngSize(AppFile(file));
+                    double scale = width / size[0];
+                    Assert.True(scale >= 1, $"{file} is smaller than it is drawn: {width} for {size[0]}.");
+                    Assert.True(Math.Abs(height - (size[1] * scale)) <= 1.5, $"{file} has another shape than its scene: {width} × {height} for {size[0]} × {size[1]}.");
+                }
+            }
+        }
+
+        string folder = AppFile($"Assets/WhatsNew/{version}");
+        Assert.Empty(Directory.EnumerateFiles(folder).Select(Path.GetFullPath).Where(file => !expected.Contains(file)).Select(Path.GetFileName));
+    }
+
+    /// <summary>All pictures together stay within what a download can bear, and no folder is left of a version without content.</summary>
+    [Fact]
+    public void Pictures_StayLight()
+    {
+        string root = AppFile("Assets/WhatsNew");
+        long bytes = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Sum(file => new FileInfo(file).Length);
+        Assert.InRange(bytes, 1, MostPictureBytes);
+        Assert.Equal(
+            WhatsNewCatalog.AllVersions().Select(version => version.ToString()).Order(StringComparer.Ordinal),
+            Directory.EnumerateDirectories(root).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// Every scene holds together: its telling moment and everything that happens lie within its time, keyframes go forward, and
+    /// no part of it lies outside its pictures.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Scenes_HoldTogether(string version)
+    {
+        var sizes = WhatsNewCatalog.PictureSizes(Parse(version));
+        foreach (var feature in Read(version, "en").Features)
+        {
+            foreach (var scene in feature.Scenes)
+            {
+                string where = $"{feature.Id}: ";
+                Assert.True(scene.Length is >= 2000 and <= 12_000, where + "a scene shows two to twelve seconds.");
+                Assert.True(scene.Still >= 0 && scene.Still <= scene.Length, where + "the still moment lies outside the scene.");
+                switch (scene)
+                {
+                    case ClipScene clip:
+                        CheckClip(clip, sizes, where);
+                        break;
+                    case LooksScene looks:
+                        Assert.Single(looks.Looks.Select(look => sizes[look.Picture][0]).Distinct());
+                        Assert.True(looks.Looks.Count == 1 || looks.Length >= looks.Looks.Count * LooksScene.EachLook, where + "a look has no time.");
+                        Assert.True(looks.Looks.Count == 1 || looks.Looks.All(look => look.Name.Length > 0), where + "a look has no name.");
+                        Assert.All(looks.Looks, look => Assert.True(look.Pointer is null || Within(look.Pointer[0], look.Pointer[1], sizes[look.Picture]), where + "the mouse stands outside the picture."));
+                        break;
+                    case WindowScene window:
+                        Assert.True(Within(window.CloseUp[0], window.CloseUp[1], sizes[window.Picture]) && window.CloseUp[2] is >= 200 and <= 700, where + "the close-up lies outside the picture.");
+                        Assert.True(window.Then is null || (window.ThenFrom > 0 && window.ThenFrom + 300 < window.Length), where + "the second picture never shows.");
+                        Assert.InRange(window.Largest, 1, 1.5);
+                        break;
+                    case GridScene grid:
+                        Assert.InRange(grid.Cells.Count, 2, 4);
+                        Assert.All(grid.Cells, cell => Assert.True(
+                            Within(cell.X, cell.Y, sizes[cell.Picture]) && Within(cell.X + grid.CellSize[0], cell.Y + grid.CellSize[1], sizes[cell.Picture]),
+                            where + $"the cell {cell.Name} reaches outside its picture."));
+                        break;
+                    case SignScene sign:
+                        Assert.Matches("^[EF][0-9A-F]{3}$", sign.Glyph);
+                        break;
+                    default:
+                        Assert.Fail(where + "a kind of scene without a check.");
+                        break;
+                }
+            }
+        }
+    }
+
+    /// <summary>Checks a clip's layers, camera and pointer against its surface and its time.</summary>
+    /// <param name="clip">The clip.</param>
+    /// <param name="sizes">The pictures' sizes.</param>
+    /// <param name="where">What a failure's message begins with.</param>
+    private static void CheckClip(ClipScene clip, IReadOnlyDictionary<string, IReadOnlyList<double>> sizes, string where)
+    {
+        foreach (var layer in clip.Layers)
+        {
+            var size = sizes[layer.Picture];
+            Assert.True(
+                layer.Follows || (layer.X >= 0 && layer.Y >= 0 && layer.X + size[0] <= clip.Size[0] + 0.5 && layer.Y + size[1] <= clip.Size[1] + 0.5),
+                where + $"the layer {layer.Picture} reaches outside the surface.");
+            Assert.True(layer.From >= 0 && layer.From + layer.Fade < clip.Length && (layer.To is not { } to || (to > layer.From && to <= clip.Length)), where + $"the layer {layer.Picture} never shows.");
+            Assert.False(layer.Follows && clip.Pointer is null, where + "a layer follows a pointer that is not there.");
+            if (layer.Opacity is not null)
+            {
+                Assert.All(layer.Opacity, frame => Assert.InRange(frame[1], 0, 1));
+                Forward(layer.Opacity, 2, clip.Length, where);
+            }
+        }
+
+        // The lowest picture covers the whole surface: nothing under it may show through.
+        Assert.Equal(clip.Size, sizes[clip.Layers[0].Picture]);
+        Assert.True(clip.Layers[0] is { X: 0, Y: 0, From: 0, To: null, Opacity: null }, where + "the lowest layer must always cover the surface.");
+        foreach (var camera in new[] { clip.Camera, clip.CloseUp }.OfType<IReadOnlyList<IReadOnlyList<double>>>())
+        {
+            Forward(camera, 4, clip.Length, where);
+            Assert.All(camera, frame => Assert.True(Within(frame[1], frame[2], clip.Size) && frame[3] > 0 && frame[3] <= clip.Size[0], where + "the camera looks outside the surface."));
+        }
+
+        Assert.Equal(clip.Captions.OrderBy(caption => caption.From), clip.Captions);
+        Assert.All(clip.Captions, caption => Assert.InRange(caption.From, 0, clip.Length));
+        if (clip.Pointer is { } pointer)
+        {
+            Forward(pointer.Path, 3, clip.Length, where);
+            Assert.All(pointer.Path, frame => Assert.True(Within(frame[1], frame[2], clip.Size), where + "the pointer leaves the surface."));
+            Assert.All(pointer.Clicks, click => Assert.InRange(click, 0, clip.Length));
+            Assert.True(pointer.Key is null || pointer.KeyTo > pointer.KeyFrom, where + "the key is never held.");
+        }
+    }
+
+    /// <summary>Checks that keyframes go forward in time, within the scene, each with all its values.</summary>
+    /// <param name="frames">The keyframes.</param>
+    /// <param name="values">How many numbers a frame has, its time included.</param>
+    /// <param name="length">The scene's length.</param>
+    /// <param name="where">What a failure's message begins with.</param>
+    private static void Forward(IReadOnlyList<IReadOnlyList<double>> frames, int values, double length, string where)
+    {
+        Assert.NotEmpty(frames);
+        Assert.All(frames, frame => Assert.True(frame.Count == values && frame[0] >= 0 && frame[0] <= length, where + "a keyframe lies outside the scene or lacks a value."));
+        Assert.All(frames.Zip(frames.Skip(1)), pair => Assert.True(pair.Second[0] > pair.First[0], where + "two keyframes are out of order."));
+    }
+
+    /// <summary>Whether a point lies on a picture.</summary>
+    /// <param name="x">Its distance from the left edge.</param>
+    /// <param name="y">Its distance from the top edge.</param>
+    /// <param name="size">The picture's width and height.</param>
+    /// <returns><see langword="true"/> on the picture or its edge.</returns>
+    private static bool Within(double x, double y, IReadOnlyList<double> size) => x >= 0 && y >= 0 && x <= size[0] + 0.5 && y <= size[1] + 0.5;
+
+    /// <summary>The addresses of a text's links, in order.</summary>
+    /// <param name="runs">The parsed text.</param>
+    /// <returns>The addresses.</returns>
+    private static IEnumerable<string> Links(IEnumerable<MarkdownInline> runs) => runs.Where(run => run.Link is not null).Select(run => run.Link!.AbsoluteUri).Distinct();
+
+    /// <summary>A text's keys, commands and file names.</summary>
+    /// <param name="runs">The parsed text.</param>
+    /// <returns>The code spans, in order.</returns>
+    private static IEnumerable<string> Code(IEnumerable<MarkdownInline> runs) => runs.Where(run => run.Style.HasFlag(MarkdownStyle.Code)).Select(run => run.Text);
+
+    /// <summary>A text as it is read, without its markup and without what stands in code spans.</summary>
+    /// <param name="runs">The parsed text.</param>
+    /// <returns>The words.</returns>
+    private static string Plain(IEnumerable<MarkdownInline> runs) => string.Concat(runs.Select(run => run.Style.HasFlag(MarkdownStyle.Code) ? "x" : run.Text));
+
+    /// <summary>Whether a text ends as a sentence does.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>Whether its last sign is a full stop of any script.</returns>
+    private static bool EndsASentence(string text) => text[^1] is '.' or '。';
+
+    /// <summary>A text without the marks nobody sees (its direction, a shortcut's glue), to compare words.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The words alone.</returns>
+    private static string Unmarked(string text) => string.Concat(text.Where(c => c is not ('\u202B' or '\u202C' or '\u200E' or '\u200F' or '\u2060')));
+
+    /// <summary>The cards of Settings by their English titles, each with the English title of its section, read from the page's markup.</summary>
+    /// <returns>Section titles by card title.</returns>
+    private static Dictionary<string, string> SettingsCards()
+    {
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace controls = "using:BetterClipboard.App.Controls";
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var page = XDocument.Load(AppFile("Views/SettingsWindow.xaml")).Descendants().Single(element => (string?)element.Attribute(x + "Name") == "SettingsPage");
+        var cards = new Dictionary<string, string>(StringComparer.Ordinal);
+        string section = string.Empty;
+        foreach (var element in page.Elements())
+        {
+            if (element.Name == xaml + "TextBlock")
+            {
+                section = English((string?)element.Attribute("Text"));
+            }
+            else if (element.Name == controls + "SettingsCard")
+            {
+                // Two cards of one title in different sections would make a link ambiguous; the first one is taken, as the app does.
+                cards.TryAdd(English((string?)element.Attribute("Header")), section);
+            }
+        }
+
+        Assert.True(cards.Count > 30, "The page's cards were not found: did its markup change?");
+        return cards;
+    }
+
+    /// <summary>The English text of a localized attribute (<c>{loc:Tr Text='…'}</c>).</summary>
+    /// <param name="value">The attribute's value.</param>
+    /// <returns>The text; empty when it is no such value.</returns>
+    private static string English(string? value) => TrText().Match(value ?? string.Empty) is { Success: true } match ? match.Groups["text"].Value : string.Empty;
+
+    /// <summary>A PNG file's size in pixels, read from its header.</summary>
+    /// <param name="path">The file.</param>
+    /// <returns>Width and height.</returns>
+    private static (int Width, int Height) PngSize(string path)
+    {
+        Span<byte> header = stackalloc byte[24];
+        using var stream = File.OpenRead(path);
+        stream.ReadExactly(header);
+        Assert.True(header[..4].SequenceEqual((ReadOnlySpan<byte>)[0x89, (byte)'P', (byte)'N', (byte)'G']), $"{Path.GetFileName(path)} is no PNG.");
+        return (BinaryPrimitives.ReadInt32BigEndian(header[16..]), BinaryPrimitives.ReadInt32BigEndian(header[20..]));
+    }
+
+    /// <summary>A version's content in a language.</summary>
+    /// <param name="version">The version.</param>
+    /// <param name="language">The language's tag.</param>
+    /// <returns>The content.</returns>
+    private static WhatsNewRelease Read(string version, string language) => WhatsNewCatalog.Read(Parse(version), language);
+
+    /// <summary>Every text of a version as the window shows it.</summary>
+    /// <param name="release">The version in a language.</param>
+    /// <returns>The texts: tiles, stories, lines under pictures, names in pictures, smaller news and fixes.</returns>
+    private static IEnumerable<string> Shown(WhatsNewRelease release) => release.Features
+        .SelectMany(feature => new[] { feature.Title, feature.Summary, feature.Text }.Concat(feature.Scenes.SelectMany(scene => scene.Texts())))
+        .Concat(release.Also.SelectMany(note => new[] { note.Title, note.Text }))
+        .Concat(release.Fixes.SelectMany(group => group.Lines.Prepend(group.Area)));
+
+    /// <summary>A version from its text.</summary>
+    /// <param name="version">The text.</param>
+    /// <returns>The version.</returns>
+    /// <exception cref="ArgumentException">It is no version: a mistake in a test's own data.</exception>
+    private static SemanticVersion Parse(string version) => SemanticVersion.TryParse(version, out var parsed) ? parsed : throw new ArgumentException(version);
+
+    /// <summary>A file of the app's project.</summary>
+    /// <param name="relative">Its path below the project, with forward slashes.</param>
+    /// <returns>The full path.</returns>
+    /// <exception cref="InvalidOperationException">The tests do not run from inside the repository.</exception>
+    private static string AppFile(string relative)
+    {
+        // The nearest folder above the test binaries that holds the solution, as SettingsPageSourceTests finds it.
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            if (File.Exists(Path.Combine(folder.FullName, "BetterClipboard.sln")))
+            {
+                return Path.Combine(folder.FullName, "src", "BetterClipboard.App", relative.Replace('/', Path.DirectorySeparatorChar));
+            }
+        }
+
+        throw new InvalidOperationException($"BetterClipboard.sln was not found above {AppContext.BaseDirectory}.");
+    }
+
+    /// <summary>Marks a parser left standing: an asterisk, a backtick, or a bracket with an address behind it.</summary>
+    /// <returns>The expression.</returns>
+    [GeneratedRegex(@"[*`]|\]\(|https?://")]
+    private static partial Regex LeftOverMarks();
+
+    /// <summary>A plus sign right behind a letter, a digit or another one, with nothing that keeps a line from ending there.</summary>
+    /// <returns>The expression.</returns>
+    [GeneratedRegex(@"[\p{L}\p{Nd}+]\+|[\p{L}\p{Nd}]\u2060\+[\p{L}\p{Nd}]")]
+    private static partial Regex PartedShortcut();
+
+    /// <summary>A space behind a sign as wide as a character, before one, or between two Chinese characters.</summary>
+    /// <returns>The expression.</returns>
+    [GeneratedRegex(@"[，。：；！？、）”] | [，。：；！？、（“]|\p{IsCJKUnifiedIdeographs} \p{IsCJKUnifiedIdeographs}")]
+    private static partial Regex ChineseSpace();
+
+    /// <summary>The text of a localized attribute, quoted either way.</summary>
+    /// <returns>The expression.</returns>
+    [GeneratedRegex("^\\{loc:Tr Text=(?:'(?<text>[^']*)'|\"(?<text>[^\"]*)\")\\}$")]
+    private static partial Regex TrText();
+}

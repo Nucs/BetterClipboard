@@ -273,7 +273,16 @@ public sealed partial class AppController
         if (result.Succeeded)
         {
             AppLog.Info($"The update to {Version} was installed.");
-            tray?.ShowNotification(UiText.Format($"BetterClipboard was updated to {Version}"), UiText.Translate("The update button in the panel shows what is new."));
+            updateWasAskedFor = true;
+            updatedOn = DateOnly.FromDateTime(DateTime.Now);
+
+            // The What's new window tells it better, with the version's pictures, and is about to open (AppController.WhatsNew.cs).
+            // Where it is switched off, or has nothing for this version, the notification tells it and a click opens the window.
+            if (!WhatsNewWillOpen)
+            {
+                tray?.ShowNotification(UiText.Format($"BetterClipboard was updated to {Version}"), UiText.Translate("Click here to see what is new."), WhatsNewNotificationTag);
+            }
+
             return;
         }
 

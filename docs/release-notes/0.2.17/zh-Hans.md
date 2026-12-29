@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.17) / **简体中文**
 
-<!-- source sha256:8138907e5b13f422094fd003d089557144cc1412cf6f246c3685770d181480c6 -->
+<!-- source sha256:4e8925116ef274478b9cd002b4dd6dbb66137aedad5e6cb62b56d548ff645c8b -->
 
 BetterClipboard 0.2.17
 
@@ -16,11 +16,17 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 
 **标题也可以放在内容下方。** 在“设置 › 面板 › 卡片标题”中选择一个位置，所有标题都会立即移到那里，但你单独设置过位置的标题除外。
 
+**用图片介绍新增内容。** 每次更新后，会有一个窗口用会动的图片介绍新版本带来的内容，继续向下滚动就能看到之前的版本。它会在你稍作停顿时打开，不会占用你的键盘。BetterClipboard 图标的菜单随时可以打开它；在“设置 › 更新 › 新增内容”中，可以让它不再自动打开。
+
 **修复：粘贴**
 - 在图片的大预览刚要打开时单击图片，也会粘贴这张图片。
 - 在文件资源管理器中开着文件夹时，粘贴到简单的文本框里不会再偶尔失败。
 - 单击卡片粘贴后立即按 Win+V，会打开面板，不会再在文本中留下一个“v”。
 - 用右侧的 Shift 键按 Shift+Enter，也会粘贴为纯文本，与左侧的 Shift 键一样。
+
+**修复：设置与主题**
+- 在“设置”还在打开时按数字键，会转到对应的部分，不会再跳到页面末尾。
+- BetterClipboard 的主题与 Windows 不同时，Microsoft Store 版的首次启动窗口也能看清。
 
 | 下载 | 说明 |
 |---|---|

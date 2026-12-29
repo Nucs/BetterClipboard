@@ -1,0 +1,78 @@
+{
+  "date": "2026-12-10",
+  "features": [
+    {
+      "id": "back",
+      "title": "Back after a crash",
+      "summary": "A small helper starts BetterClipboard again, with the panel if it was open.",
+      "text": "If BetterClipboard crashes, or stops responding for a minute, a small helper now starts it again in the notification area. If its panel was open, the panel comes back too, at most once in ten minutes. The fifth time within ten minutes, the helper stops trying, says so in a notification and leaves an icon that starts BetterClipboard. Quitting BetterClipboard, an update or Task Manager's *End task* never brings it back, and [Settings › App › Restart after a crash](https://settings/Restart%20after%20a%20crash) turns the helper off. Task Manager lists the helper as a second BetterClipboard process.",
+      "action": "settings",
+      "card": "Restart after a crash",
+      "scenes": ["back"]
+    },
+    {
+      "id": "first",
+      "title": "Titles come first",
+      "summary": "Words found in a title show those cards alone.",
+      "text": "When the words you search for are in a card's title, the panel now lists only the cards whose titles match, and its footer says how many cards were found by their titles. Once no title matches, the cards whose text matches come back.",
+      "action": "panel",
+      "scenes": ["first"]
+    },
+    {
+      "id": "tip",
+      "title": "Updates, suggested in time",
+      "summary": "A tip on the first day, two days later, on the seventh, then once a week.",
+      "text": "Except in the Microsoft Store edition, BetterClipboard now suggests a new version with a tip at its update button: the first time you open the panel after it is out, again two days later, on the seventh day, and then once a week. The tip has *Update and restart*, *What is new*, which unfolds the release notes right in the tip, and *Skip this version*. Typing and pasting work as usual while it shows, and it never shows while *Check for updates automatically* is off.",
+      "action": "none",
+      "scenes": ["tip"]
+    },
+    {
+      "id": "line",
+      "title": "Errors name their line",
+      "summary": "The log names the file and the line, so a problem is found sooner.",
+      "text": "When something goes wrong in BetterClipboard, its log now names the file and the line of its code where it happened, so a problem you report is quicker to find and fix.",
+      "action": "none",
+      "scenes": ["line"]
+    }
+  ],
+  "fixes": [
+    {
+      "area": "",
+      "lines": [
+        "BetterClipboard could close without a word when something unexpected went wrong while it updated its panel or its windows. Such a failure is now written to its log, with the place where it happened, and BetterClipboard keeps running.",
+        "Installing or updating BetterClipboard for every user, through Intune, an RMM tool or an administrator, closed it for everyone who had it running and left it closed. It now starts again for each of them, in their own session. Chocolatey upgrades run as SYSTEM or under another account do the same, from the upgrade after this one.",
+        "Updating the Microsoft Store edition while its first-start window was open, with the welcome or the question about your language, closed it until you opened it yourself. From the update after this one, that window comes back where you were."
+      ]
+    }
+  ],
+  "scenes": {
+    "back": {
+      "kind": "window",
+      "caption": "It started again by itself",
+      "length": 4400,
+      "still": 2200,
+      "picture": "back-before",
+      "then": "back",
+      "thenFrom": 900,
+      "largest": 1.35,
+      "closeUp": [50, 78, 380]
+    },
+    "first": { "kind": "looks", "caption": "Search “blog”", "length": 4600, "still": 0, "closeUpTop": 45, "looks": [{"picture": "first"}] },
+    "tip": {
+      "kind": "clip",
+      "caption": "The tip at the update button",
+      "length": 6400,
+      "still": 4600,
+      "size": [600, 760],
+      "layers": [
+        { "picture": "tip" },
+        { "picture": "tip-notes", "x": 30, "y": 14, "from": 2300, "fade": 140 }
+      ],
+      "pointer": { "clicks": [2200], "path": [[0, 430, 600], [900, 430, 600], [1900, 262, 392], [3000, 262, 392], [4000, 470, 520]] },
+      "camera": [[0, 0, 280, 600], [2100, 0, 280, 600], [3300, 0, 0, 600]],
+      "closeUp": [[0, 36, 292, 430], [2200, 36, 292, 430], [3200, 36, 12, 430]]
+    },
+    "line": { "kind": "sign", "length": 4200, "glyph": "E943" }
+  },
+  "pictures": { "back-before": [440, 300], "back": [440, 300], "first": [419, 772], "tip": [600, 760], "tip-notes": [421, 380] }
+}

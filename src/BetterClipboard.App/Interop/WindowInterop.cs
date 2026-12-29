@@ -17,6 +17,7 @@ internal static partial class WindowInterop
     private const long WS_EX_TOPMOST = 0x00000008;
     private const long WS_EX_NOACTIVATE = 0x08000000;
     private const nint HWND_TOPMOST = -1;
+    private const nint HWND_NOTOPMOST = -2;
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOACTIVATE = 0x0010;
@@ -40,6 +41,26 @@ internal static partial class WindowInterop
     /// <param name="hwnd">Top-level window of this process.</param>
     /// <returns><see langword="true"/> when Windows took the change.</returns>
     public static bool MakeTopmost(nint hwnd) => SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+
+    /// <summary>
+    /// Puts an ordinary window in front of all other ordinary windows without activating it: for one that opens by itself while its
+    /// user works in another program (the What's new window, CLAUDE.md §2.96).
+    /// </summary>
+    /// <remarks>
+    /// Windows keeps a program in the background from placing its window above the one in front (<c>HWND_TOP</c> puts it behind that
+    /// one). Through the topmost band it goes there all the same: in, and at once out again, which leaves it at the top of the
+    /// ordinary windows, where the next click elsewhere covers it like any other.
+    /// </remarks>
+    /// <param name="hwnd">Top-level window of this process, shown already.</param>
+    /// <returns><see langword="true"/> when Windows took both changes.</returns>
+    public static bool RaiseWithoutActivating(nint hwnd)
+    {
+        const uint keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        bool raised = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, keep);
+
+        // Whatever the first call said: a window left in the topmost band would cover everything until it is closed.
+        return SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, keep) && raised;
+    }
 
     /// <summary>
     /// Sets or clears <c>WS_EX_NOACTIVATE</c>: with it, a click on the window does not activate it, so the app the user types

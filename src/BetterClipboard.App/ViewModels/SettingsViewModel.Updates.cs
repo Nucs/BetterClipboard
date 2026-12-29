@@ -21,6 +21,10 @@ public sealed partial class SettingsViewModel
     [ObservableProperty]
     public partial bool CheckForUpdates { get; set; }
 
+    /// <summary>See <see cref="AppSettings.ShowWhatsNew"/> (on by default); the same switch as the check box in that window.</summary>
+    [ObservableProperty]
+    public partial bool ShowWhatsNew { get; set; }
+
     /// <summary>What is known about updates, in sentences; one line per fact.</summary>
     [ObservableProperty]
     public partial string UpdateStatus { get; set; } = string.Empty;
@@ -87,4 +91,8 @@ public sealed partial class SettingsViewModel
         Update(s => s with { CheckForUpdates = value });
         RefreshUpdateStatus();
     }
+
+    /// <summary>Saves the switch of the What's new window (the setter's change).</summary>
+    /// <param name="value">Whether it opens by itself after an update.</param>
+    partial void OnShowWhatsNewChanged(bool value) => Update(s => s with { ShowWhatsNew = value });
 }

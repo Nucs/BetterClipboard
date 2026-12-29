@@ -2029,6 +2029,17 @@
                     Keywords="{loc:Tr Text='upgrade, new version, Microsoft Store, release notes'}">
                     <Button Click="OpenStorePage_Click" Content="{loc:Tr Text='Open in Microsoft Store'}" />
                 </controls:SettingsCard>
+                <!--  The window with each version's news (CLAUDE.md §2.96), in every edition. E789 = Megaphone (checked by rendering).  -->
+                <controls:SettingsCard
+                    Description="{loc:Tr Text=&quot;After every update, a window shows what the new version brought, with pictures. It opens when you pause for a moment, and what you type goes on in the program you are in. The menu of BetterClipboard's icon in the notification area opens it too.&quot;}"
+                    Glyph="&#xE789;"
+                    Header="{loc:Tr Text=&quot;What's new&quot;}"
+                    Keywords="{loc:Tr Text='release notes, changelog, news, changes, versions, after update'}">
+                    <ToggleSwitch OnContent="{loc:Tr Text='On'}" OffContent="{loc:Tr Text='Off'}" IsOn="{x:Bind ViewModel.ShowWhatsNew, Mode=TwoWay}" />
+                    <controls:SettingsCard.Footer>
+                        <Button Click="OpenWhatsNew_Click" Content="{loc:Tr Text=&quot;Open What's new&quot;}" />
+                    </controls:SettingsCard.Footer>
+                </controls:SettingsCard>
 
                 <!--
                   Third party: the apps BetterClipboard works with and the components it ships, each with its official

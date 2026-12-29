@@ -98,6 +98,11 @@ A catalog is one JSON object:
   kept out of the code: one XAML cannot quote (it holds both kinds of quote mark, a backslash or a brace) or a very long
   one. `en.json` maps the hash key to the English text.
 
+**The What's new window tells each version's news from files of their own**, since they go again some versions later:
+`src/BetterClipboard.Core/WhatsNew/Content/<version>.json` has them in English, `<version>.<tag>.json` beside it maps each
+English text to its translation (`docs/whats-new.md`). The window's buttons and headings ("More details", "Keep scrolling
+for {0}") are rows of the catalogs like every other text.
+
 ## Descriptions for translators
 
 Every row of `en.json` ends with a `//` comment: the string's description, written from the code that shows it.
@@ -421,8 +426,11 @@ reviewer can see them.
      case: word such a template so the inserted piece stands in its basic form ("в группах: 4", not "в 4 группах").
 3. When no shipped language uses its flag yet, draw the flag in `tools/make_flags.py` (3:2, no `<use>`, `<text>` or CSS)
    and run it.
-4. Run `dotnet test --solution BetterClipboard.sln`: `LocalizationTests` check the header, the flag, the plural rules
-   and their samples, every key and every placeholder, and print how many strings each language lacks.
+4. Translate the What's new window's news: one `Content/<version>.{tag}.json` for every version there (above). A text
+   without a translation would show in English.
+5. Run `dotnet test --solution BetterClipboard.sln`: `LocalizationTests` check the header, the flag, the plural rules
+   and their samples, every key and every placeholder, and print how many strings each language lacks;
+   `WhatsNewContentTests` name every untranslated text of the news.
 
 Nothing else: once at most one string in ten is missing, the first-start picker and *Settings › App › Language* list
 the new language by themselves. Until then it ships but is not offered, and the app's log says how many strings it

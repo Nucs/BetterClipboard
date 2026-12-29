@@ -1,0 +1,20 @@
+{
+  "Back after a crash": "崩溃后自动恢复",
+  "A small helper starts BetterClipboard again, with the panel if it was open.": "一个小助手会重新启动 BetterClipboard；如果当时面板开着，面板也会回来。",
+  "If BetterClipboard crashes, or stops responding for a minute, a small helper now starts it again in the notification area. If its panel was open, the panel comes back too, at most once in ten minutes. The fifth time within ten minutes, the helper stops trying, says so in a notification and leaves an icon that starts BetterClipboard. Quitting BetterClipboard, an update or Task Manager's *End task* never brings it back, and [Settings › App › Restart after a crash](https://settings/Restart%20after%20a%20crash) turns the helper off. Task Manager lists the helper as a second BetterClipboard process.": "如果 BetterClipboard 崩溃，或者一分钟没有响应，现在会有一个小助手在通知区域中重新启动它。如果当时面板是打开的，面板也会重新打开，但十分钟内最多一次。在十分钟内第五次出现这种情况时，小助手会停止尝试，用一条通知说明这一点，并留下一个可以启动 BetterClipboard 的图标。退出 BetterClipboard、更新它，或在任务管理器中“结束任务”，都不会让它重新启动；[设置 › 应用 › 崩溃后重新启动](https://settings/Restart%20after%20a%20crash)可以关闭这个小助手。任务管理器会把小助手列为第二个 BetterClipboard 进程。",
+  "It started again by itself": "它已自动重新启动",
+  "Titles come first": "标题优先",
+  "Words found in a title show those cards alone.": "搜索的词出现在标题中时，只显示这些卡片。",
+  "When the words you search for are in a card's title, the panel now lists only the cards whose titles match, and its footer says how many cards were found by their titles. Once no title matches, the cards whose text matches come back.": "当你搜索的词出现在卡片的标题中时，面板现在只列出标题匹配的卡片，底部会显示按标题找到了多少张卡片。一旦没有标题匹配，按文本匹配的卡片就会重新出现。",
+  "Search “blog”": "搜索“blog”",
+  "Updates, suggested in time": "及时提醒更新",
+  "A tip on the first day, two days later, on the seventh, then once a week.": "第一天、两天后和第七天各提示一次，之后每周一次。",
+  "Except in the Microsoft Store edition, BetterClipboard now suggests a new version with a tip at its update button: the first time you open the panel after it is out, again two days later, on the seventh day, and then once a week. The tip has *Update and restart*, *What is new*, which unfolds the release notes right in the tip, and *Skip this version*. Typing and pasting work as usual while it shows, and it never shows while *Check for updates automatically* is off.": "除 Microsoft Store 版外，BetterClipboard 现在会在更新按钮旁用一个提示建议你更新到新版本：新版本发布后你第一次打开面板时提醒一次，两天后再提醒一次，第七天再提醒一次，之后每周一次。提示中有“更新并重启”、“新增内容”（直接在提示中展开更新说明）和“跳过此版本”。提示显示时，输入和粘贴照常进行；关闭“自动检查更新”后，它永远不会出现。",
+  "The tip at the update button": "更新按钮旁的提示",
+  "Errors name their line": "错误会指明行号",
+  "The log names the file and the line, so a problem is found sooner.": "日志会写明文件和行号，问题能更快查明。",
+  "When something goes wrong in BetterClipboard, its log now names the file and the line of its code where it happened, so a problem you report is quicker to find and fix.": "当 BetterClipboard 出现问题时，它的日志现在会写明问题出在其代码的哪个文件、哪一行，因此你报告的问题能更快地查明和修复。",
+  "BetterClipboard could close without a word when something unexpected went wrong while it updated its panel or its windows. Such a failure is now written to its log, with the place where it happened, and BetterClipboard keeps running.": "BetterClipboard 在更新其面板或窗口时，如果出现意外错误，可能会不声不响地关闭。现在，这类错误会连同发生的位置一起写入它的日志，BetterClipboard 则会继续运行。",
+  "Installing or updating BetterClipboard for every user, through Intune, an RMM tool or an administrator, closed it for everyone who had it running and left it closed. It now starts again for each of them, in their own session. Chocolatey upgrades run as SYSTEM or under another account do the same, from the upgrade after this one.": "通过 Intune、RMM 工具或管理员为所有用户安装或更新 BetterClipboard 时，会为所有正在运行它的人关闭它，之后也不会再启动。现在它会在每个人自己的会话中为其重新启动。以 SYSTEM 或其他账户运行的 Chocolatey 升级也会这样做，从本版本之后的升级开始生效。",
+  "Updating the Microsoft Store edition while its first-start window was open, with the welcome or the question about your language, closed it until you opened it yourself. From the update after this one, that window comes back where you were.": "在 Microsoft Store 版的首次启动窗口（欢迎页面或“选择语言”窗口）打开时更新它，会让它一直关闭，直到你自己再次打开。从本版本之后的更新开始，该窗口会回到你离开的地方。"
+}

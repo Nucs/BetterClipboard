@@ -11,29 +11,33 @@ same code as an MSIX package).
 - Current state only: what exists and what is decided, as dash lines of one to three lines, in the present tense. No dates,
   versions, measurements, QA records or history: those belong in commit messages (extensive, per the global rules).
 - A feature line ends with its tag (§N.N); code comments cite it as `CLAUDE.md §N.N`. A new feature takes the next free number
-  (§2.95 on). A changed feature edits its line; a removed one deletes it.
+  (§2.97 on; §2.95 belongs to `feat/paste-where-dropped`). A changed feature edits its line; a removed one deletes it.
 - The design notes, verified facts and history behind every tag, up to this rewrite: `git show a8393fb:CLAUDE.md`.
 - Longer write-ups live in `docs/`: `ditto.md`, `rich-previews.md`, `app-formats.md`, `microsoft-store.md`, `store-listing.md`
   (the Store listing kit), `chocolatey.md`, `code-signing.md`, `localization.md`, `release-notes-languages.md`,
-  `password-managers.md`, and the docs site's guides in `docs/website-src/guides/`.
+  `password-managers.md`, `whats-new.md` (what a release adds to the What's new window), and the docs site's guides in
+  `docs/website-src/guides/`.
 
 ## Project
 ### Layout
 - `src/BetterClipboard.Core` (net10.0): everything OS-agnostic, pure and unit-tested: models, codecs, the encrypted store
   (`Storage/`), keys (`Security/`), capture (`Services/`), FUZZ (`Search/`), the bclip protocol (`Cli/`), integration logic,
-  settings, diagnostics, presentation rules, updates, localization catalogs, editions, text view, editing, titles.
+  settings, diagnostics, presentation rules, updates, localization catalogs, editions, text view, editing, titles, the What's
+  new window's rules, scenes and content (`WhatsNew/`).
 - `src/BetterClipboard.Windows` (net10.0-windows10.0.26100.0): every Windows call: `Interop/` (LibraryImport), the clipboard,
   hotkeys and hooks, paste injection, placement, shell surfaces, UI access, WIC imaging, Windows' history import, tray, fonts,
   the bclip pipe server, integration watchers and IPC clients, update installers, Store packaging, the crash watcher.
 - `src/BetterClipboard.App` (WinUI 3, unpackaged, self-contained; no AI/ML/Search/Widgets packages): `Program.Main` (single
   instance, command-line modes), `AppController` (composition root, one partial per feature), `Views/ClipboardFlyout*` (the
-  panel), `SettingsWindow`, `LanguageWindow`, `StoreSetupWindow`, `UpdateView`/`UpdateDialog`, `UiCallbacks.cs`.
+  panel), `SettingsWindow`, `LanguageWindow`, `StoreSetupWindow`, `UpdateView`/`UpdateDialog`, `WhatsNewWindow` (its pictures in
+  `Assets/WhatsNew/<version>/`), `UiCallbacks.cs`.
 - `src/BetterClipboard.Cli`: `bclip.exe`, published self-contained next to `BetterClipboard.exe`; the Store package's console alias.
 - `tests/BetterClipboard.Core.Tests` and `tests/BetterClipboard.Windows.Tests`: xunit.v3 on Microsoft.Testing.Platform. Core runs
   one class at a time; Windows tests drive the real clipboard only inside a private window station, and every test reads English.
 - `tools/`: `probes/` (research probes and WinUI labs, metadata only), `release/` (packaging, dev installs, Store, Chocolatey,
   release notes), `localization/catalog.py`, `readme/` (photos, hero GIF, gallery, Store frames, demo data, translation check),
-  `e2e/`, `launch_dev.py`, `make_icon.py`, `make_flags.py`, `make_store_assets.py`.
+  `whats-new/` (the photos and pictures of the What's new window), `e2e/`, `launch_dev.py`, `make_icon.py`, `make_flags.py`,
+  `make_store_assets.py`.
 - `packaging/chocolatey` (package template), `packaging/msix` (manifest template, `identity.json`, logos, listing assets).
 - `install.ps1` (the installer, Windows PowerShell 5.1 and 7), `.github/workflows/` (`ci.yml`, `release.yml`, `chocolatey.yml`,
   `store.yml`, `docs.yml`), `docs/website-src` (the docfx site), `docs/translations/` (README in four more languages),
@@ -409,6 +413,15 @@ same code as an MSIX package).
   release as the way back (§2.39).
 - The update tip at the button on day 1, 3, 7 and every 7th day while an update waits (never when checks are off) (§2.30).
 - Release notes in the reader's language where translated (ENG / 简体中文 line, translations hidden in the body) (§2.67).
+- After every update, a silent one too, a window shows once what the version brought: tiles, the large one playing, a winking
+  *More details*, a story per feature with moving pictures (‹ ›, bars, pause), and the fixes. The versions stand in a list at its
+  left, and scrolling on at the end of one leads to the version before (§2.96).
+- It comes up beside the user's work and leaves them the keyboard: at a pause of 1.5 s of somebody who is there, never over a
+  full-screen app, an open panel or another window of BetterClipboard, and never after a first install (§2.96).
+- The tray menu and Settings › Updates › *What's new* open it at any time. The switch there, *Show after updates* in the window
+  itself, turns the opening off; an update the user asked for then ends with a notification whose click opens it (§2.96).
+- Its words are compiled into the program in all five languages, its pictures lie beside it in English; it loads nothing. Buttons
+  and links in it open the panel and Settings' cards; while Windows' animations are off, nothing in it moves (§2.96).
 
 ### Install and editions
 - `install.ps1` (the README's `irm | iex` or a script block): verified download for the OS architecture, a folder swap, Start
@@ -455,12 +468,12 @@ same code as an MSIX package).
   notification says so (at most half-hourly); the next change and the exit try again (§2.90).
 - What follows a changed setting runs in steps of their own (`CreateSettingsFollowers`), each on the settings as they are when
   it begins: a slow or failing one neither holds up nor undoes another (§2.90).
-- The silent restart after Settings keeps the shortcuts, the tray icon and every copy through the switch, and waits until the
-  history has worked off what Settings changed and every change is saved (§2.46, §2.90).
+- The silent restart after Settings, and after the What's new window, keeps the shortcuts, the tray icon and every copy through the
+  switch, and waits until the history has worked off what Settings changed and every change is saved (§2.46, §2.90, §2.96).
 - Memory is given back after each use (compacting collections; working-set trim per *Keep the panel in memory*) (§2.45, §2.69).
 - Speed: ReadyToRun releases, tab lookups after the summon, slow summons and pastes log their stages (§2.53, §2.52).
-- The tray icon re-adds itself after Explorer restarts or adds it late; tray menu: Open clipboard, Pause/Resume capturing,
-  Settings…, Update to…, Exit (§2.48).
+- The tray icon re-adds itself after Explorer restarts or adds it late; tray menu: Open clipboard, Settings…, What's new,
+  Update to…, Pause capturing, Exit (§2.48, §2.96).
 - A notification is taken down before its tray icon goes (an exit, a hand-over, a crash's leftover): Windows 11 keeps a deleted
   icon's notification on screen, orphaned, with newer ones behind it. Each one's showing, click and timeout is logged (§2.48).
 
@@ -485,6 +498,8 @@ same code as an MSIX package).
 - The stashed in-memory AI conversation (`git stash` "AI conversation (CLAUDE.md 2.35)…"): its strings need catalog entries when
   restored.
 - README lines for every feature built since the README was last synced: only on the owner's word (§4).
+- The What's new window's pictures in the other four languages, shown in the interface's language where they exist (the lookup is
+  built, `docs/whats-new.md`): once everything else about the window is complete (§2.96).
 
 ## Known gaps
 - On Windows older than 11 24H2 (which ignores the defer), a Store update reaching a copy that Modern Standby keeps suspended
@@ -515,7 +530,8 @@ same code as an MSIX package).
 - "n not shown" also counts the rows a long list has not loaded yet (§2.94).
 - With *Leave the keyboard with your app* off an Enter within some 20 ms of a click comes before it, and pastes without that card
   (§2.94).
-- DirectWrite breaks a line before the "+" of a shortcut name outside the Delete stored dialog (§2.43).
+- DirectWrite breaks a line before the "+" of a shortcut name outside the Delete stored dialog and the What's new window's news
+  (§2.43, §2.96).
 - Failures of Settings' Allow again, Clear… and Delete everything… show only in the log (§2.12).
 - Right after Settings opens, Page Down, End and the arrow keys do not move its page: they do once a control on it has the keyboard,
   the digits always (§2.93).
@@ -558,7 +574,8 @@ same code as an MSIX package).
   file ends within `ExitPatience`, all of it at once: the history stores its last copies at the end of the same 15 s (§2.82).
 - A window never refuses a close from Windows or another program (`WindowCloseWatch`, `EndSessionWatch`; the panel's rule is
   `WindowCloseWatch.LetsGo`); test a new window with Task Manager's *End task*: both processes end, no Application Hang event.
-- A background start (`--background`, the silent restart) never shows anything; a question goes into `SilentRestartRules`.
+- A background start (`--background`, the silent restart) never shows anything; a question goes into `SilentRestartRules`. The one
+  exception is the What's new window, once after an update: it asks nothing and takes no keyboard (`WhatsNewRules`).
 - `Packaging/StoreUpdateHelper.cs` is never compiled into the app: embedded C# 5 for Windows PowerShell 5.1's `Add-Type`
   (mscorlib and System.dll only, comments on lines of their own, no multi-line string); `StoreUpdateSwitchTests` check both sides.
 - A hook's owner stays reachable while its hook is installed (its thread's `MessageHandler`, a static, or a `GCHandle` while
@@ -682,6 +699,17 @@ same code as an MSIX package).
   Windows moves on a thread of its own: between two rows of one list it mixes two moments while the wheel turns (§2.94).
 - WinUI rounds each length to whole pixels by itself, margins included. What has to end where a card does is read off the border WinUI
   fills the row with (`CardBoxes.FillOf`, `CardTintReach`), not worked out from DIPs (§2.94).
+- A window's theme and language are set on its outermost element: Mica takes its theme from that one alone, and words in the other
+  theme cannot be read on it (`TitleBarThemeSourceTests`).
+- A window that comes up by itself is drawn cloaked and revealed whole (`WhatsNewWindow.DrawUnseenAsync`), and is never kept that way:
+  Windows gives a cloaked window a button on the taskbar (§2.96).
+- Sizes that follow a window's width are set in `MeasureOverride`, before anything is measured with it (`WhatsNewView.ApplyWidth`): in
+  `SizeChanged` WinUI has laid the page out with the old ones, squeezed to ten times its length, and `UpdateLayout` does nothing there.
+- A `ScrollViewer` that glides (an animated `ChangeView`) is given a new goal, never put elsewhere at once: WinUI adds what is left of
+  the glide to the new place, and the page ends at its bottom (`SettingsPageMoves.IsGliding`).
+- A contrast theme draws whatever is half transparent as opaque, and a box behind every text and glyph: what a picture is made of
+  opts out (`SceneStage.AsDrawn`).
+- The rows of Settings' menu and of the What's new list are App.xaml's `MenuRowStyle` and `MenuSubRowStyle`: a change shows in both.
 - A `TextHighlighter` needs its `Foreground` too: the dark theme's own is black. In high contrast the accent brush is the window's
   color, and so is a subtle ground: what points at something takes `PlaceMarkBrush`, and a ground under the mouse the edge of
   `MenuRowHoverEdgeBrush` (`ExamplesInHighContrastTests`). `TabFocusNavigation="Once"` stands on every list down to the rows.
@@ -746,6 +774,8 @@ same code as an MSIX package).
   about older versions, wrapped at 117 columns; the Store's "What's new" stays ≤ 1,500 characters.
 - The fixes stand in groups by area, `**Fixed: <area>**` right above its bullets, each bullet saying in a line or two what works
   now. No bullet goes under another: the Store's text counts a paragraph's own bullets ("Fixed: <area>: 6 fixes.").
+- A release brings its What's new content: words, translations, pictures, its day (`docs/whats-new.md`). `release_notes.py check` and
+  the release job refuse a version without it. About four versions stay; their pictures are in every download (§2.96).
 - A release PR merges with a merge commit (`--match-head-commit` with the full sha, from outside the repo), never a squash; while
   a release PR is open, every change goes to its branch.
 - CI publishes x64 only: reproduce second-architecture faults with `package.ps1 -Stage Publish` for both before a release.

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A feature's pictures in the What's new window (CLAUDE.md §2.96), one after the other: the picture, ‹ and › on it, and under it
+  its line, a bar per picture and the pause button (the owner, 2026-12-29: "screenshot carrousel that auto scrolls with < >").
+  ScenePlayer.xaml.cs decides what of it a tile or a story shows.
+
+  The ground takes no clicks: in a tile it lies on the button that is the whole tile, and a click on the picture is one on the tile.
+  Its colors are the app icon's, the same in every theme: they belong to the pictures, which are the same too.
+-->
+<UserControl
+    x:Class="BetterClipboard.App.Controls.ScenePlayer"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:loc="using:BetterClipboard.App.Localization"
+    IsTabStop="False">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition x:Name="PictureRow" Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid
+            x:Name="Ground"
+            CornerRadius="8"
+            IsHitTestVisible="False"
+            SizeChanged="Ground_SizeChanged">
+            <Grid.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Offset="0" Color="#1E1B4B" />
+                    <GradientStop Offset="0.58" Color="#4C1D95" />
+                    <GradientStop Offset="1" Color="#701A75" />
+                </LinearGradientBrush>
+            </Grid.Background>
+            <Rectangle>
+                <Rectangle.Fill>
+                    <!--  Its end is the same violet without opacity: "Transparent" is a clear white, and would leave a gray veil.  -->
+                    <RadialGradientBrush
+                        Center="0.72,0.4"
+                        GradientOrigin="0.72,0.4"
+                        RadiusX="0.7"
+                        RadiusY="0.9">
+                        <GradientStop Offset="0" Color="#6B8B5CF6" />
+                        <GradientStop Offset="0.7" Color="#008B5CF6" />
+                    </RadialGradientBrush>
+                </Rectangle.Fill>
+            </Rectangle>
+            <Canvas x:Name="Layers" />
+        </Grid>
+        <Button
+            x:Name="PreviousButton"
+            Margin="10,0,0,0"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Center"
+            AutomationProperties.Name="{loc:Tr Text='Previous picture'}"
+            Click="PreviousButton_Click"
+            Content="&#xE76B;"
+            Style="{StaticResource SceneArrowStyle}"
+            ToolTipService.ToolTip="{loc:Tr Text='Previous picture'}" />
+        <Button
+            x:Name="NextButton"
+            Margin="0,0,10,0"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Center"
+            AutomationProperties.Name="{loc:Tr Text='Next picture'}"
+            Click="NextButton_Click"
+            Content="&#xE76C;"
+            Style="{StaticResource SceneArrowStyle}"
+            ToolTipService.ToolTip="{loc:Tr Text='Next picture'}" />
+        <Grid
+            x:Name="Foot"
+            Grid.Row="1"
+            MinHeight="30"
+            Padding="2,0,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                x:Name="Caption"
+                Margin="0,0,10,0"
+                VerticalAlignment="Center"
+                AutomationProperties.AccessibilityView="Raw"
+                FontSize="12.5"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                IsHitTestVisible="False"
+                LineHeight="18"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="NoWrap" />
+            <StackPanel
+                x:Name="Bars"
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Orientation="Horizontal" />
+            <Button
+                x:Name="PauseButton"
+                Grid.Column="2"
+                Width="28"
+                Height="26"
+                Margin="6,0,0,0"
+                Padding="0"
+                VerticalAlignment="Center"
+                Click="PauseButton_Click"
+                FontSize="12"
+                Style="{StaticResource IconButtonStyle}" />
+        </Grid>
+    </Grid>
+</UserControl>

@@ -239,7 +239,7 @@ public sealed partial class AppController
         memoryTimer.Start();
     }
 
-    /// <summary>The pending reclaim may be due: run it on the pool, or wait while the panel or Settings shows.</summary>
+    /// <summary>The pending reclaim may be due: run it on the pool, or wait while the panel, Settings or the What's new window shows.</summary>
     /// <param name="sender">The timer.</param>
     /// <param name="args">Nothing.</param>
     private void MemoryTimer_Tick(DispatcherQueueTimer sender, object args) => UiCallbacks.Run(() =>
@@ -250,7 +250,7 @@ public sealed partial class AppController
         }
 
         // On screen: a collection pauses every thread, and the user is using the window right now.
-        bool busy = flyout?.IsOpen == true || settingsWindow is not null;
+        bool busy = flyout?.IsOpen == true || settingsWindow is not null || whatsNewWindow is { IsShown: true };
         if (!memoryPlanner.TryTake(DateTimeOffset.UtcNow, busy, out var reasons))
         {
             if (busy && memoryPlanner.DueAt is not null)

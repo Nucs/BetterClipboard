@@ -624,6 +624,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             KeepCodexPrompts = settings.KeepCodexPrompts;
             RecordRunHistory = settings.RecordRunHistory;
             CheckForUpdates = settings.CheckForUpdates;
+            ShowWhatsNew = settings.ShowWhatsNew;
             RefreshHotkeyStatus();
             RefreshExplorerRelease();
             RefreshCommandLineStatus();

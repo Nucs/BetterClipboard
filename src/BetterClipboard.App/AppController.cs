@@ -452,8 +452,9 @@ public sealed partial class AppController
     /// Microsoft Store edition comes here once its setup has nothing left to settle.
     /// </summary>
     /// <param name="historyExisted">
-    /// Whether this copy's folder held a history before this start (or one was just brought over from another edition):
-    /// only the language picker's log line uses it, to tell a first start from a later one.
+    /// Whether this copy's folder held a history before this start (or one was just brought over from another edition): what
+    /// tells a first start from a later one, for the language picker's log line and for the What's new window, which has no
+    /// news for a new user.
     /// </param>
     /// <param name="opened">
     /// The opened history (<see cref="OpenHistoryThenStart"/>), or the one the Store edition's setup opened to check a history
@@ -561,6 +562,10 @@ public sealed partial class AppController
         // The bridge's icon after a silent restart, the one a start that waited shows already, or a new one, wired for clicks,
         // its menu and Windows' request to close the app (AppController.StartWait.cs).
         EnsureTray(TrayTooltip(settings.Current));
+
+        // The news of the version this start brings (AppController.WhatsNew.cs, CLAUDE.md §2.96). Before the updates, whose
+        // report of an installed update leaves the telling to that window when it is about to open.
+        PlanWhatsNew(historyExisted);
 
         // Updates from GitHub's releases (AppController.Updates.cs). After the tray icon: the outcome of an update that
         // restarted the app is told through its notification. The first automatic check comes a minute later.
@@ -1677,6 +1682,7 @@ public sealed partial class AppController
 
         flyout?.CloseForExit();
         settingsWindow?.Close();
+        whatsNewWindow?.Close();
 
         // An exit from the tray while the first start's picker is open closes it, which keeps its selected language.
         languageWindow?.Close();
@@ -2509,6 +2515,7 @@ public sealed partial class AppController
         [
             new TrayMenuItem(UiText.Format($"Open clipboard\t{current.OpenHotkey}"), () => ui.TryEnqueueGuarded(() => ShowFlyout(ForegroundContext.CursorOnly()))),
             new TrayMenuItem(UiText.Translate("Settings…"), () => ui.TryEnqueueGuarded(ShowSettings)),
+            new TrayMenuItem(UiText.Translate("What's new"), () => ui.TryEnqueueGuarded(ShowWhatsNew)),
         ];
 
         // Only while an update waits that the user did not skip: the same condition that highlights the panel's update

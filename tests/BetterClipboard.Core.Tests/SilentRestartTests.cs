@@ -53,6 +53,7 @@ public sealed class SilentRestartTests
     {
         { "settings open", "Settings is open" },
         { "picker open", "the language picker is open" },
+        { "what's new open", "the What's new window is open" },
         { "panel open", "the panel is open" },
         { "paste of several cards", "several cards are being pasted" },
         { "update", "an update is being installed" },
@@ -104,6 +105,7 @@ public sealed class SilentRestartTests
         // The error-report window (CLAUDE.md §2.86) opens by itself after a failure: the old process exiting under it would
         // close it with the report unanswered, and a silent restart's new process never offers it again.
         Assert.Equal("the error report window opened", SilentRestartRules.CallOffReason(Quiet with { ErrorReportWindowOpen = true }));
+        Assert.Equal("the What's new window opened", SilentRestartRules.CallOffReason(Quiet with { WhatsNewOpen = true }));
         Assert.Equal("an update began", SilentRestartRules.CallOffReason(Quiet with { UpdateInProgress = true }));
 
         // The panel is gone from the Enter on, but the cards after the first are still to come (CLAUDE.md §2.94).
@@ -137,6 +139,7 @@ public sealed class SilentRestartTests
     {
         "settings open" => state with { SettingsOpen = true },
         "picker open" => state with { LanguagePickerOpen = true },
+        "what's new open" => state with { WhatsNewOpen = true },
         "panel open" => state with { PanelOpen = true },
         "paste of several cards" => state with { PasteInProgress = true },
         "update" => state with { UpdateInProgress = true },
