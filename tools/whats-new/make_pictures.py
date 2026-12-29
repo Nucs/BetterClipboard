@@ -211,8 +211,14 @@ PICTURES = {
         "several-4": lambda: cut("several-4", (178, 972, 968, 1686)),
         "folder": lambda: cut("folder-after", (1104, 142, 2476, 1366)),
         "folder-panel": lambda: cut("folder-after", (162, 14, 998, 1708)),
-        "folder-cards": lambda: standing_free("folder-drag", "folder-after", (1540, 630, 2174, 898)),
+        "folder-cards": lambda: standing_free("folder-drag", "folder-after", (1790, 850, 2422, 1118)),
+        "folder-copy": lambda: label("folder-drag", (1721, 753, 1839, 809), 6),
         "folder-done": lambda: cut("folder-done", (1130, 350, 2476, 1356)),
+        "drop-folder": lambda: cut("drop-0", (628, 142, 2120, 1244)),
+        "drop-panel": lambda: cut("drop-1", (1174, 246, 2012, 1412)),
+        "drop-card": lambda: standing_free("drop-2", "drop-0", (1040, 980, 1672, 1120)),
+        "drop-words": lambda: label("drop-3", (1017, 573, 1163, 629), 6),
+        "drop-done": lambda: cut("drop-6", (970, 612, 1190, 660)),
         "panel-above": lambda: cut("panel-above", PANEL),
         "panel-below": lambda: cut("panel-below", PANEL),
         "panel-hover": lambda: cut("panel-hover", PANEL),
@@ -251,17 +257,6 @@ PICTURES = {
     },
 }
 
-# *Drop it anywhere* (§2.95): kept apart until its branch is merged; the desk of 0.2.17 serves it too.
-WAITING = {
-    "0.2.17": {
-        "drop-folder": lambda: cut("drop-0", (628, 142, 2120, 1244)),
-        "drop-panel": lambda: cut("drop-1", (1174, 246, 2012, 1412)),
-        "drop-card": lambda: standing_free("drop-2", "drop-0", (1040, 980, 1672, 1120)),
-        "drop-words": lambda: label("drop-3", (1017, 573, 1163, 629), 6),
-        "drop-done": lambda: cut("drop-6", (970, 612, 1190, 660)),
-    },
-}
-
 
 def main():
     """Makes the pictures and compares their sizes with the content files.
@@ -275,7 +270,6 @@ def main():
     parser.add_argument("--version", action="append", help="only this version (may come twice)")
     parser.add_argument("--language", default="en", help="the photos' language: en, zh-Hans, ru, es or he")
     parser.add_argument("--out", type=pathlib.Path, default=ASSETS, help="where the versions' folders are")
-    parser.add_argument("--waiting", action="store_true", help="also the pictures of features that are not merged yet")
     options = parser.parse_args()
     photos = options.photos
     ending = ".png" if options.language == "en" else f".{options.language}.png"
@@ -283,7 +277,6 @@ def main():
     for version, pictures in PICTURES.items():
         if options.version and version not in options.version:
             continue
-        pictures = {**pictures, **(WAITING.get(version, {}) if options.waiting else {})}
         content = json.loads((CONTENT / f"{version}.json").read_text(encoding="utf-8")).get("pictures", {})
         folder = options.out / version
         folder.mkdir(parents=True, exist_ok=True)

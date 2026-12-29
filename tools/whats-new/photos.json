@@ -36,15 +36,13 @@
       "photos": "folder-drag folder-after folder-done",
       "settings": { "LastTab": "Images", "FlyoutHeight": 855 },
       "steps": "explore:Article_pictures target:Article place:845,130,700,620 front wait:500 screenmove:382,57 target:panel open wait:900 ctrlclick:210,201 wait:300 ctrlclick:220,368 wait:300 ctrlclick:220,546 wait:300 ctrlclick:220,723 wait:700 press:180,210 glide:240,240 wait:200 screenglide:1190,470 wait:900 key:esc wait:300 release wait:500 screen:folder-after,300,60,1290,860 press:180,210 glide:240,240 wait:200 screenglide:1190,470 wait:900 screen:folder-drag,300,60,1290,860 release wait:2500 screenmove:700,1000 wait:500 screen:folder-done,300,60,1290,860 target:Article close"
-    }
-  ],
-  "0.2.17 drop": [
+    },
     {
-      "about": "Drop it anywhere (CLAUDE.md §2.95), with a build that has it. Notepad gives the words to drop, the file is renamed where they go.",
+      "about": "Drop it anywhere (CLAUDE.md §2.95): Notepad gives the words to drop, the file is being renamed where they go.",
       "photos": "drop-0 drop-1 drop-2 drop-3 drop-6",
       "fresh": true,
       "settings": { "FlyoutHeight": 590 },
-      "steps": "copy:Thursday,_3_pm wait:900 copy:final_ wait:900 tidy explore:Offers:Offer_draft target:Offers place:307,70,760,559 front wait:500 key:ctrl+shift+2 wait:900 screenmove:539,280 wait:200 click:226.5,210 wait:500 key:f2 wait:400 key:home wait:80 key:ctrl+right wait:200 screenmove:588.5,113.5 wait:300 screen:drop-0 target:panel open wait:700 screen:drop-1 press:150,135 glide:120,190 wait:100 screenglide:520,480 wait:900 screen:drop-2 screenglide:545,320 wait:900 screen:drop-3 release wait:1500 screenmove:900,800 wait:1400 screen:drop-6 target:Offers front key:esc close"
+      "steps": "copy:Thursday,_3_pm wait:900 copy:final_ wait:900 tidy explore:Work/Offers:Offer_draft target:Offers place:307,70,760,559 front wait:500 key:ctrl+shift+2 wait:900 screenmove:539,280 wait:200 click:226.5,210 wait:500 key:f2 wait:400 key:home wait:80 key:ctrl+right wait:200 screenmove:588.5,113.5 wait:300 screen:drop-0 target:panel open wait:700 screen:drop-1 press:150,135 glide:120,190 wait:100 screenglide:520,480 wait:900 screen:drop-2 screenglide:545,320 wait:900 screen:drop-3 release wait:1500 screenmove:900,800 wait:1400 screen:drop-6 target:Offers front key:esc close"
     }
   ],
   "0.2.16": [

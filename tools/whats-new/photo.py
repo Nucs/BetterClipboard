@@ -17,7 +17,7 @@ Steps (places are DIPs from the visible corner of the window that is the target)
   press:X,Y  (button down)   glide:X,Y (moves with the button down)   screenmove:X,Y   screenglide:X,Y (DIPs of the screen)   release
   open  (Win+V, then waits for the panel)   settings  (a start by hand)   stop   crash  (ends the app as a crash does)   front   close
   tidy  (minimizes every other program's window; every recipe begins with it)   chat  (the chat page beside this file)
-  explore:FOLDER[:FILE]  (a new folder in Documents, with a file in it, in File Explorer's details view)   copy:WORDS
+  explore:FOLDER[:FILE]  (a new folder in Documents or, as Work/Offers, in one there, with a file in it, in Explorer's details view)   copy:WORDS
   grab:NAME[,X,Y,W,H]       the target, or a part of it, into Z:/photos/NAME.png (WHATS_NEW_PHOTOS: another folder) at the screen's own resolution
   screen:NAME[,X,Y,W,H]     the same of the whole screen
   where                     prints the target's place
@@ -31,6 +31,7 @@ import pathlib
 import subprocess
 import sys
 import time
+import winreg
 
 from PIL import ImageGrab
 
@@ -334,16 +335,21 @@ def explore(value):
     would photograph the first one's files.
 
     Args:
-        value: FOLDER or FOLDER:FILE, underscores for spaces.
+        value: FOLDER or FOLDER:FILE, underscores for spaces. A folder inside another one (Work/Offers) hides the desktop's own user
+            name: the address bar shows the last three folders.
     Raises:
         SystemExit: When the window does not come, or an older one of that name does not go.
     """
-    name, _, file = value.replace("_", " ").partition(":")
+    place, _, file = value.replace("_", " ").partition(":")
+    folder = pathlib.Path.home() / "Documents" / place
+    name = folder.name
     # A window of an interrupted run would be found instead of the new one, and keeps its folder from being renamed.
     if find(name):
         user.PostMessageW(w.HWND(find(name)[0]), 0x0010, 0, 0)
         wait_until(lambda: not find(name), 10, f"the end of the window {name}")
-    folder = pathlib.Path.home() / "Documents" / name
+    # Its side pane lists the folders opened most, other ones at every run; a window opened from now on leaves them out.
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer") as key:
+        winreg.SetValueEx(key, "ShowFrequent", 0, winreg.REG_DWORD, 0)
     if folder.exists():
         folder.rename(folder.with_name(f"{name}.used-{int(time.time())}"))
     folder.mkdir(parents=True)

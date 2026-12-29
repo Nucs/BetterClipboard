@@ -9,6 +9,14 @@
       "scenes": ["several", "several-folder"]
     },
     {
+      "id": "drop",
+      "title": "Drop it anywhere",
+      "summary": "Drag a card onto a file you are renaming, the Run box or a console. It lands right there.",
+      "text": "Cards you drag out of the panel now also go where programs take no drops: a file you are renaming, the Run box, File Explorer's address bar, simple text fields, the classic console, Remote Desktop. \"Paste here\" shows beside the pointer, and the card lands exactly there. The panel gets out of the way meanwhile, and comes back if you change your mind.",
+      "action": "panel",
+      "scenes": ["drop"]
+    },
+    {
       "id": "ways",
       "title": "Your cards, your way",
       "summary": "App, time, title and icons: above what you copied, below it, only under the mouse, or nowhere.",
@@ -47,7 +55,7 @@
       "area": "Pasting",
       "lines": [
         "A click on a picture pastes it, also when its large preview is just opening.",
-        "Pasting into simple text fields no longer fails now and then while folders are open in File Explorer.",
+        "Pasting into Notepad and other text fields no longer fails now and then while folders are open in File Explorer.",
         "Win+V right after a click that pastes opens the panel and no longer leaves a \"v\" in the text.",
         "Shift+Enter with the right Shift key pastes as plain text, as it does with the left one."
       ]
@@ -100,18 +108,43 @@
         { "picture": "desk" },
         { "picture": "folder", "x": 552, "y": 71, "window": true },
         { "picture": "folder-done", "x": 565, "y": 175, "from": 3500, "fade": 160 },
-        { "picture": "folder-panel", "x": 81, "y": 7, "to": 3450, "window": true },
-        { "picture": "folder-cards", "x": -120, "y": -95, "follows": true, "from": 950, "to": 3400 }
+        { "picture": "folder-panel", "x": 81, "y": 7, "window": true, "opacity": [[1839, 1], [1939, 0.35], [2289, 0]] },
+        { "picture": "folder-cards", "x": 5, "y": 15, "follows": true, "from": 950, "to": 3400 },
+        { "picture": "folder-copy", "x": -29.5, "y": -33.5, "follows": true, "from": 1743, "to": 3400 }
       ],
       "captions": [
         { "from": 3600, "text": "All four are in the folder" }
       ],
       "pointer": {
         "clicks": [850, 3400],
-        "path": [[0, 330, 300], [700, 250, 206], [1000, 250, 206], [2500, 890, 420], [3500, 890, 420], [4500, 1040, 560]]
+        "path": [[0, 330, 300], [700, 250, 206], [1000, 250, 206], [2500, 870, 320], [3500, 870, 320], [4500, 1040, 420]]
       },
       "camera": [[0, 0, 40, 860], [1000, 0, 40, 860], [2500, 400, 40, 860]],
-      "closeUp": [[0, 60, 90, 470], [1000, 60, 90, 470], [2500, 650, 190, 470]]
+      "closeUp": [[0, 60, 90, 470], [1000, 60, 90, 470], [2500, 735, 215, 480]]
+    },
+    "drop": {
+      "kind": "clip",
+      "caption": "Onto a file you are renaming",
+      "length": 7400,
+      "still": 4600,
+      "size": [1290, 860],
+      "layers": [
+        { "picture": "desk" },
+        { "picture": "drop-folder", "x": 14, "y": 11, "window": true },
+        { "picture": "drop-done", "x": 185, "y": 246, "from": 5280 },
+        { "picture": "drop-panel", "x": 287, "y": 63, "window": true, "opacity": [[1915, 1], [2015, 0.35], [2365, 0]] },
+        { "picture": "drop-card", "x": 0, "y": 10, "follows": true, "from": 1150, "to": 3535 },
+        { "picture": "drop-words", "x": -36.5, "y": -33.5, "follows": true, "from": 3535, "to": 5200 }
+      ],
+      "captions": [
+        { "from": 5400, "text": "Pasted where you let go" }
+      ],
+      "pointer": {
+        "clicks": [1050, 5200],
+        "path": [[0, 480, 330], [700, 436, 197], [1100, 436, 197], [2200, 220, 360], [2800, 220, 360], [3800, 245, 260], [5700, 245, 260], [6500, 330, 330]]
+      },
+      "camera": [[0, 35, 8, 730], [1100, 35, 8, 730], [2900, 15, 40, 730], [4200, 31, 24, 600]],
+      "closeUp": [[0, 170, 107, 460], [2100, 100, 177, 460], [3800, 90, 132, 330]]
     },
     "ways": {
       "kind": "looks",
@@ -182,7 +215,13 @@
     "folder": [686, 612],
     "folder-done": [673, 503],
     "folder-panel": [418, 847],
-    "folder-cards": [317, 134],
+    "folder-cards": [316, 134],
+    "folder-copy": [59, 28],
+    "drop-folder": [746, 551],
+    "drop-panel": [419, 583],
+    "drop-card": [316, 70],
+    "drop-words": [73, 28],
+    "drop-done": [110, 24],
     "panel-above": [419, 772],
     "panel-below": [419, 772],
     "panel-hover": [419, 772],
