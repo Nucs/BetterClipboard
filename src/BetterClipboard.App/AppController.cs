@@ -1732,7 +1732,10 @@ public sealed partial class AppController
         // In front: its window, or — shown without the keyboard (ClipboardFlyout.Focusless.cs) — taking the keys while the
         // app keeps the focus. Pressed again then, the shortcut closes the panel, as it does with the keyboard.
         bool inFront = ForegroundHelper.IsForeground(window.Handle) || window.TakesKeysWithoutFocus;
-        switch (PanelShortcut.Decide(window.IsOpen, window.StaysOpen, inFront))
+
+        // Out of sight while a program still works on cards dropped into it, the panel is not there to be closed: the user wants it
+        // back (ClipboardFlyout.DropPaste.cs).
+        switch (PanelShortcut.Decide(window.IsOpen && !window.IsAside, window.StaysOpen, inFront))
         {
             case PanelShortcutAction.Close:
                 // Pressing the shortcut again while the flyout is up closes it, like Win+V does; a pinned one too (the user

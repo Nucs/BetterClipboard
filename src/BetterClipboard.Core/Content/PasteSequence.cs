@@ -112,16 +112,18 @@ public sealed record CardDelivery(CardContents Contents, int Pastes, int Missing
     /// </summary>
     /// <param name="timeline">The timeline from the key to the first Ctrl+V, or to the write when nothing was pasted.</param>
     /// <param name="lastSent">When the last Ctrl+V was sent, counted from the key.</param>
+    /// <param name="dropped">Whether the user let the cards go somewhere instead of pressing a key (CLAUDE.md §2.95): the times count from then.</param>
     /// <returns>The line.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is <see langword="null"/>.</exception>
-    public string Describe(PasteTimeline timeline, TimeSpan lastSent)
+    public string Describe(PasteTimeline timeline, TimeSpan lastSent, bool dropped = false)
     {
         ArgumentNullException.ThrowIfNull(timeline);
+        string start = dropped ? "drop" : "key";
         int arrived = Contents.Cards.Count - Missing - Waiting - Lost;
         string total = StageTimeline.Milliseconds(timeline.Total);
         string line =
-            Pastes > 1 ? $"Pasted {Count(arrived)} with {Pastes} Ctrl+V, the first sent {total} ms after the key ({timeline.DescribeStages()}){timeline.DescribeHold()}; the last {StageTimeline.Milliseconds(lastSent)} ms after it"
-            : Pastes == 1 ? $"Pasted {Count(arrived)} with one Ctrl+V, sent {total} ms after the key ({timeline.DescribeStages()}){timeline.DescribeHold()}"
+            Pastes > 1 ? $"Pasted {Count(arrived)} with {Pastes} Ctrl+V, the first sent {total} ms after the {start} ({timeline.DescribeStages()}){timeline.DescribeHold()}; the last {StageTimeline.Milliseconds(lastSent)} ms after it"
+            : Pastes == 1 ? $"Pasted {Count(arrived)} with one Ctrl+V, sent {total} ms after the {start} ({timeline.DescribeStages()}){timeline.DescribeHold()}"
             : Waiting + Lost > 0 ? "No card was pasted"
             : arrived > 0 ? $"Copied {Count(arrived)} at once ({timeline.DescribeStages()})"
             : "No card was pasted or copied";

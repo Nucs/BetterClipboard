@@ -445,6 +445,56 @@ public sealed class FocuslessPanelInputTests
     }
 
     /// <summary>
+    /// While the panel is out of sight, because cards dragged out of it were let go and a program still works on them (CLAUDE.md §2.95), what is typed reaches the app.
+    /// The key-up of a key taken before is still the panel's, its keys come to it again afterwards, and a new use of it begins with them. Opt-in outside CI: it takes
+    /// the session's keys for a moment.
+    /// </summary>
+    /// <returns>A task completing when done.</returns>
+    [Fact]
+    public async Task WhileThePanelIsOutOfSight_KeysReachTheApp()
+    {
+        SkipUnlessHooksAllowed();
+        using var observer = await KeyObserver.StartAsync();
+        Assert.SkipUnless(observer is not null, "No low-level keyboard hook here (no interactive window station).");
+        var keys = new ConcurrentQueue<PanelKey>();
+        using var input = new FocuslessPanelInput(keys.Enqueue, (_, _) => { });
+        Assert.SkipUnless(await input.EngageAsync(0, 0), "No low-level keyboard hook here (no interactive window station).");
+
+        // Down in the panel's time, up while it is out of sight.
+        Type(F24, up: false);
+        Assert.True(SpinWait.SpinUntil(() => !keys.IsEmpty, TimeSpan.FromSeconds(5)), "The panel never got its key.");
+        input.LetsKeysPass = true;
+        Type(F24, up: true);
+        Type(Sentinel, up: false);
+        Type(Sentinel, up: true);
+        Assert.True(observer.WaitFor(Sentinel, up: true, count: 1), "The sentinel key never reached the observer.");
+        Assert.Equal(0, observer.Count(F24, up: true));
+
+        // It still counts as the one that has the keys: the shortcut and the header ask for that.
+        Assert.True(input.IsTaking);
+        Type(F24, up: false);
+        Type(F24, up: true);
+        Type(Sentinel, up: false);
+        Type(Sentinel, up: true);
+        Assert.True(observer.WaitFor(Sentinel, up: true, count: 2), "The second sentinel never reached the observer.");
+        Assert.Equal((1, 1), (observer.Count(F24, up: false), observer.Count(F24, up: true)));
+        Assert.Single(keys);
+
+        input.LetsKeysPass = false;
+        Type(F24, up: false);
+        Type(F24, up: true);
+        Type(Sentinel, up: false);
+        Type(Sentinel, up: true);
+        Assert.True(observer.WaitFor(Sentinel, up: true, count: 3), "The third sentinel never reached the observer.");
+        Assert.Equal((1, 1), (observer.Count(F24, up: false), observer.Count(F24, up: true)));
+        Assert.Equal(2, keys.Count);
+
+        input.LetsKeysPass = true;
+        Assert.True(await input.EngageAsync(0, 0));
+        Assert.False(input.LetsKeysPass);
+    }
+
+    /// <summary>
     /// The hook notes when Ctrl goes down and up, for the clicks a busy panel gets to later (CLAUDE.md §2.94): a moment while it
     /// was down is told right although it is up by now, a repeat of the held key changes nothing, and Shift did nothing. Opt-in
     /// outside CI: it takes the session's keys for a moment.

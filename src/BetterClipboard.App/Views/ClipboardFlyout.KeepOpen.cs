@@ -272,6 +272,7 @@ public sealed partial class ClipboardFlyout
             return;
         }
 
+        LeaveDropToProgram();
         if (BringForwardWithoutFocus(context))
         {
             // The same as below, without the activation and the focus: the app keeps the keyboard.

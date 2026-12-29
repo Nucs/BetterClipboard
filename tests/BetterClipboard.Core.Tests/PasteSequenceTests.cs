@@ -468,6 +468,11 @@ public sealed class PasteSequenceTests
 
         Assert.Equal(expected, new CardDelivery(contents, pastes, missing, waiting).Describe(timeline, TimeSpan.FromMilliseconds(1212)));
 
+        // Let go of instead of chosen with a key (CLAUDE.md §2.95), the cards are counted the same, from another moment on.
+        Assert.Equal(
+            expected.Replace("after the key", "after the drop", StringComparison.Ordinal),
+            new CardDelivery(contents, pastes, missing, waiting).Describe(timeline, TimeSpan.FromMilliseconds(1212), dropped: true));
+
         // Those that could not even wait on the clipboard are told apart from those that do.
         Assert.Equal(
             expected.Replace(", on the clipboard now", " and could not wait on the clipboard", StringComparison.Ordinal),

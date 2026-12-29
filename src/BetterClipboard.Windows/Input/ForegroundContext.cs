@@ -27,6 +27,17 @@ public readonly record struct ScreenRect(int Left, int Top, int Right, int Botto
     public bool Intersects(ScreenRect other) =>
         Left < other.Right && other.Left < Right && Top < other.Bottom && other.Top < Bottom &&
         Width > 0 && Height > 0 && other.Width > 0 && other.Height > 0;
+
+    /// <summary>Whether a pixel lies in this rectangle; the right and the bottom edge are outside.</summary>
+    /// <param name="point">The pixel.</param>
+    /// <returns><see langword="false"/> for every pixel when the rectangle is empty.</returns>
+    public bool Contains(ScreenPoint point) => point.X >= Left && point.X < Right && point.Y >= Top && point.Y < Bottom;
+
+    /// <summary>What this rectangle and another have in common.</summary>
+    /// <param name="other">The other rectangle.</param>
+    /// <returns>The part; one of no or negative size when they have nothing in common, which contains no pixel.</returns>
+    public ScreenRect Intersect(ScreenRect other) =>
+        new(Math.Max(Left, other.Left), Math.Max(Top, other.Top), Math.Min(Right, other.Right), Math.Min(Bottom, other.Bottom));
 }
 
 /// <summary>

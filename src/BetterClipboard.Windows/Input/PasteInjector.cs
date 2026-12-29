@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Windows.Clipboard;
 using static BetterClipboard.Windows.Interop.NativeMethods;
@@ -82,22 +83,30 @@ public static class PasteInjector
     }
 
     /// <summary>
-    /// How often the Ctrl+V goes into a plain edit box at most, when it pasted nothing: with one of eight pastes turned away, three
+    /// How often the Ctrl+V goes into an edit box at most, when it pasted nothing: with one of eight pastes turned away, three
     /// lose one of five hundred.
     /// </summary>
     internal const int MostPresses = 3;
 
     /// <summary>
-    /// Whether an edit box took a Ctrl+V and pasted nothing, so that it may go in once more (<see cref="EditBox"/>). Decided only once
+    /// Whether an edit box took a Ctrl+V and pasted nothing, so that it may go in once more (<see cref="EditBox"/>,
+    /// <see cref="FieldAccessibility.StateOfFieldWithKeyboard"/>). Decided only once
     /// the box is at rest: a V that still waits in front of it would paste after all, and then twice.
     /// </summary>
+    /// <typeparam name="T">What is known of a box of this kind.</typeparam>
     /// <param name="before">What the box held before the keys.</param>
     /// <param name="look">Looks at it again.</param>
     /// <param name="comesToRest">Waits until the box has dealt with everything, and says whether it has.</param>
     /// <param name="canStillPaste">Whether the box still has the keyboard, and the clipboard the same content, with text in it.</param>
     /// <returns><see langword="true"/> to press again.</returns>
-    internal static bool PastedNothing(EditBox.State before, Func<EditBox.State?> look, Func<bool> comesToRest, Func<bool> canStillPaste) =>
-        look() == before && canStillPaste() && comesToRest() && look() == before && canStillPaste();
+    internal static bool PastedNothing<T>(T before, Func<T?> look, Func<bool> comesToRest, Func<bool> canStillPaste)
+        where T : struct, IEquatable<T>
+    {
+        return IsAsBefore() && canStillPaste() && comesToRest() && IsAsBefore() && canStillPaste();
+
+        // Not one that nobody can look at any more.
+        bool IsAsBefore() => look() is { } now && now.Equals(before);
+    }
 
     /// <summary>
     /// Activates <paramref name="target"/> and sends Ctrl+V to it.
@@ -138,8 +147,13 @@ public static class PasteInjector
     /// after the paste, in their order: a key typed meanwhile would otherwise land before the pasted text, or as Ctrl+key.
     /// </para>
     /// <para>
-    /// A plain edit box that took the keys and pasted nothing, because another program had the clipboard open at that moment, gets them
+    /// An edit box, plain or rich, that took the keys and pasted nothing, because another program had the clipboard open at that moment, gets them
     /// again, <see cref="MostPresses"/> times at most (<see cref="EditBox"/> says how that shows and why only there).
+    /// </para>
+    /// <para>
+    /// <b>A field that XAML draws gets them again as well</b>, where cards were let go on it (<paramref name="intoDrawnField"/>, CLAUDE.md §2.95): it pastes while it handles the key, too. After
+    /// a click into its address or search box File Explorer opens the clipboard some 25 times, 60 to 200 ms after it was written, just when the field wants it. With seven folder windows
+    /// open 13 of 161 cards were lost there, and none of 157 since; of 75 let go in Windows' Settings four needed the second press (live check of 2026-12-26).
     /// </para>
     /// <para>
     /// The integrity check comes after the activation, on purpose: the user lands in the elevated window, where their own
@@ -166,13 +180,17 @@ public static class PasteInjector
     /// brought to the front again when another program is there; <paramref name="activatedAt"/> is then what the settle time
     /// counts from. <see langword="null"/> for a paste of its own.
     /// </param>
+    /// <param name="intoDrawnField">
+    /// Whether the keyboard is in a field its program draws, and that program was asked through accessibility already, so that it may be asked again. Never for any other: a terminal or a
+    /// browser is slower from the first question on.
+    /// </param>
     /// <param name="cancellationToken">
     /// Cancels the waits (activation, readiness, the hold); Ctrl is released on cancellation as on every other path.
     /// </param>
     /// <returns>The outcome; only <see cref="PasteOutcome.Pasted"/> means the keys went in.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async Task<PasteOutcome> PasteIntoWithOutcomeAsync(
-        nint target, long activatedAt = 0, PasteTimeline? timeline = null, PasteSeries? series = null, CancellationToken cancellationToken = default)
+        nint target, long activatedAt = 0, PasteTimeline? timeline = null, PasteSeries? series = null, bool intoDrawnField = false, CancellationToken cancellationToken = default)
     {
         if (target == 0 || !IsWindow(target))
         {
@@ -189,7 +207,7 @@ public static class PasteInjector
         bool guarding = guard is not null && await guard.EngageAsync().ConfigureAwait(false);
         try
         {
-            return await PasteGuardedAsync(target, activatedAt, timeline, series, cancellationToken).ConfigureAwait(false);
+            return await PasteGuardedAsync(target, activatedAt, timeline, series, intoDrawnField, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -213,11 +231,12 @@ public static class PasteInjector
     /// <param name="activatedAt">When the caller activated it, or 0.</param>
     /// <param name="timeline">The paste's timeline, or <see langword="null"/>.</param>
     /// <param name="series">The paste of several cards it belongs to, or <see langword="null"/>.</param>
+    /// <param name="intoDrawnField">Whether the field may be asked through accessibility whether it pasted.</param>
     /// <param name="cancellationToken">Cancels the waits; Ctrl is released on every path.</param>
     /// <returns>The outcome.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     private static async Task<PasteOutcome> PasteGuardedAsync(
-        nint target, long activatedAt, PasteTimeline? timeline, PasteSeries? series, CancellationToken cancellationToken)
+        nint target, long activatedAt, PasteTimeline? timeline, PasteSeries? series, bool intoDrawnField, CancellationToken cancellationToken)
     {
         for (int look = 1; ; look++)
         {
@@ -285,19 +304,17 @@ public static class PasteInjector
 
         series?.NoteWindow(target);
         KeyboardInput.ReleaseModifiers();
+        using var accessibility = intoDrawnField ? AccessibilityOrNone() : null;
         for (int press = 1; ; press++)
         {
-            // Of a plain edit box only: whether the keys did something to any other window, nobody can tell from outside.
-            var before = EditBox.Look(InputThreadWatch.KeyboardWindow(target));
-            nint owner = GetClipboardOwner();
+            var pastedNothing = JudgeOf(target, accessibility, cancellationToken);
             if (!await PressAsync(target, timeline, cancellationToken).ConfigureAwait(false))
             {
                 AppLog.Warn("Ctrl+V injection was blocked (fewer events injected than sent).");
                 return PasteOutcome.InjectionFailed;
             }
 
-            if (before is not { } was || press == MostPresses
-                || !await Task.Run(() => PastedNothingInto(was, target, owner, cancellationToken), cancellationToken).ConfigureAwait(false))
+            if (pastedNothing is null || press == MostPresses || !await Task.Run(pastedNothing, cancellationToken).ConfigureAwait(false))
             {
                 return PasteOutcome.Pasted;
             }
@@ -312,20 +329,66 @@ public static class PasteInjector
         }
     }
 
+    /// <summary>UI Automation, to ask one field with; a paste goes on without.</summary>
+    /// <returns>The access, the caller's to dispose; <see langword="null"/> when Windows has none.</returns>
+    private static FieldAccessibility? AccessibilityOrNone()
+    {
+        try
+        {
+            return new FieldAccessibility();
+        }
+        catch (COMException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Looks at the field that is about to get the keys, so that it can be told afterwards whether they did anything to it.</summary>
+    /// <param name="target">The window pasted into; it is in front.</param>
+    /// <param name="accessibility">Asks a field its program draws; <see langword="null"/> when none may be asked.</param>
+    /// <param name="cancellationToken">Ends the waits of the question.</param>
+    /// <returns>
+    /// Tells, once the keys were taken, whether to press again (blocks). <see langword="null"/> for every window but an edit box: whether the keys did something to it, nobody can tell from
+    /// outside.
+    /// </returns>
+    private static Func<bool>? JudgeOf(nint target, FieldAccessibility? accessibility, CancellationToken cancellationToken)
+    {
+        nint window = InputThreadWatch.KeyboardWindow(target);
+        nint owner = GetClipboardOwner();
+        if (EditBox.Look(window) is { } box)
+        {
+            return () => PastedNothingInto(box, () => EditBox.Look(window), window, target, owner, cancellationToken);
+        }
+
+        if (accessibility is null)
+        {
+            return null;
+        }
+
+        return LookAtField() is { } field ? () => PastedNothingInto(field, LookAtField, window, target, owner, cancellationToken) : null;
+
+        // Only while the window is in front: the question goes to whoever is, and the user may have gone on to a program that must not be asked.
+        DrawnFieldState? LookAtField() => ForegroundHelper.IsForeground(target) ? accessibility.StateOfFieldWithKeyboard() : null;
+    }
+
     /// <summary><see cref="PastedNothing"/> for a real box; waits for the clipboard to be free when the keys are to go in again. Blocks.</summary>
+    /// <typeparam name="T">What is known of a box of this kind.</typeparam>
     /// <param name="before">What the box held before the keys.</param>
+    /// <param name="look">Looks at it again.</param>
+    /// <param name="window">The window that had the keyboard then: the box, or the one its program draws it into.</param>
     /// <param name="target">The window pasted into.</param>
     /// <param name="owner">Who the clipboard's content belonged to then: a copy by anybody else since must not be pasted.</param>
     /// <param name="cancellationToken">Ends the waits.</param>
     /// <returns><see langword="true"/> to press again.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    private static bool PastedNothingInto(EditBox.State before, nint target, nint owner, CancellationToken cancellationToken)
+    private static bool PastedNothingInto<T>(T before, Func<T?> look, nint window, nint target, nint owner, CancellationToken cancellationToken)
+        where T : struct, IEquatable<T>
     {
         bool nothing = PastedNothing(
             before,
-            () => EditBox.Look(before.Window),
-            () => InputThreadWatch.WaitUntilTaken(before.Window, cancellationToken).AtRest,
-            () => InputThreadWatch.KeyboardWindow(target) == before.Window && GetClipboardOwner() == owner && IsClipboardFormatAvailable(ClipboardFormatRegistry.CF_UNICODETEXT));
+            look,
+            () => InputThreadWatch.WaitUntilTaken(window, cancellationToken).AtRest,
+            () => InputThreadWatch.KeyboardWindow(target) == window && GetClipboardOwner() == owner && IsClipboardFormatAvailable(ClipboardFormatRegistry.CF_UNICODETEXT));
         if (nothing)
         {
             long waiting = Stopwatch.GetTimestamp();

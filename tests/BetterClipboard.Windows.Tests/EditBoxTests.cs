@@ -5,7 +5,7 @@ using BetterClipboard.Windows.Interop;
 namespace BetterClipboard.Windows.Tests;
 
 /// <summary>
-/// Whether a Ctrl+V did anything to a plain edit box (<see cref="EditBox"/>, <see cref="PasteInjector.PastedNothing"/>, CLAUDE.md §2.54),
+/// Whether a Ctrl+V did anything to an edit box, plain or rich (<see cref="EditBox"/>, <see cref="PasteInjector.PastedNothing"/>, CLAUDE.md §2.54),
 /// on real boxes that are never shown.
 /// </summary>
 public sealed class EditBoxTests
@@ -56,19 +56,7 @@ public sealed class EditBoxTests
         using var thread = new MessageWindowThread("BC-TEST edit boxes", messageOnly: false);
         var (renamed, label, locked, huge) = await thread.InvokeAsync(() =>
         {
-            var info = new WNDCLASSEX { cbSize = (uint)Marshal.SizeOf<WNDCLASSEX>() };
-            Assert.True(GetClassInfoEx(0, "Edit", ref info));
-            nint name = Marshal.StringToHGlobalUni(own);
-            try
-            {
-                info.lpszClassName = name;
-                Assert.NotEqual(0, RegisterClassEx(ref info));
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(name);
-            }
-
+            Rename("Edit", 0, own);
             return (Create(own, thread.Handle), Create("Static", thread.Handle), Create("Edit", thread.Handle), Create("Edit", thread.Handle));
         });
         Assert.NotNull(EditBox.Look(renamed));
@@ -87,6 +75,44 @@ public sealed class EditBoxTests
         Assert.Equal(before, EditBox.Look(huge));
         Paste(huge, "y");
         Assert.NotEqual(before, EditBox.Look(huge));
+    }
+
+    /// <summary>
+    /// Windows' box for formatted text is turned away at the clipboard as the plain one is, and judged like it, also under the name a framework gives it: Notepad's and the one of
+    /// Windows Forms are such boxes. A locked one is not.
+    /// </summary>
+    /// <param name="named">Whether a framework has given it a name of its own.</param>
+    /// <returns>A task completing when done.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARichBox_IsJudgedLikeAPlainOne(bool named)
+    {
+        nint library = NativeLibrary.Load("msftedit.dll");
+        string name = named ? "WindowsForms10.RichEdit20W.BC-TEST." + Guid.NewGuid().ToString("N") : "RICHEDIT50W";
+        using var thread = new MessageWindowThread("BC-TEST rich box", messageOnly: false);
+        nint box = await thread.InvokeAsync(() =>
+        {
+            if (named)
+            {
+                Rename("RICHEDIT50W", library, name);
+            }
+
+            return Create(name, thread.Handle);
+        });
+        Paste(box, "BC-TEST abc");
+        var full = EditBox.Look(box);
+        Assert.Equal(new EditBox.State(box, 11, 11, 11), full);
+
+        SendMessage(box, EM_SETSEL, 8, 11);
+        var selected = EditBox.Look(box);
+        Assert.Equal(new EditBox.State(box, 11, 8, 11), selected);
+        Assert.Equal(selected, EditBox.Look(box));
+        Paste(box, "xyz");
+        Assert.NotEqual(selected, EditBox.Look(box));
+
+        SendMessage(box, EM_SETREADONLY, 1, 0);
+        Assert.Null(EditBox.Look(box));
     }
 
     /// <summary>
@@ -112,6 +138,49 @@ public sealed class EditBoxTests
         {
             var looks = new Queue<EditBox.State?>([first, second]);
             return PasteInjector.PastedNothing(before, looks.Dequeue, () => comesToRest, () => canPaste);
+        }
+    }
+
+    /// <summary>
+    /// A field its program draws gets the keys again by the same rule: when text and selection are as before. The path of File Explorer's address bar pasted over itself changes only the
+    /// selection, and has arrived; another field of the window has nothing to say about this one.
+    /// </summary>
+    [Fact]
+    public void ADrawnField_GetsTheKeysAgain_OnlyWhenNothingHappened()
+    {
+        var bar = new ScreenRect(500, 40, 900, 70);
+        var before = new DrawnFieldState(bar, @"C:\BC-TEST", @"C:\BC-TEST");
+        Assert.True(Again(new DrawnFieldState(bar, @"C:\BC-TEST", @"C:\BC-TEST")));
+        Assert.False(Again(before with { Text = "BC-TEST words", Selected = string.Empty }));
+        Assert.False(Again(before with { Selected = string.Empty }));
+        Assert.False(Again(before with { Place = new ScreenRect(910, 40, 1100, 70) }));
+        Assert.False(Again(null));
+
+        bool Again(DrawnFieldState? after) => PasteInjector.PastedNothing(before, () => after, () => true, () => true);
+    }
+
+    /// <summary>What a field holds never gets into a text about it, a log's or a failed test's: they are the user's own words.</summary>
+    [Fact]
+    public void ADrawnField_DoesNotTellWhatItHolds() =>
+        Assert.Equal("7 characters, 2 selected", new DrawnFieldState(default, "BC-TEST", "BC").ToString());
+
+    /// <summary>Registers a class of windows once more under another name, as frameworks do.</summary>
+    /// <param name="className">The class.</param>
+    /// <param name="module">Who registered it, or 0 for Windows itself.</param>
+    /// <param name="name">The new name.</param>
+    private static void Rename(string className, nint module, string name)
+    {
+        var info = new WNDCLASSEX { cbSize = (uint)Marshal.SizeOf<WNDCLASSEX>() };
+        Assert.True(GetClassInfoEx(module, className, ref info));
+        nint text = Marshal.StringToHGlobalUni(name);
+        try
+        {
+            info.lpszClassName = text;
+            Assert.NotEqual(0, RegisterClassEx(ref info));
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(text);
         }
     }
 

@@ -59,6 +59,10 @@ namespace BetterClipboard.App.Views;
 /// history learns of the use, and the panel goes unless it is pinned. After any other end everything is as it was before,
 /// the keyboard included (<see cref="CardDrag.KeyboardAfter"/>).
 /// </para>
+/// <para>
+/// <b>Once the cards have left the panel</b> it gets out of the way, and where a program takes no drop they are pasted
+/// (<c>ClipboardFlyout.DropPaste.cs</c>, CLAUDE.md §2.95).
+/// </para>
 /// <para>UI thread only; what other programs ask for is answered elsewhere (<see cref="CardDragContent"/>).</para>
 /// </remarks>
 public sealed partial class ClipboardFlyout
@@ -272,13 +276,20 @@ public sealed partial class ClipboardFlyout
             else if (cardDrag is { Track: { } track } run)
             {
                 track.Look(at.X, at.Y, down, now);
+                StandAside(run, at, now);
                 if (track.IsHeld)
                 {
-                    // The last of these looks, at most one interval before the release, is where the cards were dropped.
-                    run.Under = MouseState.WindowAt(at);
+                    LookUnderCards(run, at);
                 }
                 else
                 {
+                    if (run.LetGoAt is null)
+                    {
+                        LookWhereLetGo(run, at);
+                    }
+
+                    LeaveKeysWhileAside();
+                    TakeSignDown(track.SinceUp(now));
                     EndIfLeftBehind(run);
                 }
             }
@@ -329,6 +340,9 @@ public sealed partial class ClipboardFlyout
             PanelHasKeyboard = !focusless,
             FrontBefore = ForegroundContext.Capture().TargetWindow,
             Through = press.Through,
+
+            // Before the picture of the cards, which keeps this thread busy: a quick hand has let go by the time it is made.
+            Trail = MouseTrail.Follow(),
         };
         cardDrag = run;
         HidePeek();
@@ -349,6 +363,7 @@ public sealed partial class ClipboardFlyout
         {
             // Without a drag the press is over, and the next one begins anew.
             run.StopWaitingForStart();
+            run.Trail?.Dispose();
             draggedCards?.Clear();
             cardDrag = null;
             AppLog.Warn($"WinUI did not start a card drag ({ex.GetType().Name} 0x{ex.HResult:X8}).");
@@ -429,7 +444,8 @@ public sealed partial class ClipboardFlyout
             run.AsksBefore = run.Content.Asks;
         }
 
-        if (run.IsGivenUp || now - run.LetGoAt < CardDrag.LeftBehindAfter || now < run.AskAgainAt)
+        // Over already, it may still be looked for a place to paste into (FindPlaceAsync): nothing was left behind then.
+        if (run.IsOver || run.IsGivenUp || now - run.LetGoAt < CardDrag.LeftBehindAfter || now < run.AskAgainAt)
         {
             return;
         }
@@ -465,6 +481,10 @@ public sealed partial class ClipboardFlyout
         if (run.Track is { IsHeld: true } track && ScreenPointer.Cursor() is { } at)
         {
             track.Look(at.X, at.Y, MouseState.IsPrimaryButtonDown(), Stopwatch.GetElapsedTime(0));
+            if (!track.IsHeld)
+            {
+                LookWhereLetGo(run, at);
+            }
         }
 
         run.IsOver = true;
@@ -481,15 +501,21 @@ public sealed partial class ClipboardFlyout
             {
                 // Not while the next drag shows it already.
                 draggedCards?.Clear();
+                dropSign?.Hide();
             }
 
-            // The panel's own window takes nothing but a drop on a group; if something of it ever does, the panel must not go.
+            // The panel's own window takes nothing but a drop on a group; if something of it ever does, the panel must not go. And once it
+            // has stepped aside, there is no card in it for the drag to end on, whatever stood where the pointer is now.
             // A hand that slipped on a card's box is still on its card: the row begins where the list's padding ends.
-            bool overItsCard = CursorIsOver(run.Row, boxRoomOpen ? ItemsList.Padding.Left : 0) && ReferenceEquals(ItemsList.ItemFromContainer(run.Row), run.Card);
+            bool overItsCard = !run.Aside.HasLeft && CursorIsOver(run.Row, boxRoomOpen ? ItemsList.Padding.Left : 0)
+                && ReferenceEquals(ItemsList.ItemFromContainer(run.Row), run.Card);
+            run.Place = taken || givenUp || run.OnGroup ? null : await FindPlaceAsync(run);
             var end = CardDrag.EndOf(
                 run.OnGroup, taken && run.Under != hwnd, givenUp, overItsCard,
-                run.Track?.Farthest ?? double.PositiveInfinity, quick: run.Track?.Lasted <= MouseState.DoubleClickTime);
-            AppLog.Info($"Card drag over: {end} ({run.Cards.Count} card(s), taken: {run.Content.DescribeTaken()}).");
+                run.Track?.Farthest ?? double.PositiveInfinity, quick: run.Track?.Lasted <= MouseState.DoubleClickTime,
+                onPlace: run.Place is not null);
+            string into = end == CardDragEnd.Paste ? $", into a {run.Place!.Kind}{(run.Place.IsToldByPointer ? " told by the pointer" : string.Empty)}" : string.Empty;
+            AppLog.Info($"Card drag over: {end} ({run.Cards.Count} card(s), taken: {run.Content.DescribeTaken()}{into}).");
 
             // Summoned again while a program took its time with the drop, the panel is in another use by now: only the history
             // still has to hear of this one.
@@ -515,6 +541,10 @@ public sealed partial class ClipboardFlyout
                 cardDrag = null;
             }
 
+            // Whatever went wrong above: a panel that stays invisible looks like one that no longer opens.
+            ComeBack(run);
+            run.Trail?.Dispose();
+
             // WinUI ended the press for the panel when the drag began: no release of it will ever be told.
             clickDoneAt = ClickKeyChanges.Now;
         }
@@ -526,6 +556,12 @@ public sealed partial class ClipboardFlyout
     /// <returns>A task completing when the panel is as it should be.</returns>
     private async Task SettleAfterCardDragAsync(CardDragRun run, CardDragEnd end)
     {
+        if (end == CardDragEnd.Paste)
+        {
+            await PasteWhereLetGoAsync(run);
+            return;
+        }
+
         var here = ForegroundContext.Capture();
         var front = ForegroundHelper.IsForeground(hwnd) ? (run.PanelHasKeyboard ? CardDragFront.AsBefore : CardDragFront.Panel)
             : here.TargetWindow == run.FrontBefore ? CardDragFront.AsBefore
@@ -539,6 +575,8 @@ public sealed partial class ClipboardFlyout
             Dismiss(restoreFocus: false);
         }
 
+        // Before anything asks where the panel stands: it is on the screen again, or gone for good.
+        ComeBack(run);
         switch (keyboard)
         {
             case CardDragKeyboard.ToDropWindow:
@@ -664,6 +702,8 @@ public sealed partial class ClipboardFlyout
     private void ForgetCardDrag()
     {
         LetGoOfCards();
+        dropSign?.Hide();
+        ComeBack(asideFor);
         cardDrag = null;
         escapeGaveDragUp = false;
     }
@@ -678,6 +718,9 @@ public sealed partial class ClipboardFlyout
             cardDragTimer.Tick -= CardDragTimer_Tick;
             cardDragTimer = null;
         }
+
+        dropSign?.Dispose();
+        dropSign = null;
     }
 
     /// <summary>Shows or clears the drop highlight of a group icon.</summary>
@@ -882,8 +925,29 @@ public sealed partial class ClipboardFlyout
         /// </summary>
         public Popup? Through { get; init; }
 
-        /// <summary>The window under the mouse at the last look while the button was down: where the cards were dropped.</summary>
+        /// <summary>The window under the cards: at the last look while they were held, and then where they were let go (<see cref="Trail"/>).</summary>
         public nint Under { get; set; }
+
+        /// <summary>Where that look was taken, in pixels of the screen.</summary>
+        public ScreenPoint At { get; set; }
+
+        /// <summary>Knows where the button came up, however busy the panel was; <see langword="null"/> for a finger's or a pen's drag.</summary>
+        public MouseTrail? Trail { get; init; }
+
+        /// <summary>How the panel gets out of the way of these cards.</summary>
+        public PanelAside Aside { get; } = new();
+
+        /// <summary>Whether windows may fade on this PC, by the setting of Windows; <see langword="null"/> until it was asked for.</summary>
+        public bool? Animates { get; set; }
+
+        /// <summary>
+        /// Looks for places under these cards that take a paste but no drop; made at the first look, for one drag: what a window was found to be
+        /// need not be true for the next.
+        /// </summary>
+        public DropPlaceFinder? Finder { get; set; }
+
+        /// <summary>The place the cards were let go over and are pasted into, known at the end of the drag; <see langword="null"/> for every other end.</summary>
+        public DropPlace? Place { get; set; }
 
         /// <summary>WinUI's drag, to give it up; <see langword="null"/> for the list's own.</summary>
         public IAsyncOperation<DataPackageOperation>? Operation { get; set; }

@@ -791,6 +791,7 @@
   "Paste after choosing an item": "Paste after choosing an item", // Settings › Pasting: card title of the switch that pastes the chosen item into the previous app.
   "Paste as plain text": "Paste as plain text", // Card menu item (Shift+Enter): pastes the item's text without formatting.
   "Paste as text": "Paste as text", // Menu item of several selected cards (Shift+Enter): pastes all of them as text; files and pictures as their paths. The menu of a single card says “Paste as plain text” or “Paste paths as text” there.
+  "Paste here": "Paste here", // Beside the pointer while cards are dragged out of the panel over a field that takes no drop (a file's name being changed, the Run box, a console window): letting go pastes them there. It stands where Windows would write “Copy” or show a no-entry sign; two or three words at most.
   "Paste paths as text": "Paste paths as text", // Card menu item for copied files (Shift+Enter): pastes their paths as text instead of the files.
   "Paste the file": "Paste the file", // Card menu item (Enter) on a file opened in Everything: pastes the file itself (like copying it in File Explorer).
   "Paste the folder": "Paste the folder", // Card menu item (Enter) on a folder opened in Everything: pastes the folder itself.

@@ -12,7 +12,8 @@ namespace BetterClipboard.App.Controls;
 
 /// <summary>
 /// The picture that follows the pointer while cards are dragged out of the panel (CLAUDE.md §2.94): the card the drag began on, on
-/// a ground of its own, with the edges of the others behind it and their number at its corner.
+/// a ground of its own, with the edges of the others behind it and their number at its corner. It hangs below the pointer
+/// (<see cref="CardDragPicture"/>), so that what the user aims at stays in sight.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -68,7 +69,7 @@ internal sealed class DraggedCardsPicture(Panel host, DataTemplate template)
     /// <summary>Lays the picture out for a drag.</summary>
     /// <param name="item">The card the drag began on, as the list shows it.</param>
     /// <param name="row">Its row, which says how large the card is.</param>
-    /// <param name="press">Where the user took it, in the row's coordinates.</param>
+    /// <param name="press">The press the drag begins from.</param>
     /// <param name="cards">How many cards are dragged.</param>
     /// <returns>
     /// The element to start the drag from, and the press as that element sees it, by which WinUI holds the picture under the
@@ -80,7 +81,7 @@ internal sealed class DraggedCardsPicture(Panel host, DataTemplate template)
         // between the picture's outline and the tint of a selected card.
         double width = row.ActualWidth - (2 * CardTintReach.RowSide);
         double height = row.ActualHeight - (2 * CardTintReach.RowEnd);
-        var layout = CardDragPicture.Of(width, height, press.Position.X - CardTintReach.RowSide, press.Position.Y - CardTintReach.RowEnd, cards);
+        var layout = CardDragPicture.Of(width, height, cards);
         if (layout.Sheets == 0)
         {
             return null;
@@ -109,13 +110,15 @@ internal sealed class DraggedCardsPicture(Panel host, DataTemplate template)
         // Over the front card's own corner, not over the edges behind it: half of it stands out, at any number of cards.
         double edges = (layout.Sheets - 1) * SheetStep;
         count.Margin = new Thickness(0, 0, Math.Max(0, edges - CountOverlap), 0);
-        whole!.Width = layout.Width + Math.Max(edges, overlap);
-        whole.Height = overlap + layout.Height + edges;
+        whole!.Width = CardDragPicture.Beside + layout.Width + Math.Max(edges, overlap);
+        whole.Height = CardDragPicture.Below + layout.Height + edges;
+        whole.Padding = new Thickness(CardDragPicture.Beside, CardDragPicture.Below - overlap, 0, 0);
         stage!.Visibility = Visibility.Visible;
 
-        // WinUI draws the element as it is laid out when the drag starts, which is now.
+        // WinUI draws the element as it is laid out when the drag starts, which is now, and holds it by its corner: the room above the card
+        // is part of the picture.
         whole.UpdateLayout();
-        return (whole, press.GetTransformedPoint(new Placed(new Point(layout.PointerX, layout.PointerY + overlap))));
+        return (whole, press.GetTransformedPoint(new Placed(default)));
     }
 
     /// <summary>The drag is over: the elements leave the layout and let go of the card.</summary>
@@ -158,8 +161,9 @@ internal sealed class DraggedCardsPicture(Panel host, DataTemplate template)
 
         picture.Children.Add(count);
 
-        // Invisible in the panel; its own opacity is not part of what is drawn of it.
-        whole = new Grid { Opacity = 0, Children = { picture } };
+        // Invisible in the panel; its own opacity is not part of what is drawn of it. The ground, the faintest there is, keeps the room above
+        // the card: WinUI cuts off what is wholly transparent around a picture, and the card would stand at the pointer's tip again.
+        whole = new Grid { Opacity = 0, Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(1, 128, 128, 128)), Children = { picture } };
         stage = new Canvas { IsHitTestVisible = false, Visibility = Visibility.Collapsed, Children = { whole } };
         AutomationProperties.SetAccessibilityView(stage, AccessibilityView.Raw);
         host.Children.Add(stage);

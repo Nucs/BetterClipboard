@@ -3,6 +3,7 @@ using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Model;
+using BetterClipboard.Core.Presentation;
 using BetterClipboard.Windows.Clipboard;
 using BetterClipboard.Windows.Input;
 
@@ -259,13 +260,17 @@ public sealed partial class AppController
     /// Puts the payload on the clipboard, activates the target (<see cref="Delivery.Activate"/>) and pastes; runs on the thread
     /// pool. It returns the outcome of its (last) Ctrl+V, or <see langword="null"/> when it only copied.
     /// </param>
+    /// <param name="spot">
+    /// Where the user let the cards go (CLAUDE.md §2.95): the paste goes into the window there, whatever *Paste after choosing an item* says, for
+    /// "Paste here" stood beside the cards. <see langword="null"/> for every other paste.
+    /// </param>
     /// <returns>What <paramref name="put"/> returned.</returns>
     /// <exception cref="InvalidOperationException">The clipboard monitor is not running.</exception>
     /// <exception cref="Exception">Whatever <paramref name="put"/> throws; the target has the foreground back then as well.</exception>
-    private async Task<PasteOutcome?> RunDeliveryAsync(bool paste, PasteTimeline timeline, Func<Delivery, Task<PasteOutcome?>> put)
+    private async Task<PasteOutcome?> RunDeliveryAsync(bool paste, PasteTimeline timeline, Func<Delivery, Task<PasteOutcome?>> put, DropSpot? spot = null)
     {
-        nint target = pasteTarget?.TargetWindow ?? 0;
-        bool pasteOnSelect = Settings.Current.PasteOnSelect;
+        nint target = spot?.Place.Window ?? pasteTarget?.TargetWindow ?? 0;
+        bool pasteOnSelect = spot is not null || Settings.Current.PasteOnSelect;
         bool inject = paste && pasteOnSelect && target != 0;
 
         // A choice that was meant to paste and only copies says why (content-free): until 2026-11-18 these ended without a
@@ -276,7 +281,7 @@ public sealed partial class AppController
         }
 
         var panel = flyout;
-        var delivery = new Delivery(target, inject, monitor ?? throw new InvalidOperationException("The clipboard monitor is not running."), timeline);
+        var delivery = new Delivery(target, inject, monitor ?? throw new InvalidOperationException("The clipboard monitor is not running."), timeline, spot);
         panel?.PutAwayForPaste();
 
         // A pinned panel stays on screen and only lost its overlays (CLAUDE.md §2.55): the stage is named for what happened,
@@ -355,12 +360,22 @@ public sealed partial class AppController
     /// <param name="inject">Whether a Ctrl+V is wanted, allowed by the settings, and has a window to go to.</param>
     /// <param name="writer">Writes to the clipboard.</param>
     /// <param name="timeline">The delivery's timeline.</param>
-    private sealed class Delivery(nint target, bool inject, ClipboardMonitor writer, PasteTimeline timeline)
+    /// <param name="spot">Where the user let the cards go, or <see langword="null"/> (<see cref="PointAsync"/>).</param>
+    private sealed class Delivery(nint target, bool inject, ClipboardMonitor writer, PasteTimeline timeline, DropSpot? spot)
     {
+        /// <summary>
+        /// The longest a click waits for its window to be in front. Some programs only come forward for a click made behind another window, and
+        /// drop it; one that takes longer gets it all the same.
+        /// </summary>
+        private static readonly TimeSpan FrontTime = TimeSpan.FromMilliseconds(300);
+
         /// <summary>The guard this delivery engaged, or <see langword="null"/>.</summary>
         private PasteKeyGuard? guard;
 
-        /// <summary>The window the user came from, or 0 when none was captured.</summary>
+        /// <summary>
+        /// The window the user came from, or 0 when none was captured; for cards let go somewhere the window there, or the one of its family that
+        /// has the keyboard after the click.
+        /// </summary>
         public nint Target => target;
 
         /// <summary>Whether a Ctrl+V is wanted, allowed by the settings, and has a window to go to; otherwise only a copy.</summary>
@@ -384,6 +399,37 @@ public sealed partial class AppController
                 ActivatedAt = Stopwatch.GetTimestamp();
                 timeline.Mark("target");
             }
+        }
+
+        /// <summary>
+        /// Puts the caret where the user let the cards go, by a click there, once the window is in front, and waits until the field has the keyboard (CLAUDE.md §2.95); does nothing
+        /// for every other paste, and no click in a console, whose text goes to its prompt.
+        /// </summary>
+        /// <returns>
+        /// <see langword="false"/> when the place could not be clicked (<see cref="PointerClick.At"/> says why in the log): the paste would go
+        /// anywhere, so it must not be made.
+        /// </returns>
+        public async Task<bool> PointAsync()
+        {
+            if (spot is null)
+            {
+                return true;
+            }
+
+            await ForegroundHelper.WaitForForegroundAsync(target, FrontTime).ConfigureAwait(false);
+            bool pointed = !spot.Place.Kind.NeedsClick() || PointerClick.At(spot.Place, spot.At);
+            timeline.Mark("click");
+
+            // The panel, pinned, may stand over the place again: only the click needed it out of the way.
+            spot.Clicked();
+            if (pointed)
+            {
+                FieldKeyboard.WaitFor(spot.Place);
+                timeline.Mark("field");
+            }
+
+            target = ForegroundHelper.InFrontOfFamily(target);
+            return pointed;
         }
 
         /// <summary>

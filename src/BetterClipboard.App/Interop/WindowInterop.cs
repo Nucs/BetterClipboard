@@ -16,6 +16,9 @@ internal static partial class WindowInterop
     private const int GWL_EXSTYLE = -20;
     private const long WS_EX_TOPMOST = 0x00000008;
     private const long WS_EX_NOACTIVATE = 0x08000000;
+    private const long WS_EX_TRANSPARENT = 0x00000020;
+    private const long WS_EX_LAYERED = 0x00080000;
+    private const uint LWA_ALPHA = 0x2;
     private const nint HWND_TOPMOST = -1;
     private const nint HWND_NOTOPMOST = -2;
     private const uint SWP_NOSIZE = 0x0001;
@@ -87,6 +90,41 @@ internal static partial class WindowInterop
         // afterwards is the reliable answer.
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)wanted);
         return (GetWindowLongPtr(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE) == (noActivate ? WS_EX_NOACTIVATE : 0);
+    }
+
+    /// <summary>
+    /// Makes a window see-through as a whole, its backdrop and shadow included, and lets the mouse, a drag and its drop go through it to what lies
+    /// behind: the panel in the way of cards dragged out of it (CLAUDE.md §2.95).
+    /// </summary>
+    /// <remarks>
+    /// The window stays where it is, shown and in its place above the others, and keeps the drag that began in it; hidden or closed, it would end that.
+    /// It stays like this until <see cref="EndShowThrough"/>: a window forgotten here is an app that no longer opens.
+    /// </remarks>
+    /// <param name="hwnd">Top-level window of this process.</param>
+    /// <param name="shows">How much of it shows: from 0, nothing, to 1, all of it. The mouse goes through it in any case.</param>
+    /// <returns><see langword="true"/> when Windows took it.</returns>
+    public static bool ShowThrough(nint hwnd, double shows)
+    {
+        long style = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+        long wanted = style | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+        if (style != wanted)
+        {
+            SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)wanted);
+        }
+
+        return SetLayeredWindowAttributes(hwnd, 0, (byte)Math.Round(Math.Clamp(shows, 0, 1) * 255), LWA_ALPHA);
+    }
+
+    /// <summary>Makes a window whole again that was see-through (<see cref="ShowThrough"/>), and takes the mouse for it again. Harmless for any other.</summary>
+    /// <param name="hwnd">Top-level window of this process.</param>
+    public static void EndShowThrough(nint hwnd)
+    {
+        long style = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+        long wanted = style & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT);
+        if (style != wanted)
+        {
+            SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)wanted);
+        }
     }
 
     /// <summary>
@@ -243,6 +281,16 @@ internal static partial class WindowInterop
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
+
+    /// <summary>Sets how much of a layered window shows.</summary>
+    /// <param name="hwnd">Window with <see cref="WS_EX_LAYERED"/>.</param>
+    /// <param name="key">Unused without a color key.</param>
+    /// <param name="alpha">0 for nothing of it to 255 for all of it.</param>
+    /// <param name="flags"><see cref="LWA_ALPHA"/>.</param>
+    /// <returns><see langword="true"/> on success.</returns>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
 
     /// <summary>The Win32 <c>POINT</c> (two 32-bit screen/client coordinates).</summary>
     [StructLayout(LayoutKind.Sequential)]

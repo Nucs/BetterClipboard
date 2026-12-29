@@ -122,6 +122,18 @@ public static class ForegroundHelper
     }
 
     /// <summary>
+    /// The window that is in front after a click into <paramref name="hwnd"/>: that one, or another one of the same family. A palette, for
+    /// one, never comes to the front itself, and leaves the keyboard with the window it belongs to.
+    /// </summary>
+    /// <param name="hwnd">The window that was clicked.</param>
+    /// <returns>The one in front when both belong to the same main window; otherwise <paramref name="hwnd"/>, whoever is in front.</returns>
+    public static nint InFrontOfFamily(nint hwnd)
+    {
+        nint foreground = GetForegroundWindow();
+        return foreground != 0 && GetAncestor(foreground, GA_ROOTOWNER) == GetAncestor(hwnd, GA_ROOTOWNER) ? foreground : hwnd;
+    }
+
+    /// <summary>
     /// Whether a window of another process is in front: the user really is somewhere else.
     /// </summary>
     /// <remarks>

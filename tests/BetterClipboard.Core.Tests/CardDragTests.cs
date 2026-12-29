@@ -267,6 +267,43 @@ public sealed class CardDragTests
         Assert.Equal(expected, CardDrag.KeyboardAfter(end, pinned, panelHasKeyboard: true, front));
 
     /// <summary>
+    /// Let go where BetterClipboard pastes itself (CLAUDE.md §2.95), a drag is that paste, however far or quickly it went. What a program
+    /// took, or a group, is theirs all the same, and Esc still ends a drag without anything.
+    /// </summary>
+    /// <param name="onGroup">Let go on a group's icon.</param>
+    /// <param name="taken">Another program took the cards.</param>
+    /// <param name="canceled">Esc ended it.</param>
+    /// <param name="overItsCard">The pointer was over the card's own place, where the panel stands no more.</param>
+    /// <param name="quick">Whether it took no longer than a click.</param>
+    /// <param name="expected">What it was.</param>
+    [Theory]
+    [InlineData(false, false, false, false, false, CardDragEnd.Paste)]
+    [InlineData(false, false, false, true, true, CardDragEnd.Paste)]
+    [InlineData(false, false, true, false, false, CardDragEnd.GivenUp)]
+    [InlineData(false, true, false, false, false, CardDragEnd.Program)]
+    [InlineData(true, false, false, false, false, CardDragEnd.Group)]
+    public void LetGoWhereAPasteGoes(bool onGroup, bool taken, bool canceled, bool overItsCard, bool quick, CardDragEnd expected) =>
+        Assert.Equal(expected, CardDrag.EndOf(onGroup, taken, canceled, overItsCard, farthest: 300, quick, onPlace: true));
+
+    /// <summary>
+    /// A paste where the cards were let go gives the keyboard to its target itself, once the panel is out of the way: nothing else may move
+    /// it meanwhile, whoever is in front.
+    /// </summary>
+    /// <param name="front">Who is in front.</param>
+    [Theory]
+    [InlineData(CardDragFront.AsBefore)]
+    [InlineData(CardDragFront.Panel)]
+    [InlineData(CardDragFront.Other)]
+    public void APasteWhereLetGo_SeesToTheKeyboardItself(CardDragFront front)
+    {
+        foreach (bool pinned in (bool[])[false, true])
+        {
+            Assert.Equal(CardDragKeyboard.AsItIs, CardDrag.KeyboardAfter(CardDragEnd.Paste, pinned, panelHasKeyboard: false, front));
+            Assert.Equal(CardDragKeyboard.AsItIs, CardDrag.KeyboardAfter(CardDragEnd.Paste, pinned, panelHasKeyboard: true, front));
+        }
+    }
+
+    /// <summary>
     /// The way a hand may slip is the same on every screen: 8 device-independent pixels are 8 pixels at 100 % and 12 at 150 %.
     /// </summary>
     /// <param name="scale">The monitor's scale; 0 before the panel's content is loaded counts as 100 %.</param>
@@ -306,6 +343,7 @@ public sealed class CardDragTests
 
         Assert.False(track.Look(900, 900, buttonDown: false, At(430)));
         Assert.False(track.IsHeld);
+        Assert.False(track.EndedUnseen);
         Assert.False(track.Look(1200, 900, buttonDown: true, At(2_000)));
         Assert.False(track.IsHeld);
         Assert.False(track.Look(1200, 900, buttonDown: false, At(4_000)));
@@ -323,7 +361,14 @@ public sealed class CardDragTests
     {
         var flick = new CardDragTrack(0, 0, 1, At(0));
         flick.Look(9, 0, buttonDown: true, At(15));
+        Assert.False(flick.EndedUnseen);
         flick.Look(30, 0, buttonDown: false, At(560));
+        Assert.Equal(30, flick.Farthest);
+
+        // And where it is found then is where the cards were let go, as far as anybody can tell; the next looks change nothing about that.
+        Assert.True(flick.EndedUnseen);
+        flick.Look(500, 0, buttonDown: false, At(575));
+        Assert.True(flick.EndedUnseen);
         Assert.Equal(30, flick.Farthest);
         Assert.False(CardDrag.IsClick(flick.Farthest, quick: false));
 
@@ -416,27 +461,22 @@ public sealed class CardDragTests
     [InlineData(300, 900, 1, 300, 110)]
     public void Picture_KeepsAHandySize(double cardWidth, double cardHeight, double scale, double width, double height)
     {
-        var picture = CardDragPicture.Of(cardWidth, cardHeight, cardWidth / 2, cardHeight / 2, 1);
+        var picture = CardDragPicture.Of(cardWidth, cardHeight, 1);
         Assert.Equal(scale, picture.Scale, 6);
         Assert.Equal(width, picture.Width, 6);
         Assert.Equal(height, picture.Height, 6);
     }
 
-    /// <summary>The pointer holds the card where the user took it, and never beside the picture when that part is cut off.</summary>
-    /// <param name="x">Where the card was taken, from its left.</param>
-    /// <param name="y">Where the card was taken, from its top.</param>
-    /// <param name="pointerX">Where the pointer is in the picture.</param>
-    /// <param name="pointerY">Where the pointer is in the picture.</param>
-    [Theory]
-    [InlineData(200, 40, 150, 30)]
-    [InlineData(990, 95, 290, 65)]
-    [InlineData(0, 0, 10, 10)]
-    [InlineData(-3, 60, 10, 45)]
-    public void Picture_IsHeldWhereTheCardWasTaken(double x, double y, double pointerX, double pointerY)
+    /// <summary>
+    /// The card hangs so far below the pointer that a line of usual text stays in sight wherever in it the tip is, and one twice as large with the tip in its middle. And it begins under
+    /// the arrow, or nothing would hold it.
+    /// </summary>
+    [Fact]
+    public void Picture_LeavesTheLineAtThePointerInSight()
     {
-        var picture = CardDragPicture.Of(1000, 100, x, y, 1);
-        Assert.Equal(pointerX, picture.PointerX, 6);
-        Assert.Equal(pointerY, picture.PointerY, 6);
+        const double lineOfText = 20;
+        Assert.InRange(CardDragPicture.Below, lineOfText, 2 * lineOfText);
+        Assert.InRange(CardDragPicture.Beside, 0, 12);
     }
 
     /// <summary>Up to three cards are seen behind one another; the number beside them tells the rest.</summary>
@@ -448,17 +488,14 @@ public sealed class CardDragTests
     [InlineData(2, 2)]
     [InlineData(3, 3)]
     [InlineData(400, 3)]
-    public void Picture_ShowsUpToThreeCards(int cards, int sheets) => Assert.Equal(sheets, CardDragPicture.Of(300, 80, 10, 10, cards).Sheets);
+    public void Picture_ShowsUpToThreeCards(int cards, int sheets) => Assert.Equal(sheets, CardDragPicture.Of(300, 80, cards).Sheets);
 
     /// <summary>A row that left the list has no size: there is no picture then, and the drag goes on without one.</summary>
     [Fact]
     public void Picture_OfNothing_IsEmpty()
     {
-        Assert.Equal(0, CardDragPicture.Of(0, 80, 0, 0, 3).Sheets);
-        Assert.Equal(0, CardDragPicture.Of(300, double.NaN, 0, 0, 3).Width);
-
-        // A sliver of a card is held at its middle.
-        Assert.Equal(6, CardDragPicture.Of(300, 12, 0, 0, 1).PointerY);
+        Assert.Equal(0, CardDragPicture.Of(0, 80, 3).Sheets);
+        Assert.Equal(0, CardDragPicture.Of(300, double.NaN, 3).Width);
     }
 
     /// <summary>
