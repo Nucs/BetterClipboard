@@ -354,7 +354,7 @@ public sealed class PortableUpdateTests : IDisposable
     public void Run_ANewFileHeldForAWhile_IsWaitedFor()
     {
         MakeFolders();
-        Task? release = null;
+        Thread? release = null;
         int code = Helper(() => true, [], (from, to) =>
         {
             if (to.EndsWith(@"sub\res.dll", StringComparison.Ordinal))
@@ -362,11 +362,8 @@ public sealed class PortableUpdateTests : IDisposable
                 if (release is null)
                 {
                     var held = new FileStream(Path.Combine(Target, "core.dll"), FileMode.Open, FileAccess.Read, FileShare.Read);
-                    release = Task.Run(async () =>
-                    {
-                        await Task.Delay(1_200); // 300 ms of trying this file, then three times as long on the way back
-                        await held.DisposeAsync();
-                    });
+                    // 300 ms of trying this file, then three times as long on the way back.
+                    release = ShortHold.LetGoAfter(held, TimeSpan.FromMilliseconds(1_200));
                 }
 
                 throw new IOException("BC-TEST no space left");
@@ -374,6 +371,7 @@ public sealed class PortableUpdateTests : IDisposable
 
             File.Copy(from, to);
         }).Run(Request(EndedProcess()));
+        release?.Join();
 
         Assert.Equal(PortableUpdateCommand.RolledBack, code);
         Assert.Equal("BC-TEST old core", Read("core.dll"));
