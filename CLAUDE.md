@@ -755,6 +755,8 @@ same code as an MSIX package).
 - Never `New-Item -Force` on a registry key that may exist (it wipes the key); HKLM writes through the 64-bit view.
 - The installer deletes a program folder only through `Remove-ProgramFolder`; `test-install-folder.ps1` takes the functions out of
   the script by name, so a renamed one fails there.
+- A new kind of file in the package, or a new folder, joins `$OwnFilePattern` and `$OwnFolderPattern` of `install.ps1`: a copy without
+  the list of its files (an extracted zip) would keep it as somebody else's. Run `test-update.ps1` on a package before the push.
 - What `install.ps1` does between closing BetterClipboard and the new folder being in place belongs into `Switch-ToNewVersion`'s try
   block. Folders are made with `[IO.Directory]::CreateDirectory`: Windows PowerShell 5.1's `New-Item` refuses a drive's root.
 - The installer writes shortcuts with `Save-Shortcut` and reads them with `Get-ShortcutTarget`, never with `WScript.Shell`: that one

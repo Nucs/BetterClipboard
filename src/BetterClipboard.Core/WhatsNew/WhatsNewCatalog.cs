@@ -146,6 +146,13 @@ public static class WhatsNewCatalog
     /// <exception cref="InvalidDataException">There is no such version, or its file is damaged.</exception>
     public static IReadOnlyDictionary<string, IReadOnlyList<double>> PictureSizes(SemanticVersion version) => ReadFile(version).Pictures;
 
+    /// <summary>
+    /// The folder of all pictures, below the program's own: one folder in it per version, named by the version's number. Nothing else belongs
+    /// there, so an update may take away what it no longer ships (<c>PortableUpdateHelper</c>), and the installer knows the files by
+    /// their place (<c>install.ps1</c>, <c>$OwnFilePattern</c>).
+    /// </summary>
+    public const string PicturesFolder = "Assets/WhatsNew";
+
     /// <summary>The files a picture may lie in, the reader's language first: the first that exists is shown.</summary>
     /// <param name="version">The version.</param>
     /// <param name="picture">The picture's name.</param>
@@ -153,8 +160,8 @@ public static class WhatsNewCatalog
     /// <returns>Paths below the program's folder, with forward slashes; the last one always exists in a complete copy.</returns>
     public static IReadOnlyList<string> PictureFiles(SemanticVersion version, string picture, string languageTag)
     {
-        string folder = $"Assets/WhatsNew/{version}/{picture}";
-        return languageTag is "" or "en" ? [folder + ".png"] : [$"{folder}.{languageTag}.png", folder + ".png"];
+        string file = $"{PicturesFolder}/{version}/{picture}";
+        return languageTag is "" or "en" ? [file + ".png"] : [$"{file}.{languageTag}.png", file + ".png"];
     }
 
     /// <summary>

@@ -105,6 +105,47 @@ public sealed class PortableUpdateTests : IDisposable
     }
 
     /// <summary>
+    /// Every release leaves the pictures of one version behind that its What's new window no longer shows (CLAUDE.md §2.96): the update
+    /// takes them along, with their folder. Whatever else lies there is the user's: a file that is no picture, a folder that is
+    /// named by no version, a picture beside them.
+    /// </summary>
+    [Fact]
+    public void Run_PicturesTheWindowNoLongerShows_GoWithTheUpdate()
+    {
+        MakeFolders();
+        WritePictures();
+        Write(Target, @"Assets\WhatsNew\0.2.9\mine.txt", "BC-TEST the user's");
+        Write(Target, @"Assets\WhatsNew\mine\photo.png", "BC-TEST the user's");
+        Write(Target, @"Assets\photo.png", "BC-TEST the user's");
+
+        int code = Helper(() => false, []).Run(Request(EndedProcess()));
+
+        Assert.Equal(PortableUpdateCommand.Updated, code);
+        Assert.Equal(
+            [@"0.2.11\stays.png", @"0.2.12\new.png", @"0.2.9\mine.txt", @"mine\photo.png"],
+            Pictures());
+        Assert.Equal("BC-TEST new", Read(@"Assets\WhatsNew\0.2.11\stays.png"));
+        Assert.True(File.Exists(Path.Combine(Target, @"Assets\photo.png")));
+        Assert.False(Directory.Exists(Path.Combine(Target, @"Assets\WhatsNew\0.2.10")));
+        Assert.Contains("Removed 3 pictures", File.ReadAllText(LogPath), StringComparison.Ordinal);
+    }
+
+    /// <summary>An update that fails leaves the previous version whole: its window still shows all of its pictures.</summary>
+    [Fact]
+    public void Run_AFailedUpdate_LeavesThePicturesOfThePreviousVersion()
+    {
+        MakeFolders();
+        WritePictures();
+        using (new FileStream(Path.Combine(Target, "core.dll"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.NotEqual(PortableUpdateCommand.Updated, Helper(() => false, []).Run(Request(EndedProcess())));
+        }
+
+        Assert.Equal([@"0.2.10\first.png", @"0.2.11\renamed.png", @"0.2.11\stays.png", @"0.2.9\old.png"], Pictures());
+        Assert.Equal("BC-TEST old", Read(@"Assets\WhatsNew\0.2.11\stays.png"));
+    }
+
+    /// <summary>
     /// A file another program holds open without sharing it cannot be replaced: after the retries, every file replaced
     /// before it is put back (a new one removed), the result names the file and says the previous version is back, and
     /// the previous program is started again.
@@ -805,6 +846,28 @@ public sealed class PortableUpdateTests : IDisposable
         Write(Source, "LICENSE", "BC-TEST new license");
         Write(Source, @"fresh\only-new.dll", "BC-TEST brand new");
         Directory.CreateDirectory(Path.Combine(root, "updates"));
+    }
+
+    /// <summary>
+    /// The pictures of the What's new window in both folders: of the old version's three versions the new one shows only the last, in
+    /// which one picture is called something else now, and its own.
+    /// </summary>
+    private void WritePictures()
+    {
+        Write(Target, @"Assets\WhatsNew\0.2.9\old.png", "BC-TEST old");
+        Write(Target, @"Assets\WhatsNew\0.2.10\first.png", "BC-TEST old");
+        Write(Target, @"Assets\WhatsNew\0.2.11\stays.png", "BC-TEST old");
+        Write(Target, @"Assets\WhatsNew\0.2.11\renamed.png", "BC-TEST old");
+        Write(Source, @"Assets\WhatsNew\0.2.11\stays.png", "BC-TEST new");
+        Write(Source, @"Assets\WhatsNew\0.2.12\new.png", "BC-TEST new");
+    }
+
+    /// <summary>What lies among the pictures of the portable folder.</summary>
+    /// <returns>Every file, relative to that folder, in the order of their names.</returns>
+    private List<string> Pictures()
+    {
+        string folder = Path.Combine(Target, @"Assets\WhatsNew");
+        return [.. Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(folder, file)).Order(StringComparer.Ordinal)];
     }
 
     /// <summary>

@@ -380,12 +380,13 @@ $ShortcutDescription = 'Persistent, searchable clipboard history (Win+V)'
 # The list of BetterClipboard's own files, which the installer writes into the install folder (Write-FileList): updates and
 # the uninstall remove these files and leave every other one alone. First written by the installer of 0.2.16.
 $FileListName = 'BetterClipboard.files.txt'
-# The files of an older copy that neither its own *.deps.json files nor the package being installed may name (Get-OwnFiles):
-# the program's own, the Windows App SDK's, and the texts and pictures beside them. As relative paths, for -match, which
-# ignores case. LICENSE is left out: a file of that name is anybody's.
-$OwnFilePattern = '^(?:(?:BetterClipboard|bclip)\.[\w.]+|Microsoft\.[\w.]+\.(?:dll|pri|winmd)|(?:CoreMessagingXP|DWriteCore|DwmSceneI|MRM|WinUIEdit|dcompi|dwmcorei|marshal|wuceffectsi|PushNotificationsLongRunningTask\.ProxyStub)\.dll|RestartAgent\.exe|THIRD-PARTY-NOTICES\.md|install\.ps1|Assets\\(?:AppIcon\d*\.png|BetterClipboard\.ico)|Microsoft\.UI\.Xaml\\Assets\\[^\\]+|[a-z]{2,3}(?:-[a-z0-9]+)*\\Microsoft\.ui\.xaml[\w.]*\.mui)$'
-# The folders an older copy keeps such files in: pictures, and one per language.
-$OwnFolderPattern = '^(?:Assets|Microsoft\.UI\.Xaml(?:\\Assets)?|[a-z]{2,3}(?:-[a-z0-9]+)*)$'
+# The files of a copy without that list - an older one, or a zip somebody extracted - that neither its own *.deps.json files
+# nor the package being installed may name (Get-OwnFiles): the program's own, the Windows App SDK's, and the texts and pictures
+# beside them, those of the What's new window included (CLAUDE.md section 2.96). As relative paths, for -match, which ignores
+# case. LICENSE is left out: a file of that name is anybody's.
+$OwnFilePattern = '^(?:(?:BetterClipboard|bclip)\.[\w.]+|Microsoft\.[\w.]+\.(?:dll|pri|winmd)|(?:CoreMessagingXP|DWriteCore|DwmSceneI|MRM|WinUIEdit|dcompi|dwmcorei|marshal|wuceffectsi|PushNotificationsLongRunningTask\.ProxyStub)\.dll|RestartAgent\.exe|THIRD-PARTY-NOTICES\.md|install\.ps1|Assets\\(?:AppIcon\d*\.png|BetterClipboard\.ico|WhatsNew\\\d+\.\d+\.\d+\\[\w.-]+\.png)|Microsoft\.UI\.Xaml\\Assets\\[^\\]+|[a-z]{2,3}(?:-[a-z0-9]+)*\\Microsoft\.ui\.xaml[\w.]*\.mui)$'
+# The folders such a copy keeps these files in: pictures, those of the news one per version, and one per language.
+$OwnFolderPattern = '^(?:Assets(?:\\WhatsNew(?:\\\d+\.\d+\.\d+)?)?|Microsoft\.UI\.Xaml(?:\\Assets)?|[a-z]{2,3}(?:-[a-z0-9]+)*)$'
 # What -ResultPath reports: the version this run installs (known once the release or package is identified), and
 # whether the outcome was written already - it must be on disk before BetterClipboard is started again.
 $script:ResultVersion = ''

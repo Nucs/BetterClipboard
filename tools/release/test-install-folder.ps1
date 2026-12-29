@@ -192,11 +192,13 @@ function New-OldCopy([string] $Folder) {
     <#
     .SYNOPSIS
         Makes a copy as an installer up to 0.2.15 left it: without a list of its files, and with files the next release
-        no longer has, which only its own deps.json names.
+        no longer has, which only its own deps.json names. And with pictures of the What's new window, as a zip somebody
+        extracted by hand has them, also without a list.
     .PARAMETER Folder
         The folder.
     #>
-    New-Files $Folder @(@($package | Where-Object { $_ -ne 'new.dll' }) + 'dropped.dll', 'shared.dll', 'de\dropped.resources.dll', 'Microsoft.Something.winmd')
+    New-Files $Folder @(@($package | Where-Object { $_ -ne 'new.dll' }) + 'dropped.dll', 'shared.dll', 'de\dropped.resources.dll', 'Microsoft.Something.winmd',
+        'Assets\WhatsNew\0.2.14\back-before.png', 'Assets\WhatsNew\0.2.17\several-1.zh-Hans.png')
     [IO.File]::WriteAllText((Join-Path $Folder 'BetterClipboard.deps.json'), $oldDependencies)
 }
 
@@ -307,12 +309,12 @@ try {
     New-OldCopy $InstallDir
     $outside = Join-Path $scratch 'outside'
     New-Files $outside @('behind a link.txt')
-    New-Files $InstallDir @('notes.txt', 'Assets\my picture.png', 'my tool\tool.exe', 'my tool\data\deep.txt', 'my tool\BetterClipboard.dll', '.hidden')
+    New-Files $InstallDir @('notes.txt', 'Assets\my picture.png', 'Assets\WhatsNew\mine\photo.png', 'my tool\tool.exe', 'my tool\data\deep.txt', 'my tool\BetterClipboard.dll', '.hidden')
     [IO.File]::SetAttributes((Join-Path $InstallDir '.hidden'), [IO.FileAttributes]::Hidden)
     [void] [IO.Directory]::CreateDirectory((Join-Path $InstallDir 'my empty folder'))
     [void] (New-Item -ItemType Junction -Path (Join-Path $InstallDir 'link') -Target $outside)
     Invoke-Swap $package
-    $expected = ((@($package) + $FileListName + 'notes.txt', 'Assets\my picture.png', 'my tool\tool.exe', 'my tool\data\deep.txt', 'my tool\BetterClipboard.dll', '.hidden', 'link') | Sort-Object) -join ' | '
+    $expected = ((@($package) + $FileListName + 'notes.txt', 'Assets\my picture.png', 'Assets\WhatsNew\mine\photo.png', 'my tool\tool.exe', 'my tool\data\deep.txt', 'my tool\BetterClipboard.dll', '.hidden', 'link') | Sort-Object) -join ' | '
     Confirm-That 'the folder holds the new version and what was somebody else''s' ((Get-Listing $InstallDir) -eq $expected) (Get-Listing $InstallDir)
     Confirm-That 'the files kept their content' ([IO.File]::ReadAllText((Join-Path $InstallDir 'my tool\data\deep.txt')) -eq 'my tool\data\deep.txt')
     Confirm-That 'an empty folder stays too' (Test-Path -LiteralPath (Join-Path $InstallDir 'my empty folder'))

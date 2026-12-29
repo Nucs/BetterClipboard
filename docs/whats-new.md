@@ -23,7 +23,7 @@ Everything it shows is data. A release adds files, no code.
 5. **The day.** Leave out `date` while the version is in the making; write it before the tag. `release_notes.py check` and the
    release job refuse a version without content or without its day.
 6. **Old versions.** Keep the last four or so: their pictures are in every download. Removing one means removing its content files
-   and its folder of pictures, nothing else.
+   and its folder of pictures, nothing else: every update takes the pictures out of the user's copy too, a portable one included.
 
 `WhatsNewContentTests` check a version by itself: every text is translated and keeps its markup, a link names a setting that exists,
 every picture is there in the shape its scenes count on, nothing in a scene lies outside its picture or its time.
