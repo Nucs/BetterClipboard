@@ -64,8 +64,9 @@ public sealed class DropPlacesTests
     public void WhoseFieldsAreDrawn(string windowClass, bool draws) => Assert.Equal(draws, DropPlaces.DrawsItsFields(windowClass));
 
     /// <summary>
-    /// A paste is offered only where these cards do something: a text anywhere, a picture where formatted text goes, and files nowhere but on
-    /// another computer's screen. The Run box and a console take a dropped file by its path, and must go on doing so.
+    /// A paste is offered only where these cards do something: a text anywhere, a picture where formatted text goes, and files on another
+    /// computer's screen and in a console, which gets their paths. The Run box takes a dropped file by its path, and must go on doing so; a
+    /// console does that too, but of several files it takes only the first.
     /// </summary>
     /// <param name="kind">The place.</param>
     /// <param name="text">With a text alone.</param>
@@ -76,7 +77,7 @@ public sealed class DropPlacesTests
     [InlineData(DropPlaceKind.None, false, false, false, false)]
     [InlineData(DropPlaceKind.TextBox, true, false, false, true)]
     [InlineData(DropPlaceKind.RichTextBox, true, true, false, true)]
-    [InlineData(DropPlaceKind.Console, true, false, false, true)]
+    [InlineData(DropPlaceKind.Console, true, true, true, true)]
     [InlineData(DropPlaceKind.Screen, true, true, true, true)]
     public void WhatAPlaceTakes(DropPlaceKind kind, bool text, bool picture, bool file, bool mixed)
     {
@@ -102,6 +103,7 @@ public sealed class DropPlacesTests
         Assert.False(DropPlaceKind.RichTextBox.Takes([pick]));
         Assert.False(DropPlaceKind.TextBox.Takes([pick]));
         Assert.True(DropPlaceKind.TextBox.Takes([command]));
+        Assert.True(DropPlaceKind.Console.Takes([pick]));
         Assert.True(DropPlaceKind.Console.Takes([pick, command]));
         Assert.False(DropPlaces.HasText([pick]));
         Assert.True(DropPlaces.HasText([pick, command]));

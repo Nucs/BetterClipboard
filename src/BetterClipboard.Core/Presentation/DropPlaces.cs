@@ -24,8 +24,9 @@ public enum DropPlaceKind
     RichTextBox,
 
     /// <summary>
-    /// A window of the classic console. Its text goes in at the prompt, wherever in the window the cards are let go, and never after
-    /// a click: that would begin a selection, which holds up the program that runs there.
+    /// A window of the classic console. Texts go in at the prompt, and pictures and files as their paths, all on one line
+    /// (<c>CommandLineText</c>), wherever in the window the cards are let go. Never after a click: that would begin a selection, which
+    /// holds up the program that runs there.
     /// </summary>
     Console,
 
@@ -129,8 +130,12 @@ public static class DropPlaces
 
     /// <summary>
     /// Whether a paste of these cards does anything at a place. Where it would not, the drag stays Windows': the Run box takes a
-    /// dropped file by its path, and a console types it, while a pasted one is nothing to either.
+    /// dropped file by its path, while a pasted one is nothing to it.
     /// </summary>
+    /// <remarks>
+    /// A console takes dropped files by itself, but of several only the first, and nothing says that the others are missing. So every
+    /// choice of cards is pasted there, one file included: what goes in looks the same however many there are.
+    /// </remarks>
     /// <param name="kind">The place.</param>
     /// <param name="cards">The cards in the user's hand.</param>
     /// <returns><see langword="true"/> to paste there when they are let go.</returns>
@@ -140,9 +145,9 @@ public static class DropPlaces
         ArgumentNullException.ThrowIfNull(cards);
         return kind switch
         {
-            DropPlaceKind.TextBox or DropPlaceKind.Console => HasText(cards),
+            DropPlaceKind.TextBox => HasText(cards),
             DropPlaceKind.RichTextBox => cards.Any(card => !card.IsFile || card is { IsStored: true, Entry.Kind: ClipKind.Image }),
-            DropPlaceKind.Screen => cards.Count > 0,
+            DropPlaceKind.Console or DropPlaceKind.Screen => cards.Count > 0,
             _ => false,
         };
     }

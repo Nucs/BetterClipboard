@@ -303,6 +303,8 @@ same code as an MSIX package).
   of Windows Forms, File Explorer's address and search boxes, Settings, the classic console, Remote Desktop. "Paste here" stands
   beside the pointer instead of the card; BetterClipboard clicks at that very pixel (never in a console, never on a button) and
   pastes, also with *Paste after choosing an item* off. A program that takes drops goes on taking them (§2.95).
+- The classic console gets every choice as a paste, pictures and files as their paths on one line: of several dropped files it would
+  itself take only the first (§2.95).
 - A field nobody can see from outside is told by Windows' text pointer, once no program took the cards (§2.95).
 - After its click such a paste waits until the field has the keyboard, and a field of File Explorer or Settings that turned the paste
   away, because a folder window had the clipboard open, gets the Ctrl+V again (§2.95, §2.54).
@@ -534,6 +536,8 @@ same code as an MSIX package).
 - A terminal gets paths only of several cards: of one card with several files it takes the first; pasted as text it gets every path. One
   inside an editor (VS Code) is not known as one, nor are mintty, Alacritty and PuTTY (§2.94).
 - Claude Code reads large pictures for seconds: a text pasted right behind two of 4K stands before the marks of both (§2.94).
+- Texts, pictures and files dropped together on Windows Terminal arrive as the texts alone: it takes that drop itself. Enter brings
+  the paths too (§2.94, §2.95).
 - Explorer reads every copy, once per open folder and up to a quarter of a second later, and a program that asks for the clipboard
   just then may paste nothing: WPF loses a text beside another card, and Windows Terminal up to 1.18 ends the paste there, often on
   an overloaded PC (§2.54, §2.94).

@@ -153,7 +153,10 @@ internal static class Targets
         void Reset()
         {
             line.Text = multi.Text = Program.Before;
-            rich.Document = new System.Windows.Documents.FlowDocument(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run(Program.Before)));
+            // The document stays the same one: UI Automation goes on reading the one it found first, and would never see what a drop
+            // brings into another, nor where its letters stand.
+            rich.Document.Blocks.Clear();
+            rich.Document.Blocks.Add(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run(Program.Before)));
         }
 
         reset.Click += (_, _) => Reset();
