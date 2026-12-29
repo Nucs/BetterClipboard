@@ -3,6 +3,8 @@
 
   photo.py take VERSION [PHOTO …]          takes the photos of photos.json for a version, all or only those named
   photo.py start BUILD [Name=JSON …]       exits what runs, writes the settings, starts C:/apps/BUILD and waits for its panel
+  … --language ru                          with any of these: BetterClipboard and the chat page speak that language, and the photos go
+                                           into a folder of its name. Windows and File Explorer go on speaking the desktop's own.
   photo.py do step step …                  plays steps (below)
   photo.py fresh [empty]                   a new demo history (C:/apps/seed/seed-demo.exe), or none
   photo.py stop | tidy | windows | log [lines]
@@ -44,6 +46,12 @@ DATA = pathlib.Path(os.environ["LOCALAPPDATA"]) / "BetterClipboard"
 SETTINGS = DATA / "settings.json"
 OUT = pathlib.Path(os.environ.get("WHATS_NEW_PHOTOS", "Z:/photos"))
 HERE = pathlib.Path(__file__).resolve().parent
+
+CHAT = {"en": "Team chat", "zh-Hans": "团队聊天", "ru": "Чат команды", "es": "Chat del equipo", "he": "צ'אט הצוות"}
+"""The chat page's title in each language (chat.html has the same ones): what its window is found by."""
+
+language = "en"
+"""The interface language of the photos; main sets it from --language."""
 
 AGENT = pathlib.Path("C:/ProgramData/claude-desktop")
 """Only a test desktop has this folder: without it the script ends before it touches anything."""
@@ -195,10 +203,12 @@ def find(what):
     """The window a target names.
 
     Args:
-        what: "panel", "settings", or a part of the title of another program's window, upper or lower case.
+        what: "panel", "settings", "chat" for the chat page in whatever language, or a part of the title of another program's window,
+            upper or lower case.
     Returns:
         Its handle and its visible frame, or None when there is none on screen. A minimized window counts: see bring_back.
     """
+    what = CHAT[language] if what == "chat" else what
     for hwnd, name, title, rect, cloaked in windows():
         if cloaked or rect[2] - rect[0] < 100:
             continue
@@ -364,6 +374,23 @@ def explore(value):
     time.sleep(1)
 
 
+def chat():
+    """Opens the chat page beside this file, in the photos' language.
+
+    New each time: the window of an earlier run still has the pictures that were pasted into it.
+
+    Raises:
+        SystemExit: When the page does not come, or an older one does not go.
+    """
+    if find("chat"):
+        user.PostMessageW(w.HWND(find("chat")[0]), 0x0010, 0, 0)
+        wait_until(lambda: not find("chat"), 10, "the end of the chat before")
+    program(["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "--user-data-dir=C:/qa/edge", "--no-first-run", "--no-default-browser-check",
+             f"--app={(HERE / 'chat.html').as_uri()}#{language}"])
+    wait_until(lambda: find("chat"), 30, "the chat")
+    time.sleep(2)
+
+
 def copy(words):
     """Copies words as a user does, in Notepad, so that the card names a program.
 
@@ -427,7 +454,7 @@ def start(build, overrides):
     stop()
     now = json.loads(SETTINGS.read_text(encoding="utf-8")) if SETTINGS.exists() else {}
     # Whatever an earlier recipe changed goes back, and nothing comes up by itself: no question, no tip, no window with news.
-    values = {"InterfaceLanguage": "en", "LanguageChosen": True, "Theme": "Dark", "CheckForUpdates": False, "ErrorReports": "off", "WhatsNewSeen": "999.0.0",
+    values = {"InterfaceLanguage": language, "LanguageChosen": True, "Theme": "Dark", "CheckForUpdates": False, "ErrorReports": "off", "WhatsNewSeen": "999.0.0",
               "FlyoutWidth": 432, "FlyoutHeight": 780, "HiddenTabs": ["ShareX", "Run", "Everything", "PowerShell", "Cmd", "ClaudeCode", "Codex", "NotepadPlusPlus"], "PeekPicturesOnHover": False, "Placement": "NearCursor", "CenterOnMainScreen": False,
               "HiddenCardParts": [], "CardPartsBelow": [], "CardPartsOnHover": [], "CardWordOrder": [], "CardLineAbove": "Left", "CardLineBelow": "Left",
               "CardTitlePlace": "Start", "SearchBoxPlace": "InHeader", "ShowBottomBar": True, "LastTab": "All", "KeepPanelOpen": False, "SearchFuzzy": False,
@@ -469,9 +496,10 @@ def grab(name, frame, scale):
     if len(parts) == 5:
         x, y, width, height = (float(p) * scale for p in parts[1:])
         left, top, right, bottom = left + round(x), top + round(y), left + round(x + width), top + round(y + height)
-    OUT.mkdir(parents=True, exist_ok=True)
+    folder = OUT if language == "en" else OUT / language
+    folder.mkdir(parents=True, exist_ok=True)
     picture = ImageGrab.grab((left, top, right, bottom), all_screens=True).convert("RGB")
-    picture.save(OUT / f"{parts[0]}.png")
+    picture.save(folder / f"{parts[0]}.png")
     print("saved", parts[0], picture.size, flush=True)
 
 
@@ -577,12 +605,7 @@ def do(steps, build=None):
         elif what == "tidy":
             tidy()
         elif what == "chat":
-            if not find("Team chat"):
-                program(["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "--user-data-dir=C:/qa/edge", "--no-first-run", "--no-default-browser-check",
-                         f"--app={(HERE / 'chat.html').as_uri()}"])
-                wait_until(lambda: find("Team chat"), 30, "the chat")
-                time.sleep(2)
-            bring_back(find("Team chat")[0])
+            chat()
         elif what == "explore":
             explore(value)
         elif what == "copy":
@@ -623,7 +646,7 @@ def take(version, wanted):
         build = recipe.get("build", version.split()[0])
         if recipe.get("fresh") == "empty":
             # Nothing prepares the panel before the question is answered: started by the step "settings" alone.
-            SETTINGS.write_text(json.dumps({"InterfaceLanguage": "en", "LanguageChosen": True, "Theme": "Dark", "CheckForUpdates": False}), encoding="utf-8")
+            SETTINGS.write_text(json.dumps({"InterfaceLanguage": language, "LanguageChosen": True, "Theme": "Dark", "CheckForUpdates": False}), encoding="utf-8")
         else:
             start(build, recipe.get("settings", {}))
         do(recipe["steps"].split(), build)
@@ -633,13 +656,21 @@ def main():
     """Runs the command the script was started with.
 
     Raises:
-        SystemExit: Outside a test desktop, and when a command fails.
+        SystemExit: Outside a test desktop, for a language BetterClipboard does not have, and when a command fails.
     """
+    global language
     if not AGENT.exists():
         sys.exit("Only in a disposable test desktop: this script types, clicks, and moves BetterClipboard's data aside.")
-    if len(sys.argv) < 2:
+    given = sys.argv[1:]
+    if "--language" in given:
+        place = given.index("--language")
+        language = given[place + 1] if place + 1 < len(given) else ""
+        if language not in CHAT:
+            sys.exit(f"--language takes one of {', '.join(CHAT)}")
+        del given[place:place + 2]
+    if not given:
         sys.exit(__doc__)
-    what, rest = sys.argv[1], sys.argv[2:]
+    what, rest = given[0], given[1:]
     if what == "take":
         take(rest[0], rest[1:])
     elif what == "fresh":

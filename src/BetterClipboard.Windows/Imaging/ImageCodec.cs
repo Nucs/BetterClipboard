@@ -1,7 +1,9 @@
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Model;
+using BetterClipboard.Windows.Interop;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
@@ -214,6 +216,145 @@ public static class ImageCodec
                 ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.ColorManageToSRgb)
             .AsTask(cancellationToken).ConfigureAwait(false);
         return await EncodePngAsync(pixels.DetachPixelData(), decoder.PixelWidth, decoder.PixelHeight, BitmapAlphaMode.Straight, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Lays one picture over another of the same size and gives the result in the size it is drawn at: where the upper one is not
+    /// transparent its pixel counts, everywhere else the lower one's. For pictures stored as what differs from another one (the What's
+    /// new window's in other languages).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Nothing is blended, and the scaling comes last: it scales the very picture the two were made from, and there is no seam where one
+    /// ends and the other begins.
+    /// </para>
+    /// <para>
+    /// The result is for <c>SoftwareBitmapSource</c>, not a file for <c>BitmapImage</c>: that one keeps the file it was given for as long as
+    /// it lives, and an unpacked file of every picture was 90 MB in an open What's new window. The pixels at full size, some 15 MB
+    /// for 838 by 1544, are in the decoder's memory and given back before this returns; as arrays, two dozen pictures asked for at
+    /// once kept 300 MB until the garbage collector came by. Still, a caller with many pictures lets only a few in at a time.
+    /// </para>
+    /// </remarks>
+    /// <param name="below">The lower picture, a complete image file without transparent parts.</param>
+    /// <param name="above">The upper one, of the same size.</param>
+    /// <param name="width">How many pixels wide the result is to be; the height follows. The pictures' own width, or less.</param>
+    /// <param name="cancellationToken">Cancels between WinRT steps.</param>
+    /// <returns>
+    /// The picture, in the form a <c>SoftwareBitmapSource</c> takes (BGRA8, premultiplied, though it is opaque). Whoever gives it to one
+    /// must not dispose it: WinUI draws from it again whenever it has lost its own copy.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">A picture is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="width"/> is not positive.</exception>
+    /// <exception cref="ArgumentException">The pictures have different sizes, so they do not belong together.</exception>
+    /// <exception cref="Exception">WIC rejects one of them (COMException with WINCODEC_ERR_* HRESULTs).</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static async Task<SoftwareBitmap> LayOverAsync(byte[] below, byte[] above, int width, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(below);
+        ArgumentNullException.ThrowIfNull(above);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        var whole = await DecodeAsync(below, BitmapAlphaMode.Premultiplied, cancellationToken).ConfigureAwait(false);
+        bool given = false;
+        try
+        {
+            using (var upper = await DecodeAsync(above, BitmapAlphaMode.Straight, cancellationToken).ConfigureAwait(false))
+            {
+                if (whole.PixelWidth != upper.PixelWidth || whole.PixelHeight != upper.PixelHeight)
+                {
+                    throw new ArgumentException($"A picture of {upper.PixelWidth} by {upper.PixelHeight} pixels cannot lie over one of {whole.PixelWidth} by {whole.PixelHeight}.", nameof(above));
+                }
+
+                LayOver(whole, upper);
+            }
+
+            if (width >= whole.PixelWidth)
+            {
+                given = true;
+                return whole;
+            }
+
+            // WinRT scales only while it decodes, so the picture goes through a file in memory: BMP, since packing it would only take time.
+            using var file = new InMemoryRandomAccessStream();
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.BmpEncoderId, file).AsTask(cancellationToken).ConfigureAwait(false);
+            encoder.SetSoftwareBitmap(whole);
+            await encoder.FlushAsync().AsTask(cancellationToken).ConfigureAwait(false);
+            file.Seek(0);
+            var decoder = await BitmapDecoder.CreateAsync(file).AsTask(cancellationToken).ConfigureAwait(false);
+
+            // The height and the filter BitmapImage takes for a picture that comes in one file (WinUI's ImagingUtility): beside such a one a
+            // softer or sharper picture would stand out.
+            int height = Math.Max(1, (int)Math.Round((double)whole.PixelHeight * width / whole.PixelWidth, MidpointRounding.AwayFromZero));
+            bool halfOrMore = width >= whole.PixelWidth / 2 && height >= whole.PixelHeight / 2;
+            var smaller = new BitmapTransform
+            {
+                ScaledWidth = (uint)width,
+                ScaledHeight = (uint)height,
+                InterpolationMode = halfOrMore ? BitmapInterpolationMode.Linear : BitmapInterpolationMode.Fant,
+            };
+            return await decoder.GetSoftwareBitmapAsync(
+                    BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, smaller,
+                    ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage)
+                .AsTask(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!given)
+            {
+                whole.Dispose();
+            }
+        }
+
+        // As they are stored, without color management: what is laid together must have the colors the two files were made with.
+        static async Task<SoftwareBitmap> DecodeAsync(byte[] encoded, BitmapAlphaMode alpha, CancellationToken cancellationToken)
+        {
+            using var input = await ToStreamAsync(encoded).ConfigureAwait(false);
+            var decoder = await BitmapDecoder.CreateAsync(input).AsTask(cancellationToken).ConfigureAwait(false);
+            return await decoder.GetSoftwareBitmapAsync(
+                    BitmapPixelFormat.Bgra8, alpha, new BitmapTransform(),
+                    ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage)
+                .AsTask(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Writes a bitmap's pixels into another one, all but the transparent ones.</summary>
+    /// <param name="lower">The bitmap to write into, BGRA8.</param>
+    /// <param name="upper">The bitmap to take from, BGRA8, of the same size. Its pixels are transparent or opaque, nothing between.</param>
+    /// <exception cref="COMException">Windows does not give the memory out.</exception>
+    private static unsafe void LayOver(SoftwareBitmap lower, SoftwareBitmap upper)
+    {
+        using var into = lower.LockBuffer(BitmapBufferAccessMode.ReadWrite);
+        using var from = upper.LockBuffer(BitmapBufferAccessMode.Read);
+
+        // The pointers are good as long as these two are not disposed.
+        using var intoMemory = into.CreateReference();
+        using var fromMemory = from.CreateReference();
+        byte* to = Memory(intoMemory);
+        byte* source = Memory(fromMemory);
+
+        // The two may leave different gaps at the ends of their rows.
+        var toRows = into.GetPlaneDescription(0);
+        var sourceRows = from.GetPlaneDescription(0);
+        for (int y = 0; y < toRows.Height; y++)
+        {
+            var row = new Span<uint>(to + toRows.StartIndex + ((long)y * toRows.Stride), toRows.Width);
+            var words = new ReadOnlySpan<uint>(source + sourceRows.StartIndex + ((long)y * sourceRows.Stride), toRows.Width);
+            for (int x = 0; x < row.Length; x++)
+            {
+                // The highest byte of a BGRA pixel is its opacity.
+                if (words[x] >> 24 != 0)
+                {
+                    row[x] = words[x];
+                }
+            }
+        }
+
+        static byte* Memory(global::Windows.Foundation.IMemoryBufferReference locked)
+        {
+            byte* first;
+            uint count;
+            Marshal.ThrowExceptionForHR(((NativeMethods.IMemoryBufferByteAccess)(object)locked).GetBuffer(&first, &count));
+            return first;
+        }
     }
 
     /// <summary>

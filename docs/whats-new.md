@@ -13,6 +13,7 @@ Everything it shows is data. A release adds files, no code.
 | `src/BetterClipboard.Core/WhatsNew/Content/<version>.json` | The words in English, the scenes, the pictures' sizes, the day of the release |
 | `src/BetterClipboard.Core/WhatsNew/Content/<version>.<language>.json` | English text → translation, for `zh-Hans`, `ru`, `es` and `he` |
 | `src/BetterClipboard.App/Assets/WhatsNew/<version>/<name>.png` | The pictures, one dark set in English |
+| `src/BetterClipboard.App/Assets/WhatsNew/<version>/<name>.<language>.over.png` | What a language changes in that picture; for all of the version's pictures or none (below) |
 
 1. **The words.** Take the release notes' paragraphs: the bold lead-in is a feature's `title`, the paragraph its `text`, and
    `summary` is a sentence or two for the tile, at most 122 characters in every language. What deserves no picture goes under
@@ -56,7 +57,10 @@ whatever the file's own resolution: photos are taken at 200 %, so they stay shar
   in sight. `closeUp` is the camera of a tile, which is too small for a whole window.
 - A layer can come and go (`from`, `to`, `fade`, `opacity`), follow the pointer (`follows`), or be a `window` that gets Windows 11's
   round corners, edge and shadow: a test desktop has no graphics card and draws none of them.
-- Prefer small patches over whole pictures: four cards chosen one after the other are one panel and three patches.
+- Prefer small patches over whole pictures: four cards chosen one after the other are one panel and three patches. Let a patch end
+  where every language has nothing but the ground: Chinese characters and a Spanish "j" reach lower than "4 selected" does.
+- `pathIn` in a clip's `pointer` moves the pointer in one language's pictures: its keyframes replace those of the same time. A button
+  stands elsewhere when the words on it and beside it are longer, and the pointer would click its neighbor.
 
 ## Taking the pictures
 
@@ -75,6 +79,29 @@ photos.
 
 ### Pictures in another language
 
-`<name>.<language>.png` beside `<name>.png` is shown where the interface has that language; every other reader keeps the English one.
-So languages can come one by one, and picture by picture. Take the photos with `InterfaceLanguage` set to the language (the recipes'
-places move with the length of the words: check each), and run `make_pictures.py` with `--language ru`.
+`<name>.<language>.over.png` beside `<name>.png` holds only what differs from the English picture. Where the interface has that
+language the window lays it over the English one, pixel for pixel, before it scales anything: nothing is lost, and the file has about
+a sixth of a whole picture's weight. A picture with transparent parts comes whole, as `<name>.<language>.png`. Every other reader
+keeps the English one.
+
+Languages can come one by one, but a language gets all of a version's pictures or none: a clip made of both would change its language
+halfway. `sameInEveryLanguage` in the content file names the pictures that need no second file: the desk, and windows of File
+Explorer, which speak Windows' language (a test desktop's is English) and not BetterClipboard's.
+
+1. In the desktop: `photo.py --language ru take 0.2.17`. BetterClipboard and the chat page speak Russian then, and the photos go into
+   `Z:\photos\ru`. The recipes serve every language, so no step may click on a place that depends on words: press a key instead
+   (Enter pastes the chosen cards).
+2. On the PC: `python tools/whats-new/make_pictures.py --photos FOLDER --version 0.2.17 --language ru`, after the English pictures.
+   Every language's have the same sizes and places. What longer words move is looked for in each photo: the label beside a dragged
+   card, the group of Settings' card. A pointer that misses its button is printed with the place to write into `pathIn`.
+3. Look at every scene in that language, in the tile and in the story. A right-to-left language turns another program's page around
+   (the chat), so the camera has to show both of its sides.
+
+**An English picture that is made anew** takes the ground from under the languages' files: laid over another picture, they would show
+the words of both. Each notes the picture it was made for (its SHA-256), the script and `Overlays_BelongToTheirEnglishPicture` name
+those that no longer fit, and every language has to be made again from its photos. So take the English ones first, and change nothing
+in them afterwards.
+
+A language is about 0.7 MB of every download. `Pictures_StayLight` keeps all pictures together below 20 MB: the Chocolatey package
+holds the program for two processors and so every picture twice, and its Community Repository takes no package over 150 MB. When a new
+version meets that limit, the oldest version is the first that can go.

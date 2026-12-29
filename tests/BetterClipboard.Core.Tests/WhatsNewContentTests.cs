@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using BetterClipboard.Core.Localization;
@@ -21,8 +22,11 @@ public sealed partial class WhatsNewContentTests
     /// </summary>
     private const string IconSearchWords = "`mug`";
 
-    /// <summary>The most all pictures together may weigh, in bytes: they are a fifth of every download already.</summary>
-    private const long MostPictureBytes = 24L * 1024 * 1024;
+    /// <summary>
+    /// The most all pictures together may weigh, in bytes. Every download carries them, and the Chocolatey package carries them twice:
+    /// it holds the program for two processors, and its Community Repository takes no more than 150 MB.
+    /// </summary>
+    private const long MostPictureBytes = 20L * 1024 * 1024;
 
     /// <summary>Every version there is content for.</summary>
     public static TheoryData<string> Versions => [.. WhatsNewCatalog.AllVersions().Select(version => version.ToString())];
@@ -44,6 +48,9 @@ public sealed partial class WhatsNewContentTests
             return rows;
         }
     }
+
+    /// <summary>What the accent color of the pictures' buttons may be off by: letters on a button are smoothed into it.</summary>
+    private const int NearAccent = 40;
 
     /// <summary>The languages that need translations.</summary>
     private static IEnumerable<UiLanguage> Languages => UiText.AllShipped.Where(language => language.Tag != UiText.English.Tag);
@@ -276,7 +283,8 @@ public sealed partial class WhatsNewContentTests
 
     /// <summary>
     /// Every picture a scene draws lies beside the program in English, sharp enough and in the shape its scene counts on; a
-    /// picture in another language has the same shape. No file lies there that nothing shows.
+    /// picture in another language has the same shape, and one that lies over the English one has its very size. No file lies there
+    /// that nothing shows.
     /// </summary>
     /// <param name="version">The version.</param>
     [Theory]
@@ -301,11 +309,112 @@ public sealed partial class WhatsNewContentTests
                     Assert.True(scale >= 1, $"{file} is smaller than it is drawn: {width} for {size[0]}.");
                     Assert.True(Math.Abs(height - (size[1] * scale)) <= 1.5, $"{file} has another shape than its scene: {width} × {height} for {size[0]} × {size[1]}.");
                 }
+
+                string over = AppFile(WhatsNewCatalog.PictureOverlay(Parse(version), name, language.Tag));
+                if (File.Exists(over))
+                {
+                    expected.Add(Path.GetFullPath(over));
+                    Assert.Equal(PngSize(AppFile(files[^1])), PngSize(over));
+                    Assert.False(File.Exists(AppFile(files[0])), $"{name} has two pictures in {language.Tag}, and the older one may be the one that shows.");
+                }
             }
         }
 
         string folder = AppFile($"Assets/WhatsNew/{version}");
         Assert.Empty(Directory.EnumerateFiles(folder).Select(Path.GetFullPath).Where(file => !expected.Contains(file)).Select(Path.GetFileName));
+    }
+
+    /// <summary>
+    /// A language has all pictures of a version that show words of BetterClipboard, or none of them: a clip made of both would
+    /// change its language halfway, when a card is chosen for example. The others have one file for every reader.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    /// <param name="language">The language's tag.</param>
+    [Theory]
+    [MemberData(nameof(Translations))]
+    public void Pictures_OfALanguageAreAllThereOrNone(string version, string language)
+    {
+        var all = WhatsNewCatalog.PictureSizes(Parse(version)).Keys.ToHashSet(StringComparer.Ordinal);
+        var same = WhatsNewCatalog.SameInEveryLanguage(Parse(version));
+        Assert.Subset(all, same.ToHashSet(StringComparer.Ordinal));
+        var own = all.Where(name => HasPicture(version, name, language)).ToHashSet(StringComparer.Ordinal);
+        if (own.Count > 0)
+        {
+            Assert.Equal(all.Except(same).Order(StringComparer.Ordinal), own.Order(StringComparer.Ordinal));
+        }
+    }
+
+    /// <summary>
+    /// What a language changes in an English picture was made for the one that lies there now: over another one the words of both would
+    /// show, half and half. Whoever takes an English picture anew makes every language's again (<c>make_pictures.py --language</c>).
+    /// </summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Overlays_BelongToTheirEnglishPicture(string version)
+    {
+        foreach (string file in Directory.EnumerateFiles(AppFile($"Assets/WhatsNew/{version}"), "*.over.png"))
+        {
+            string name = Path.GetFileName(file);
+            string english = Path.Combine(Path.GetDirectoryName(file)!, name[..name.IndexOf('.', StringComparison.Ordinal)] + ".png");
+            string made = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(english)));
+            Assert.True(new PngPixels(file).Text("Over") == made, $"{name} was made for another {Path.GetFileName(english)}.");
+        }
+    }
+
+    /// <summary>
+    /// The pointer's own places of a language replace places the clip has, on its surface, for a language whose pictures are there:
+    /// over the English ones they would lead it beside the button.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void PointersOwnPlaces_BelongToALanguagesPictures(string version)
+    {
+        foreach (var clip in Clips(version, "en").Where(clip => clip.Pointer?.PathIn is not null))
+        {
+            foreach (var (language, places) in clip.Pointer!.PathIn!)
+            {
+                Assert.Contains(language, Languages.Select(known => known.Tag));
+                Assert.Contains(clip.PictureNames(), name => HasPicture(version, name, language));
+                Assert.NotEmpty(places);
+                Assert.All(places, place =>
+                {
+                    Assert.Equal(3, place.Count);
+                    Assert.True(Within(place[1], place[2], clip.Size), $"The pointer leaves the surface in {language}.");
+                    var usual = Assert.Single(clip.Pointer.Path, frame => frame[0] == place[0]);
+                    Assert.NotEqual(usual, place);
+                });
+            }
+        }
+    }
+
+    /// <summary>
+    /// What the drawn pointer clicks in English it clicks in every language: the Paste button stands elsewhere when the words on it
+    /// and beside it are longer, and the pointer once stood on Copy in Russian. Looks at the pictures' own pixels.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Pointer_ClicksTheSameButtonInEveryLanguage(string version)
+    {
+        foreach (var (clip, place) in Clips(version, "en").Select((clip, place) => (clip, place)))
+        {
+            foreach (double click in clip.Pointer?.Clicks ?? [])
+            {
+                bool onButton = StandsOnAccent(version, "en", clip, click);
+                Assert.All(Languages, language => Assert.Equal(onButton, StandsOnAccent(version, language.Tag, Clips(version, language.Tag).ElementAt(place), click)));
+            }
+        }
+    }
+
+    /// <summary>The test above looks at something: 0.2.17's first clip ends with a click on Paste.</summary>
+    [Fact]
+    public void Pointer_ClicksPasteInTheFirstClip()
+    {
+        var clip = Clips("0.2.17", "en").First();
+        Assert.True(StandsOnAccent("0.2.17", "en", clip, clip.Pointer!.Clicks[^1]));
+        Assert.False(StandsOnAccent("0.2.17", "en", clip, clip.Pointer.Clicks[0]));
     }
 
     /// <summary>All pictures together stay within what a download can bear, and no folder is left of a version without content.</summary>
@@ -330,7 +439,9 @@ public sealed partial class WhatsNewContentTests
     public void Scenes_HoldTogether(string version)
     {
         var sizes = WhatsNewCatalog.PictureSizes(Parse(version));
-        foreach (var feature in Read(version, "en").Features)
+
+        // In every language: a clip's pointer may have places of its own there.
+        foreach (var feature in UiText.AllShipped.SelectMany(language => Read(version, language.Tag).Features))
         {
             foreach (var scene in feature.Scenes)
             {
@@ -421,6 +532,59 @@ public sealed partial class WhatsNewContentTests
         Assert.NotEmpty(frames);
         Assert.All(frames, frame => Assert.True(frame.Count == values && frame[0] >= 0 && frame[0] <= length, where + "a keyframe lies outside the scene or lacks a value."));
         Assert.All(frames.Zip(frames.Skip(1)), pair => Assert.True(pair.Second[0] > pair.First[0], where + "two keyframes are out of order."));
+    }
+
+    /// <summary>The clips of a version as a reader of a language sees them.</summary>
+    /// <param name="version">The version.</param>
+    /// <param name="language">The language's tag.</param>
+    /// <returns>The clips, in the same order in every language.</returns>
+    private static IEnumerable<ClipScene> Clips(string version, string language) => Read(version, language).Features.SelectMany(feature => feature.Scenes).OfType<ClipScene>();
+
+    /// <summary>Whether a picture is there in a language, whole or as what it changes in the English one.</summary>
+    /// <param name="version">The version.</param>
+    /// <param name="picture">The picture's name.</param>
+    /// <param name="language">The language's tag, not English.</param>
+    /// <returns><see langword="true"/> when the window would not show the English one.</returns>
+    private static bool HasPicture(string version, string picture, string language) =>
+        File.Exists(AppFile(WhatsNewCatalog.PictureFiles(Parse(version), picture, language)[0])) || File.Exists(AppFile(WhatsNewCatalog.PictureOverlay(Parse(version), picture, language)));
+
+    /// <summary>
+    /// Whether the pointer stands on a button in Windows' accent color: around its tip that color covers more than half, the rest
+    /// being the letters on it.
+    /// </summary>
+    /// <param name="version">The clip's version.</param>
+    /// <param name="language">Whose pictures to look at.</param>
+    /// <param name="clip">The clip in that language.</param>
+    /// <param name="time">The moment.</param>
+    /// <returns>Whether there is such a button.</returns>
+    private static bool StandsOnAccent(string version, string language, ClipScene clip, double time)
+    {
+        var sizes = WhatsNewCatalog.PictureSizes(Parse(version));
+        var pointer = SceneMotion.PointerAt(clip.Pointer!, time);
+
+        // The highest picture there at that moment, without what the pointer itself carries.
+        var layer = clip.Layers.Last(layer => !layer.Follows && SceneMotion.OpacityAt(layer, time) > 0
+            && pointer.X >= layer.X && pointer.X < layer.X + sizes[layer.Picture][0] && pointer.Y >= layer.Y && pointer.Y < layer.Y + sizes[layer.Picture][1]);
+        var picture = new PngPixels(WhatsNewCatalog.PictureFiles(Parse(version), layer.Picture, language).Select(AppFile).First(File.Exists));
+        string changes = AppFile(WhatsNewCatalog.PictureOverlay(Parse(version), layer.Picture, language));
+        var over = File.Exists(changes) ? new PngPixels(changes) : null;
+        double scale = picture.Width / sizes[layer.Picture][0];
+        int accent = 0, seen = 0;
+        for (double y = pointer.Y - 6; y <= pointer.Y + 6; y++)
+        {
+            for (double x = pointer.X - 10; x <= pointer.X + 10; x++)
+            {
+                int across = (int)((x - layer.X) * scale), down = (int)((y - layer.Y) * scale);
+                if (across >= 0 && down >= 0 && across < picture.Width && down < picture.Height)
+                {
+                    var (red, green, blue, _) = over is not null && over[across, down].Opacity > 0 ? over[across, down] : picture[across, down];
+                    seen++;
+                    accent += Math.Abs(red - 76) <= NearAccent && Math.Abs(green - 194) <= NearAccent && Math.Abs(blue - 255) <= NearAccent ? 1 : 0;
+                }
+            }
+        }
+
+        return accent * 2 > seen;
     }
 
     /// <summary>Whether a point lies on a picture.</summary>

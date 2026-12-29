@@ -183,6 +183,36 @@ public sealed class WhatsNewPageTests
         Assert.NotEmpty(russian.Release.Features);
     }
 
+    /// <summary>
+    /// What a language changes is laid over the English picture, and only where it can belong to it: not in another size, not over a
+    /// picture that language has whole, and never for an English reader.
+    /// </summary>
+    [Fact]
+    public void Load_LaysALanguagesChangesOverTheEnglishPicture()
+    {
+        using var folder = new TempDirectory();
+        var version = WhatsNewCatalog.AllVersions()[0];
+        string pictures = Path.Combine(folder.Path, "Assets", "WhatsNew", version.ToString());
+        Directory.CreateDirectory(pictures);
+        string[] names = [.. WhatsNewCatalog.PictureSizes(version).Keys.Take(3)];
+        foreach (string name in names)
+        {
+            WritePicture(Path.Combine(pictures, name + ".png"), 222, 60);
+        }
+
+        WritePicture(Path.Combine(pictures, names[0] + ".ru.over.png"), 222, 60);
+        WritePicture(Path.Combine(pictures, names[1] + ".ru.over.png"), 222, 61);
+        WritePicture(Path.Combine(pictures, names[2] + ".ru.over.png"), 222, 60);
+        WritePicture(Path.Combine(pictures, names[2] + ".ru.png"), 222, 60);
+
+        var russian = WhatsNewCatalog.Load(version, "ru", folder.Path).Pictures;
+        Assert.Equal((Path.Combine(pictures, names[0] + ".png"), Path.Combine(pictures, names[0] + ".ru.over.png")), (russian[names[0]].File, russian[names[0]].Over));
+        Assert.Null(russian[names[1]].Over);
+        Assert.Equal((Path.Combine(pictures, names[2] + ".ru.png"), null), (russian[names[2]].File, russian[names[2]].Over));
+
+        Assert.All(new[] { "en", "es" }, other => Assert.All(WhatsNewCatalog.Load(version, other, folder.Path).Pictures.Values, picture => Assert.Null(picture.Over)));
+    }
+
     /// <summary>The line beside a version's number: its day, or that it came today, then what it has, each only where there is some.</summary>
     [Fact]
     public void Info_NamesTheDayAndTheCounts()

@@ -32,7 +32,7 @@ internal abstract class SceneStage
     private readonly List<(Image Image, string Name, double Scale)> asked = [];
 
     /// <summary>What each element waits for, or got: the picture asked for last.</summary>
-    private readonly Dictionary<Image, Task<BitmapImage?>> awaited = [];
+    private readonly Dictionary<Image, Task<ImageSource?>> awaited = [];
 
     /// <summary>Begins a stage in an empty box.</summary>
     /// <param name="box">The box the elements go into; its owner clips it.</param>
@@ -232,7 +232,7 @@ internal abstract class SceneStage
     /// <param name="image">The element.</param>
     /// <param name="picture">The picture on its way.</param>
     /// <returns>A task that completes then; it never faults, since <see cref="ScenePictures.GetAsync"/> never does.</returns>
-    private async Task GiveAsync(Image image, Task<BitmapImage?> picture)
+    private async Task GiveAsync(Image image, Task<ImageSource?> picture)
     {
         // A slow disk may give the picture of the old size after that of the new one: then it comes too late. An element still
         // empty takes it all the same.

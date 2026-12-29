@@ -435,8 +435,9 @@ same code as an MSIX package).
   full-screen app, an open panel or another window of BetterClipboard, and never after a first install (§2.96).
 - The tray menu and Settings › Updates › *What's new* open it at any time. The switch there, *Show after updates* in the window
   itself, turns the opening off; an update the user asked for then ends with a notification whose click opens it (§2.96).
-- Its words are compiled into the program in all five languages, its pictures lie beside it in English; it loads nothing. Buttons
-  and links in it open the panel and Settings' cards; while Windows' animations are off, nothing in it moves (§2.96).
+- Its words are in all five languages, its pictures in the interface's language where the version has them and in English else; both
+  come with the program, it loads nothing. Buttons and links in it open the panel and Settings' cards; while Windows' animations
+  are off, nothing in it moves (§2.96).
 
 ### Install and editions
 - `install.ps1` (the README's `irm | iex` or a script block): verified download for the OS architecture, a folder swap, Start
@@ -513,8 +514,6 @@ same code as an MSIX package).
 - The stashed in-memory AI conversation (`git stash` "AI conversation (CLAUDE.md 2.35)…"): its strings need catalog entries when
   restored.
 - README lines for every feature built since the README was last synced: only on the owner's word (§4).
-- The What's new window's pictures in the other four languages, shown in the interface's language where they exist (the lookup is
-  built, `docs/whats-new.md`): once everything else about the window is complete (§2.96).
 
 ## Known gaps
 - On Windows older than 11 24H2 (which ignores the defer), a Store update reaching a copy that Modern Standby keeps suspended
@@ -752,6 +751,9 @@ same code as an MSIX package).
 - A `TextHighlighter` needs its `Foreground` too: the dark theme's own is black. In high contrast the accent brush is the window's
   color, and so is a subtle ground: what points at something takes `PlaceMarkBrush`, and a ground under the mouse the edge of
   `MenuRowHoverEdgeBrush` (`ExamplesInHighContrastTests`). `TabFocusNavigation="Once"` stands on every list down to the rows.
+- A `BitmapImage` keeps the file it was given for as long as it lives: never give it an unpacked one. A `SoftwareBitmapSource`
+  keeps the bitmap and draws from it again when the picture comes back into the window: never dispose it
+  (`KeptBitmapSourceTests`, §2.96).
 - A closing window removes every handler on itself and its timers (`SettingsWindow.OnClosed`); no title-bar extension on a window
   that opens and closes often; `BitmapImage` to its `Image` before its source; no spell checker in search/shortcut/name boxes.
 - A WinUI template copied into App.xaml (`SearchBoxTextBoxStyle`) is diffed against the new `generic.xaml` after a WinUI upgrade;
@@ -816,7 +818,11 @@ same code as an MSIX package).
 - The fixes stand in groups by area, `**Fixed: <area>**` right above its bullets, each bullet saying in a line or two what works
   now. No bullet goes under another: the Store's text counts a paragraph's own bullets ("Fixed: <area>: 6 fixes.").
 - A release brings its What's new content: words, translations, pictures, its day (`docs/whats-new.md`). `release_notes.py check` and
-  the release job refuse a version without it. About four versions stay; their pictures are in every download (§2.96).
+  the release job refuse a version without it. About four versions stay: their pictures are in every download, and twice in the
+  Chocolatey package, which may have 150 MB at most (§2.96).
+- A language has all of a version's What's new pictures or none, each as what it changes in the English one
+  (`<name>.<language>.over.png`). An English picture made anew needs every language's again, from its photos; `make_pictures.py` and
+  a test name them, and the script says when a clip's pointer misses its button in one of them (§2.96).
 - A release PR merges with a merge commit (`--match-head-commit` with the full sha, from outside the repo), never a squash; while
   a release PR is open, every change goes to its branch.
 - CI publishes x64 only: reproduce second-architecture faults with `package.ps1 -Stage Publish` for both before a release.

@@ -22,9 +22,12 @@ namespace BetterClipboard.Core.WhatsNew;
 /// needs no other change. <c>WhatsNewContentTests</c> fail while one is missing, so a release has them all.
 /// </para>
 /// <para>
-/// <b>Pictures</b> lie beside the program (<c>Assets/WhatsNew/{version}/{name}.png</c>), one set in English. A picture of
-/// another language is a second file, <c>{name}.{language}.png</c> (<see cref="PictureFiles"/>): it is shown where the
-/// interface has that language, and every other reader keeps the English one.
+/// <b>Pictures</b> lie beside the program (<c>Assets/WhatsNew/{version}/{name}.png</c>), a whole set in English. Another
+/// language brings a second file with only what differs from the English one, <c>{name}.{language}.over.png</c>
+/// (<see cref="PictureOverlay"/>), about a sixth of a whole picture; one with transparent parts comes whole,
+/// <c>{name}.{language}.png</c> (<see cref="PictureFiles"/>). Both are shown where the interface has that language, and every
+/// other reader keeps the English picture. A version has all of its pictures in a language or none
+/// (<see cref="SameInEveryLanguage"/> names those that need no second file), or a clip would change its language halfway.
 /// </para>
 /// <para>Reading is not cached: the window reads a version when it shows it, and gives everything back when it closes.</para>
 /// </remarks>
@@ -114,7 +117,7 @@ public static class WhatsNewCatalog
                     T(feature.Text),
                     feature.Action,
                     feature.Card,
-                    [.. feature.Scenes.Select(name => Translate(file.Scenes[name], T))])),
+                    [.. feature.Scenes.Select(name => Translate(file.Scenes[name], languageTag, T))])),
             ],
             [.. file.Also.Select(note => new WhatsNewNote(T(note.Title), T(note.Text)))],
             [.. file.Fixes.Select(group => new WhatsNewFixGroup(T(group.Area), [.. group.Lines.Select(T)]))]);
@@ -147,13 +150,22 @@ public static class WhatsNewCatalog
     public static IReadOnlyDictionary<string, IReadOnlyList<double>> PictureSizes(SemanticVersion version) => ReadFile(version).Pictures;
 
     /// <summary>
+    /// The pictures that look the same whatever language BetterClipboard speaks (the desk, a window of File Explorer, whose words
+    /// are Windows'): one file serves every reader. Every other picture has a file in each language the version has pictures in.
+    /// </summary>
+    /// <param name="version">One of <see cref="Versions"/>.</param>
+    /// <returns>Names among those of <see cref="PictureSizes"/>; empty for a version whose pictures are in English only.</returns>
+    /// <exception cref="InvalidDataException">There is no such version, or its file is damaged.</exception>
+    internal static IReadOnlyList<string> SameInEveryLanguage(SemanticVersion version) => ReadFile(version).SameInEveryLanguage;
+
+    /// <summary>
     /// The folder of all pictures, below the program's own: one folder in it per version, named by the version's number. Nothing else belongs
     /// there, so an update may take away what it no longer ships (<c>PortableUpdateHelper</c>), and the installer knows the files by
     /// their place (<c>install.ps1</c>, <c>$OwnFilePattern</c>).
     /// </summary>
     public const string PicturesFolder = "Assets/WhatsNew";
 
-    /// <summary>The files a picture may lie in, the reader's language first: the first that exists is shown.</summary>
+    /// <summary>The files a whole picture may lie in, the reader's language first: the first that exists is shown.</summary>
     /// <param name="version">The version.</param>
     /// <param name="picture">The picture's name.</param>
     /// <param name="languageTag">The interface language's tag.</param>
@@ -163,6 +175,18 @@ public static class WhatsNewCatalog
         string file = $"{PicturesFolder}/{version}/{picture}";
         return languageTag is "" or "en" ? [file + ".png"] : [$"{file}.{languageTag}.png", file + ".png"];
     }
+
+    /// <summary>
+    /// The file with what a language changes in the English picture, to be laid over it (<see cref="WhatsNewPicture.Over"/>). Made for
+    /// exactly one English picture: whoever takes that one anew makes the languages' files anew, which <c>WhatsNewContentTests</c>
+    /// notice by the mark in each of them.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    /// <param name="picture">The picture's name.</param>
+    /// <param name="languageTag">The interface language's tag.</param>
+    /// <returns>The path below the program's folder, with forward slashes; there is no such file for English and for a picture that comes whole.</returns>
+    public static string PictureOverlay(SemanticVersion version, string picture, string languageTag) =>
+        $"{PicturesFolder}/{version}/{picture}.{languageTag}.over.png";
 
     /// <summary>
     /// The card of Settings a link in a story leads to: <c>https://settings/What%20cards%20show</c> is written like a web
@@ -267,17 +291,22 @@ public static class WhatsNewCatalog
         return file;
     }
 
-    /// <summary>Puts a scene's words into the reader's language; everything else stays.</summary>
+    /// <summary>Puts a scene's words into the reader's language, and its pointer where that language's buttons are; everything else stays.</summary>
     /// <param name="scene">The scene.</param>
+    /// <param name="languageTag">The reader's language.</param>
     /// <param name="translate">Gives the translation of an English text.</param>
     /// <returns>The scene to show.</returns>
-    private static PictureScene Translate(PictureScene scene, Func<string, string> translate)
+    private static PictureScene Translate(PictureScene scene, string languageTag, Func<string, string> translate)
     {
         string Words(string english) => english.Length == 0 ? english : translate(english);
         var captioned = scene with { Caption = Words(scene.Caption) };
         return captioned switch
         {
-            ClipScene clip => clip with { Captions = [.. clip.Captions.Select(caption => caption with { Text = Words(caption.Text) })] },
+            ClipScene clip => clip with
+            {
+                Captions = [.. clip.Captions.Select(caption => caption with { Text = Words(caption.Text) })],
+                Pointer = clip.Pointer?.In(languageTag),
+            },
             LooksScene looks => looks with { Looks = [.. looks.Looks.Select(look => look with { Name = Words(look.Name) })] },
             GridScene grid => grid with { Cells = [.. grid.Cells.Select(cell => cell with { Name = Words(cell.Name) })] },
             _ => captioned,
@@ -299,6 +328,9 @@ public static class WhatsNewCatalog
     {
         /// <summary>The smaller news; a version may have none.</summary>
         public IReadOnlyList<WhatsNewNote> Also { get; init; } = [];
+
+        /// <summary>See <see cref="WhatsNewCatalog.SameInEveryLanguage"/>; read by the picture tool and the tests, never by the window.</summary>
+        public IReadOnlyList<string> SameInEveryLanguage { get; init; } = [];
     }
 
     /// <summary>A feature as written: its scenes by name.</summary>

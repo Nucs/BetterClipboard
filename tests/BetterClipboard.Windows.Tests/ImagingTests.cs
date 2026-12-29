@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices.WindowsRuntime;
 using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Model;
 using BetterClipboard.Windows.Imaging;
+using Windows.Graphics.Imaging;
 
 namespace BetterClipboard.Windows.Tests;
 
@@ -10,6 +12,79 @@ namespace BetterClipboard.Windows.Tests;
 /// </summary>
 public sealed class ImagingTests
 {
+    /// <summary>
+    /// A picture laid over another one counts where it is not transparent and leaves the rest alone, to the pixel: the What's new
+    /// window shows a language's words this way, and a color that is a little off would show as a box around each of them.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task LayOver_TakesTheUpperPictureWhereItIsNotTransparent()
+    {
+        // The lower picture is gray, the upper one red in its second and white in its third pixel; the first one's color must not count.
+        byte[] gray = [43, 43, 43, 255, 43, 43, 43, 255, 43, 43, 43, 255, 44, 45, 46, 255];
+        byte[] words = [1, 2, 3, 0, 0, 0, 200, 255, 255, 255, 255, 255, 0, 0, 0, 0];
+        using var laid = await ImageCodec.LayOverAsync(await Png(gray, 2, 2), await Png(words, 2, 2), 2, TestContext.Current.CancellationToken);
+        Assert.Equal([43, 43, 43, 255, 0, 0, 200, 255, 255, 255, 255, 255, 44, 45, 46, 255], Pixels(laid));
+        Assert.Equal((BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied), (laid.BitmapPixelFormat, laid.BitmapAlphaMode));
+
+        // A picture of another size belongs to another picture.
+        await Assert.ThrowsAsync<ArgumentException>(async () => await ImageCodec.LayOverAsync(await Png(gray, 2, 2), await Png(words, 4, 1), 2, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => ImageCodec.LayOverAsync(null!, [], 2, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ImageCodec.LayOverAsync([], [], 0, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// Asked for smaller, the two are laid together first and scaled then: a picture made of both looks exactly like the whole one scaled
+    /// to that size. Scaled first, the words' edges would mix with what lies under them, the English words.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task LayOver_ScalesThePictureTheTwoMake()
+    {
+        // Stripes one and three pixels wide: every pixel of the smaller picture has both under it.
+        const int Width = 24, Height = 16;
+        byte[] english = new byte[Width * Height * 4], words = new byte[Width * Height * 4], whole = new byte[Width * Height * 4];
+        for (int i = 0; i < Width * Height; i++)
+        {
+            byte ground = (byte)(i % Width * 10), letter = (byte)(255 - (i / Width * 12));
+            bool differs = i % Width % 4 == 1;
+            english.AsSpan(i * 4, 4).Fill(ground);
+            words.AsSpan(i * 4, 4).Fill(differs ? letter : (byte)0);
+            whole.AsSpan(i * 4, 4).Fill(differs ? letter : ground);
+            english[(i * 4) + 3] = whole[(i * 4) + 3] = 255;
+            words[(i * 4) + 3] = differs ? (byte)255 : (byte)0;
+        }
+
+        // Nothing is laid over the whole picture: it is only scaled.
+        byte[] nothing = await Png(new byte[Width * Height * 4], Width, Height);
+        using var laid = await ImageCodec.LayOverAsync(await Png(english, Width, Height), await Png(words, Width, Height), 9, TestContext.Current.CancellationToken);
+        using var expected = await ImageCodec.LayOverAsync(await Png(whole, Width, Height), nothing, 9, TestContext.Current.CancellationToken);
+        Assert.Equal((9, 6), (laid.PixelWidth, laid.PixelHeight));
+        Assert.Equal(Pixels(expected), Pixels(laid));
+        Assert.Distinct(Pixels(laid).Chunk(4).Take(9).Select(pixel => pixel[0]));
+        Assert.All(Pixels(laid).Chunk(4), pixel => Assert.Equal(255, pixel[3]));
+
+        // WinUI's SoftwareBitmapSource refuses every other form, and the window would show the English pictures.
+        Assert.Equal((BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied), (laid.BitmapPixelFormat, laid.BitmapAlphaMode));
+    }
+
+    /// <summary>A PNG of some pixels.</summary>
+    /// <param name="bgra">The pixels, top-down BGRA8 with straight alpha.</param>
+    /// <param name="width">Width.</param>
+    /// <param name="height">Height.</param>
+    /// <returns>The file.</returns>
+    private static Task<byte[]> Png(byte[] bgra, int width, int height) => ImageCodec.ToPngAsync(DibImage.ToBmpFile(DibImage.CreateDibV5(bgra, width, height)), TestContext.Current.CancellationToken);
+
+    /// <summary>A bitmap's pixels.</summary>
+    /// <param name="bitmap">The bitmap, BGRA8.</param>
+    /// <returns>Blue, green, red and opacity of each pixel, row by row.</returns>
+    private static byte[] Pixels(SoftwareBitmap bitmap)
+    {
+        byte[] bgra = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
+        bitmap.CopyToBuffer(bgra.AsBuffer());
+        return bgra;
+    }
+
     /// <summary>A 40-byte header 24-bpp DIB has pixels right after the header.</summary>
     [Fact]
     public void PixelOffset_InfoHeader24bpp()

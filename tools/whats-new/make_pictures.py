@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes the pictures of the What's new window from photos of a test desktop (CLAUDE.md §2.96, docs/whats-new.md).
 
-  python tools/whats-new/make_pictures.py --photos FOLDER [--version 0.2.17] [--language he] [--out FOLDER] [--sheet FILE]
+  python tools/whats-new/make_pictures.py --photos FOLDER [--version 0.2.17] [--language he] [--out FOLDER]
 
 The photos are taken with photo.py (next to this file) in a disposable Windows desktop at 200 %, 3840 x 2160, so two of their
 pixels are one DIP. This script cuts out what a scene needs: windows without the border Windows draws around them, the parts of
@@ -11,15 +11,27 @@ things that stand free over the desk, found by comparing a photo with one that l
 Every picture's size goes into the version's content file (src/BetterClipboard.Core/WhatsNew/Content/VERSION.json, "pictures"),
 in DIPs; the script prints the list and says which ones the file has otherwise. WhatsNewContentTests hold the same two together.
 
---language makes NAME.LANGUAGE.png instead of NAME.png: the window takes that file where it is there and the English one else.
+--language makes a language's pictures instead of the English ones, for the window to take where the interface has that language. A
+file holds only what differs from the English picture beside it, NAME.LANGUAGE.over.png, and the window lays it over that one: a sixth
+of a whole picture, without losing a pixel. What has transparent parts comes whole, NAME.LANGUAGE.png. The content file's
+"sameInEveryLanguage" names what is left out: the desk, and File Explorer, which speaks Windows' language and not BetterClipboard's.
+A language gets all of the others or none, or a clip would change its language halfway (WhatsNewContentTests).
+
+An English picture that is made anew leaves the languages' files without the picture they belong to: the script names them, and every
+language has to be made again from its photos.
+
+Every language's pictures have the same sizes and places, so what the length of the words moves is found in each photo and not
+counted on: see words_beside and first_group. A button the drawn pointer clicks on (CLICKS) stays where it is in its language; the script
+says when the content file's pointer misses it, and which place to write.
 """
 import argparse
+import hashlib
 import json
 import pathlib
 import sys
 
 import numpy
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, PngImagePlugin
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTENT = ROOT / "src/BetterClipboard.Core/WhatsNew/Content"
@@ -154,6 +166,71 @@ def label(name, rect, radius):
     return part
 
 
+def words_beside(name, without, rect, radius):
+    """The words beside a dragged card, on a strip as wide in every language: the box around them is as wide as they are.
+
+    Its two sides are found by comparing with a photo that lacks it. Its top and bottom are not looked for: every language has them in
+    the same rows, and what lies behind the box there has its colors.
+
+    Args:
+        name: The photo with the words.
+        without: The same photo without them.
+        rect: The strip: exactly as high as the box, with the box's middle in its own middle, and wider than the longest words.
+        radius: The box's corners' radius in pixels.
+    Returns:
+        The strip, transparent on both sides of the box.
+    Raises:
+        ValueError: When the box is not there, or reaches the end of the strip: a language's words need a wider one.
+    """
+    columns = numpy.flatnonzero(numpy.asarray(ImageChops.difference(cut(name, rect), cut(without, rect))).max(axis=(0, 2)) > 3)
+    if not len(columns) or columns[0] == 0 or columns[-1] == rect[2] - rect[0] - 1:
+        raise ValueError(f"{name}: the words beside the card do not stand within {rect}.")
+    left, right = int(columns[0]), int(columns[-1]) + 1
+    strip = Image.new("RGBA", (rect[2] - rect[0], rect[3] - rect[1]), (0, 0, 0, 0))
+    strip.paste(label(name, (rect[0] + left, rect[1], rect[0] + right, rect[3]), radius), (left, 0))
+    return strip
+
+
+def first_group(name):
+    """The first group of Settings' card "What cards show" with its samples.
+
+    The description above it takes four lines in one language and five in another, and pushes the group down: the ground of the samples'
+    box, which has a gray of its own, says where it begins.
+
+    Args:
+        name: The photo of Settings.
+    Returns:
+        The group, its samples at the same place of the picture in every language.
+    Raises:
+        ValueError: When the photo shows no such box.
+    """
+    picture = photo(name)
+    column = numpy.asarray(picture)[:, 1732]
+    ground = (column == (47, 47, 47)).all(axis=1)
+    top = next((y for y in range(len(ground) - 8) if ground[y:y + 8].all()), None)
+    if top is None:
+        raise ValueError(f"{name}: the samples of the card were not found.")
+    return picture.crop((974, top - 11, 2494, top + 617))
+
+
+def button(name, rect):
+    """Where a button in Windows' accent color stands.
+
+    Args:
+        name: The photo.
+        rect: Where to look, in its pixels; nothing else may have that color there.
+    Returns:
+        Its middle, in DIPs from the photo's corner: the units of a clip whose surface begins at that corner.
+    Raises:
+        ValueError: When nothing there has the color.
+    """
+    near = numpy.abs(numpy.asarray(cut(name, rect)).astype(int) - (76, 194, 255)).max(axis=2) <= 12
+    rows, columns = numpy.where(near)
+    if not len(columns):
+        raise ValueError(f"{name}: no button in Windows' accent color within {rect}.")
+    return (rect[0] + (columns.min() + columns.max() + 1) / 2) / 2, (rect[1] + (rows.min() + rows.max() + 1) / 2) / 2
+
+
 def without_rows(picture, first, last):
     """Takes rows out of a picture: the empty part of a tall window, which is then the same window on a lower screen.
 
@@ -200,15 +277,16 @@ def several_panel():
 
 
 # Every version's pictures: the file's name, and what makes it. A clip's places in the content file belong to these cuts.
+# A patch ends where every language has nothing but the ground: Chinese characters and a Spanish "j" reach lower than "4 selected" does.
 PICTURES = {
     "0.2.17": {
         "desk": lambda: soft(cut("desk", DESK), 0.5),
         "chat": lambda: cut("several-1", (1094, 102, 2558, 1366)),
-        "chat-pasted": lambda: cut("several-pasted", (1128, 868, 2524, 1288)),
+        "chat-pasted": lambda: cut("several-pasted", (1128, 868, 2524, 1336)),
         "several-1": several_panel,
-        "several-2": lambda: cut("several-2", (178, 252, 968, 1686)),
-        "several-3": lambda: cut("several-3", (178, 616, 968, 1686)),
-        "several-4": lambda: cut("several-4", (178, 972, 968, 1686)),
+        "several-2": lambda: cut("several-2", (178, 252, 968, 1700)),
+        "several-3": lambda: cut("several-3", (178, 616, 968, 1700)),
+        "several-4": lambda: cut("several-4", (178, 972, 968, 1700)),
         "folder": lambda: cut("folder-after", (1104, 142, 2476, 1366)),
         "folder-panel": lambda: cut("folder-after", (162, 14, 998, 1708)),
         "folder-cards": lambda: standing_free("folder-drag", "folder-after", (1790, 850, 2422, 1118)),
@@ -217,7 +295,7 @@ PICTURES = {
         "drop-folder": lambda: cut("drop-0", (628, 142, 2120, 1244)),
         "drop-panel": lambda: cut("drop-1", (1174, 246, 2012, 1412)),
         "drop-card": lambda: standing_free("drop-2", "drop-0", (1040, 980, 1672, 1120)),
-        "drop-words": lambda: label("drop-3", (1017, 573, 1163, 629), 6),
+        "drop-words": lambda: words_beside("drop-3", "drop-0", (950, 573, 1230, 629), 6),
         "drop-done": lambda: cut("drop-6", (970, 612, 1190, 660)),
         "panel-above": lambda: cut("panel-above", PANEL),
         "panel-below": lambda: cut("panel-below", PANEL),
@@ -227,7 +305,7 @@ PICTURES = {
         "panel-box": lambda: cut("panel-box", PANEL),
         "panel-typed": lambda: cut("panel-typed", PANEL),
         "panel-nobar": lambda: cut("panel-nobar", PANEL),
-        "ways-settings": lambda: cut("settings1", (974, 536, 2494, 1164)),
+        "ways-settings": lambda: first_group("settings1"),
         "title-follows": lambda: cut("title1", (1732, 1032, 2700, 1866)),
         "title-own": lambda: cut("title2", (1732, 1032, 2700, 1910)),
     },
@@ -257,12 +335,122 @@ PICTURES = {
     },
 }
 
+# The buttons a clip's pointer clicks on: the scene, the time of the keyframe that takes the pointer there, and where the button is.
+CLICKS = {
+    "0.2.17": {("several", 4850): lambda: button("several-4", (162, 1600, 998, 1708))},
+}
+
+
+# The text in a language's file that says which English file it lies over: its SHA-256. WhatsNewContentTests compare the two.
+OVER = "Over"
+
+
+def what_differs(picture, english):
+    """What a language changes in a picture: its own pixels where the two differ, transparent everywhere else.
+
+    Args:
+        picture: The picture in the language, without transparency.
+        english: The English one, of the same size.
+    Returns:
+        The changes. Laid over the English picture they give the language's, pixel for pixel.
+    """
+    own, there = (numpy.asarray(one.convert("RGB")) for one in (picture, english))
+    differs = (own != there).any(axis=2)
+
+    # The gaps between letters are taken along: one calm outline around a word packs better than one around each of its letters.
+    grown = Image.fromarray(numpy.where(differs, 255, 0).astype("uint8")).filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9))
+    kept = differs | (numpy.asarray(grown) > 0)
+    return Image.fromarray(numpy.dstack([numpy.where(kept[..., None], own, 0), numpy.where(kept, 255, 0)]).astype("uint8"))
+
+
+def save(picture, folder, name, language):
+    """Writes a picture beside the program: whole in English, and as what differs from it in another language.
+
+    Args:
+        picture: The picture.
+        folder: The version's folder.
+        name: The picture's name.
+        language: Its language.
+    Returns:
+        The file.
+    Raises:
+        SystemExit: When there is no English picture of its size to compare with, or the changes do not give the picture back.
+    """
+    if language == "en":
+        file = folder / f"{name}.png"
+        picture.save(file, "PNG", optimize=True)
+        return file
+
+    whole, over = folder / f"{name}.{language}.png", folder / f"{name}.{language}.over.png"
+    base = folder / f"{name}.png"
+    if not base.exists():
+        sys.exit(f"{base} is missing: the English pictures come first.")
+    english = Image.open(base)
+    if english.size != picture.size:
+        sys.exit(f"{name} has {picture.size} pixels in {language} and {english.size} in English.")
+    # A language must not have a picture in both forms: the window would show the whole one, of whatever age.
+    for old in (whole, over):
+        old.unlink(missing_ok=True)
+    if "A" in picture.getbands() or "A" in english.getbands():
+        # Laid over the English one, its transparent parts would let the English words through.
+        picture.save(whole, "PNG", optimize=True)
+        return whole
+
+    changes = what_differs(picture, english)
+    together = english.convert("RGB")
+    together.paste(changes, (0, 0), changes)
+    if ImageChops.difference(together, picture.convert("RGB")).getbbox():
+        sys.exit(f"{name}: the changes laid over the English picture do not give the one in {language}.")
+    about = PngImagePlugin.PngInfo()
+    about.add_text(OVER, hashlib.sha256(base.read_bytes()).hexdigest())
+    changes.save(over, "PNG", optimize=True, pnginfo=about)
+    return over
+
+
+def orphans(folder):
+    """The languages' files whose English picture is another one by now, or gone.
+
+    Args:
+        folder: The version's folder.
+    Returns:
+        Their names.
+    """
+    found = []
+    for file in sorted(folder.glob("*.over.png")):
+        base = folder / f"{file.name.split('.')[0]}.png"
+        if not base.exists() or Image.open(file).text.get(OVER) != hashlib.sha256(base.read_bytes()).hexdigest():
+            found.append(file.name)
+    return found
+
+
+def check_clicks(version, content, language):
+    """Compares the places a version's pointers click at with the buttons in the photos.
+
+    Args:
+        version: The version.
+        content: Its content file.
+        language: The photos' language.
+    Returns:
+        How many pointers stand more than a few DIPs beside the middle of their button. Each is printed with what to write instead.
+    """
+    missed = 0
+    for (scene, time), find in CLICKS.get(version, {}).items():
+        x, y = find()
+        pointer = content["scenes"][scene]["pointer"]
+        own = pointer.get("pathIn", {}).get(language, [])
+        place = next(frame for frame in [*own, *pointer["path"]] if frame[0] == time)
+        if abs(place[1] - x) > 6 or abs(place[2] - y) > 6:
+            missed += 1
+            print(f'  {version}: the pointer of "{scene}" misses its button; "pathIn" needs "{language}": [[{time}, {round(x)}, {round(y)}]]')
+    return missed
+
 
 def main():
-    """Makes the pictures and compares their sizes with the content files.
+    """Makes the pictures and compares their sizes, and the buttons their clips click on, with the content files.
 
     Returns:
-        The exit code: 0, or 1 when a content file has another size for a picture, or none.
+        The exit code: 0, or 1 when a content file has another size for a picture, or none, or a pointer that misses its button, and
+        when a language's files belong to English pictures that are no longer there.
     """
     global photos
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -272,25 +460,30 @@ def main():
     parser.add_argument("--out", type=pathlib.Path, default=ASSETS, help="where the versions' folders are")
     options = parser.parse_args()
     photos = options.photos
-    ending = ".png" if options.language == "en" else f".{options.language}.png"
     wrong = 0
     for version, pictures in PICTURES.items():
         if options.version and version not in options.version:
             continue
-        content = json.loads((CONTENT / f"{version}.json").read_text(encoding="utf-8")).get("pictures", {})
+        content = json.loads((CONTENT / f"{version}.json").read_text(encoding="utf-8"))
+        if options.language != "en":
+            pictures = {name: make for name, make in pictures.items() if name not in content.get("sameInEveryLanguage", [])}
         folder = options.out / version
         folder.mkdir(parents=True, exist_ok=True)
         bytes_ = 0
         for name, make in pictures.items():
             picture = make()
-            picture.save(folder / f"{name}{ending}", "PNG", optimize=True)
-            bytes_ += (folder / f"{name}{ending}").stat().st_size
+            bytes_ += save(picture, folder, name, options.language).stat().st_size
             # The desk is the one picture kept at half its resolution.
             size = [value if name == "desk" else value / 2 for value in picture.size]
             size = [int(value) if value == int(value) else value for value in size]
-            if content.get(name) != size:
+            if content.get("pictures", {}).get(name) != size:
                 wrong += 1
-                print(f'  {version}: "{name}": {json.dumps(size)},  (the content file has {content.get(name)})')
+                print(f'  {version}: "{name}": {json.dumps(size)},  (the content file has {content.get("pictures", {}).get(name)})')
+        wrong += check_clicks(version, content, options.language)
+        left = orphans(folder)
+        if left:
+            wrong += 1
+            print(f"  {version}: make these languages again, their English pictures have changed: {', '.join(left)}")
         print(f"{version}: {len(pictures)} pictures, {bytes_ / 1e6:.1f} MB")
     return 1 if wrong else 0
 

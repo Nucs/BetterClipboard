@@ -17,7 +17,12 @@ public sealed record WhatsNewPage(WhatsNewRelease Release, IReadOnlyDictionary<s
 /// <param name="Width">Its width as the scenes count it, in the pixels of a screen at 100 %.</param>
 /// <param name="Height">Its height, counted the same way.</param>
 /// <param name="PixelWidth">Its width in the file: more than <paramref name="Width"/> where it was taken on a finer screen.</param>
-public sealed record WhatsNewPicture(string File, double Width, double Height, int PixelWidth)
+/// <param name="Over">
+/// The full path of what the reader's language changes in it: a picture of the same size, transparent wherever the two are alike, to
+/// be laid over <paramref name="File"/> before either is scaled; <see langword="null"/> when the file is the whole picture. Shown
+/// without it, the picture is the English one.
+/// </param>
+public sealed record WhatsNewPicture(string File, double Width, double Height, int PixelWidth, string? Over = null)
 {
     /// <summary>
     /// How many pixels wide to decode the picture for the size it is drawn at. Decoded larger, Windows would shrink it while
@@ -53,16 +58,22 @@ internal static class WhatsNewPictureFiles
         {
             foreach (string relative in WhatsNewCatalog.PictureFiles(version, name, languageTag))
             {
-                string file = Path.Combine(programFolder, relative.Replace('/', Path.DirectorySeparatorChar));
+                string file = InFolder(relative);
                 if (ReadSize(file) is { } pixels)
                 {
-                    found[name] = new WhatsNewPicture(file, size[0], size[1], pixels.Width);
+                    // Only over the English picture, and only in its size: anything else belongs to another picture, and the English
+                    // words are better than a mixture of both.
+                    string over = InFolder(WhatsNewCatalog.PictureOverlay(version, name, languageTag));
+                    bool isEnglish = relative == WhatsNewCatalog.PictureFiles(version, name, string.Empty)[0];
+                    found[name] = new WhatsNewPicture(file, size[0], size[1], pixels.Width, isEnglish && ReadSize(over) == pixels ? over : null);
                     break;
                 }
             }
         }
 
         return found;
+
+        string InFolder(string relative) => Path.Combine(programFolder, relative.Replace('/', Path.DirectorySeparatorChar));
     }
 
     /// <summary>Reads a PNG file's size from its header.</summary>

@@ -142,6 +142,30 @@ public sealed class WhatsNewSceneTests
     }
 
     /// <summary>
+    /// Over the pictures of a language the pointer goes where that language's button is, and everywhere else and in every other
+    /// language where it always went.
+    /// </summary>
+    [Fact]
+    public void PointerIn_GoesToTheLanguagesOwnPlaces()
+    {
+        var pointer = new ScenePointer(
+            [[0, 10, 20], [1000, 380, 838], [2000, 30, 40]],
+            [1000],
+            PathIn: new Dictionary<string, IReadOnlyList<IReadOnlyList<double>>> { ["ru"] = [[1000, 330, 839]] });
+        Assert.Equal((330, 839), Place(pointer.In("ru"), 1000));
+        Assert.Equal((10, 20), Place(pointer.In("ru"), 0));
+        Assert.Equal((30, 40), Place(pointer.In("ru"), 2000));
+        Assert.All(new[] { "en", "es", "zh-Hans", string.Empty }, other => Assert.Equal((380, 838), Place(pointer.In(other), 1000)));
+
+        // Most clips have no place that depends on words, and need nothing for it.
+        var plain = pointer with { PathIn = null };
+        Assert.Same(plain, plain.In("ru"));
+
+        static (double X, double Y) Place(ScenePointer pointer, double time) =>
+            (SceneMotion.PointerAt(pointer, time).X, SceneMotion.PointerAt(pointer, time).Y);
+    }
+
+    /// <summary>
     /// The line under a picture: a clip's line of the moment, a look's name where no names stand beside it, else the scene's own.
     /// </summary>
     [Fact]

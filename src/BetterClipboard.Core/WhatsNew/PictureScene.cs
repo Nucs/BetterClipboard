@@ -123,13 +123,31 @@ public sealed record SceneLayer(
 /// <param name="KeyFrom">When the key goes down.</param>
 /// <param name="KeyTo">When it is let go.</param>
 /// <param name="Until">When the pointer goes; <see langword="null"/> stays to the end.</param>
+/// <param name="PathIn">
+/// Keyframes that replace those of the same time in the pictures of a language, by its tag: a button stands elsewhere when the words
+/// on it and beside it are longer, and the pointer would click its neighbor ("Копировать" where the English panel has "Paste").
+/// Only for a language the version has pictures in. <c>tools/whats-new/make_pictures.py</c> finds the button in every language's photo and
+/// says which place is missing or wrong.
+/// </param>
 public sealed record ScenePointer(
     IReadOnlyList<IReadOnlyList<double>> Path,
     IReadOnlyList<double> Clicks,
     string? Key = null,
     double KeyFrom = 0,
     double KeyTo = 0,
-    double? Until = null);
+    double? Until = null,
+    IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyList<double>>>? PathIn = null)
+{
+    /// <summary>The pointer as it moves over the pictures of a language.</summary>
+    /// <param name="languageTag">The interface language's tag.</param>
+    /// <returns>
+    /// The pointer with that language's own places; the same one where it has none, which is so for English and for every language whose
+    /// words leave the buttons where they are.
+    /// </returns>
+    public ScenePointer In(string languageTag) => PathIn is not null && PathIn.TryGetValue(languageTag, out var own)
+        ? this with { Path = [.. Path.Select(frame => own.FirstOrDefault(place => place[0] == frame[0]) ?? frame)] }
+        : this;
+}
 
 /// <summary>
 /// One window in several looks, each fading into the next where it stands, with the looks' names beside it where the box is

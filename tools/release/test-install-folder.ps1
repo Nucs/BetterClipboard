@@ -198,7 +198,7 @@ function New-OldCopy([string] $Folder) {
         The folder.
     #>
     New-Files $Folder @(@($package | Where-Object { $_ -ne 'new.dll' }) + 'dropped.dll', 'shared.dll', 'de\dropped.resources.dll', 'Microsoft.Something.winmd',
-        'Assets\WhatsNew\0.2.14\back-before.png', 'Assets\WhatsNew\0.2.17\several-1.zh-Hans.png')
+        'Assets\WhatsNew\0.2.14\back-before.png', 'Assets\WhatsNew\0.2.17\drop-card.zh-Hans.png', 'Assets\WhatsNew\0.2.17\several-1.zh-Hans.over.png')
     [IO.File]::WriteAllText((Join-Path $Folder 'BetterClipboard.deps.json'), $oldDependencies)
 }
 
