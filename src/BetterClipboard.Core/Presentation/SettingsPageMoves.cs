@@ -31,6 +31,9 @@ public sealed class SettingsPageMoves
     /// <summary>Whether the page got to <see cref="put"/>. Before that it is on its way; after it every other offset is the user's.</summary>
     private bool arrived;
 
+    /// <summary>Whether the page glides to <see cref="put"/> instead of being there at once.</summary>
+    private bool glides;
+
     /// <summary>Whether the page is being laid out for a new width.</summary>
     private bool newWidth;
 
@@ -46,11 +49,29 @@ public sealed class SettingsPageMoves
     /// </summary>
     /// <param name="offset">Where it goes, or where it is when nothing moves.</param>
     /// <param name="moves">Whether it moves at all. When not, no report will say that it arrived, so it counts as there.</param>
-    public void Put(double offset, bool moves)
+    /// <param name="glides">Whether it glides there, which takes some tenths of a second, or is there at once.</param>
+    public void Put(double offset, bool moves, bool glides = false)
     {
         put = offset;
         arrived = !moves;
+        this.glides = moves && glides;
     }
+
+    /// <summary>
+    /// Whether the page is gliding to where the app put it. Whoever wants it elsewhere meanwhile has to let it glide there: put
+    /// there at once, the scroller adds what is left of the glide, and the page ends at its bottom.
+    /// </summary>
+    /// <remarks>
+    /// A window that opens keeps the page's place once its first layout has come to rest, and whoever is quick has pressed a digit
+    /// by then: 3 of 5 presses between 0.75 and 1.1 s after the opening went to the page's last setting (the test desktop,
+    /// 2026-12-29).
+    /// </remarks>
+    public bool IsGliding => put is not null && glides && !arrived;
+
+    /// <summary>Whether the page glides to that very place already, so that nothing has to be done to get it there.</summary>
+    /// <param name="offset">The place.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    public bool IsGlidingTo(double offset) => IsGliding && put is { } target && AreSame(offset, target);
 
     /// <summary>The page is about to get a new width: until <see cref="EndNewWidth"/>, no report is the user's.</summary>
     /// <returns>

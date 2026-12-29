@@ -419,7 +419,7 @@ public sealed partial class SettingsWindow
     {
         bool moves = !SettingsPageMoves.AreSame(offset, Scroller.VerticalOffset)
             && Scroller.ChangeView(null, offset, null, disableAnimation: !glides);
-        menuMoves.Put(offset, moves);
+        menuMoves.Put(offset, moves, glides);
     }
 
     /// <summary>The page scrolled: the mark follows, unless the page went where a click or a new width put it.</summary>
@@ -507,9 +507,16 @@ public sealed partial class SettingsWindow
 
         var stops = PageStops();
         int at = stops.FindIndex(stop => stop.Place == menu.Current);
-        if (at >= 0)
+        if (at < 0)
         {
-            PutPage(SettingsMenu.OffsetKeeping(spot, stops[at].Top, HeightOf(menu.Current), Scroller.ScrollableHeight), glides: false);
+            return;
+        }
+
+        // A glide under way goes on, or gets a new goal; it must not be cut short (SettingsPageMoves.IsGliding).
+        double offset = SettingsMenu.OffsetKeeping(spot, stops[at].Top, HeightOf(menu.Current), Scroller.ScrollableHeight);
+        if (!menuMoves.IsGlidingTo(offset))
+        {
+            PutPage(offset, glides: menuMoves.IsGliding);
         }
     }
 
