@@ -548,7 +548,8 @@ same code as an MSIX package).
   thrown into the Run box before "Paste here" stands goes to its end: the box takes that drop itself. Programs that run as
   administrator get neither a drop nor a paste (§2.95).
 - On an overloaded PC with many folder windows a card can get lost in a field only the pointer's shape tells of (Notepad's own search
-  box): nobody can ask it whether the paste arrived (§2.95, §2.54).
+  box): nobody can ask it whether the paste arrived. Such a field also misses a card thrown at it, let go while the mouse goes on:
+  the shape has changed by then (§2.95, §2.54).
 - A copy of BetterClipboard that runs as administrator starts no drag: WinUI refuses it with 0x80004005 (§2.94).
 - "n not shown" also counts the rows a long list has not loaded yet (§2.94).
 - With *Leave the keyboard with your app* off an Enter within some 20 ms of a click comes before it, and pastes without that card

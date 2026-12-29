@@ -812,6 +812,12 @@ internal sealed class OwnPlace : Place
             return ((int)field.Left + (Program.At * 12) + 1, (int)(field.Top + (field.Height / 2)));
         }
 
+        if (!box.Current.IsKeyboardFocusable)
+        {
+            // A label: it has no text cursor to put at the start, and asking it to take the keyboard throws.
+            return Uia.PointOf(box, Program.At);
+        }
+
         box.SetFocus();
         Hand.Tap(0x24, 0x11);
         Thread.Sleep(80);
