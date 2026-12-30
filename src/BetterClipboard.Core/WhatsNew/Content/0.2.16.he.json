@@ -43,7 +43,7 @@
   "Screenshots are no longer lost when another program has the file open or BetterClipboard quits while catching up.": "צילומי מסך כבר לא הולכים לאיבוד כשתוכנה אחרת מחזיקה את הקובץ פתוח או כש-BetterClipboard נסגר בזמן שהוא משלים פערים.",
   "Screenshots of two 4K screens are no longer skipped.": "BetterClipboard כבר לא מדלג על צילומים של שני מסכי 4K.",
   "One damaged line in Claude Code's or Codex's history no longer keeps later prompts out.": "שורה פגומה אחת בהיסטוריה של Claude Code או של Codex כבר לא חוסמת את ההנחיות שאחריה.",
-  "Commands and files you delete quickly in the Pwsh, Cmd and Everything tabs stay deleted.": "פקודות וקבצים שמוחקים במהירות בכרטיסיות Pwsh, Cmd ו-Everything כבר לא חוזרים.",
+  "Commands and files you delete quickly in the Pwsh, Cmd and Everything tabs stay deleted.": "פקודות וקבצים שמוחקים במהירות בכרטיסיות של Pwsh, של Cmd ושל Everything כבר לא חוזרים.",
   "Text you copied from a Notepad++ tab stays when that tab changes, and no card shows another tab's text.": "טקסט שהעתקתם מכרטיסייה של Notepad++ נשאר כשהכרטיסייה משתנה, ואף כרטיס לא מציג טקסט של כרטיסייה אחרת.",
   "Searches for one or two letters ignore case in every language: *ö* finds *Öl*.": "חיפוש של אות אחת או שתיים מתעלם מאותיות גדולות וקטנות בכל שפה: \"ö\" מוצא את \"Öl\".",
   "Cards in several groups no longer show small boxes between the group icons.": "כרטיסים שנמצאים בכמה קבוצות כבר לא מציגים ריבועים קטנים בין סמלי הקבוצות.",

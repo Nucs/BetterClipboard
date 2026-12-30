@@ -181,6 +181,24 @@ public sealed partial class WhatsNewContentTests
     }
 
     /// <summary>
+    /// In no Hebrew text of the window does a sign alone part a sentence between two names, as in no string of the interface
+    /// (<see cref="RightToLeftTextTests.OnlyASignBetweenNames"/>): 0.2.14's story began with <c>"FUZZ" (Alt+F)</c>, whose two words came
+    /// in the wrong order with a lone quotation mark in front, and 0.2.15's had the comma behind "Microsoft Store" before the name.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Hebrew_HasAWordBetweenTwoNames(string version)
+    {
+        var texts = Shown(Read(version, "he")).Select(text => string.Concat(MarkdownParser.ParseInline(text).Select(run => run.Text))).ToList();
+        Assert.Empty(texts.Where(RightToLeftTextTests.OnlyASignBetweenNames));
+
+        // A list of names too, which the interface may have: a story wraps at any width, and at the end of a line the list's comma stands in
+        // front of the name it follows.
+        Assert.Empty(texts.Where(text => NameCommaName().IsMatch(text)));
+    }
+
+    /// <summary>
     /// The keys of a shortcut, and a name with plus signs, stay on one line wherever the window shows them, in every language:
     /// Windows parts "Shift" / "+click" and "Notepad+" / "+" at a line's end (seen in 0.2.17's first story and in 0.2.16's fixes).
     /// The address of a link is no text and stays as it is.
@@ -711,6 +729,11 @@ public sealed partial class WhatsNewContentTests
     /// <returns>The expression.</returns>
     [GeneratedRegex(@"[\p{L}\p{Nd}+]\+|[\p{L}\p{Nd}]\u2060\+[\p{L}\p{Nd}]")]
     private static partial Regex PartedShortcut();
+
+    /// <summary>A comma between two names in Latin letters, with the mark that keeps the signs of "Notepad++" in front of it or not.</summary>
+    /// <returns>The expression.</returns>
+    [GeneratedRegex(@"[A-Za-z0-9+#][\u200E""”)]*,\s+[""“(]*[A-Za-z]")]
+    private static partial Regex NameCommaName();
 
     /// <summary>A space behind a sign as wide as a character, before one, or between two Chinese characters.</summary>
     /// <returns>The expression.</returns>

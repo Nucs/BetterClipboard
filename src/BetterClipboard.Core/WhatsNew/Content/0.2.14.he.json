@@ -5,7 +5,7 @@
   "F2 opens the editor": "F2 פותח את העורך",
   "Fuzzy search": "חיפוש מקורב",
   "Typos, accents, abbreviations, even the wrong keyboard layout.": "שגיאות הקלדה, סימנים דיאקריטיים, קיצורים, ואפילו פריסת המקלדת הלא נכונה.",
-  "*FUZZ* (`Alt+F`), at the end of the search box, finds words however they are spelled: accents, typos, abbreviations, sounds and the wrong keyboard layout (`invoce`, `clpbrd`, `ghbdtn` for \"привет\"), best matches first.": "\"FUZZ\" (`Alt+F`), בסוף תיבת החיפוש, מוצא מילים איך שלא נכתבו: סימנים דיאקריטיים, שגיאות הקלדה, קיצורים, צלילים ופריסת מקלדת לא נכונה (`invoce`, `clpbrd`, `ghbdtn` במקום \"привет\"), ההתאמות הטובות ביותר קודם.",
+  "*FUZZ* (`Alt+F`), at the end of the search box, finds words however they are spelled: accents, typos, abbreviations, sounds and the wrong keyboard layout (`invoce`, `clpbrd`, `ghbdtn` for \"привет\"), best matches first.": "הלחצן \"FUZZ\" שבסוף תיבת החיפוש (`Alt+F`) מוצא מילים איך שלא נכתבו: סימנים דיאקריטיים, שגיאות הקלדה, קיצורים, צלילים ופריסת מקלדת לא נכונה (`invoce` או `clpbrd`, וגם `ghbdtn` במקום \"привет\"), ההתאמות הטובות ביותר קודם.",
   "Type it as you remember it": "הקלידו כמו שאתם זוכרים",
   "Card titles": "כותרות כרטיסים",
   "In bold on the card, and the search finds it too.": "מודגשות על הכרטיס, וגם החיפוש מוצא אותן.",

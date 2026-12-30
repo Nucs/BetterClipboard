@@ -196,6 +196,14 @@ choice, confirmed 2026-11-09 ("Keep left-to-right"). The text carries its direct
   them with their word (a left-to-right mark behind them). One "+" with a letter right behind it is left alone, whatever
   the letter's script: it joins a key and a word ("Ctrl+לחיצה", "Win+אות") and stands between the two. Until 2026-12-25 it
   was kept with the key and landed on the key's far side: "+Ctrl" and the word ran together.
+- **Two names with only a sign between them run together.** Latin letters and the signs between them go from left to right
+  as if they were one name, also where the sign parts the sentence: in "מגיע עם WinUI 3; BetterClipboard עצמו …" the two
+  names changed places, a comma at a line's end stood in front of its name, and of `"FUZZ" (Alt+F)` the first quotation
+  mark stayed behind alone (until 2026-12-30, in eleven texts). Write a Hebrew word between the two halves ("…, אבל
+  BetterClipboard …"), no invisible mark. A value counts as a name: in `"{0}" ({1})` it is a file and its size. A list of
+  names ("Ctrl, Alt או Win") reads from left to right on purpose, on one line. The What's new window's stories wrap at any
+  width and have none ("של Pwsh, של Cmd ושל Everything"). `HebrewStrings_HaveAWordBetweenTwoNames` finds the first kind,
+  `Hebrew_HasAWordBetweenTwoNames` both.
 - **Windows' own message box is the exception** (`NativeMessageBox`, the box of a start that failed; the app has no
   other). Windows orders each line it wraps there on its own, so the embedding holds for the first line only, and in the
   lines after it names, numbers and full stops change places. The box is therefore asked to read right to left
