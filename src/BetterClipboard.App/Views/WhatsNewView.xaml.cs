@@ -229,7 +229,12 @@ public sealed partial class WhatsNewView : UserControl
     /// Gives the keyboard to the page itself, never to a button: the keys that scroll work at once, and a space or an Enter typed
     /// for another window presses nothing.
     /// </summary>
-    internal void FocusPage() => Scroller.Focus(FocusState.Programmatic);
+    /// <remarks>
+    /// As if by a click. Whatever a program gives the focus to, WinUI marks when a key was the last it heard of the user: after an update
+    /// confirmed with Enter, a click on the title bar of the window that comes put a white frame around the whole page (2026-12-30).
+    /// Whoever comes back to the page with the Tab key does get the mark.
+    /// </remarks>
+    internal void FocusPage() => Scroller.Focus(FocusState.Pointer);
 
     /// <summary>The window came onto a screen, or left it (minimized): nothing moves that nobody can see.</summary>
     /// <param name="visible">Whether it can be seen.</param>
@@ -1205,11 +1210,10 @@ public sealed partial class WhatsNewView : UserControl
             return;
         }
 
-        if (!args.TrySetNewFocusedElement(Scroller))
-        {
-            // Focus that is handed to the window anew cannot be sent elsewhere on its way (Rail_GettingFocus).
-            DispatcherQueue.TryEnqueueGuarded(FocusPage);
-        }
+        // On its way already where that is possible, so that no control has it even for a moment. Focus that is handed to the window anew
+        // cannot be sent elsewhere (Rail_GettingFocus), and what is sent counts as the program's doing: the page takes it once more.
+        args.TrySetNewFocusedElement(Scroller);
+        DispatcherQueue.TryEnqueueGuarded(FocusPage);
     }
 
     /// <summary>The keyboard comes into the list by Tab: at the row of what the page shows, not at the first or last one.</summary>
