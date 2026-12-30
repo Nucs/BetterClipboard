@@ -270,6 +270,15 @@ public sealed partial class WhatsNewPageView : UserControl
         }
     }
 
+    /// <summary>The window closes: whatever a picture of the page is still doing ends without touching it (<see cref="ScenePlayer.GiveUp"/>).</summary>
+    internal void GiveUp()
+    {
+        foreach (var player in Players)
+        {
+            player.GiveUp();
+        }
+    }
+
     /// <summary>Lets exactly those players run that the place, the mouse and the window allow.</summary>
     private void Run()
     {

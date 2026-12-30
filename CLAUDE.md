@@ -762,6 +762,8 @@ same code as an MSIX package).
   (`KeptBitmapSourceTests`, §2.96).
 - A closing window removes every handler on itself and its timers (`SettingsWindow.OnClosed`); no title-bar extension on a window
   that opens and closes often; `BitmapImage` to its `Image` before its source; no spell checker in search/shortcut/name boxes.
+- An animation's end (`CompositionScopedBatch.Completed`) can come after its window's close, at an exit even after WinUI's own:
+  whoever waits for it asks first whether the window is gone (`ScenePlayer.GiveUp`, §2.96).
 - A WinUI template copied into App.xaml (`SearchBoxTextBoxStyle`) is diffed against the new `generic.xaml` after a WinUI upgrade;
   re-run `callback_exception_lab` and `dpi_move_lab` after a Windows App SDK upgrade.
 - Windows reads fonts once per process: name fonts through `IsFontDrawable`; WinUI ends the app when its last window closes.

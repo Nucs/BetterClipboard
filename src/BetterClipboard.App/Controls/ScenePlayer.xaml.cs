@@ -57,6 +57,9 @@ public sealed partial class ScenePlayer : UserControl
     private ScenePlayerKind kind;
     private bool slides;
 
+    /// <summary>Whether its window has closed (<see cref="GiveUp"/>).</summary>
+    private bool givenUp;
+
     /// <summary>Creates an empty player.</summary>
     public ScenePlayer() => InitializeComponent();
 
@@ -200,6 +203,12 @@ public sealed partial class ScenePlayer : UserControl
     /// <summary>Asks for its pictures in the size they are drawn at now, after the window was resized or came to another screen.</summary>
     internal void Sharpen() => shown?.Sharpen();
 
+    /// <summary>
+    /// Its window closes: a picture that slides out right now stays where it is. The slide ends on Windows' own clock, up to a fifth of a
+    /// second later, and when the app exits WinUI is gone by then: every touch of an element fails, and an error stood in the log.
+    /// </summary>
+    internal void GiveUp() => givenUp = true;
+
     /// <summary>Makes a bar for each picture.</summary>
     private void MakeBars()
     {
@@ -268,7 +277,13 @@ public sealed partial class ScenePlayer : UserControl
         }
 
         Slide(shown, direction * 0.07 * Ground.ActualWidth, 0, 0, 1, ComeTime, null);
-        Slide(old, 0, -direction * 0.05 * Ground.ActualWidth, 1, 0, GoTime, () => Layers.Children.Remove(old));
+        Slide(old, 0, -direction * 0.05 * Ground.ActualWidth, 1, 0, GoTime, () =>
+        {
+            if (!givenUp)
+            {
+                Layers.Children.Remove(old);
+            }
+        });
     }
 
     /// <summary>Moves and fades a picture on Windows' own animation clock, which goes on evenly while the page is laid out.</summary>

@@ -277,6 +277,8 @@ public sealed partial class WhatsNewView : UserControl
             root.Changed -= XamlRoot_Changed;
         }
 
+        page?.GiveUp();
+        spare?.Page.GiveUp();
         Stage.Children.Clear();
         page = null;
         spare = null;
