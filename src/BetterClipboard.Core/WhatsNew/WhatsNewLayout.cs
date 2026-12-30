@@ -36,6 +36,12 @@ public sealed record WhatsNewLayout
     /// <summary>The width the window opens with: 40 % more than the first mockup's, for larger pictures (the owner's words).</summary>
     public const double OpenWidth = 1400;
 
+    /// <summary>
+    /// The width of its content then, which is what everything here is laid out for: Windows keeps eight pixels at each side for the edge
+    /// one pulls a window by, and nobody sees them. On a screen with another scaling it is one or two more.
+    /// </summary>
+    public const double OpenContentWidth = 1384;
+
     /// <summary>The height it opens with.</summary>
     public const double OpenHeight = 780;
 
@@ -44,6 +50,24 @@ public sealed record WhatsNewLayout
 
     /// <summary>The gap between tiles.</summary>
     public const double TileGap = 12;
+
+    /// <summary>The edges of a tile, left and right of its face or above and below it.</summary>
+    public const double TileEdges = 2;
+
+    /// <summary>The height of a small tile's picture. Its words have the rest of the row, and make the row higher if they need more.</summary>
+    public const double SmallPicture = 117;
+
+    /// <summary>The least the words of the big tile take, their margins included: a title and two lines.</summary>
+    public const double BigWords = 94;
+
+    /// <summary>
+    /// The height of the line under the picture of the big tile and of a story: its caption, the bars and the pause button. Higher with a
+    /// larger text size in Windows' settings.
+    /// </summary>
+    public const double PictureLine = 30;
+
+    /// <summary>The widest a picture gets that stands beside its tile's words.</summary>
+    public const double WidePicture = 272;
 
     /// <summary>The gap between a story's picture and its words.</summary>
     public const double StoryGap = 26;
@@ -120,6 +144,36 @@ public sealed record WhatsNewLayout
             TileRowHeight = 212,
             BigTileAloneHeight = Math.Round(Math.Clamp(content * 0.62, 300, 436)),
         };
+    }
+
+    /// <summary>
+    /// The size of a tile's picture: how much of a scene somebody sees there. A clip's camera has every click in sight at all of these
+    /// sizes, from the narrowest window to the widest.
+    /// </summary>
+    /// <param name="place">The tile's place (<see cref="Places"/>, stacked as <see cref="TilesAreStacked"/> says).</param>
+    /// <returns>
+    /// The picture's width and height, the big tile's without the line under it (<see cref="PictureLine"/>). A small tile's height is exact;
+    /// the others grow with a row that needs more room for its words, and then show more of the scene, not less.
+    /// </returns>
+    public (double Width, double Height) TilePicture(TilePlace place)
+    {
+        // The small tiles' room: two columns with a gap between them, beside the big tile or under it.
+        double room = TilesAreStacked ? ContentWidth : ContentWidth - BigTileWidth - TileGap;
+        if (place.Shape == TileShape.Wide)
+        {
+            // Beside the words, and never more than half of a narrow window's tile.
+            return (Math.Round(Math.Min(WidePicture, room / 2)), TileRowHeight - TileEdges);
+        }
+
+        bool big = place.Shape == TileShape.Big;
+        double width = big ? (TilesAreStacked || place.Columns > 1 ? ContentWidth : BigTileWidth) : place.Columns > 1 ? room : (room - TileGap) / 2;
+        if (!big && place.Rows == 1)
+        {
+            return (width - TileEdges, SmallPicture);
+        }
+
+        double all = big && TilesAreStacked ? BigTileAloneHeight : (place.Rows * TileRowHeight) + ((place.Rows - 1) * TileGap);
+        return (width - TileEdges, all - TileEdges - BigWords - (big ? PictureLine : 0));
     }
 
     /// <summary>

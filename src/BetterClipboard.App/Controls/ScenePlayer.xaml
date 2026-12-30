@@ -65,6 +65,7 @@
             Content="&#xE76C;"
             Style="{StaticResource SceneArrowStyle}"
             ToolTipService.ToolTip="{loc:Tr Text='Next picture'}" />
+        <!--  Its least height is WhatsNewLayout.PictureLine: the large tile's picture is as high as what it leaves.  -->
         <Grid
             x:Name="Foot"
             Grid.Row="1"

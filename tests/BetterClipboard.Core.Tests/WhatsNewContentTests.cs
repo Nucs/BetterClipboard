@@ -436,6 +436,126 @@ public sealed partial class WhatsNewContentTests
         Assert.False(StandsOnAccent("0.2.17", "en", clip, clip.Pointer.Clicks[0]));
     }
 
+    /// <summary>
+    /// The pointer is in sight when it clicks and while it drags something, and so is the mouse that rests on a look: in every
+    /// language, in the story and in the feature's tile, in a window of every width. Until 2026-12-30 the large tile of "Several at
+    /// once" never showed its Paste button, in the small one of "A menu in Settings" the page changed and nobody could see why, the
+    /// card of "Drop it anywhere" was dragged below its tile's edge for two seconds, and in a narrow window the card that shows its
+    /// details "only under the mouse" stood there without one.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Pointer_IsInSightWhereItActs(string version)
+    {
+        var sizes = WhatsNewCatalog.PictureSizes(Parse(version));
+        foreach (var language in UiText.AllShipped)
+        {
+            foreach (var (scene, width, height, where) in Shown(Read(version, language.Tag).Features))
+            {
+                if (scene is ClipScene { Pointer: { } pointer } clip)
+                {
+                    // Until the click's ring is half open: whoever looks there has seen it by then. And all the time something is carried.
+                    var carried = clip.Layers.Where(layer => layer.Follows).ToList();
+                    var dragging = Enumerable.Range(0, (int)clip.Length / 100).Select(i => i * 100d).Where(time => carried.Any(layer => SceneMotion.OpacityAt(layer, time) > 0));
+                    foreach (double moment in pointer.Clicks.SelectMany(click => new[] { click, click + (SceneMotion.RingTime / 2) }).Concat(dragging))
+                    {
+                        var view = SceneMotion.Look(clip, moment, width, height);
+                        var tip = SceneMotion.PointerAt(pointer, moment);
+                        InSight((tip.X - view.Left) * view.Scale, (tip.Y - view.Top) * view.Scale, SceneMotion.PointerSize(view.Scale), width, height, $"{where} at {moment} in {language.Tag}");
+                    }
+                }
+                else if (scene is LooksScene looks)
+                {
+                    var place = SceneLayout.Looks(looks, sizes[looks.Looks[0].Picture][0], width, height);
+                    double[] heights = [.. looks.Looks.Select(look => sizes[look.Picture][1])];
+                    for (int i = 0; i < looks.Looks.Count; i++)
+                    {
+                        if (looks.Looks[i].Pointer is { } mouse)
+                        {
+                            double up = SceneLayout.LooksRollAt(looks, place, heights, ((i + 1) * LooksScene.EachLook) - 1);
+                            InSight(place.Left + (mouse[0] * place.Scale), place.Top + ((mouse[1] - up) * place.Scale), place.Scale, width, height, $"{where}, the look {looks.Looks[i].Name}, in {language.Tag}");
+                        }
+                    }
+                }
+            }
+        }
+
+        // The arrow hangs down to the right of its tip, 16 by 25 pixels: more than half of it has to be there to be seen as one.
+        static void InSight(double x, double y, double size, double width, double height, string where) => Assert.True(
+            x >= 2 && y >= 2 && x <= width - (10 * size) && y <= height - (14 * size),
+            $"The mouse is out of sight in {where}: at {x:0}, {y:0} of a picture of {width:0} × {height:0}.");
+    }
+
+    /// <summary>
+    /// A scene that does not play stands at a moment when nothing in it is on its way, in every size it is drawn in. So a small tile
+    /// looks until the mouse comes, and every picture while Windows' animations are off: in the middle of a move its letters lie
+    /// between the screen's pixels, and what it is about may be half cut off.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Still_FindsTheSceneAtRest(string version)
+    {
+        var sizes = WhatsNewCatalog.PictureSizes(Parse(version));
+        foreach (var (scene, width, height, where) in Shown(Read(version, UiText.English.Tag).Features))
+        {
+            string now = Drawn(scene, scene.Still, width, height);
+            string soon = Drawn(scene, scene.Still + 1, width, height);
+            Assert.True(now == soon, $"{where} is still on its way at {scene.Still}: {now}, a millisecond later {soon}.");
+        }
+
+        // Everything that a stage moves or fades at that moment (SceneStages.cs in the app). A sign always breathes a little.
+        string Drawn(PictureScene scene, double time, double width, double height)
+        {
+            switch (scene)
+            {
+                case ClipScene clip:
+                    var mouse = clip.Pointer is { } pointer ? SceneMotion.PointerAt(pointer, time) : default;
+                    return $"{SceneMotion.Look(clip, time, width, height)} {mouse} {string.Join(' ', clip.Layers.Select(layer => SceneMotion.OpacityAt(layer, time)))}";
+                case LooksScene looks:
+                    var place = SceneLayout.Looks(looks, sizes[looks.Looks[0].Picture][0], width, height);
+                    double up = SceneLayout.LooksRollAt(looks, place, [.. looks.Looks.Select(look => sizes[look.Picture][1])], time);
+                    return $"{up} {string.Join(' ', looks.Looks.Select((_, i) => (SceneLayout.LookOpacityAt(looks, i, time), SceneLayout.LookPointerOpacityAt(looks, i, time))))}";
+                case WindowScene window:
+                    var stand = SceneLayout.Window(window, sizes[window.Picture][0], window.PictureNames().Max(name => sizes[name][1]), width, height);
+                    return $"{(SceneMotion.IsCloseUp(width, height) ? 0 : SceneLayout.WindowTopAt(stand, time))} {SceneLayout.ThenOpacityAt(window, time)}";
+                case GridScene grid:
+                    var cells = SceneLayout.Grid(grid, width, height);
+                    return string.Join(' ', grid.Cells.Select((_, i) => SceneLayout.CellAt(cells, i, time)));
+                default:
+                    return string.Empty;
+            }
+        }
+    }
+
+    /// <summary>
+    /// While its camera stands, a recording is drawn at its own size or clearly smaller, at the width the window opens with. At 97 %, as
+    /// in the large tile of "Several at once" until 2026-12-30, nobody sees that it is smaller, and everybody that its letters are soft:
+    /// its cards lie between the screen's pixels.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Camera_IsNeverNearlyAtFullSize(string version)
+    {
+        // The width of the window's content as it opens: on a screen at 125 % or 150 % its edges leave a little more.
+        for (double window = WhatsNewLayout.OpenContentWidth; window <= WhatsNewLayout.OpenContentWidth + 4; window++)
+        {
+            foreach (var (scene, width, height, where) in Shown(Read(version, UiText.English.Tag).Features, window))
+            {
+                for (double time = 0; scene is ClipScene clip && time < clip.Length; time += 50)
+                {
+                    var view = SceneMotion.Look(clip, time, width, height);
+                    bool stands = view == SceneMotion.Look(clip, time + 1, width, height);
+                    Assert.False(
+                        stands && view.Scale is > 0.95 and < 0.9999,
+                        $"In {where} the camera stands at {view.Scale:0.0000} of the size at {time}, in a picture {width:0} wide: let it ask for a little less.");
+                }
+            }
+        }
+    }
+
     /// <summary>All pictures together stay within what a download can bear, and no folder is left of a version without content.</summary>
     [Fact]
     public void Pictures_StayLight()
@@ -514,6 +634,9 @@ public sealed partial class WhatsNewContentTests
                 where + $"the layer {layer.Picture} reaches outside the surface.");
             Assert.True(layer.From >= 0 && layer.From + layer.Fade < clip.Length && (layer.To is not { } to || (to > layer.From && to <= clip.Length)), where + $"the layer {layer.Picture} never shows.");
             Assert.False(layer.Follows && clip.Pointer is null, where + "a layer follows a pointer that is not there.");
+
+            // From the version's pictures: the camera has to know how large a dragged card is.
+            Assert.Equal(size, layer.Size);
             if (layer.Opacity is not null)
             {
                 Assert.All(layer.Opacity, frame => Assert.InRange(frame[1], 0, 1));
@@ -604,6 +727,38 @@ public sealed partial class WhatsNewContentTests
         }
 
         return accent * 2 > seen;
+    }
+
+    /// <summary>Every scene in every size it is drawn in: in its story and in its feature's tile, in windows from narrow to wide.</summary>
+    /// <param name="features">A version's features.</param>
+    /// <returns>The scene, the size of its picture, and the place in words for a failure's message.</returns>
+    /// <remarks>
+    /// Below 500 a small tile's picture is less than 180 pixels wide: a hint of a picture, whatever it shows. The last one is the window as
+    /// it opens.
+    /// </remarks>
+    private static IEnumerable<(PictureScene Scene, double Width, double Height, string Where)> Shown(IReadOnlyList<WhatsNewFeature> features) =>
+        Enumerable.Range(0, 106).Select(i => 500d + (i * 20)).Append(WhatsNewLayout.OpenContentWidth).SelectMany(window => Shown(features, window));
+
+    /// <summary>Every scene in the two sizes it is drawn in, in one window.</summary>
+    /// <param name="features">A version's features.</param>
+    /// <param name="window">The width of the window's content.</param>
+    /// <returns>The scene, the size of its picture, and the place in words for a failure's message.</returns>
+    private static IEnumerable<(PictureScene Scene, double Width, double Height, string Where)> Shown(IReadOnlyList<WhatsNewFeature> features, double window)
+    {
+        var layout = WhatsNewLayout.For(window);
+        var tiles = WhatsNewLayout.Places(WhatsNewLayout.TileCount(features.Count), layout.TilesAreStacked);
+        for (int i = 0; i < features.Count; i++)
+        {
+            foreach (var scene in features[i].Scenes)
+            {
+                yield return (scene, layout.PictureWidth, layout.PictureHeight, $"the story of {features[i].Id} in a window of {window}");
+                if (i < tiles.Count)
+                {
+                    var (width, height) = layout.TilePicture(tiles[i]);
+                    yield return (scene, width, height, $"the {tiles[i].Shape} tile of {features[i].Id} in a window of {window}");
+                }
+            }
+        }
     }
 
     /// <summary>Whether a point lies on a picture.</summary>

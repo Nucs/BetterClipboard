@@ -118,21 +118,65 @@ public sealed class WhatsNewPageTests
         Assert.Equal(WhatsNewPlace.Top, Find(300).Next(-1, Stories.Length));
     }
 
-    /// <summary>A picture is decoded for the pixels it is drawn on: never wider than its file, never less than one.</summary>
+    /// <summary>
+    /// A picture is decoded for the pixels it is drawn on: never larger than its file, never less than one, and each way to the nearest
+    /// whole pixel, so that it is never a row or a column off (the last three, 0.2.16's first story at 125 % among them).
+    /// </summary>
     /// <param name="scale">The size it is drawn at.</param>
     /// <param name="pixelScale">The screen's scaling.</param>
-    /// <param name="expected">The width to decode.</param>
+    /// <param name="width">The picture's width.</param>
+    /// <param name="height">The picture's height.</param>
+    /// <param name="expectedWidth">The width to decode.</param>
+    /// <param name="expectedHeight">The height to decode.</param>
     [Theory]
-    [InlineData(1, 1, 640)]
-    [InlineData(0.5, 2, 640)]
-    [InlineData(0.4, 1.5, 384)]
-    [InlineData(1, 2, 1280)]
-    [InlineData(3, 2, 1280)]
-    [InlineData(0, 1, 1)]
-    [InlineData(1.000000001, 1, 640)]
-    [InlineData(0.7001, 1, 449)]
-    public void DecodeWidth_FitsTheScreen(double scale, double pixelScale, int expected) =>
-        Assert.Equal(expected, new WhatsNewPicture("a.png", 640, 480, 1280).DecodeWidth(scale, pixelScale));
+    [InlineData(1, 1, 640, 480, 640, 480)]
+    [InlineData(0.5, 2, 640, 480, 640, 480)]
+    [InlineData(0.4, 1.5, 640, 480, 384, 288)]
+    [InlineData(1, 2, 640, 480, 1280, 960)]
+    [InlineData(3, 2, 640, 480, 1280, 960)]
+    [InlineData(0, 1, 640, 480, 1, 1)]
+    [InlineData(1.000000001, 1, 640, 480, 640, 480)]
+    [InlineData(1, 1.25, 993, 952, 1241, 1190)]
+    [InlineData(1, 1.25, 741, 611, 926, 764)]
+    [InlineData(0.7001, 1, 640, 480, 448, 336)]
+    public void DecodeSize_FitsTheScreen(double scale, double pixelScale, double width, double height, int expectedWidth, int expectedHeight) =>
+        Assert.Equal((expectedWidth, expectedHeight), new WhatsNewPicture("a.png", width, height, (int)width * 2).DecodeSize(scale, pixelScale));
+
+    /// <summary>
+    /// A picture that stands alone is drawn in the size it was decoded to: whole pixels both ways, less than one off its own size, on
+    /// every screen and at every scale. Until 2026-12-30 a tile's picture was stretched by up to half a row, and its letters were soft.
+    /// </summary>
+    [Fact]
+    public void DrawnSize_IsWholePixels()
+    {
+        // The panel's picture in a tile at 100 %: 838 by 1544 pixels in the file, 288 by 531 decoded.
+        var panel = new WhatsNewPicture("a.png", 419, 772, 838);
+        double tile = 268.0 / 390;
+        var (width, height) = panel.DrawnSize(tile, 1);
+        Assert.Equal(288, width * tile, 9);
+        Assert.Equal(531, height * tile, 9);
+
+        foreach (double pixelScale in new[] { 1, 1.25, 1.5, 1.75 })
+        {
+            for (double scale = 0.4; scale < 1; scale += 0.0137)
+            {
+                var drawn = panel.DrawnSize(scale, pixelScale);
+                double across = drawn.Width * scale * pixelScale;
+                double down = drawn.Height * scale * pixelScale;
+                Assert.Equal(Math.Round(across), across, 6);
+                Assert.Equal(Math.Round(down), down, 6);
+                Assert.Equal(panel.DecodeSize(scale, pixelScale), ((int)Math.Round(across), (int)Math.Round(down)));
+                Assert.InRange(across - (419 * scale * pixelScale), -0.501, 0.501);
+                Assert.InRange(down - (772 * scale * pixelScale), -0.501, 0.501);
+            }
+        }
+
+        // Its file has no pixels to spare, or there is no box yet: its own size.
+        Assert.Equal((419, 772), panel.DrawnSize(1, 2));
+        Assert.Equal((419, 772), panel.DrawnSize(1.3, 2));
+        Assert.Equal((419, 772), panel.DrawnSize(0, 1));
+        Assert.Equal((419, 772), panel.DrawnSize(1, 1));
+    }
 
     /// <summary>Only a whole PNG header has a size; whatever else lies there counts as no picture, and nothing throws.</summary>
     [Fact]

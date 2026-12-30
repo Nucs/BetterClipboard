@@ -37,6 +37,40 @@ public static class SceneMotion
     public const double WinkTime = 1500;
 
     /// <summary>
+    /// How long before an act of the pointer (a click, or a stop with something in its hand) the camera has arrived there, and how long
+    /// it stays after it, in milliseconds: time to see what is clicked, and that something happened. For an act it has to go out of its
+    /// way for (<see cref="Look(ClipScene, double, double, double)"/>).
+    /// </summary>
+    public const double ActRest = 250;
+
+    /// <summary>How long the camera takes to such an act, and back to where its keyframes have it, in milliseconds.</summary>
+    public const double ActWay = 900;
+
+    /// <summary>
+    /// How much larger than the picture under it the pointer is drawn at most (<see cref="PointerSize"/>). One as small as its picture
+    /// could not be seen in a tile.
+    /// </summary>
+    private const double LargerPointer = 1.7;
+
+    /// <summary>The room an act gets left of the pointer's tip and above it, in the pointer's own pixels: half of a click's ring.</summary>
+    private const double RoomBefore = 16;
+
+    /// <summary>The room it gets right of the tip: the arrow's width, and a little of what it stands on.</summary>
+    private const double RoomAfter = 24;
+
+    /// <summary>The room it gets below the tip: the arrow hangs down 25 pixels from there. The mouse on a look gets it too.</summary>
+    internal const double RoomBelow = 28;
+
+    /// <summary>The air around what the pointer carries, in the surface's pixels: with its edge on the picture's it would seem cut off.</summary>
+    private const double AroundCarried = 8;
+
+    /// <summary>
+    /// What an act may lack of its room, in the surface's pixels: for less the camera does not go. Nobody would see the move, only that the
+    /// letters are soft while it lasts.
+    /// </summary>
+    private const double NotWorthAMove = 4;
+
+    /// <summary>
     /// Whether a box is a close-up (a tile): it shows a part of the picture large, since a whole window drawn 200 pixels wide, or
     /// the uppermost strip of one, shows nothing.
     /// </summary>
@@ -122,15 +156,24 @@ public static class SceneMotion
 
         double seen = Math.Min(Math.Max(width, boxWidth), surfaceWidth);
         double scale = Math.Max(boxWidth / seen, boxHeight / surfaceHeight);
-        double seenWidth = boxWidth / scale;
-        double seenHeight = boxHeight / scale;
         return new CameraView(
             scale,
-            Math.Clamp(left, 0, Math.Max(0, surfaceWidth - seenWidth)),
-            Math.Clamp(top, 0, Math.Max(0, surfaceHeight - seenHeight)));
+            OnSurface(left, boxWidth / scale, surfaceWidth),
+            OnSurface(top, boxHeight / scale, surfaceHeight));
     }
 
-    /// <summary>What a box sees of a clip at a moment, with the close-up's camera in a small box.</summary>
+    /// <summary>
+    /// What a box sees of a clip at a moment: what the clip's keyframes have there (the close-up's in a small box), and as much further
+    /// as it takes to have in sight what the pointer does: where it clicks, and what it carries on its way.
+    /// </summary>
+    /// <remarks>
+    /// <b>The camera looks after the pointer's acts by itself</b>, because no keyframe can: how much of the surface is in sight depends
+    /// on the window's width and on the kind of tile, and in some languages the button stands elsewhere
+    /// (<see cref="ScenePointer.PathIn"/>). Until 2026-12-30 the large tile of "Several at once" never showed its Paste button, in the
+    /// small one of "A menu in Settings" the page changed and nobody could see why, and the card of "Drop it anywhere" was dragged
+    /// below the picture's edge for two seconds. The camera only moves up, down or sideways for it, never closer or away, so
+    /// <see cref="LargestScale"/> holds. A pointer that only walks about may leave the picture.
+    /// </remarks>
     /// <param name="clip">The clip.</param>
     /// <param name="time">The moment.</param>
     /// <param name="boxWidth">The box's width.</param>
@@ -140,8 +183,20 @@ public static class SceneMotion
     public static CameraView Look(ClipScene clip, double time, double boxWidth, double boxHeight)
     {
         ArgumentNullException.ThrowIfNull(clip);
-        var frames = IsCloseUp(boxWidth, boxHeight) && clip.CloseUp is { Count: > 0 } close ? close : clip.Camera;
-        return Look(clip.Size[0], clip.Size[1], boxWidth, boxHeight, At(frames, time, 1), At(frames, time, 2), At(frames, time, 3));
+        var view = LookByKeyframes(clip, time, boxWidth, boxHeight);
+        if (clip.Pointer is not { } pointer || boxWidth <= 0 || boxHeight <= 0)
+        {
+            return view;
+        }
+
+        var (x, y) = DetourAt(clip, pointer, time, boxWidth, boxHeight);
+
+        // On its way the camera may be nearer to the surface's edge than at the act: the edge stops it there too.
+        return view with
+        {
+            Left = OnSurface(view.Left + x, boxWidth / view.Scale, clip.Size[0]),
+            Top = OnSurface(view.Top + y, boxHeight / view.Scale, clip.Size[1]),
+        };
     }
 
     /// <summary>
@@ -158,9 +213,20 @@ public static class SceneMotion
         ArgumentNullException.ThrowIfNull(clip);
         var frames = IsCloseUp(boxWidth, boxHeight) && clip.CloseUp is { Count: > 0 } close ? close : clip.Camera;
 
-        // Between two keyframes the width seen goes from one to the other without a detour: the extremes are the keyframes'.
-        return frames.Max(frame => Look(clip, frame[0], boxWidth, boxHeight).Scale);
+        // Between two keyframes the width seen goes straight from one to the other: the extremes are the keyframes'.
+        return frames.Max(frame => LookByKeyframes(clip, frame[0], boxWidth, boxHeight).Scale);
     }
+
+    /// <summary>
+    /// How large the pointer is drawn over a picture: as large as a real one where the picture is nearly drawn at its size, and in a
+    /// tile, where the picture is much smaller, still larger than the picture would have it.
+    /// </summary>
+    /// <param name="scale">The picture's size as drawn, a multiple of its own (<see cref="CameraView.Scale"/>).</param>
+    /// <returns>
+    /// A multiple of a real pointer's size: 1 over a picture at three fifths of its size and more, less over a smaller one, more only
+    /// over a picture that is enlarged itself. 1 for a scale of 0, a box before its first layout.
+    /// </returns>
+    public static double PointerSize(double scale) => scale <= 0 ? 1 : scale * Math.Clamp(1 / scale, 1, LargerPointer);
 
     /// <summary>How opaque a layer is at a moment.</summary>
     /// <param name="layer">The layer.</param>
@@ -263,4 +329,181 @@ public static class SceneMotion
         ArgumentNullException.ThrowIfNull(scene);
         return Math.Clamp((int)(time / LooksScene.EachLook), 0, scene.Looks.Count - 1);
     }
+
+    /// <summary>What a box sees of a clip where its keyframes alone have the camera.</summary>
+    /// <param name="clip">The clip.</param>
+    /// <param name="time">The moment.</param>
+    /// <param name="boxWidth">The box's width.</param>
+    /// <param name="boxHeight">The box's height.</param>
+    /// <returns>The view.</returns>
+    private static CameraView LookByKeyframes(ClipScene clip, double time, double boxWidth, double boxHeight)
+    {
+        var frames = IsCloseUp(boxWidth, boxHeight) && clip.CloseUp is { Count: > 0 } close ? close : clip.Camera;
+        return Look(clip.Size[0], clip.Size[1], boxWidth, boxHeight, At(frames, time, 1), At(frames, time, 2), At(frames, time, 3));
+    }
+
+    /// <summary>
+    /// How far the camera is out of its way at a moment, for the act of the pointer that was last and the one that comes next. It leaves
+    /// and returns as softly as it moves between two keyframes, so the picture never jumps.
+    /// </summary>
+    /// <param name="clip">The clip.</param>
+    /// <param name="pointer">Its pointer.</param>
+    /// <param name="time">The moment.</param>
+    /// <param name="boxWidth">The box's width, more than 0.</param>
+    /// <param name="boxHeight">The box's height, more than 0.</param>
+    /// <returns>The distance to the right and down, in the surface's pixels; 0 while the acts around are in sight anyway.</returns>
+    private static (double X, double Y) DetourAt(ClipScene clip, ScenePointer pointer, double time, double boxWidth, double boxHeight)
+    {
+        var (last, next) = ActsAround(clip, pointer, time);
+        double gap = next - last;
+        bool carries = double.IsFinite(gap) && Carries(clip, last + (gap / 2));
+        if (carries || gap < 2 * (ActRest + ActWay))
+        {
+            // With something in the pointer's hand the camera goes along with it, in the same time and as softly, however long that takes.
+            // Else the two acts are too soon after one another to go back in between: straight from one to the other, or the picture would
+            // sway, with a rest at both. Two in less than a second share what time there is, half of it for the way.
+            double rest = carries ? 0 : Math.Min(ActRest, gap / 4);
+            double way = Ease(Progress(time, last + rest, gap - (2 * rest)));
+            var (fromX, fromY) = DetourTo(clip, pointer, last, boxWidth, boxHeight);
+            var (toX, toY) = DetourTo(clip, pointer, next, boxWidth, boxHeight);
+
+            // Not as two weighted shares: added up, two equal detours come out different in the last digit from moment to moment, and the
+            // picture would never count as standing still.
+            return (fromX + ((toX - fromX) * way), fromY + ((toY - fromY) * way));
+        }
+
+        // All of an act's detour around it, less and less on the way there and back, nothing once the camera is where its keyframes have it.
+        double share = Math.Max(1 - Ease(Progress(time, last + ActRest, ActWay)), Ease(Progress(time, next - ActRest - ActWay, ActWay)));
+        if (share <= 0)
+        {
+            return (0, 0);
+        }
+
+        var (x, y) = DetourTo(clip, pointer, time - last < next - time ? last : next, boxWidth, boxHeight);
+        return (x * share, y * share);
+    }
+
+    /// <summary>
+    /// When the pointer last did something that has to be seen, and when it does so next: a click, or a keyframe of its path while it
+    /// carries something, where it stops or turns. In between it goes from one to the other as softly as the camera does.
+    /// </summary>
+    /// <param name="clip">The clip.</param>
+    /// <param name="pointer">Its pointer.</param>
+    /// <param name="time">The moment.</param>
+    /// <returns>The two moments, the first not after <paramref name="time"/>; an endless distance away where there is none.</returns>
+    private static (double Last, double Next) ActsAround(ClipScene clip, ScenePointer pointer, double time)
+    {
+        double last = double.NegativeInfinity;
+        double next = double.PositiveInfinity;
+
+        // By index: this runs for every frame drawn, and an enumerator of a list seen through its interface is garbage each time.
+        for (int i = 0; i < pointer.Clicks.Count; i++)
+        {
+            Take(pointer.Clicks[i]);
+        }
+
+        for (int i = 0; i < pointer.Path.Count; i++)
+        {
+            if (Carries(clip, pointer.Path[i][0]))
+            {
+                Take(pointer.Path[i][0]);
+            }
+        }
+
+        return (last, next);
+
+        void Take(double act)
+        {
+            if (act <= time)
+            {
+                last = Math.Max(last, act);
+            }
+            else
+            {
+                next = Math.Min(next, act);
+            }
+        }
+    }
+
+    /// <summary>Whether the pointer carries something at a moment: a layer that follows it shows.</summary>
+    /// <param name="clip">The clip.</param>
+    /// <param name="time">The moment.</param>
+    /// <returns><see langword="true"/> while something is in its hand.</returns>
+    private static bool Carries(ClipScene clip, double time)
+    {
+        for (int i = 0; i < clip.Layers.Count; i++)
+        {
+            if (clip.Layers[i].Follows && OpacityAt(clip.Layers[i], time) > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// How far the camera has to go from where its keyframes have it to see an act: the pointer with room around it, and all of what it
+    /// carries, as far as the box has room for that too.
+    /// </summary>
+    /// <param name="clip">The clip.</param>
+    /// <param name="pointer">Its pointer.</param>
+    /// <param name="act">When the pointer acts.</param>
+    /// <param name="boxWidth">The box's width, more than 0.</param>
+    /// <param name="boxHeight">The box's height, more than 0.</param>
+    /// <returns>The distance to the right and down, in the surface's pixels: no more than it takes, and 0 for an act in sight.</returns>
+    private static (double X, double Y) DetourTo(ClipScene clip, ScenePointer pointer, double act, double boxWidth, double boxHeight)
+    {
+        var view = LookByKeyframes(clip, act, boxWidth, boxHeight);
+
+        // The pointer keeps its size on the screen better than the picture does, so in a tile it covers more of the surface.
+        double size = PointerSize(view.Scale) / view.Scale;
+        double toLeft = RoomBefore * size;
+        double above = RoomBefore * size;
+        double toRight = RoomAfter * size;
+        double below = RoomBelow * size;
+        for (int i = 0; i < clip.Layers.Count; i++)
+        {
+            var layer = clip.Layers[i];
+
+            // A moment before the act: what is let go there is gone by then, and the camera would turn away from it too early.
+            if (layer is { Follows: true, Size: [var width, var height] } && OpacityAt(layer, act - 1) > 0)
+            {
+                // A dragged card hangs from the pointer by its corner, much larger than the arrow.
+                toLeft = Math.Max(toLeft, AroundCarried - layer.X);
+                above = Math.Max(above, AroundCarried - layer.Y);
+                toRight = Math.Max(toRight, layer.X + width + AroundCarried);
+                below = Math.Max(below, layer.Y + height + AroundCarried);
+            }
+        }
+
+        double left = InSight(view.Left, At(pointer.Path, act, 1), boxWidth / view.Scale, toLeft, toRight, clip.Size[0]);
+        double top = InSight(view.Top, At(pointer.Path, act, 2), boxHeight / view.Scale, above, below, clip.Size[1]);
+        return (left - view.Left, top - view.Top);
+    }
+
+    /// <summary>Where a view must begin, along one side, to have a place in sight with room before and after it.</summary>
+    /// <param name="start">Where it begins now.</param>
+    /// <param name="place">The place.</param>
+    /// <param name="seen">How much of the surface is in sight.</param>
+    /// <param name="before">The room before the place.</param>
+    /// <param name="after">The room after it.</param>
+    /// <param name="surface">The surface's whole length along this side.</param>
+    /// <returns>
+    /// <paramref name="start"/> where that will do, or nearly so (<see cref="NotWorthAMove"/>); else the nearest beginning that does, as far
+    /// as the surface goes.
+    /// </returns>
+    private static double InSight(double start, double place, double seen, double before, double after, double surface)
+    {
+        // The room before the place last: a view too short for both still begins before the pointer's tip, and never after it.
+        double moved = Math.Min(Math.Max(start, place + after - seen), place - before);
+        return Math.Abs(moved - start) < NotWorthAMove ? start : OnSurface(moved, seen, surface);
+    }
+
+    /// <summary>Moves the beginning of a view back where the surface would begin or end inside it, so that no edge ever shows.</summary>
+    /// <param name="start">Where the view begins.</param>
+    /// <param name="seen">How much of the surface is in sight.</param>
+    /// <param name="surface">The surface's whole length along this side.</param>
+    /// <returns>The nearest beginning on the surface; 0 for a surface shorter than the view.</returns>
+    private static double OnSurface(double start, double seen, double surface) => Math.Clamp(start, 0, Math.Max(0, surface - seen));
 }

@@ -35,15 +35,6 @@ public sealed partial class WhatsNewPageView : UserControl
     /// <summary>The narrowest column for a group of fixes or a smaller piece of news.</summary>
     private const double NarrowestGroup = 330;
 
-    /// <summary>The edges of a tile, above and below its face.</summary>
-    private const double TileEdges = 2;
-
-    /// <summary>The height of a small tile's picture, and the least its words take below it: together one row of tiles.</summary>
-    private const double SmallPicture = 117;
-
-    /// <summary>The least the words of the big tile take, their margins included: a title and two lines.</summary>
-    private const double BigWords = 94;
-
     private readonly WhatsNewRelease release;
     private readonly WhatsNewRelease? older;
     private readonly ScenePictures pictures;
@@ -435,11 +426,10 @@ public sealed partial class WhatsNewPageView : UserControl
         tile.Face.RowDefinitions.Clear();
         tile.Face.ColumnDefinitions.Clear();
         var rest = new GridLength(1, GridUnitType.Star);
+        var picture = layout.TilePicture(place);
         if (place.Shape == TileShape.Wide)
         {
-            // Beside each other; the picture never takes more than half of a narrow window's tile.
-            double width = layout.TilesAreStacked ? layout.ContentWidth : layout.ContentWidth - layout.BigTileWidth - WhatsNewLayout.TileGap;
-            tile.Face.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Round(Math.Min(272, width / 2))) });
+            tile.Face.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(picture.Width) });
             tile.Face.ColumnDefinitions.Add(new ColumnDefinition { Width = rest });
             Grid.SetRow(tile.Words, 0);
             Grid.SetColumn(tile.Words, 1);
@@ -456,14 +446,13 @@ public sealed partial class WhatsNewPageView : UserControl
         if (!big && place.Rows == 1)
         {
             // Of one height in every tile of the row, also where the words of one of them need more.
-            tile.Face.RowDefinitions.Add(new RowDefinition { Height = new GridLength(SmallPicture) });
-            tile.Face.RowDefinitions.Add(new RowDefinition { Height = rest, MinHeight = layout.TileRowHeight - TileEdges - SmallPicture });
+            tile.Face.RowDefinitions.Add(new RowDefinition { Height = new GridLength(picture.Height) });
+            tile.Face.RowDefinitions.Add(new RowDefinition { Height = rest, MinHeight = layout.TileRowHeight - WhatsNewLayout.TileEdges - picture.Height });
             return;
         }
 
-        double all = big && layout.TilesAreStacked ? layout.BigTileAloneHeight : (place.Rows * layout.TileRowHeight) + ((place.Rows - 1) * WhatsNewLayout.TileGap);
-        tile.Face.RowDefinitions.Add(new RowDefinition { Height = rest, MinHeight = all - TileEdges - BigWords });
-        tile.Face.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = BigWords });
+        tile.Face.RowDefinitions.Add(new RowDefinition { Height = rest, MinHeight = picture.Height + (big ? WhatsNewLayout.PictureLine : 0) });
+        tile.Face.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = WhatsNewLayout.BigWords });
     }
 
     /// <summary>Makes a story for each feature.</summary>

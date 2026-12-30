@@ -25,14 +25,47 @@ public sealed record WhatsNewPage(WhatsNewRelease Release, IReadOnlyDictionary<s
 public sealed record WhatsNewPicture(string File, double Width, double Height, int PixelWidth, string? Over = null)
 {
     /// <summary>
-    /// How many pixels wide to decode the picture for the size it is drawn at. Decoded larger, Windows would shrink it while
-    /// drawing, without smoothing the letters in it, and it would take several times the memory; decoded smaller it is blurred.
+    /// How many pixels to decode the picture to for the size it is drawn at: the nearest whole ones, each way by itself. Decoded larger,
+    /// Windows would shrink it while drawing, without smoothing the letters in it, and it would take several times the memory; decoded
+    /// smaller it is blurred.
+    /// </summary>
+    /// <remarks>
+    /// A height that follows from the rounded width, as decoders take it by themselves, can be a whole row off: 1,191 rows for a place of
+    /// 1,190 at 125 %, and halfway down every letter lies between two rows of the screen.
+    /// </remarks>
+    /// <param name="scale">The size it is drawn at, a multiple of <see cref="Width"/>.</param>
+    /// <param name="pixelScale">The screen's pixels per DIP.</param>
+    /// <returns>Width and height, at least 1 and never more than the file has.</returns>
+    public (int Width, int Height) DecodeSize(double scale, double pixelScale)
+    {
+        int fileWidth = Math.Max(1, PixelWidth);
+        int fileHeight = Math.Max(1, (int)Math.Round(Height * fileWidth / Width));
+        double pixels = Math.Max(0, scale * pixelScale);
+        double width = Math.Round(Width * pixels, MidpointRounding.AwayFromZero);
+
+        // From the file's own width on it is taken as it is: nothing to scale, nothing to smooth.
+        return width >= fileWidth
+            ? (fileWidth, fileHeight)
+            : ((int)Math.Max(1, width), (int)Math.Clamp(Math.Round(Height * pixels, MidpointRounding.AwayFromZero), 1, fileHeight));
+    }
+
+    /// <summary>
+    /// The size to draw the decoded picture in so that each of its pixels is one of the screen's: its own size but for less than a
+    /// pixel, because a picture is decoded to whole ones. In its own size a tile's picture of 531 rows is squeezed into 530.5, and its
+    /// letters get softer from row to row. For a picture that stands alone; one that has to fit onto another keeps its own size.
     /// </summary>
     /// <param name="scale">The size it is drawn at, a multiple of <see cref="Width"/>.</param>
     /// <param name="pixelScale">The screen's pixels per DIP.</param>
-    /// <returns>The width, at least 1 and never more than the file has.</returns>
-    public int DecodeWidth(double scale, double pixelScale) =>
-        (int)Math.Clamp(Math.Ceiling((Width * scale * pixelScale) - 0.01), 1, Math.Max(1, PixelWidth));
+    /// <returns>
+    /// Width and height as the scenes count them, before the scale. The picture's own size where its file has no more pixels than the
+    /// screen takes: then nothing is scaled down, or it is enlarged and soft anyway.
+    /// </returns>
+    public (double Width, double Height) DrawnSize(double scale, double pixelScale)
+    {
+        var (width, height) = DecodeSize(scale, pixelScale);
+        double pixels = scale * pixelScale;
+        return pixels <= 0 || width >= PixelWidth ? (Width, Height) : (width / pixels, height / pixels);
+    }
 }
 
 /// <summary>Finds a version's picture files.</summary>

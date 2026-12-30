@@ -21,6 +21,13 @@ public sealed class WhatsNewSceneTests
         Captions = [new SceneCaption(1500, "Second")],
     };
 
+    /// <summary>The same surface with a camera that stands at 100, 150 and a pointer that clicks.</summary>
+    /// <param name="path">The pointer's way.</param>
+    /// <param name="clicks">When it clicks.</param>
+    /// <returns>The clip, twelve seconds long, without a close-up of its own.</returns>
+    private static ClipScene Clicking(IReadOnlyList<IReadOnlyList<double>> path, params double[] clicks) =>
+        Clip with { Length = 12_000, Camera = [[0, 100, 150, 400]], CloseUp = null, Pointer = new ScenePointer(path, clicks) };
+
     /// <summary>Three looks of one window; the last shows its lower part.</summary>
     private static readonly LooksScene Looks = new()
     {
@@ -100,6 +107,183 @@ public sealed class WhatsNewSceneTests
         Assert.False(SceneLayout.Looks(Looks, 420, 400, 220).IsSmall);
         Assert.Equal(0, SceneMotion.Look(Clip with { CloseUp = null }, 0, 200, 120).Left);
         Assert.Equal(new CameraView(1, 0, 0), SceneMotion.Look(Clip, 0, 0, 0));
+    }
+
+    /// <summary>
+    /// A click outside of what the keyframes show is in sight all the same, in every box, with room for the arrow and for a part of
+    /// what it clicks: from a quarter of a second before it to a quarter after. The camera gets there and back softly, and is where
+    /// the clip has it the rest of the time.
+    /// </summary>
+    /// <param name="boxWidth">The box's width.</param>
+    /// <param name="boxHeight">The box's height.</param>
+    [Theory]
+    [InlineData(800, 440)]
+    [InlineData(544, 340)]
+    [InlineData(268, 117)]
+    [InlineData(372, 205)]
+    [InlineData(420, 117)]
+    public void Look_HasAClickInSight(double boxWidth, double boxHeight)
+    {
+        // Down and to the right of the camera, and up and to the left of it.
+        var clip = Clicking([[0, 860, 470], [6000, 860, 470], [9000, 140, 90]], 4000, 10000) with { Camera = [[0, 100, 200, 400], [6000, 100, 200, 400], [6001, 500, 200, 400]] };
+        var bare = clip with { Pointer = null };
+        foreach (double click in clip.Pointer!.Clicks)
+        {
+            for (double time = click - SceneMotion.ActRest; time <= click + SceneMotion.ActRest; time += 10)
+            {
+                var view = SceneMotion.Look(clip, time, boxWidth, boxHeight);
+                var tip = SceneMotion.PointerAt(clip.Pointer, time);
+                double size = SceneMotion.PointerSize(view.Scale);
+                Assert.InRange((tip.X - view.Left) * view.Scale, (16 * size) - 0.001, boxWidth - (24 * size) + 0.001);
+                Assert.InRange((tip.Y - view.Top) * view.Scale, (16 * size) - 0.001, boxHeight - (28 * size) + 0.001);
+            }
+
+            double around = SceneMotion.ActRest + SceneMotion.ActWay;
+            Assert.Equal(SceneMotion.Look(bare, click - around, boxWidth, boxHeight), SceneMotion.Look(clip, click - around, boxWidth, boxHeight));
+            Assert.Equal(SceneMotion.Look(bare, click + around, boxWidth, boxHeight), SceneMotion.Look(clip, click + around, boxWidth, boxHeight));
+        }
+
+        // Never closer or further away for it, or the pictures would be decoded for another size than they are drawn in.
+        var before = SceneMotion.Look(clip, 0, boxWidth, boxHeight);
+        for (double time = 1; time <= clip.Length; time++)
+        {
+            var view = SceneMotion.Look(clip, time, boxWidth, boxHeight);
+            Assert.Equal(SceneMotion.Look(bare, time, boxWidth, boxHeight).Scale, view.Scale);
+
+            // The keyframes themselves jump at 6000. Everywhere else a millisecond is never more than a few pixels.
+            Assert.True(time == 6001 || (Math.Abs(view.Left - before.Left) < 3 && Math.Abs(view.Top - before.Top) < 3), $"The picture jumps at {time}.");
+            before = view;
+        }
+    }
+
+    /// <summary>
+    /// What the pointer drags stays in sight on its whole way, the pointer and the dragged card, where the pointer stops as well as
+    /// between two stops. A pointer that only walks about may leave the picture: its way is not what a clip is about.
+    /// </summary>
+    /// <param name="boxWidth">The box's width.</param>
+    /// <param name="boxHeight">The box's height.</param>
+    [Theory]
+    [InlineData(800, 440)]
+    [InlineData(544, 340)]
+    [InlineData(268, 117)]
+    [InlineData(600, 117)]
+    public void Look_HasWhatIsCarriedInSight(double boxWidth, double boxHeight)
+    {
+        // Taken at 2000, held far below the picture from 4000 to 6000, let go at 9000; then the pointer walks away over the same place.
+        var clip = Clicking([[0, 300, 260], [2500, 300, 260], [4000, 420, 500], [6000, 420, 500], [8000, 760, 120], [9500, 760, 120], [11500, 420, 590]], 2000, 9000) with
+        {
+            Layers = [new SceneLayer("a"), new SceneLayer("card", X: 5, Y: 12, Follows: true, From: 2100, To: 9000) { Size = [180, 40] }],
+        };
+        var bare = clip with { Pointer = null };
+        for (double time = 2000; time <= 9000; time += 10)
+        {
+            var view = SceneMotion.Look(clip, time, boxWidth, boxHeight);
+            var tip = SceneMotion.PointerAt(clip.Pointer!, time);
+            double size = SceneMotion.PointerSize(view.Scale);
+            Assert.InRange((tip.X - view.Left) * view.Scale, 0, boxWidth - (16 * size));
+            Assert.InRange((tip.Y - view.Top) * view.Scale, 0, boxHeight - (16 * size));
+        }
+
+        foreach (double stop in new double[] { 2500, 4000, 5000, 6000, 8000, 9000 })
+        {
+            // All of the card, with a little air around it.
+            var view = SceneMotion.Look(clip, stop, boxWidth, boxHeight);
+            var tip = SceneMotion.PointerAt(clip.Pointer!, stop);
+            Assert.InRange(tip.X + 5 + 180, view.Left + 180, view.Left + (boxWidth / view.Scale) - 7.999);
+            Assert.InRange(tip.Y + 12 + 40, view.Top + 40, view.Top + (boxHeight / view.Scale) - 7.999);
+        }
+
+        Assert.Equal(SceneMotion.Look(bare, 11500, boxWidth, boxHeight), SceneMotion.Look(clip, 11500, boxWidth, boxHeight));
+
+        // A card wider than the picture: what hangs from the pointer's tip is seen, not its far end alone.
+        var wide = clip with { Layers = [clip.Layers[0], clip.Layers[1] with { Size = [900, 300] }] };
+        for (double time = 2000; time <= 9000; time += 100)
+        {
+            var view = SceneMotion.Look(wide, time, boxWidth, boxHeight);
+            var tip = SceneMotion.PointerAt(clip.Pointer!, time);
+            Assert.InRange((tip.X - view.Left) * view.Scale, 0, boxWidth);
+            Assert.InRange((tip.Y - view.Top) * view.Scale, 0, boxHeight);
+        }
+    }
+
+    /// <summary>The camera goes no further than a click needs, and not at all for one that is in sight: the clip's author placed it.</summary>
+    [Fact]
+    public void Look_GoesNoFurtherThanAClickNeeds()
+    {
+        // 30 pixels further right than the room for the arrow allows, and in the middle of the height.
+        var near = Clicking([[0, 100 + 400 - 24 + 30, 260]], 2000);
+        Assert.Equal(new CameraView(1, 130, 150), SceneMotion.Look(near, 2000, 400, 220));
+        Assert.Equal(new CameraView(1, 100, 150), SceneMotion.Look(near, 0, 400, 220));
+
+        var inSight = Clicking([[0, 300, 260]], 500, 700, 3000);
+        for (double time = 0; time <= inSight.Length; time += 10)
+        {
+            Assert.Equal(SceneMotion.Look(inSight with { Pointer = null }, time, 400, 220), SceneMotion.Look(inSight, time, 400, 220));
+        }
+
+        // Three pixels less than its room: the camera stays, the picture on whole pixels with it. Four are worth a move.
+        for (double time = 0; time <= 4000; time += 10)
+        {
+            Assert.Equal(new CameraView(1, 100, 150), SceneMotion.Look(Clicking([[0, 100 + 400 - 24 + 3, 260]], 2000), time, 400, 220));
+        }
+
+        Assert.Equal(new CameraView(1, 104, 150), SceneMotion.Look(Clicking([[0, 100 + 400 - 24 + 4, 260]], 2000), 2000, 400, 220));
+
+        // At the surface's end there is no more to show: as far as it goes, and the tip is in sight.
+        var corner = SceneMotion.Look(Clicking([[0, 995, 595]], 2000), 2000, 400, 220);
+        Assert.Equal(new CameraView(1, 600, 380), corner);
+
+        // A box smaller than the arrow with its room still shows the tip.
+        var tiny = SceneMotion.Look(Clicking([[0, 860, 470]], 2000), 2000, 60, 34);
+        Assert.InRange(860, tiny.Left, tiny.Left + (60 / tiny.Scale));
+        Assert.InRange(470, tiny.Top, tiny.Top + (34 / tiny.Scale));
+    }
+
+    /// <summary>
+    /// Between two clicks soon after one another the camera goes straight from one to the other; with time enough it goes back to where
+    /// the clip has it. Two that follow at once, or fall together, never make it jump or fail.
+    /// </summary>
+    [Fact]
+    public void Look_GoesFromClickToClick()
+    {
+        // The second click lies further down: on the way there the picture must not go back up first.
+        var soon = Clicking([[0, 300, 480], [2500, 300, 480], [2600, 300, 560]], 2000, 3500);
+        var before = SceneMotion.Look(soon, 2000, 400, 220);
+        Assert.Equal(480 + 28 - 220, before.Top, 6);
+        for (double time = 2000; time <= 3500; time += 5)
+        {
+            var view = SceneMotion.Look(soon, time, 400, 220);
+            Assert.True(view.Top >= before.Top, $"The camera turns back at {time}.");
+            before = view;
+        }
+
+        Assert.Equal(560 + 28 - 220, before.Top, 6);
+
+        var later = Clicking([[0, 300, 480]], 2000, 5000);
+        Assert.Equal(150, SceneMotion.Look(later, 3500, 400, 220).Top, 6);
+
+        var twice = Clicking([[0, 300, 480]], 2000, 2100, 2100);
+        for (double time = 1750; time <= 2350; time++)
+        {
+            Assert.Equal(480 + 28 - 220, SceneMotion.Look(twice, time, 400, 220).Top, 6);
+        }
+    }
+
+    /// <summary>The pointer is as large as a real one where the picture nearly is, and in a tile larger than the picture would have it.</summary>
+    [Fact]
+    public void PointerSize_ShrinksLessThanThePicture()
+    {
+        Assert.Equal(1, SceneMotion.PointerSize(1));
+        Assert.Equal(1, SceneMotion.PointerSize(0.6), 6);
+        Assert.Equal(0.5 * 1.7, SceneMotion.PointerSize(0.5), 6);
+        Assert.Equal(1.4, SceneMotion.PointerSize(1.4), 6);
+        Assert.Equal(1, SceneMotion.PointerSize(0));
+        double before = 0;
+        for (double scale = 0.05; scale < 2; scale += 0.05)
+        {
+            Assert.True(SceneMotion.PointerSize(scale) > before - 1e-9, $"It shrinks at {scale}.");
+            before = SceneMotion.PointerSize(scale);
+        }
     }
 
     /// <summary>A layer shows from its time to its end, fading where it says so; one with keyframes follows them alone.</summary>
@@ -257,6 +441,52 @@ public sealed class WhatsNewSceneTests
         Assert.Equal(400, SceneLayout.LooksRollAt(Looks, place, [770, 770, 2000], Looks.Length), 6);
         Assert.Equal(0, SceneLayout.LooksRollAt(Looks, place, [100, 100, 100], Looks.Length));
         Assert.Equal(98, SceneLayout.LooksRollAt(Looks, SceneLayout.Looks(Looks, 420, 262, 117), [770, 770, 770], 0));
+    }
+
+    /// <summary>
+    /// A look with a mouse on it rolls as far as it takes to have the mouse in sight, and no further; where the box shows it anyway, or
+    /// the look says to go further down, nothing changes.
+    /// </summary>
+    [Fact]
+    public void LooksRollAt_HasTheMouseInSight()
+    {
+        double[] heights = [770, 770, 770];
+        const double Second = (2 * LooksScene.EachLook) - 1;
+        var scene = Looks with { Looks = [new SceneLook("a", "One"), new SceneLook("b", "Two", [200, 318]), new SceneLook("c", "Three")] };
+
+        // 600 wide and 330 high, a window of about 1,150: the panel is cut off at 307, the mouse stands at 318 and needs 28 below it.
+        var low = SceneLayout.Looks(scene, 420, 600, 330);
+        Assert.InRange(low.Visible, 300, 317);
+        Assert.Equal(318 + 28 - low.Visible, SceneLayout.LooksRollAt(scene, low, heights, Second), 6);
+        Assert.Equal(0, SceneLayout.LooksRollAt(scene, low, heights, 0));
+        Assert.Equal(0, SceneLayout.LooksRollAt(scene, low, heights, scene.Length));
+
+        // In the box the window opens with there is room for all of it.
+        Assert.Equal(0, SceneLayout.LooksRollAt(scene, SceneLayout.Looks(scene, 420, 800, 440), heights, Second));
+
+        // Further down than the mouse needs, because the look says so; and never past the picture's end.
+        var further = scene with { Looks = [scene.Looks[0], scene.Looks[1] with { Top = 100 }, scene.Looks[2]] };
+        Assert.Equal(100, SceneLayout.LooksRollAt(further, low, heights, Second), 6);
+        var last = scene with { Looks = [scene.Looks[0], scene.Looks[1] with { Pointer = [200, 768] }, scene.Looks[2]] };
+        Assert.Equal(770 - low.Visible, SceneLayout.LooksRollAt(last, low, heights, Second), 6);
+    }
+
+    /// <summary>
+    /// A small window that is drawn enlarged gives up its enlargement before it rolls: 0.2.15's notification rolled through the large
+    /// tile of a wide window, at 1.35 times its size, though it fits in there at its own.
+    /// </summary>
+    [Fact]
+    public void WindowPlace_ShrinksAnEnlargedWindowBeforeItRolls()
+    {
+        var scene = new WindowScene { Length = 5000, Picture = "a", CloseUp = [0, 0, 300], Largest = 1.35 };
+        Assert.Equal(new WindowPlace(180, 20, 1, 0), SceneLayout.Window(scene, 440, 300, 800, 340));
+
+        // Down to four fifths of its own size, as every window; then it rolls, at the size its box asks for.
+        Assert.Equal(new WindowPlace(224, 20, 0.8, 0), SceneLayout.Window(scene, 440, 300, 800, 280));
+        Assert.True(SceneLayout.Window(scene, 440, 300, 800, 279) is { Scale: 1.35, Roll: > 0 });
+
+        // In a box too narrow for its own size nothing else changes than before.
+        Assert.True(SceneLayout.Window(scene, 440, 300, 352, 194) is { Scale: 0.7, Roll: > 0 });
     }
 
     /// <summary>A window that fits stands in the middle and still; a taller one starts at its top and rolls to its end, not past it.</summary>

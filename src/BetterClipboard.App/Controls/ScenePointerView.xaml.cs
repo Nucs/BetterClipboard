@@ -23,16 +23,13 @@ public sealed partial class ScenePointerView : UserControl
     /// <param name="moment">What it does.</param>
     /// <param name="x">Where its tip is in the parent.</param>
     /// <param name="y">Where its tip is in the parent.</param>
-    /// <param name="scale">
-    /// The size the picture under it is drawn at. A pointer as small as its picture could not be seen in a tile, so it shrinks less:
-    /// it is drawn at up to 1.7 times that size, and never larger than a real one.
-    /// </param>
+    /// <param name="scale">The size the picture under it is drawn at; the pointer shrinks less (<see cref="SceneMotion.PointerSize"/>).</param>
     public void Show(PointerMoment moment, double x, double y, double scale)
     {
         Opacity = moment.Shows ? 1 : 0;
         Move.TranslateX = x;
         Move.TranslateY = y;
-        Move.ScaleX = Move.ScaleY = scale <= 0 ? 1 : scale * Math.Clamp(1 / scale, 1, 1.7);
+        Move.ScaleX = Move.ScaleY = SceneMotion.PointerSize(scale);
 
         Ring.Opacity = moment.Ring is { } opened ? 1 - opened : 0;
         RingSize.ScaleX = RingSize.ScaleY = 0.45 + (moment.Ring ?? 0);

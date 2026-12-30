@@ -79,7 +79,7 @@
       "kind": "clip",
       "caption": "F2 opens the editor",
       "length": 4600,
-      "still": 4200,
+      "still": 4600,
       "size": [1396, 777],
       "layers": [
         { "picture": "editor" }

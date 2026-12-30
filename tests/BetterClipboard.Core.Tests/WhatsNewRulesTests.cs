@@ -160,14 +160,17 @@ public sealed class WhatsNewRulesTests
     }
 
     /// <summary>At the width it opens with, the window has the sizes the owner approved: a story's picture of about 800 × 440.</summary>
-    [Fact]
-    public void Layout_AtItsOwnWidth_IsTheApprovedDesign()
+    /// <param name="width">The width of its content: as the design was drawn, and what Windows' invisible edges leave of it.</param>
+    [Theory]
+    [InlineData(WhatsNewLayout.OpenWidth)]
+    [InlineData(WhatsNewLayout.OpenContentWidth)]
+    public void Layout_AtItsOwnWidth_IsTheApprovedDesign(double width)
     {
-        var layout = WhatsNewLayout.For(WhatsNewLayout.OpenWidth);
+        var layout = WhatsNewLayout.For(width);
         Assert.Equal((true, 240.0, false, false), (layout.RailIsFull, layout.RailWidth, layout.StoriesAreStacked, layout.TilesAreStacked));
-        Assert.InRange(layout.PictureWidth, 795, 805);
-        Assert.InRange(layout.PictureHeight, 436, 444);
-        Assert.InRange(layout.BigTileWidth, 540, 552);
+        Assert.InRange(layout.PictureWidth, 785, 805);
+        Assert.InRange(layout.PictureHeight, 432, 444);
+        Assert.InRange(layout.BigTileWidth, 536, 552);
         Assert.Equal(212, layout.TileRowHeight);
     }
 
@@ -224,6 +227,43 @@ public sealed class WhatsNewRulesTests
 
         Assert.Equal(5, WhatsNewLayout.TileCount(9));
         Assert.Equal(0, WhatsNewLayout.TileCount(0));
+    }
+
+    /// <summary>
+    /// The size of a tile's picture: the approved design's at the width the window opens with, and at every width and number of tiles
+    /// no wider than its tile, with room for its words.
+    /// </summary>
+    [Fact]
+    public void TilePicture_FitsIntoItsTile()
+    {
+        // Measured in the window itself on 2026-12-30: 536 by 310 pixels at 100 %, and 264 by 117.
+        var open = WhatsNewLayout.For(WhatsNewLayout.OpenContentWidth);
+        var five = WhatsNewLayout.Places(5, stacked: false);
+        Assert.Equal((536, 310), open.TilePicture(five[0]));
+        Assert.All(five.Skip(1), place => Assert.Equal((264, 117), open.TilePicture(place)));
+
+        for (double width = 320; width <= 3000; width += 7)
+        {
+            var layout = WhatsNewLayout.For(width);
+            for (int count = 1; count <= 5; count++)
+            {
+                var places = WhatsNewLayout.Places(count, layout.TilesAreStacked);
+                var pictures = places.Select(layout.TilePicture).ToList();
+                Assert.All(pictures, picture => Assert.True(picture is { Width: > 40, Height: >= 117 }, $"{picture} at {width}"));
+
+                // The tiles of the first row stand side by side: their pictures, edges and gaps take the page's width and no more.
+                var row = places.Select((place, i) => (Place: place, Picture: pictures[i])).Where(tile => tile.Place.Row == 0).ToList();
+                double taken = row.Sum(tile => tile.Picture.Width + WhatsNewLayout.TileEdges) + ((row.Count - 1) * WhatsNewLayout.TileGap);
+                Assert.True(row.Any(tile => tile.Place.Shape == TileShape.Wide) ? taken < layout.ContentWidth : Math.Abs(taken - layout.ContentWidth) < 0.001, $"{taken} of {layout.ContentWidth} at {width} with {count}");
+
+                // Under its picture a tile has room for its words, a wide one has it beside.
+                for (int i = 0; i < places.Count; i++)
+                {
+                    double high = places[i].Shape == TileShape.Big && layout.TilesAreStacked ? layout.BigTileAloneHeight : (places[i].Rows * layout.TileRowHeight) + ((places[i].Rows - 1) * WhatsNewLayout.TileGap);
+                    Assert.True(places[i].Shape == TileShape.Wide ? pictures[i].Width <= WhatsNewLayout.WidePicture && pictures[i].Height == high - 2 : pictures[i].Height <= high - 2 - 90, $"{places[i]} at {width}: {pictures[i]}");
+                }
+            }
+        }
     }
 
     /// <summary>At the end of a page three notches turn to the older version, filling the ring by thirds.</summary>

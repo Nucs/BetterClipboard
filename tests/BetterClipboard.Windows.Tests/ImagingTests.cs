@@ -23,14 +23,15 @@ public sealed class ImagingTests
         // The lower picture is gray, the upper one red in its second and white in its third pixel; the first one's color must not count.
         byte[] gray = [43, 43, 43, 255, 43, 43, 43, 255, 43, 43, 43, 255, 44, 45, 46, 255];
         byte[] words = [1, 2, 3, 0, 0, 0, 200, 255, 255, 255, 255, 255, 0, 0, 0, 0];
-        using var laid = await ImageCodec.LayOverAsync(await Png(gray, 2, 2), await Png(words, 2, 2), 2, TestContext.Current.CancellationToken);
+        using var laid = await ImageCodec.LayOverAsync(await Png(gray, 2, 2), await Png(words, 2, 2), 2, 2, TestContext.Current.CancellationToken);
         Assert.Equal([43, 43, 43, 255, 0, 0, 200, 255, 255, 255, 255, 255, 44, 45, 46, 255], Pixels(laid));
         Assert.Equal((BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied), (laid.BitmapPixelFormat, laid.BitmapAlphaMode));
 
         // A picture of another size belongs to another picture.
-        await Assert.ThrowsAsync<ArgumentException>(async () => await ImageCodec.LayOverAsync(await Png(gray, 2, 2), await Png(words, 4, 1), 2, TestContext.Current.CancellationToken));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => ImageCodec.LayOverAsync(null!, [], 2, TestContext.Current.CancellationToken));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ImageCodec.LayOverAsync([], [], 0, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await ImageCodec.LayOverAsync(await Png(gray, 2, 2), await Png(words, 4, 1), 2, 2, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => ImageCodec.LayOverAsync(null!, [], 2, 2, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ImageCodec.LayOverAsync([], [], 0, 2, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ImageCodec.LayOverAsync([], [], 2, 0, TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -46,7 +47,7 @@ public sealed class ImagingTests
             "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAMAAABFaP0WAAAAM1BMVEUAAADIAAD///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAh57gt"
             + "AAAAEXRSTlMA//8AAAAAAAAAAAAAAAAAANI/HbMAAAAOSURBVHjaY2BgZGBiAAAADgAE2+AyjgAAAABJRU5ErkJggg==");
         byte[] gray = [43, 43, 43, 255, 43, 43, 43, 255, 43, 43, 43, 255, 44, 45, 46, 255];
-        using var laid = await ImageCodec.LayOverAsync(await Png(gray, 2, 2), words, 2, TestContext.Current.CancellationToken);
+        using var laid = await ImageCodec.LayOverAsync(await Png(gray, 2, 2), words, 2, 2, TestContext.Current.CancellationToken);
         Assert.Equal([43, 43, 43, 255, 0, 0, 200, 255, 255, 255, 255, 255, 44, 45, 46, 255], Pixels(laid));
     }
 
@@ -74,12 +75,19 @@ public sealed class ImagingTests
 
         // Nothing is laid over the whole picture: it is only scaled.
         byte[] nothing = await Png(new byte[Width * Height * 4], Width, Height);
-        using var laid = await ImageCodec.LayOverAsync(await Png(english, Width, Height), await Png(words, Width, Height), 9, TestContext.Current.CancellationToken);
-        using var expected = await ImageCodec.LayOverAsync(await Png(whole, Width, Height), nothing, 9, TestContext.Current.CancellationToken);
+        using var laid = await ImageCodec.LayOverAsync(await Png(english, Width, Height), await Png(words, Width, Height), 9, 6, TestContext.Current.CancellationToken);
+        using var expected = await ImageCodec.LayOverAsync(await Png(whole, Width, Height), nothing, 9, 6, TestContext.Current.CancellationToken);
         Assert.Equal((9, 6), (laid.PixelWidth, laid.PixelHeight));
         Assert.Equal(Pixels(expected), Pixels(laid));
         Assert.Distinct(Pixels(laid).Chunk(4).Take(9).Select(pixel => pixel[0]));
         Assert.All(Pixels(laid).Chunk(4), pixel => Assert.Equal(255, pixel[3]));
+
+        // As high as it was asked for, also where another height would follow from the width: the screen's rows are what counts. Never
+        // higher than it is.
+        using var higher = await ImageCodec.LayOverAsync(await Png(english, Width, Height), await Png(words, Width, Height), 9, 7, TestContext.Current.CancellationToken);
+        Assert.Equal((9, 7), (higher.PixelWidth, higher.PixelHeight));
+        using var highest = await ImageCodec.LayOverAsync(await Png(english, Width, Height), await Png(words, Width, Height), 9, 99, TestContext.Current.CancellationToken);
+        Assert.Equal((9, Height), (highest.PixelWidth, highest.PixelHeight));
 
         // WinUI's SoftwareBitmapSource refuses every other form, and the window would show the English pictures.
         Assert.Equal((BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied), (laid.BitmapPixelFormat, laid.BitmapAlphaMode));

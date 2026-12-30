@@ -69,8 +69,8 @@ public static class SceneLayout
     private const double RollTime = 2600;
 
     /// <summary>
-    /// How much smaller than its box asks for a window may be drawn to show all of it: beyond that its words get too small to read
-    /// beside the pictures around it, and it rolls instead.
+    /// How much smaller than its box asks for, or than it is, a window may be drawn to show all of it: beyond that its words get too
+    /// small to read beside the pictures around it, and it rolls instead.
     /// </summary>
     private const double SmallestWhole = 0.8;
 
@@ -112,8 +112,14 @@ public static class SceneLayout
 
     /// <summary>
     /// How far the pictures of a scene of looks are rolled up at a moment, in their own pixels: a look whose lower part matters
-    /// (<see cref="SceneLook.Top"/>) rolls there as it comes, no further than its end.
+    /// (<see cref="SceneLook.Top"/>) rolls there as it comes, and one with a mouse on it (<see cref="SceneLook.Pointer"/>) at least as far
+    /// as it takes to have the mouse in sight; neither further than its end.
     /// </summary>
+    /// <remarks>
+    /// The mouse is what such a look is about: until 2026-12-30 a window narrower than some 1,230 DIPs cut the panel off above it, and the
+    /// card that shows its details "only under the mouse" stood there without one. In a close-up the clip's author decides
+    /// (<see cref="LooksScene.CloseUpTop"/>).
+    /// </remarks>
     /// <param name="scene">The scene.</param>
     /// <param name="place">Its place in the box.</param>
     /// <param name="heights">The heights of its pictures, one per look.</param>
@@ -130,7 +136,13 @@ public static class SceneLayout
         }
 
         int look = SceneMotion.LookAt(scene, time);
-        double Of(int index) => Math.Min(scene.Looks[index].Top, Math.Max(0, heights[index] - place.Visible));
+        double Of(int index)
+        {
+            var own = scene.Looks[index];
+            double wanted = own.Pointer is { } mouse ? Math.Max(own.Top, mouse[1] + SceneMotion.RoomBelow - place.Visible) : own.Top;
+            return Math.Clamp(wanted, 0, Math.Max(0, heights[index] - place.Visible));
+        }
+
         double before = look > 0 ? Of(look - 1) : 0;
         double since = time - (look * LooksScene.EachLook);
         return before + ((Of(look) - before) * SceneMotion.Ease(SceneMotion.Progress(since, 0, 500)));
@@ -187,11 +199,12 @@ public static class SceneLayout
 
         double scale = Math.Min(scene.Largest, (boxWidth - 44) / pictureWidth);
 
-        // A dialog a little taller than its box is drawn a little smaller: seen whole it says more than cut off at an edge.
-        double whole = Math.Max(0, boxHeight - 40) / (pictureHeight * scale);
-        if (whole is < 1 and >= SmallestWhole)
+        // A dialog a little taller than its box is drawn a little smaller: seen whole it says more than cut off at an edge. A small one
+        // that is enlarged gives up all of that first: a notification at 1.35 times its size rolled through a tile it fits into.
+        double whole = Math.Max(0, boxHeight - 40) / pictureHeight;
+        if (whole < scale && whole >= SmallestWhole * Math.Min(scale, 1))
         {
-            scale *= whole;
+            scale = whole;
         }
 
         double height = pictureHeight * scale;

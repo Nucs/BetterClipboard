@@ -117,7 +117,7 @@ public static class WhatsNewCatalog
                     T(feature.Text),
                     feature.Action,
                     feature.Card,
-                    [.. feature.Scenes.Select(name => Translate(file.Scenes[name], languageTag, T))])),
+                    [.. feature.Scenes.Select(name => Translate(Sized(file.Scenes[name], file.Pictures), languageTag, T))])),
             ],
             [.. file.Also.Select(note => new WhatsNewNote(T(note.Title), T(note.Text)))],
             [.. file.Fixes.Select(group => new WhatsNewFixGroup(T(group.Area), [.. group.Lines.Select(T)]))]);
@@ -290,6 +290,14 @@ public static class WhatsNewCatalog
 
         return file;
     }
+
+    /// <summary>Tells every layer of a clip how large its picture is (<see cref="SceneLayer.Size"/>); every other scene stays.</summary>
+    /// <param name="scene">The scene.</param>
+    /// <param name="pictures">The sizes of the version's pictures; every picture of the scene is there (<see cref="ReadFile"/>).</param>
+    /// <returns>The scene with the sizes.</returns>
+    private static PictureScene Sized(PictureScene scene, IReadOnlyDictionary<string, IReadOnlyList<double>> pictures) => scene is ClipScene clip
+        ? clip with { Layers = [.. clip.Layers.Select(layer => layer with { Size = pictures[layer.Picture] })] }
+        : scene;
 
     /// <summary>Puts a scene's words into the reader's language, and its pointer where that language's buttons are; everything else stays.</summary>
     /// <param name="scene">The scene.</param>

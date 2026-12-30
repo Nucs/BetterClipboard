@@ -64,7 +64,8 @@ public sealed record ClipScene : PictureScene
 
     /// <summary>
     /// Where the camera looks: keyframes of <c>[time, left, top, width]</c>, the corner of what is seen and how much of the
-    /// surface's width must be in sight. A larger box sees more instead of enlarging the picture (<see cref="SceneMotion.Look(ClipScene, double, double, double)"/>).
+    /// surface's width must be in sight. A larger box sees more instead of enlarging the picture, and where the pointer clicks or drags
+    /// something outside of what they show, the camera goes there by itself (<see cref="SceneMotion.Look(ClipScene, double, double, double)"/>).
     /// </summary>
     public required IReadOnlyList<IReadOnlyList<double>> Camera { get; init; }
 
@@ -114,11 +115,20 @@ public sealed record SceneLayer(
     double Fade = 0,
     bool Follows = false,
     IReadOnlyList<IReadOnlyList<double>>? Opacity = null,
-    bool Window = false);
+    bool Window = false)
+{
+    /// <summary>
+    /// The picture's width and height, so that the camera can have all of a dragged card in sight. <see cref="WhatsNewCatalog.Read"/>
+    /// takes it from the version's <c>pictures</c>; a scene cannot say it. Empty for a layer made by hand: then the camera looks after
+    /// the pointer alone.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<double> Size { get; init; } = [];
+}
 
 /// <summary>The mouse pointer of a clip.</summary>
 /// <param name="Path">Where its tip is: keyframes of <c>[time, x, y]</c>.</param>
-/// <param name="Clicks">When it clicks, in milliseconds: each draws a ring for a moment.</param>
+/// <param name="Clicks">When it clicks, in milliseconds: each draws a ring for a moment, and the camera has it in sight.</param>
 /// <param name="Key">A key held meanwhile, drawn beside it ("Ctrl"); <see langword="null"/> for none. Never translated: it names a key cap.</param>
 /// <param name="KeyFrom">When the key goes down.</param>
 /// <param name="KeyTo">When it is let go.</param>

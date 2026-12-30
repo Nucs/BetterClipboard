@@ -64,6 +64,13 @@ internal sealed class ScenePictures
     /// <returns>Width and height in DIPs; 0 for a picture whose file is missing.</returns>
     public (double Width, double Height) SizeOf(string name) => files.TryGetValue(name, out var file) ? (file.Width, file.Height) : (0, 0);
 
+    /// <summary>The size to draw a picture in, pixel for pixel as it is decoded for a scale (<see cref="WhatsNewPicture.DrawnSize"/>).</summary>
+    /// <param name="name">The picture's name.</param>
+    /// <param name="scale">Its size as drawn, a multiple of <see cref="SizeOf"/>.</param>
+    /// <returns>Width and height before the scale; 0 for a picture whose file is missing.</returns>
+    public (double Width, double Height) DrawnSize(string name, double scale) =>
+        files.TryGetValue(name, out var file) ? file.DrawnSize(scale, PixelScale) : (0, 0);
+
     /// <summary>Moves a place to the nearest whole pixel of the screen: a picture between two pixels is drawn blurred.</summary>
     /// <param name="place">The place in DIPs.</param>
     /// <returns>The nearest place on a pixel's edge.</returns>
@@ -85,7 +92,7 @@ internal sealed class ScenePictures
             decoded[name] = made = [];
         }
 
-        int width = file.DecodeWidth(scale, PixelScale);
+        var (width, height) = file.DecodeSize(scale, PixelScale);
         foreach (var (have, bitmap) in made)
         {
             if (have >= width && have <= width * Shared)
@@ -94,7 +101,7 @@ internal sealed class ScenePictures
             }
         }
 
-        var task = DecodeAsync(file, width);
+        var task = DecodeAsync(file, width, height);
         made.Add((width, task));
         return task;
     }
@@ -108,8 +115,9 @@ internal sealed class ScenePictures
     /// <summary>Reads and decodes a picture, with what the reader's language changes in it.</summary>
     /// <param name="file">Its files.</param>
     /// <param name="width">How many pixels wide.</param>
+    /// <param name="height">How many pixels high.</param>
     /// <returns>The picture, or <see langword="null"/> when that failed (logged).</returns>
-    private static async Task<ImageSource?> DecodeAsync(WhatsNewPicture file, int width)
+    private static async Task<ImageSource?> DecodeAsync(WhatsNewPicture file, int width, int height)
     {
         if (file.Over is { } over)
         {
@@ -118,7 +126,7 @@ internal sealed class ScenePictures
                 // Never disposed: WinUI keeps the bitmap and draws from it again when the picture comes back into the window, which every scene
                 // of a story does once a round, or when the graphics device was lost. With a disposed one the app ended (0xC000027B) in
                 // the first story's second round. The bitmap goes with the source that holds it.
-                var together = await Task.Run(() => PutTogetherAsync(file.File, over, width)).ConfigureAwait(true);
+                var together = await Task.Run(() => PutTogetherAsync(file.File, over, width, height)).ConfigureAwait(true);
                 var source = new SoftwareBitmapSource();
                 await source.SetBitmapAsync(together);
                 return source;
@@ -130,7 +138,7 @@ internal sealed class ScenePictures
             }
         }
 
-        return await DecodeWholeAsync(file, width).ConfigureAwait(true);
+        return await DecodeWholeAsync(file, width, height).ConfigureAwait(true);
     }
 
     /// <summary>
@@ -140,16 +148,17 @@ internal sealed class ScenePictures
     /// <param name="english">The English picture's file.</param>
     /// <param name="over">The file with the language's changes.</param>
     /// <param name="width">How many pixels wide.</param>
+    /// <param name="height">How many pixels high.</param>
     /// <returns>The picture.</returns>
     /// <exception cref="Exception">A file cannot be read or is damaged, or the two do not belong together.</exception>
-    private static async Task<SoftwareBitmap> PutTogetherAsync(string english, string over, int width)
+    private static async Task<SoftwareBitmap> PutTogetherAsync(string english, string over, int width, int height)
     {
         await Together.WaitAsync().ConfigureAwait(false);
         try
         {
             byte[] below = await File.ReadAllBytesAsync(english).ConfigureAwait(false);
             byte[] above = await File.ReadAllBytesAsync(over).ConfigureAwait(false);
-            return await ImageCodec.LayOverAsync(below, above, width, CancellationToken.None).ConfigureAwait(false);
+            return await ImageCodec.LayOverAsync(below, above, width, height, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -160,8 +169,9 @@ internal sealed class ScenePictures
     /// <summary>Reads and decodes a picture that is one file.</summary>
     /// <param name="file">Its file.</param>
     /// <param name="width">How many pixels wide.</param>
+    /// <param name="height">How many pixels high.</param>
     /// <returns>The picture, or <see langword="null"/> when that failed (logged).</returns>
-    private static async Task<ImageSource?> DecodeWholeAsync(WhatsNewPicture file, int width)
+    private static async Task<ImageSource?> DecodeWholeAsync(WhatsNewPicture file, int width, int height)
     {
         try
         {
@@ -172,8 +182,10 @@ internal sealed class ScenePictures
             var bitmap = new BitmapImage();
             if (width < file.PixelWidth)
             {
-                // Left at 0 for the file's own size, which needs no scaling and no smoothing.
+                // Left at 0 for the file's own size, which needs no scaling and no smoothing. The height too: left to itself, it follows from
+                // the rounded width and can be a row off (WhatsNewPicture.DecodeSize).
                 bitmap.DecodePixelWidth = width;
+                bitmap.DecodePixelHeight = height;
             }
 
             await bitmap.SetSourceAsync(stream);

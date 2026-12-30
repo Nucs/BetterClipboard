@@ -747,6 +747,9 @@ same code as an MSIX package).
   the glide to the new place, and the page ends at its bottom (`SettingsPageMoves.IsGliding`).
 - A contrast theme draws whatever is half transparent as opaque, and a box behind every text and glyph: what a picture is made of
   opts out (`SceneStage.AsDrawn`).
+- How much a scene of the What's new window shows depends on the window's width: its camera goes by itself where the pointer clicks
+  or drags something (`SceneMotion.Look`), so keyframes are written for what the scene is about. What stands still is drawn on whole
+  pixels (`SceneStage.Settled`), and a scene's `still` is a moment at rest in every size (§2.96).
 - The rows of Settings' menu and of the What's new list are App.xaml's `MenuRowStyle` and `MenuSubRowStyle`: a change shows in both.
 - A `TextHighlighter` needs its `Foreground` too: the dark theme's own is black. In high contrast the accent brush is the window's
   color, and so is a subtle ground: what points at something takes `PlaceMarkBrush`, and a ground under the mouse the edge of

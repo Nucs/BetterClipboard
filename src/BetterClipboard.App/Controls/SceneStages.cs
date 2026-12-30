@@ -28,8 +28,8 @@ internal abstract class SceneStage
     /// <summary>What the pictures asked for so far need until they show; see <see cref="Ready"/>.</summary>
     private readonly List<Task> loading = [];
 
-    /// <summary>The pictures drawn, each with the scale it was last asked for in.</summary>
-    private readonly List<(Image Image, string Name, double Scale)> asked = [];
+    /// <summary>The pictures drawn, each with the scale it was last asked for in, and whether it stands alone (<see cref="Show"/>).</summary>
+    private readonly List<(Image Image, string Name, double Scale, bool Alone)> asked = [];
 
     /// <summary>What each element waits for, or got: the picture asked for last.</summary>
     private readonly Dictionary<Image, Task<ImageSource?>> awaited = [];
@@ -87,9 +87,9 @@ internal abstract class SceneStage
     public void Sharpen()
     {
         // GiveAsync writes back into the list's rows, not into the list: enumerating a copy costs a handful of tuples.
-        foreach (var (image, name, scale) in asked.ToArray())
+        foreach (var (image, name, scale, alone) in asked.ToArray())
         {
-            Load(image, name, scale);
+            Load(image, name, scale, alone);
         }
     }
 
@@ -130,18 +130,32 @@ internal abstract class SceneStage
     /// <param name="image">The element.</param>
     /// <param name="name">The picture's name.</param>
     /// <param name="scale">Its size as drawn, a multiple of the element's.</param>
-    protected void Show(Image image, string name, double scale)
+    /// <param name="alone">
+    /// Whether nothing under it or beside it has to go on in it: then it is drawn pixel for pixel, in a size that differs from its own by
+    /// less than one (<see cref="ScenePictures.DrawnSize"/>). Never for a clip's layers: a card's patch would stand out of the panel it
+    /// belongs to.
+    /// </param>
+    protected void Show(Image image, string name, double scale, bool alone = false)
     {
         int index = asked.FindIndex(row => ReferenceEquals(row.Image, image));
         if (index >= 0)
         {
-            asked[index] = (image, name, scale);
+            asked[index] = (image, name, scale, alone);
             return;
         }
 
-        asked.Add((image, name, scale));
-        Load(image, name, scale);
+        asked.Add((image, name, scale, alone));
+        Load(image, name, scale, alone);
     }
+
+    /// <summary>
+    /// Where a picture that can move is drawn: on whole pixels of the screen while it stands, so that its letters are sharp, and
+    /// exactly where it is while it moves, since steps of a whole pixel would make a slow move tremble.
+    /// </summary>
+    /// <param name="place">Its place in the box.</param>
+    /// <param name="stands">Whether it is at the same place a moment later.</param>
+    /// <returns>The place to draw it at.</returns>
+    protected double Settled(double place, bool stands) => stands ? Pictures.Snap(place) : place;
 
     /// <summary>
     /// A picture of a window as it stands on the gradient: round corners, and a soft shadow under it. Both parts are scaled and
@@ -220,25 +234,34 @@ internal abstract class SceneStage
     /// <param name="image">The element.</param>
     /// <param name="name">The picture's name.</param>
     /// <param name="scale">Its size as drawn.</param>
-    private void Load(Image image, string name, double scale)
+    /// <param name="alone">Whether it is drawn pixel for pixel (<see cref="Show"/>).</param>
+    private void Load(Image image, string name, double scale, bool alone)
     {
         loading.RemoveAll(task => task.IsCompleted);
         var picture = Pictures.GetAsync(name, scale);
         awaited[image] = picture;
-        loading.Add(GiveAsync(image, picture));
+        loading.Add(GiveAsync(image, picture, alone ? Pictures.DrawnSize(name, scale) : null));
     }
 
     /// <summary>Puts a picture into its element once it is there.</summary>
     /// <param name="image">The element.</param>
     /// <param name="picture">The picture on its way.</param>
+    /// <param name="size">The size to draw it in; <see langword="null"/> leaves the element's.</param>
     /// <returns>A task that completes then; it never faults, since <see cref="ScenePictures.GetAsync"/> never does.</returns>
-    private async Task GiveAsync(Image image, Task<ImageSource?> picture)
+    private async Task GiveAsync(Image image, Task<ImageSource?> picture, (double Width, double Height)? size)
     {
         // A slow disk may give the picture of the old size after that of the new one: then it comes too late. An element still
         // empty takes it all the same.
         if (await picture.ConfigureAwait(true) is { } bitmap && (image.Source is null || ReferenceEquals(awaited[image], picture)))
         {
             image.Source = bitmap;
+            if (size is { } exact)
+            {
+                // Without WinUI's own rounding: it rounds to whole DIPs before the scale, which would undo the size and the place.
+                image.UseLayoutRounding = false;
+                image.Width = exact.Width;
+                image.Height = exact.Height;
+            }
         }
     }
 }
@@ -327,12 +350,9 @@ internal sealed class ClipStage : SceneStage
         var view = SceneMotion.Look(clip, time, width, height);
         look.ScaleX = look.ScaleY = view.Scale;
 
-        // Where the camera stands still the surface sits on whole pixels, so that its letters are sharp; while it moves, steps of a
-        // whole pixel would make a slow move tremble.
-        var later = SceneMotion.Look(clip, time + 1, width, height);
-        bool still = later == view;
-        look.TranslateX = still ? Pictures.Snap(-view.Left * view.Scale) : -view.Left * view.Scale;
-        look.TranslateY = still ? Pictures.Snap(-view.Top * view.Scale) : -view.Top * view.Scale;
+        bool stands = SceneMotion.Look(clip, time + 1, width, height) == view;
+        look.TranslateX = Settled(-view.Left * view.Scale, stands);
+        look.TranslateY = Settled(-view.Top * view.Scale, stands);
 
         PointerMoment mouse = clip.Pointer is { } path ? SceneMotion.PointerAt(path, time) : default;
         foreach (var (layer, _, shown, carried) in layers)
@@ -423,7 +443,7 @@ internal sealed class LooksStage : SceneStage
         move.TranslateY = Pictures.Snap(place.Top);
         for (int i = 0; i < images.Length; i++)
         {
-            Show(images[i], scene.Looks[i].Picture, place.Scale);
+            Show(images[i], scene.Looks[i].Picture, place.Scale, alone: true);
         }
 
         names.Visibility = place.NamesBesidePicture ? Visibility.Visible : Visibility.Collapsed;
@@ -440,7 +460,10 @@ internal sealed class LooksStage : SceneStage
     public override void Draw(double time)
     {
         double up = SceneLayout.LooksRollAt(scene, place, heights, time);
-        roll.Y = -up;
+
+        // The roll lies inside the scaled window: the screen's whole pixels are whole ones only after the scaling.
+        bool stands = SceneLayout.LooksRollAt(scene, place, heights, time + 1) == up;
+        roll.Y = -Settled(up * place.Scale, stands) / place.Scale;
         int shown = SceneMotion.LookAt(scene, time);
         double since = time - (shown * LooksScene.EachLook);
         double forward = shown == 0 ? 1 : SceneMotion.Progress(since, 0, NameTime);
@@ -491,8 +514,8 @@ internal sealed class WindowStage : SceneStage
     public override void Place(double width, double height)
     {
         isSmall = SceneMotion.IsCloseUp(width, height);
-        double pictureWidth = windows.Max(window => window.Image.Width);
-        double pictureHeight = windows.Max(window => window.Image.Height);
+        double pictureWidth = windows.Max(window => Pictures.SizeOf(window.Name).Width);
+        double pictureHeight = windows.Max(window => Pictures.SizeOf(window.Name).Height);
         place = SceneLayout.Window(scene, pictureWidth, pictureHeight, width, height);
         foreach (var (name, _, move, image) in windows)
         {
@@ -500,7 +523,8 @@ internal sealed class WindowStage : SceneStage
             if (isSmall)
             {
                 // A tile shows the part that matters, from edge to edge.
-                var view = SceneMotion.Look(image.Width, image.Height, width, height, scene.CloseUp[0], scene.CloseUp[1], scene.CloseUp[2]);
+                var own = Pictures.SizeOf(name);
+                var view = SceneMotion.Look(own.Width, own.Height, width, height, scene.CloseUp[0], scene.CloseUp[1], scene.CloseUp[2]);
                 scale = view.Scale;
                 move.TranslateX = Pictures.Snap(-view.Left * scale);
                 move.TranslateY = Pictures.Snap(-view.Top * scale);
@@ -512,7 +536,7 @@ internal sealed class WindowStage : SceneStage
             }
 
             move.ScaleX = move.ScaleY = scale;
-            Show(image, name, scale);
+            Show(image, name, scale, alone: true);
         }
     }
 
@@ -525,7 +549,8 @@ internal sealed class WindowStage : SceneStage
             whole.Opacity = i == 0 ? 1 : SceneLayout.ThenOpacityAt(scene, time);
             if (!isSmall && place.Roll > 0)
             {
-                move.TranslateY = SceneLayout.WindowTopAt(place, time);
+                double top = SceneLayout.WindowTopAt(place, time);
+                move.TranslateY = Settled(top, SceneLayout.WindowTopAt(place, time + 1) == top);
             }
         }
     }
@@ -554,7 +579,7 @@ internal sealed class GridStage : SceneStage
         {
             var part = scene.Cells[i];
             var come = new TranslateTransform();
-            var cell = AsDrawn(new Canvas { RenderTransform = come });
+            var cell = AsDrawn(new Canvas { RenderTransform = come, UseLayoutRounding = false });
             var name = Words(part.Name, 13, 20);
             name.Opacity = 0.86;
             cell.Children.Add(name);
@@ -581,7 +606,14 @@ internal sealed class GridStage : SceneStage
         move.TranslateY = Pictures.Snap(place.Top);
         for (int i = 0; i < cells.Length; i++)
         {
-            Show(cells[i].Image, scene.Cells[i].Picture, place.Scale);
+            // Every cell's picture on whole pixels of the screen, and what is cut out of it too: drawn a little smaller than they are, all
+            // but the first would lie between them, their letters blurred. A cell's name may lie anywhere: it is text.
+            var (left, top) = SceneLayout.Cell(scene, i);
+            Canvas.SetLeft(cells[i].Cell, Pictures.Snap(left * place.Scale) / place.Scale);
+            Canvas.SetTop(cells[i].Cell, (Pictures.Snap((top + SceneLayout.CellNameHeight) * place.Scale) / place.Scale) - SceneLayout.CellNameHeight);
+            Canvas.SetLeft(cells[i].Image, -Pictures.Snap(scene.Cells[i].X * place.Scale) / place.Scale);
+            Canvas.SetTop(cells[i].Image, -Pictures.Snap(scene.Cells[i].Y * place.Scale) / place.Scale);
+            Show(cells[i].Image, scene.Cells[i].Picture, place.Scale, alone: true);
         }
     }
 

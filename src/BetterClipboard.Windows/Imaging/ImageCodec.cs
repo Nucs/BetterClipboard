@@ -237,22 +237,27 @@ public static class ImageCodec
     /// </remarks>
     /// <param name="below">The lower picture, a complete image file without transparent parts.</param>
     /// <param name="above">The upper one, of the same size.</param>
-    /// <param name="width">How many pixels wide the result is to be; the height follows. The pictures' own width, or less.</param>
+    /// <param name="width">How many pixels wide the result is to be: the pictures' own width, or less.</param>
+    /// <param name="height">
+    /// How many high. Not taken from the width here: whoever draws it on whole pixels knows both, and the rounded width's height can be a
+    /// row off.
+    /// </param>
     /// <param name="cancellationToken">Cancels between WinRT steps.</param>
     /// <returns>
     /// The picture, in the form a <c>SoftwareBitmapSource</c> takes (BGRA8, premultiplied, though it is opaque). Whoever gives it to one
     /// must not dispose it: WinUI draws from it again whenever it has lost its own copy.
     /// </returns>
     /// <exception cref="ArgumentNullException">A picture is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="width"/> is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="width"/> or <paramref name="height"/> is not positive.</exception>
     /// <exception cref="ArgumentException">The pictures have different sizes, so they do not belong together.</exception>
     /// <exception cref="Exception">WIC rejects one of them (COMException with WINCODEC_ERR_* HRESULTs).</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    public static async Task<SoftwareBitmap> LayOverAsync(byte[] below, byte[] above, int width, CancellationToken cancellationToken)
+    public static async Task<SoftwareBitmap> LayOverAsync(byte[] below, byte[] above, int width, int height, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(below);
         ArgumentNullException.ThrowIfNull(above);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         var whole = await DecodeAsync(below, BitmapAlphaMode.Premultiplied, cancellationToken).ConfigureAwait(false);
         bool given = false;
         try
@@ -267,7 +272,7 @@ public static class ImageCodec
                 LayOver(whole, upper);
             }
 
-            if (width >= whole.PixelWidth)
+            if (width >= whole.PixelWidth && height >= whole.PixelHeight)
             {
                 given = true;
                 return whole;
@@ -281,14 +286,13 @@ public static class ImageCodec
             file.Seek(0);
             var decoder = await BitmapDecoder.CreateAsync(file).AsTask(cancellationToken).ConfigureAwait(false);
 
-            // The height and the filter BitmapImage takes for a picture that comes in one file (WinUI's ImagingUtility): beside such a one a
-            // softer or sharper picture would stand out.
-            int height = Math.Max(1, (int)Math.Round((double)whole.PixelHeight * width / whole.PixelWidth, MidpointRounding.AwayFromZero));
+            // The filter BitmapImage takes for a picture that comes in one file (WinUI's ImagingUtility): beside such a one a softer or sharper
+            // picture would stand out.
             bool halfOrMore = width >= whole.PixelWidth / 2 && height >= whole.PixelHeight / 2;
             var smaller = new BitmapTransform
             {
-                ScaledWidth = (uint)width,
-                ScaledHeight = (uint)height,
+                ScaledWidth = (uint)Math.Min(width, whole.PixelWidth),
+                ScaledHeight = (uint)Math.Min(height, whole.PixelHeight),
                 InterpolationMode = halfOrMore ? BitmapInterpolationMode.Linear : BitmapInterpolationMode.Fant,
             };
             return await decoder.GetSoftwareBitmapAsync(

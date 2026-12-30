@@ -52,9 +52,17 @@ whatever the file's own resolution: photos are taken at 200 %, so they stay shar
 | `sign` | A glyph in circles, for what has no picture | `glyph` |
 
 - Every scene has a `caption`, a `length` and a `still`: the one moment that says what it is about. A scene that does not play
-  stands there, and all of them do while Windows' animations are off.
+  stands there: every small tile until the mouse comes, and all of them while Windows' animations are off. Choose a moment when
+  nothing is on its way, whatever the window's size: in the middle of a move letters are blurred (`Still_FindsTheSceneAtRest`).
 - `camera` and `closeUp` are keyframes of `[time, left, top, width]`: the corner of what is seen, and how much of the width must be
-  in sight. `closeUp` is the camera of a tile, which is too small for a whole window.
+  in sight. `closeUp` is the camera of a tile, which is too small for a whole window. In the window as it opens a story's picture is
+  788 wide and the large tile's 536: ask for no more than that, or for clearly more. At 97 % nobody sees the size, only that the
+  letters are soft (`Camera_IsNeverNearlyAtFullSize`).
+- Write the camera for what the scene is about, and leave the pointer to it. How much is in sight besides depends on the window's
+  width and on the tile, so the camera goes by itself where something would happen outside (`SceneMotion.Look`): it is at a click a
+  quarter of a second before and after it, and goes along with the hand that drags a card, all of the card in sight. A look whose
+  `pointer` would be cut off rolls up to it; only a tile stays at its `closeUpTop`. `Pointer_IsInSightWhereItActs` looks into every
+  window from 500 to 2,600 DIPs.
 - A layer can come and go (`from`, `to`, `fade`, `opacity`), follow the pointer (`follows`), or be a `window` that gets Windows 11's
   round corners, edge and shadow: a test desktop has no graphics card and draws none of them.
 - Prefer small patches over whole pictures: four cards chosen one after the other are one panel and three patches. Let a patch end
