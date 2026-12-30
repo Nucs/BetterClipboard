@@ -11,13 +11,17 @@ namespace BetterClipboard.App.Controls;
 
 /// <summary>
 /// The pictures of one version in the What's new window (CLAUDE.md §2.96), decoded for the size they are drawn at: a tile gets a
-/// small one, the story below it a large one, and two places of about the same size share one.
+/// small one, the story below it a large one, and only two places of the very same size share one.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Why not one decoded picture for all.</b> WinUI shrinks a bitmap while drawing without smoothing it, so the letters of a
 /// panel drawn at half its size break up. Windows' own decoder smooths, and a small picture decoded small also takes a fraction
 /// of the memory.
+/// </para>
+/// <para>
+/// <b>What lies on a surface with others</b>, as all of a recording does, is made for the very pixels it falls on
+/// (<see cref="PlaceOn"/>): its place is no whole pixel at most sizes, and moved to one it would not fit onto what is under it.
 /// </para>
 /// <para>
 /// <b>In another language</b> most pictures are the English ones with that language's changes laid over them
@@ -30,17 +34,23 @@ namespace BetterClipboard.App.Controls;
 /// </remarks>
 internal sealed class ScenePictures
 {
-    /// <summary>How much larger than needed a decoded picture may be and still serve: less is not worth a second one.</summary>
-    private const double Shared = 1.2;
-
     /// <summary>
-    /// Lets a few pictures at a time be put together from two files. A page asks for all of its pictures at once, and each has some
-    /// 15 MB of pixels in hand while its turn lasts: together they would take several hundred MB for a moment.
+    /// Lets a few pictures at a time be made in their files' own size: put together from two of them, or made for the pixels they fall on. A
+    /// page asks for all of its pictures at once, and each has some 15 MB of pixels in hand while its turn lasts: together they would take
+    /// several hundred MB for a moment.
     /// </summary>
     private static readonly SemaphoreSlim Together = new(4);
 
     private readonly IReadOnlyDictionary<string, WhatsNewPicture> files;
-    private readonly Dictionary<string, List<(int Width, Task<ImageSource?> Bitmap)>> decoded = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The pictures that stand alone, by the size they are decoded to. Until 2026-12-30 one up to a fifth larger than needed served too: at a
+    /// quarter of all window widths a tile or its story was drawn from the other's, and its letters were soft.
+    /// </summary>
+    private readonly Dictionary<(string Name, int Width, int Height), Task<ImageSource?>> decoded = [];
+
+    /// <summary>The pictures made for a place: a tile and its story share one where both draw the surface in the same size.</summary>
+    private readonly Dictionary<(string Name, PixelPlace Place), Task<ImageSource?>> placed = [];
 
     /// <summary>Makes the pictures of a page; nothing is read before the first one is asked for.</summary>
     /// <param name="files">The page's picture files (<see cref="WhatsNewPage.Pictures"/>).</param>
@@ -71,6 +81,18 @@ internal sealed class ScenePictures
     public (double Width, double Height) DrawnSize(string name, double scale) =>
         files.TryGetValue(name, out var file) ? file.DrawnSize(scale, PixelScale) : (0, 0);
 
+    /// <summary>The screen's pixels a picture falls on that lies on a surface among others (<see cref="WhatsNewPicture.PlaceOn"/>).</summary>
+    /// <param name="name">The picture's name.</param>
+    /// <param name="x">Its left edge on the surface.</param>
+    /// <param name="y">Its upper edge.</param>
+    /// <param name="scale">The size the surface is drawn at, a multiple of its own.</param>
+    /// <returns>
+    /// The place to ask <see cref="GetAsync(string, PixelPlace)"/> with; <see langword="null"/> where the picture is drawn as its file has it
+    /// (<see cref="GetAsync(string, double)"/>), and for one whose file is missing.
+    /// </returns>
+    public PixelPlace? PlaceOn(string name, double x, double y, double scale) =>
+        files.TryGetValue(name, out var file) ? file.PlaceOn(x, y, scale, PixelScale) : null;
+
     /// <summary>Moves a place to the nearest whole pixel of the screen: a picture between two pixels is drawn blurred.</summary>
     /// <param name="place">The place in DIPs.</param>
     /// <returns>The nearest place on a pixel's edge.</returns>
@@ -87,30 +109,43 @@ internal sealed class ScenePictures
             return Task.FromResult<ImageSource?>(null);
         }
 
-        if (!decoded.TryGetValue(name, out var made))
-        {
-            decoded[name] = made = [];
-        }
-
         var (width, height) = file.DecodeSize(scale, PixelScale);
-        foreach (var (have, bitmap) in made)
+        if (!decoded.TryGetValue((name, width, height), out var made))
         {
-            if (have >= width && have <= width * Shared)
-            {
-                return bitmap;
-            }
+            decoded[(name, width, height)] = made = DecodeAsync(file, width, height);
         }
 
-        var task = DecodeAsync(file, width, height);
-        made.Add((width, task));
-        return task;
+        return made;
+    }
+
+    /// <summary>A picture for the pixels it falls on, on a surface among others.</summary>
+    /// <param name="name">The picture's name.</param>
+    /// <param name="place">The pixels (<see cref="PlaceOn"/>).</param>
+    /// <returns>The picture, once it is there; <see langword="null"/> when its file is missing or damaged. Never faults.</returns>
+    public Task<ImageSource?> GetAsync(string name, PixelPlace place)
+    {
+        if (!files.TryGetValue(name, out var file))
+        {
+            return Task.FromResult<ImageSource?>(null);
+        }
+
+        if (!placed.TryGetValue((name, place), out var made))
+        {
+            placed[(name, place)] = made = MakeAsync(file, place);
+        }
+
+        return made;
     }
 
     /// <summary>
     /// Forgets what is decoded, before the pictures are asked for in another size (the window was resized): those that show stay
     /// until their successors are there, the rest is given back.
     /// </summary>
-    public void Forget() => decoded.Clear();
+    public void Forget()
+    {
+        decoded.Clear();
+        placed.Clear();
+    }
 
     /// <summary>Reads and decodes a picture, with what the reader's language changes in it.</summary>
     /// <param name="file">Its files.</param>
@@ -123,13 +158,8 @@ internal sealed class ScenePictures
         {
             try
             {
-                // Never disposed: WinUI keeps the bitmap and draws from it again when the picture comes back into the window, which every scene
-                // of a story does once a round, or when the graphics device was lost. With a disposed one the app ended (0xC000027B) in
-                // the first story's second round. The bitmap goes with the source that holds it.
-                var together = await Task.Run(() => PutTogetherAsync(file.File, over, width, height)).ConfigureAwait(true);
-                var source = new SoftwareBitmapSource();
-                await source.SetBitmapAsync(together);
-                return source;
+                return await ShownAsync(() => InTurnAsync(
+                    file.File, over, (below, above) => ImageCodec.LayOverAsync(below, above!, width, height, CancellationToken.None))).ConfigureAwait(true);
             }
             catch (Exception ex)
             {
@@ -141,30 +171,84 @@ internal sealed class ScenePictures
         return await DecodeWholeAsync(file, width, height).ConfigureAwait(true);
     }
 
-    /// <summary>
-    /// Puts a picture together from its two files, in its turn (<see cref="Together"/>). Runs on the thread pool from beginning to end: the
-    /// UI thread is busy making the page then, and every turn that passed through it made the window wait.
-    /// </summary>
-    /// <param name="english">The English picture's file.</param>
-    /// <param name="over">The file with the language's changes.</param>
-    /// <param name="width">How many pixels wide.</param>
-    /// <param name="height">How many pixels high.</param>
+    /// <summary>Reads a picture and makes it for the pixels it falls on, with what the reader's language changes in it.</summary>
+    /// <param name="file">Its files.</param>
+    /// <param name="place">The pixels.</param>
+    /// <returns>The picture, or <see langword="null"/> when that failed (logged).</returns>
+    private static async Task<ImageSource?> MakeAsync(WhatsNewPicture file, PixelPlace place)
+    {
+        try
+        {
+            return await ShownAsync(() => InTurnAsync(file.File, file.Over, Make)).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (file.Over is not null)
+        {
+            // The English picture then: its words are better than an empty place.
+            AppLog.Warn($"What's new: {Path.GetFileName(file.Over)} could not be laid over the English picture, which shows alone ({ex.GetType().Name}: {ex.Message}).");
+        }
+        catch (Exception ex)
+        {
+            LogMissing(file, ex);
+            return null;
+        }
+
+        try
+        {
+            return await ShownAsync(() => InTurnAsync(file.File, null, Make)).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            LogMissing(file, ex);
+            return null;
+        }
+
+        Task<SoftwareBitmap> Make(byte[] below, byte[]? above) => ImageCodec.SampleAsync(below, above, place, CancellationToken.None);
+    }
+
+    /// <summary>Has pixels made on the thread pool and gives them to an element's source.</summary>
+    /// <param name="make">Makes them. Runs on the thread pool from beginning to end: the UI thread is busy making the page then, and every
+    /// step that passed through it made the window wait.</param>
+    /// <returns>The source, ready to be drawn.</returns>
+    /// <exception cref="Exception">Whatever <paramref name="make"/> throws.</exception>
+    private static async Task<ImageSource> ShownAsync(Func<Task<SoftwareBitmap>> make)
+    {
+        // Never disposed: WinUI keeps the bitmap and draws from it again when the picture comes back into the window, which every scene of a
+        // story does once a round, or when the graphics device was lost. With a disposed one the app ended (0xC000027B) in the first
+        // story's second round. The bitmap goes with the source that holds it.
+        var bitmap = await Task.Run(make).ConfigureAwait(true);
+        var source = new SoftwareBitmapSource();
+        await source.SetBitmapAsync(bitmap);
+        return source;
+    }
+
+    /// <summary>Reads a picture's files and has it made, in its turn (<see cref="Together"/>).</summary>
+    /// <param name="english">The picture's file.</param>
+    /// <param name="over">The file with the language's changes; <see langword="null"/> for none.</param>
+    /// <param name="make">Makes the picture from the two files' bytes.</param>
     /// <returns>The picture.</returns>
     /// <exception cref="Exception">A file cannot be read or is damaged, or the two do not belong together.</exception>
-    private static async Task<SoftwareBitmap> PutTogetherAsync(string english, string over, int width, int height)
+    private static async Task<SoftwareBitmap> InTurnAsync(string english, string? over, Func<byte[], byte[]?, Task<SoftwareBitmap>> make)
     {
         await Together.WaitAsync().ConfigureAwait(false);
         try
         {
             byte[] below = await File.ReadAllBytesAsync(english).ConfigureAwait(false);
-            byte[] above = await File.ReadAllBytesAsync(over).ConfigureAwait(false);
-            return await ImageCodec.LayOverAsync(below, above, width, height, CancellationToken.None).ConfigureAwait(false);
+            byte[]? above = over is null ? null : await File.ReadAllBytesAsync(over).ConfigureAwait(false);
+            return await make(below, above).ConfigureAwait(false);
         }
         finally
         {
             Together.Release();
         }
     }
+
+    /// <summary>
+    /// Says in the log which picture is missing: one less in a window that only shows news. Its place stays empty, everything else goes on.
+    /// </summary>
+    /// <param name="file">The picture. Its name is the program's own, no user's.</param>
+    /// <param name="ex">Why it cannot be shown.</param>
+    private static void LogMissing(WhatsNewPicture file, Exception ex) =>
+        AppLog.Warn($"What's new: the picture {Path.GetFileName(file.File)} could not be shown ({ex.GetType().Name}: {ex.Message}).");
 
     /// <summary>Reads and decodes a picture that is one file.</summary>
     /// <param name="file">Its file.</param>
@@ -193,9 +277,7 @@ internal sealed class ScenePictures
         }
         catch (Exception ex)
         {
-            // One picture less in a window that only shows news: its place stays empty, everything else goes on. The name is the
-            // program's own, no user's.
-            AppLog.Warn($"What's new: the picture {Path.GetFileName(file.File)} could not be shown ({ex.GetType().Name}: {ex.Message}).");
+            LogMissing(file, ex);
             return null;
         }
     }

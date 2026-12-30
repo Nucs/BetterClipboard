@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Runtime.InteropServices.WindowsRuntime;
 using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Model;
+using BetterClipboard.Core.WhatsNew;
 using BetterClipboard.Windows.Imaging;
 using Windows.Graphics.Imaging;
 
@@ -91,6 +92,78 @@ public sealed class ImagingTests
 
         // WinUI's SoftwareBitmapSource refuses every other form, and the window would show the English pictures.
         Assert.Equal((BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied), (laid.BitmapPixelFormat, laid.BitmapAlphaMode));
+    }
+
+    /// <summary>
+    /// A picture made for the pixels it falls on looks like one Windows' decoder has shrunk: below half the size it is the same to the last
+    /// level, above it but for a few levels, since Windows counts in coarser numbers there. The two stand beside each other in the window,
+    /// and one with softer letters would stand out.
+    /// </summary>
+    /// <param name="width">How many pixels wide the picture is made.</param>
+    /// <param name="height">How many high.</param>
+    /// <param name="most">How many levels of 255 the two may differ by.</param>
+    /// <returns>A task.</returns>
+    [Theory]
+    [InlineData(118, 79, 8)]
+    [InlineData(94, 63, 8)]
+    [InlineData(66, 44, 8)]
+    [InlineData(64, 42, 1)]
+    [InlineData(59, 38, 1)]
+    [InlineData(40, 27, 1)]
+    [InlineData(26, 17, 1)]
+    public async Task Sample_LooksLikeWindowsOwnScaling(int width, int height, int most)
+    {
+        // Strokes of letters: light on dark, one to three pixels wide, and the ground between them.
+        const int Width = 131, Height = 87;
+        byte[] letters = new byte[Width * Height * 4];
+        for (int i = 0; i < Width * Height; i++)
+        {
+            int x = i % Width, y = i / Width;
+            bool stroke = (x * x / 7 % 9 < 2 && y % 11 > 2) || (y * y / 5 % 13 == 0 && x % 17 > 4);
+            letters.AsSpan(i * 4, 3).Fill(stroke ? (byte)(255 - (y % 40)) : (byte)(43 + (x % 5)));
+            letters[(i * 4) + 3] = 255;
+        }
+
+        byte[] file = await Png(letters, Width, Height);
+        byte[] nothing = await Png(new byte[Width * Height * 4], Width, Height);
+        using var theirs = await ImageCodec.LayOverAsync(file, nothing, width, height, TestContext.Current.CancellationToken);
+        var place = new PixelPlace(0, 0, width, height, 0, 0, (double)Width / width, (double)Height / height);
+        using var ours = await ImageCodec.SampleAsync(file, null, place, TestContext.Current.CancellationToken);
+        Assert.Equal((width, height), (ours.PixelWidth, ours.PixelHeight));
+        Assert.Equal((theirs.BitmapPixelFormat, theirs.BitmapAlphaMode), (ours.BitmapPixelFormat, ours.BitmapAlphaMode));
+        Assert.InRange(Pixels(theirs).Zip(Pixels(ours), (their, our) => Math.Abs(their - our)).Max(), 0, most);
+    }
+
+    /// <summary>
+    /// What a language changes in a picture is laid over it before the picture is made for its pixels, wherever they begin: the same as
+    /// from a photo that has the language's words in it. A picture of another size is refused, and the window shows the English one.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task Sample_LaysTheLanguageOverThePictureFirst()
+    {
+        const int Width = 24, Height = 16;
+        byte[] english = new byte[Width * Height * 4], words = new byte[Width * Height * 4], whole = new byte[Width * Height * 4];
+        for (int i = 0; i < Width * Height; i++)
+        {
+            byte ground = (byte)(i % Width * 10), letter = (byte)(255 - (i / Width * 12));
+            bool differs = i % Width % 4 == 1;
+            english.AsSpan(i * 4, 4).Fill(ground);
+            words.AsSpan(i * 4, 4).Fill(differs ? letter : (byte)0);
+            whole.AsSpan(i * 4, 4).Fill(differs ? letter : ground);
+            english[(i * 4) + 3] = whole[(i * 4) + 3] = 255;
+            words[(i * 4) + 3] = differs ? (byte)255 : (byte)0;
+        }
+
+        var place = new PixelPlace(50, 60, 17, 7, -0.9, -1.3, 1.51, 2.6);
+        using var laid = await ImageCodec.SampleAsync(await Png(english, Width, Height), await Png(words, Width, Height), place, TestContext.Current.CancellationToken);
+        using var expected = await ImageCodec.SampleAsync(await Png(whole, Width, Height), null, place, TestContext.Current.CancellationToken);
+        Assert.Equal((17, 7), (laid.PixelWidth, laid.PixelHeight));
+        Assert.Equal(Pixels(expected), Pixels(laid));
+
+        await Assert.ThrowsAsync<ArgumentException>(async () => await ImageCodec.SampleAsync(await Png(english, Width, Height), await Png(words, Height, Width), place, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => ImageCodec.SampleAsync(null!, null, place, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ImageCodec.SampleAsync([], null, place with { Height = 0 }, TestContext.Current.CancellationToken));
     }
 
     /// <summary>A PNG of some pixels.</summary>

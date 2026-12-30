@@ -25,6 +25,12 @@ public sealed record WhatsNewPage(WhatsNewRelease Release, IReadOnlyDictionary<s
 public sealed record WhatsNewPicture(string File, double Width, double Height, int PixelWidth, string? Over = null)
 {
     /// <summary>
+    /// What a picture may lack at an edge or reach beyond it, in the screen's pixels, before that counts: a hundredth of a pixel is nothing
+    /// anybody sees, and the numbers' own rounding would add a column for it.
+    /// </summary>
+    private const double Sliver = 0.01;
+
+    /// <summary>
     /// How many pixels to decode the picture to for the size it is drawn at: the nearest whole ones, each way by itself. Decoded larger,
     /// Windows would shrink it while drawing, without smoothing the letters in it, and it would take several times the memory; decoded
     /// smaller it is blurred.
@@ -52,7 +58,7 @@ public sealed record WhatsNewPicture(string File, double Width, double Height, i
     /// <summary>
     /// The size to draw the decoded picture in so that each of its pixels is one of the screen's: its own size but for less than a
     /// pixel, because a picture is decoded to whole ones. In its own size a tile's picture of 531 rows is squeezed into 530.5, and its
-    /// letters get softer from row to row. For a picture that stands alone; one that has to fit onto another keeps its own size.
+    /// letters get softer from row to row. For a picture that stands alone; one that has to fit onto another has <see cref="PlaceOn"/>.
     /// </summary>
     /// <param name="scale">The size it is drawn at, a multiple of <see cref="Width"/>.</param>
     /// <param name="pixelScale">The screen's pixels per DIP.</param>
@@ -65,6 +71,48 @@ public sealed record WhatsNewPicture(string File, double Width, double Height, i
         var (width, height) = DecodeSize(scale, pixelScale);
         double pixels = scale * pixelScale;
         return pixels <= 0 || width >= PixelWidth ? (Width, Height) : (width / pixels, height / pixels);
+    }
+
+    /// <summary>
+    /// The pixels of the screen the picture falls on when it lies on a surface among others, wherever that is: drawn on them, made by
+    /// <see cref="PictureSampler"/>, it is sharp and fits onto what lies under it. As long as the surface itself begins on a whole pixel, which
+    /// is where a stage puts it while it stands.
+    /// </summary>
+    /// <param name="x">Its left edge on the surface, in the surface's pixels.</param>
+    /// <param name="y">Its upper edge.</param>
+    /// <param name="scale">The size the surface is drawn at, a multiple of its own.</param>
+    /// <param name="pixelScale">The screen's pixels per DIP.</param>
+    /// <returns>
+    /// The place; <see langword="null"/> where the file has no more pixels than the screen takes. Then there is nothing to make smaller, and
+    /// the picture is drawn as it is: at 200 % and in its own size each of its pixels is one of the screen's anyway, and enlarged it is soft
+    /// wherever it lies.
+    /// </returns>
+    public PixelPlace? PlaceOn(double x, double y, double scale, double pixelScale)
+    {
+        double pixels = scale * pixelScale;
+        if (pixels <= 0 || Width <= 0 || Height <= 0)
+        {
+            return null;
+        }
+
+        int fileHeight = Math.Max(1, (int)Math.Round(Height * PixelWidth / Width));
+        double stepX = PixelWidth / (Width * pixels);
+        double stepY = fileHeight / (Height * pixels);
+        if (stepX <= 1 || stepY <= 1)
+        {
+            return null;
+        }
+
+        var (left, width) = Covered(x * pixels, (x + Width) * pixels);
+        var (top, height) = Covered(y * pixels, (y + Height) * pixels);
+        return new PixelPlace(left, top, width, height, (left - (x * pixels)) * stepX, (top - (y * pixels)) * stepY, stepX, stepY);
+
+        // Every pixel it touches: one more at each side at most, which shows what the picture has at its edge.
+        static (int First, int Count) Covered(double from, double to)
+        {
+            int first = (int)Math.Floor(from + Sliver);
+            return (first, Math.Max(1, (int)Math.Ceiling(to - Sliver) - first));
+        }
     }
 }
 

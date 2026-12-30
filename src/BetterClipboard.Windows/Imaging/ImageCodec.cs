@@ -3,6 +3,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Model;
+using BetterClipboard.Core.WhatsNew;
 using BetterClipboard.Windows.Interop;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -254,24 +255,13 @@ public static class ImageCodec
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async Task<SoftwareBitmap> LayOverAsync(byte[] below, byte[] above, int width, int height, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(below);
         ArgumentNullException.ThrowIfNull(above);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-        var whole = await DecodeAsync(below, BitmapAlphaMode.Premultiplied, cancellationToken).ConfigureAwait(false);
+        var whole = await DecodeWholeAsync(below, above, cancellationToken).ConfigureAwait(false);
         bool given = false;
         try
         {
-            using (var upper = await DecodeAsync(above, BitmapAlphaMode.Straight, cancellationToken).ConfigureAwait(false))
-            {
-                if (whole.PixelWidth != upper.PixelWidth || whole.PixelHeight != upper.PixelHeight)
-                {
-                    throw new ArgumentException($"A picture of {upper.PixelWidth} by {upper.PixelHeight} pixels cannot lie over one of {whole.PixelWidth} by {whole.PixelHeight}.", nameof(above));
-                }
-
-                LayOver(whole, upper);
-            }
-
             if (width >= whole.PixelWidth && height >= whole.PixelHeight)
             {
                 given = true;
@@ -307,6 +297,80 @@ public static class ImageCodec
                 whole.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// Gives a picture as it looks on the very pixels of the screen it falls on (<see cref="PictureSampler"/>), with what a language changes
+    /// in it laid over it first (<see cref="LayOverAsync"/>). For the pictures of a recording, which lie on each other at any place:
+    /// Windows' own decoder can only shrink a picture from its corner on.
+    /// </summary>
+    /// <param name="below">The picture, a complete image file.</param>
+    /// <param name="above">What to lay over it, an image file of the same size; <see langword="null"/> for nothing.</param>
+    /// <param name="place">The pixels it falls on.</param>
+    /// <param name="cancellationToken">
+    /// Cancels between WinRT steps; making the picture smaller is some milliseconds of work of our own and is not interrupted.
+    /// </param>
+    /// <returns>
+    /// The picture, <see cref="PixelPlace.Width"/> by <see cref="PixelPlace.Height"/> pixels, in the form a <c>SoftwareBitmapSource</c> takes.
+    /// Whoever gives it to one must not dispose it (<see cref="LayOverAsync"/>).
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="below"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The place has no size.</exception>
+    /// <exception cref="ArgumentException">The two files have different sizes, so they do not belong together.</exception>
+    /// <exception cref="Exception">WIC rejects one of them (COMException with WINCODEC_ERR_* HRESULTs).</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static async Task<SoftwareBitmap> SampleAsync(byte[] below, byte[]? above, PixelPlace place, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(place.Width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(place.Height);
+        using var whole = await DecodeWholeAsync(below, above, cancellationToken).ConfigureAwait(false);
+        var made = new SoftwareBitmap(BitmapPixelFormat.Bgra8, place.Width, place.Height, BitmapAlphaMode.Premultiplied);
+        try
+        {
+            Sample(whole, made, place);
+            return made;
+        }
+        catch
+        {
+            made.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Decodes a picture in its own size, with another one laid over it if there is one.</summary>
+    /// <param name="below">The picture, a complete image file.</param>
+    /// <param name="above">What to lay over it, of the same size; <see langword="null"/> for nothing.</param>
+    /// <param name="cancellationToken">Cancels between WinRT steps.</param>
+    /// <returns>The pixels: BGRA8, premultiplied. The caller disposes them.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="below"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The two have different sizes.</exception>
+    /// <exception cref="Exception">WIC rejects one of them.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    private static async Task<SoftwareBitmap> DecodeWholeAsync(byte[] below, byte[]? above, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(below);
+        var whole = await DecodeAsync(below, BitmapAlphaMode.Premultiplied, cancellationToken).ConfigureAwait(false);
+        if (above is null)
+        {
+            return whole;
+        }
+
+        try
+        {
+            using var upper = await DecodeAsync(above, BitmapAlphaMode.Straight, cancellationToken).ConfigureAwait(false);
+            if (whole.PixelWidth != upper.PixelWidth || whole.PixelHeight != upper.PixelHeight)
+            {
+                throw new ArgumentException($"A picture of {upper.PixelWidth} by {upper.PixelHeight} pixels cannot lie over one of {whole.PixelWidth} by {whole.PixelHeight}.", nameof(above));
+            }
+
+            LayOver(whole, upper);
+            return whole;
+        }
+        catch
+        {
+            whole.Dispose();
+            throw;
+        }
 
         // As they are stored, without color management: what is laid together must have the colors the two files were made with.
         static async Task<SoftwareBitmap> DecodeAsync(byte[] encoded, BitmapAlphaMode alpha, CancellationToken cancellationToken)
@@ -332,8 +396,8 @@ public static class ImageCodec
         // The pointers are good as long as these two are not disposed.
         using var intoMemory = into.CreateReference();
         using var fromMemory = from.CreateReference();
-        byte* to = Memory(intoMemory);
-        byte* source = Memory(fromMemory);
+        byte* to = Memory(intoMemory, out _);
+        byte* source = Memory(fromMemory, out _);
 
         // The two may leave different gaps at the ends of their rows.
         var toRows = into.GetPlaneDescription(0);
@@ -351,14 +415,47 @@ public static class ImageCodec
                 }
             }
         }
+    }
 
-        static byte* Memory(global::Windows.Foundation.IMemoryBufferReference locked)
-        {
-            byte* first;
-            uint count;
-            Marshal.ThrowExceptionForHR(((NativeMethods.IMemoryBufferByteAccess)(object)locked).GetBuffer(&first, &count));
-            return first;
-        }
+    /// <summary>Makes a bitmap from another one for the pixels it falls on, without a copy of either.</summary>
+    /// <param name="whole">The bitmap to take from, BGRA8, premultiplied.</param>
+    /// <param name="made">The bitmap to write into, of the place's size and the same form.</param>
+    /// <param name="place">The pixels it falls on.</param>
+    /// <exception cref="COMException">Windows does not give the memory out.</exception>
+    private static unsafe void Sample(SoftwareBitmap whole, SoftwareBitmap made, PixelPlace place)
+    {
+        using var from = whole.LockBuffer(BitmapBufferAccessMode.Read);
+        using var into = made.LockBuffer(BitmapBufferAccessMode.Write);
+
+        // The pointers are good as long as these two are not disposed.
+        using var fromMemory = from.CreateReference();
+        using var intoMemory = into.CreateReference();
+        byte* source = Memory(fromMemory, out uint sourceLength);
+        byte* to = Memory(intoMemory, out uint toLength);
+        var sourceRows = from.GetPlaneDescription(0);
+        var toRows = into.GetPlaneDescription(0);
+        PictureSampler.Sample(
+            new ReadOnlySpan<byte>(source, checked((int)sourceLength))[sourceRows.StartIndex..],
+            sourceRows.Stride,
+            sourceRows.Width,
+            sourceRows.Height,
+            new Span<byte>(to, checked((int)toLength))[toRows.StartIndex..],
+            toRows.Stride,
+            place);
+    }
+
+    /// <summary>Where a locked bitmap's pixels lie in memory.</summary>
+    /// <param name="locked">The lock's reference; the pointer is good until it is disposed.</param>
+    /// <param name="length">How many bytes there are.</param>
+    /// <returns>The first byte.</returns>
+    /// <exception cref="COMException">Windows does not give the memory out.</exception>
+    private static unsafe byte* Memory(global::Windows.Foundation.IMemoryBufferReference locked, out uint length)
+    {
+        byte* first;
+        uint count;
+        Marshal.ThrowExceptionForHR(((NativeMethods.IMemoryBufferByteAccess)(object)locked).GetBuffer(&first, &count));
+        length = count;
+        return first;
     }
 
     /// <summary>

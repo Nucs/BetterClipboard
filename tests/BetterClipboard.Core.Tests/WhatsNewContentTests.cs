@@ -532,7 +532,9 @@ public sealed partial class WhatsNewContentTests
     /// <summary>
     /// While its camera stands, a recording is drawn at its own size or clearly smaller, at the width the window opens with. At 97 %, as
     /// in the large tile of "Several at once" until 2026-12-30, nobody sees that it is smaller, and everybody that its letters are soft:
-    /// its cards lie between the screen's pixels.
+    /// every stroke of them lies across two of the screen's pixels. The same where the camera stands nearly as close as at its closest
+    /// look: the pictures are made for that one, and Windows shrinks them the rest of the way while it draws, which takes the edge off
+    /// them. By a third or more it does not matter, small letters are crisp again.
     /// </summary>
     /// <param name="version">The version.</param>
     [Theory]
@@ -548,9 +550,10 @@ public sealed partial class WhatsNewContentTests
                 {
                     var view = SceneMotion.Look(clip, time, width, height);
                     bool stands = view == SceneMotion.Look(clip, time + 1, width, height);
+                    double made = view.Scale / SceneMotion.LargestScale(clip, width, height);
                     Assert.False(
-                        stands && view.Scale is > 0.95 and < 0.9999,
-                        $"In {where} the camera stands at {view.Scale:0.0000} of the size at {time}, in a picture {width:0} wide: let it ask for a little less.");
+                        stands && (view.Scale is > 0.95 and < 0.9999 || made is > 0.8 and < 0.9999),
+                        $"In {where} the camera stands at {view.Scale:0.0000} of the size at {time}, {made:0.0000} of its closest look, in a picture {width:0} wide: let it ask for a little less.");
                 }
             }
         }

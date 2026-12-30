@@ -57,7 +57,8 @@ whatever the file's own resolution: photos are taken at 200 %, so they stay shar
 - `camera` and `closeUp` are keyframes of `[time, left, top, width]`: the corner of what is seen, and how much of the width must be
   in sight. `closeUp` is the camera of a tile, which is too small for a whole window. In the window as it opens a story's picture is
   788 wide and the large tile's 536: ask for no more than that, or for clearly more. At 97 % nobody sees the size, only that the
-  letters are soft (`Camera_IsNeverNearlyAtFullSize`).
+  letters are soft. The pictures are made for the camera's closest look, so another place where it rests asks for the same width or
+  for at least a quarter more (`Camera_IsNeverNearlyAtFullSize`).
 - Write the camera for what the scene is about, and leave the pointer to it. How much is in sight besides depends on the window's
   width and on the tile, so the camera goes by itself where something would happen outside (`SceneMotion.Look`): it is at a click a
   quarter of a second before and after it, and goes along with the hand that drags a card, all of the card in sight. A look whose
@@ -66,7 +67,8 @@ whatever the file's own resolution: photos are taken at 200 %, so they stay shar
 - A layer can come and go (`from`, `to`, `fade`, `opacity`), follow the pointer (`follows`), or be a `window` that gets Windows 11's
   round corners, edge and shadow: a test desktop has no graphics card and draws none of them.
 - Prefer small patches over whole pictures: four cards chosen one after the other are one panel and three patches. Let a patch end
-  where every language has nothing but the ground: Chinese characters and a Spanish "j" reach lower than "4 selected" does.
+  where every language has nothing but the ground: Chinese characters and a Spanish "j" reach lower than "4 selected" does. It may lie
+  anywhere: all of a clip's pictures are made for the screen's pixels as if they were one (`PictureSampler`).
 - `pathIn` in a clip's `pointer` moves the pointer in one language's pictures: its keyframes replace those of the same time. A button
   stands elsewhere when the words on it and beside it are longer, and the pointer would click its neighbor.
 
