@@ -58,7 +58,8 @@ whatever the file's own resolution: photos are taken at 200 %, so they stay shar
   in sight. `closeUp` is the camera of a tile, which is too small for a whole window. In the window as it opens a story's picture is
   788 wide and the large tile's 536: ask for no more than that, or for clearly more. At 97 % nobody sees the size, only that the
   letters are soft. The pictures are made for the camera's closest look, so another place where it rests asks for the same width or
-  for at least a quarter more (`Camera_IsNeverNearlyAtFullSize`).
+  for at least a quarter more (`Camera_IsNeverNearlyAtFullSize`). Then look at the picture's four edges, in the story and in the
+  tile: a card that loses its last few pixels, or a title bar cut in two (`Camera_CutsNoTitleBar`), looks like a mistake.
 - Write the camera for what the scene is about, and leave the pointer to it. How much is in sight besides depends on the window's
   width and on the tile, so the camera goes by itself where something would happen outside (`SceneMotion.Look`): it is at a click a
   quarter of a second before and after it, and goes along with the hand that drags a card, all of the card in sight. A look whose

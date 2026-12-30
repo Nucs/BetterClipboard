@@ -559,6 +559,76 @@ public sealed partial class WhatsNewContentTests
         }
     }
 
+    /// <summary>
+    /// The sheet of sample cards that 0.2.16 begins with shows both of its columns whole, in the story and in the large tile, in a window
+    /// of every width. Drawn at its own size for the sake of its letters (<see cref="Camera_IsNeverNearlyAtFullSize"/>), it had lost the
+    /// last pixels of the right column, and four cards ran into the picture's edge as if by mistake (2026-12-30).
+    /// </summary>
+    [Fact]
+    public void SampleCards_StandWholeInThePicture()
+    {
+        // Where the cards of both columns begin and end in the pictures "show-all" and "show-only", and the air they need beside them.
+        const double First = 181.5;
+        const double Last = 907.5;
+        const double Air = 4;
+        int looked = 0;
+        foreach (var (scene, width, height, where) in Shown(Read("0.2.16", UiText.English.Tag).Features))
+        {
+            if (scene is not ClipScene { Layers: [{ Picture: "show-all" }, ..] } clip || SceneMotion.IsCloseUp(width, height))
+            {
+                continue;
+            }
+
+            looked++;
+            for (double time = 0; time < clip.Length; time += 50)
+            {
+                var view = SceneMotion.Look(clip, time, width, height);
+                double right = view.Left + (width / view.Scale);
+                Assert.True(view.Left <= First - Air && right >= Last + Air, $"In {where} the cards from {First} to {Last} are cut off at {time}: it shows {view.Left:0.0} to {right:0.0}.");
+            }
+        }
+
+        Assert.True(looked > 100, $"The sheet was found in {looked} sizes: was its picture or its scene renamed?");
+    }
+
+    /// <summary>
+    /// Where the camera stands, the title bar of a recorded window is whole or not there at all, in the story and in the large tile. "Drop
+    /// it anywhere" came to rest a few pixels too low, on half of File Explorer's three buttons, until 2026-12-30: it looked like a picture
+    /// cut wrong. That is a rule for the width the window opens with. In a very narrow one the camera has to go where the mouse is, and in
+    /// a small tile, a close look at something else, the edge of a window is wherever that leaves it.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Camera_CutsNoTitleBar(string version)
+    {
+        // Between these rows of a window lies what its title bar says and offers: a tab's name, the buttons' glyphs.
+        const double From = 4;
+        const double To = 28;
+        foreach (var (scene, width, height, where) in Shown(Read(version, UiText.English.Tag).Features, WhatsNewLayout.OpenContentWidth))
+        {
+            if (scene is not ClipScene clip || SceneMotion.IsCloseUp(width, height))
+            {
+                continue;
+            }
+
+            for (double time = 0; time < clip.Length; time += 50)
+            {
+                var view = SceneMotion.Look(clip, time, width, height);
+                if (view != SceneMotion.Look(clip, time + 1, width, height))
+                {
+                    continue;
+                }
+
+                foreach (var window in clip.Layers.Where(layer => layer.Window && SceneMotion.OpacityAt(layer, time) > 0))
+                {
+                    double row = view.Top - window.Y;
+                    Assert.False(row is > From and < To, $"In {where} the camera stands at {time} on row {row:0.0} of the window {window.Picture}: its title bar is cut in two.");
+                }
+            }
+        }
+    }
+
     /// <summary>All pictures together stay within what a download can bear, and no folder is left of a version without content.</summary>
     [Fact]
     public void Pictures_StayLight()
