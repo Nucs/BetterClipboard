@@ -326,7 +326,8 @@ public sealed partial class WhatsNewContentTests
 
     /// <summary>
     /// A language has all pictures of a version that show words of BetterClipboard, or none of them: a clip made of both would
-    /// change its language halfway, when a card is chosen for example. The others have one file for every reader.
+    /// change its language halfway, when a card is chosen for example. The others have one file for every reader. None is only for a
+    /// version in the making, whose English pictures come first: once its day is written, every language has them.
     /// </summary>
     /// <param name="version">The version.</param>
     /// <param name="language">The language's tag.</param>
@@ -338,7 +339,7 @@ public sealed partial class WhatsNewContentTests
         var same = WhatsNewCatalog.SameInEveryLanguage(Parse(version));
         Assert.Subset(all, same.ToHashSet(StringComparer.Ordinal));
         var own = all.Where(name => HasPicture(version, name, language)).ToHashSet(StringComparer.Ordinal);
-        if (own.Count > 0)
+        if (own.Count > 0 || Read(version, "en").Date is not null)
         {
             Assert.Equal(all.Except(same).Order(StringComparer.Ordinal), own.Order(StringComparer.Ordinal));
         }

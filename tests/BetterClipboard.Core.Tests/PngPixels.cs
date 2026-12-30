@@ -6,16 +6,23 @@ namespace BetterClipboard.Core.Tests;
 
 /// <summary>
 /// The pixels of a PNG file, for tests that must look at a picture the program ships (is there a button where the drawn pointer
-/// clicks?). Reads only what this repository's own tools write: eight bits per channel, RGB with or without transparency, not
-/// interlaced. The Core tests have no imaging library, and one of its own for this would have to be kept up to date.
+/// clicks?). Reads only what this repository's own tools write: eight bits per channel, RGB with or without transparency, or a table
+/// of colors with one byte per pixel, not interlaced. The Core tests have no imaging library, and one of its own for this would have
+/// to be kept up to date.
 /// </summary>
 internal sealed class PngPixels
 {
     /// <summary>The unfiltered rows, one behind the other; made by the first question for a pixel, since many ask only for a text.</summary>
     private readonly Lazy<byte[]> pixels;
 
-    /// <summary>Bytes per pixel: 3 without transparency, 4 with it.</summary>
+    /// <summary>Bytes per pixel: 3 without transparency, 4 with it, 1 for a place in <see cref="table"/>.</summary>
     private readonly int channels;
+
+    /// <summary>The colors the pixels are places in, three bytes each; <see langword="null"/> when the pixels are colors themselves.</summary>
+    private readonly byte[]? table;
+
+    /// <summary>The opacity of the table's colors, from the first one on; those beyond its end are opaque.</summary>
+    private readonly byte[] opacities = [];
 
     /// <summary>The texts its writer put into the file, by their names.</summary>
     private readonly Dictionary<string, string> texts = new(StringComparer.Ordinal);
@@ -44,10 +51,19 @@ internal sealed class PngPixels
                 Height = BinaryPrimitives.ReadInt32BigEndian(data[4..]);
                 channels = (data[8], data[9], data[12]) switch
                 {
+                    (8, 3, 0) => 1,
                     (8, 2, 0) => 3,
                     (8, 6, 0) => 4,
                     _ => throw new NotSupportedException($"{Path.GetFileName(path)}: {data[8]} bits, color type {data[9]}, interlacing {data[12]}."),
                 };
+            }
+            else if (kind.SequenceEqual("PLTE"u8) && channels == 1)
+            {
+                table = data.ToArray();
+            }
+            else if (kind.SequenceEqual("tRNS"u8) && channels == 1)
+            {
+                opacities = data.ToArray();
             }
             else if (kind.SequenceEqual("IDAT"u8))
             {
@@ -94,6 +110,12 @@ internal sealed class PngPixels
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(y, Height);
             byte[] all = pixels.Value;
             int at = ((y * Width) + x) * channels;
+            if (table is not null)
+            {
+                int color = all[at];
+                return (table[color * 3], table[(color * 3) + 1], table[(color * 3) + 2], color < opacities.Length ? opacities[color] : byte.MaxValue);
+            }
+
             return (all[at], all[at + 1], all[at + 2], channels == 4 ? all[at + 3] : byte.MaxValue);
         }
     }

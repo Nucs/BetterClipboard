@@ -820,9 +820,10 @@ same code as an MSIX package).
 - A release brings its What's new content: words, translations, pictures, its day (`docs/whats-new.md`). `release_notes.py check` and
   the release job refuse a version without it. About four versions stay: their pictures are in every download, and twice in the
   Chocolatey package, which may have 150 MB at most (§2.96).
-- A language has all of a version's What's new pictures or none, each as what it changes in the English one
-  (`<name>.<language>.over.png`). An English picture made anew needs every language's again, from its photos; `make_pictures.py` and
-  a test name them, and the script says when a clip's pointer misses its button in one of them (§2.96).
+- A version with its day has its What's new pictures in every language, each as what that language changes in the English one
+  (`<name>.<language>.over.png`); before that day a language has all of them or none. An English picture made anew needs every
+  language's again, from its photos: `make_pictures.py` and a test name them. A recipe clicks a control by its English words
+  (`clickon`), never a place that words can move, and the script says when a clip's pointer misses its button (§2.96).
 - A release PR merges with a merge commit (`--match-head-commit` with the full sha, from outside the repo), never a squash; while
   a release PR is open, every change goes to its branch.
 - CI publishes x64 only: reproduce second-architecture faults with `package.ps1 -Stage Publish` for both before a release.

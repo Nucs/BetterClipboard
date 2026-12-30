@@ -55,11 +55,11 @@
     },
     {
       "photos": "show-all show-only",
-      "steps": "settings target:settings place:60,20,1006,960 wait:600 front click:29,94 wait:1500 wheel:-120@600,600*3 wait:1500 front screenmove:1300,900 wait:900 grab:show-all click:184.5,551 wait:300 screenmove:1300,900 wait:1200 grab:show-only click:184.5,551 wait:800"
+      "steps": "settings target:settings place:60,20,1006,960 wait:600 front clickon:Panel wait:1500 bring:First_line@535 wait:1500 front screenmove:1300,900 wait:900 grab:show-all clickon:First_line wait:300 screenmove:1300,900 wait:1200 grab:show-only clickon:First_line wait:800"
     },
     {
       "photos": "menu-1 menu-2",
-      "steps": "settings target:settings place:60,20,1214,640 wait:600 front click:75,58 wait:1500 screenmove:1300,900 wait:3000 grab:menu-1 click:75,332 wait:1000 screenmove:1300,900 wait:4000 grab:menu-2"
+      "steps": "settings target:settings place:60,20,1214,640 wait:600 front clickon:Shortcut wait:1500 screenmove:1300,900 wait:3000 grab:menu-1 clickon:Privacy wait:1000 screenmove:1300,900 wait:4000 grab:menu-2"
     },
     {
       "about": "A PC that never answered the question: the window comes with the first start by hand.",
@@ -75,14 +75,15 @@
       "photos": "titles",
       "build": "0.2.16",
       "fresh": true,
-      "steps": "screenmove:900,60 open wait:500 key:ctrl+t wait:900 text:Loader wait:100 key:space text:animation wait:300 click:-5.5,699.5 wait:300 click:409.5,742.5 wait:900 key:down wait:300 key:ctrl+t wait:900 text:Blog wait:100 key:space text:intro wait:300 key:enter wait:900 key:esc wait:500 screenmove:900,60 open wait:900 key:down wait:200 key:down wait:300 key:ctrl+t wait:1000 text:BetterClipboard wait:100 key:space text:repo wait:400 click:-5.6,794 wait:500 click:410,897.75 wait:1200 key:esc wait:300 screenmove:900,60 open wait:900 grab:titles key:esc"
+      "steps": "screenmove:900,60 open wait:500 key:ctrl+t wait:900 text:Loader wait:100 key:space text:animation wait:300 clickon:Instead_of_the_app_it_came_from wait:300 clickon:Save wait:900 key:down wait:300 key:ctrl+t wait:900 text:Blog wait:100 key:space text:intro wait:300 key:enter wait:900 key:esc wait:500 screenmove:900,60 open wait:900 key:down wait:200 key:down wait:300 key:ctrl+t wait:1000 text:BetterClipboard wait:100 key:space text:repo wait:400 clickon:On_a_second_line wait:500 clickon:Save wait:1200 key:esc wait:300 screenmove:900,60 open wait:900 grab:titles key:esc"
     },
     { "photos": "first", "build": "0.2.16", "steps": "screenmove:900,60 open wait:900 text:blog wait:1800 grab:first key:esc key:esc" },
+    { "about": "The desk alone: what shows in the round corners of the panel under the tip.", "photos": "desk", "steps": "stop screenmove:1800,700 wait:8000 screen:desk" },
     {
       "about": "Needs the network, and a newer release than 0.2.15: the check runs a minute after the start.",
       "photos": "tip-1 tip-2",
       "settings": { "CheckForUpdates": true, "FlyoutHeight": 560 },
-      "steps": "wait:65000 screenmove:1000,470 open wait:2500 screenmove:1700,1000 wait:1200 screen:tip-1 click:123.5,-67 wait:1500 screenmove:1700,1000 wait:900 screen:tip-2 key:esc"
+      "steps": "wait:65000 screenmove:1000,470 open wait:2500 screenmove:1700,1000 wait:1200 screen:tip-1 clickon:What_is_new wait:1500 screenmove:1700,1000 wait:900 screen:tip-2 key:esc"
     },
     {
       "about": "0.2.15 came back without a word; since 0.2.16 a notification says so, 12 to 16 s after the crash. The desk without it is taken first.",
@@ -98,7 +99,7 @@
       "photos": "font-open",
       "build": "0.2.16",
       "settings": { "TextFontsByPlace": { "Formatted": "Segoe UI", "AsCopied": "Consolas", "Editor": "Georgia" } },
-      "steps": "settings target:settings place:60,20,1006,960 wait:600 front click:29,94 wait:1500 wheel:-120@600,600*9 wait:900 click:540,389 wait:1200 screenmove:1300,1000 wait:600 grab:font-open close"
+      "steps": "settings target:settings place:60,20,1006,960 wait:600 front clickon:Panel wait:1500 bring:Text_font@300 wait:900 clickon:Font_per_place wait:1200 screenmove:1300,1000 wait:600 grab:font-open close"
     },
     { "photos": "icons-a", "build": "0.2.16", "steps": "screenmove:900,60 open wait:900 key:ctrl+g wait:1200 click:29.8,747 wait:1200 screen:icons-a key:esc key:esc" },
     {

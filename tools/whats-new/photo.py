@@ -10,12 +10,15 @@
   photo.py stop | tidy | windows | log [lines]
 
 Never on a PC that somebody uses: it types, clicks, minimizes what is open and moves BetterClipboard's data folder aside. It starts
-nothing without C:/ProgramData/claude-desktop, the folder of the test desktops' agent. Needs Pillow: the agent's own Python has it
-(C:/ProgramData/claude-desktop/venv/Scripts/python.exe).
+nothing without C:/ProgramData/claude-desktop, the folder of the test desktops' agent. Needs Pillow and comtypes: the agent's own Python
+has them (C:/ProgramData/claude-desktop/venv/Scripts/python.exe).
 
 Steps (places are DIPs from the visible corner of the window that is the target):
   target:panel | target:settings | target:TITLE    the window the next steps are about: BetterClipboard's own, or a title that contains TITLE
   key:ctrl+t   text:WORDS   wait:MS   click:X,Y   ctrlclick:X,Y   move:X,Y   wheel:DELTA@X,Y[*TIMES]   place:X,Y,W,H
+  clickon:WORDS     a control of BetterClipboard by its English words, wherever they stand in the photos' language; its place goes into
+                    places.json beside the photos, for the clip whose pointer clicks it too
+  bring:WORDS@Y     scrolls its page until the control of that name begins Y below the target's upper edge, however long the words above are
   press:X,Y  (button down)   glide:X,Y (moves with the button down)   screenmove:X,Y   screenglide:X,Y (DIPs of the screen)   release
   open  (Win+V, then waits for the panel)   settings  (a start by hand)   stop   crash  (ends the app as a crash does)   front   close
   tidy  (minimizes every other program's window; every recipe begins with it)   chat  (the chat page beside this file)
@@ -23,10 +26,11 @@ Steps (places are DIPs from the visible corner of the window that is the target)
   grab:NAME[,X,Y,W,H]       the target, or a part of it, into Z:/photos/NAME.png (WHATS_NEW_PHOTOS: another folder) at the screen's own resolution
   screen:NAME[,X,Y,W,H]     the same of the whole screen
   where                     prints the target's place
-In copy: and explore: an underscore stands for a space.
+In copy:, explore:, clickon: and bring: an underscore stands for a space.
 """
 import ctypes
 import ctypes.wintypes as w
+import functools
 import json
 import os
 import pathlib
@@ -35,10 +39,14 @@ import sys
 import time
 import winreg
 
+import comtypes
+import comtypes.client
 from PIL import ImageGrab
 
 user = ctypes.WinDLL("user32", use_last_error=True)
 dwm = ctypes.WinDLL("dwmapi")
+kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel.OpenProcess.restype = ctypes.c_void_p
 # Per monitor, version 2: every place below is a real pixel of the screen, whatever its scaling.
 user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 
@@ -49,6 +57,12 @@ HERE = pathlib.Path(__file__).resolve().parent
 
 CHAT = {"en": "Team chat", "zh-Hans": "团队聊天", "ru": "Чат команды", "es": "Chat del equipo", "he": "צ'אט הצוות"}
 """The chat page's title in each language (chat.html has the same ones): what its window is found by."""
+
+CATALOGS = {"zh-Hans": "Chinese (Simplified)", "ru": "Russian", "es": "Spanish", "he": "Hebrew"}
+"""What each language's catalog calls itself in English: how it is found inside a build (see catalog)."""
+
+UNSEEN = dict.fromkeys([0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)])
+"""Unicode's marks for the reading direction, for str.translate: BetterClipboard puts them around its Hebrew words, nobody sees them."""
 
 language = "en"
 """The interface language of the photos; main sets it from --language."""
@@ -223,6 +237,158 @@ def find(what):
     return None
 
 
+@functools.cache
+def catalog(folder):
+    """A build's words in the photos' language.
+
+    Read out of the build and not from the repository: words change from version to version, and the recipes of an older version run its own
+    build. Its catalogs lie in BetterClipboard.Core.dll as they are, each with its length in the four bytes before it.
+
+    Args:
+        folder: The build's folder.
+    Returns:
+        The words by the English ones.
+    Raises:
+        SystemExit: When the build has no catalog of that language.
+    """
+    data = (folder / "BetterClipboard.Core.dll").read_bytes()
+    at = data.find(f'"englishName": "{CATALOGS[language]}"'.encode())
+    if at < 0:
+        raise SystemExit(f"{folder} does not speak {CATALOGS[language]}.")
+    begins = data.rfind(b"{", 0, data.rfind(b'"$language"', 0, at))
+    return json.loads(data[begins:begins + int.from_bytes(data[begins - 4:begins], "little")])
+
+
+@functools.cache
+def automation():
+    """Windows' UI Automation, which knows a window's controls by their words and places.
+
+    Made at its first use: comtypes writes the code for its types then, which takes a moment, and most recipes do without.
+
+    Returns:
+        The IUIAutomation object, and the module with its types and constants.
+    """
+    comtypes.client.GetModule("UIAutomationCore.dll")
+    from comtypes.gen import UIAutomationClient as types
+    return comtypes.CoCreateInstance(types.CUIAutomation._reg_clsid_, interface=types.IUIAutomation, clsctx=comtypes.CLSCTX_INPROC_SERVER), types
+
+
+def own_windows():
+    """BetterClipboard's windows on screen, dialogs and tips among them: those are windows of their own beside the panel's.
+
+    Returns:
+        A list of handle and the folder of the build it belongs to, the one in front first.
+    """
+    found = []
+    for hwnd, _, _, rect, cloaked in windows():
+        if cloaked or rect[2] - rect[0] < 20:
+            continue
+        number, path, size = w.DWORD(), ctypes.create_unicode_buffer(500), w.DWORD(500)
+        user.GetWindowThreadProcessId(w.HWND(hwnd), ctypes.byref(number))
+        process = ctypes.c_void_p(kernel.OpenProcess(0x1000, False, number.value))
+        known = kernel.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
+        kernel.CloseHandle(process)
+        if known and pathlib.Path(path.value).name == "BetterClipboard.exe":
+            found.append((hwnd, pathlib.Path(path.value).parent))
+    return found
+
+
+def control(text, seen=True):
+    """A control of BetterClipboard by its words.
+
+    Args:
+        text: Its English words in the build that runs, whatever language that speaks.
+        seen: Whether only a control on screen counts. A page knows the others too, but not their places.
+    Returns:
+        The control as UI Automation has it, the outermost first: a button and not the words on it. None when there is no such control.
+    Raises:
+        SystemExit: When the build has no such words in the photos' language: they changed, or are put together from others.
+    """
+    ui, types = automation()
+    wish = ui.CreateCacheRequest()
+    wish.AddProperty(types.UIA_NamePropertyId)
+    wish.AddProperty(types.UIA_IsOffscreenPropertyId)
+    for hwnd, folder in own_windows():
+        name = text if language == "en" else catalog(folder).get(text)
+        if name is None:
+            raise SystemExit(f'"{text}" has no words of its own in {CATALOGS[language]} in {folder}.')
+        try:
+            inside = ui.ElementFromHandle(ctypes.c_void_p(hwnd)).FindAllBuildCache(types.TreeScope_Descendants, ui.CreateTrueCondition(), wish)
+        except comtypes.COMError:
+            # A dialog that closes between the list of the windows and this question.
+            continue
+        for i in range(inside.Length):
+            one = inside.GetElement(i)
+            # The marks around Hebrew words make its names other ones than the catalog's.
+            if (one.CachedName or "").translate(UNSEEN) == name.translate(UNSEEN) and not (seen and one.CachedIsOffscreen):
+                return one
+    return None
+
+
+def bring(text, goal):
+    """Scrolls the page a control stands on until the control begins at a height of the screen.
+
+    The wheel stops a page where the words above leave it, elsewhere in every language. UI Automation moves it to any place, and WinUI
+    draws it on whole pixels there: the photo is as sharp as after the wheel, and in the same row in every language.
+
+    Args:
+        text: The control's English words.
+        goal: Where its upper edge shall be, in pixels of the screen.
+    Raises:
+        SystemExit: When there is no such control, nothing around it scrolls, or its page ends before it gets there.
+    """
+    ui, types = automation()
+    one = wait_until(lambda: control(text, False), 15, f'a control "{text}"')
+    page, scroll = ui.RawViewWalker.GetParentElement(one), None
+    while page:
+        pattern = page.GetCurrentPattern(types.UIA_ScrollPatternId)
+        scroll = pattern.QueryInterface(types.IUIAutomationScrollPattern) if pattern else None
+        if scroll and scroll.CurrentVerticallyScrollable:
+            break
+        page = ui.RawViewWalker.GetParentElement(page)
+    if not page:
+        raise SystemExit(f'Nothing around "{text}" scrolls.')
+
+    def top():
+        """Where the control begins now, or None while it is out of sight: UI Automation gives such a one no place."""
+        rect = one.CurrentBoundingRectangle
+        return None if one.CurrentIsOffscreen or rect.bottom <= rect.top else rect.top
+
+    def go(percent):
+        """Scrolls to a part of the way down, lets the page come to rest there, and gives back where the control is then."""
+        scroll.SetScrollPercent(-1, min(100, max(0, percent)))
+        time.sleep(0.4)
+        return top()
+
+    # Looked for from the top of the page, most of a view at a time, unless it is in sight already.
+    place = top() or go(0)
+    while place is None and scroll.CurrentVerticalScrollPercent < 99.99:
+        share = scroll.CurrentVerticalViewSize
+        place = go(scroll.CurrentVerticalScrollPercent + 80 * share / (100 - share))
+
+    # How many pixels one percent is gets measured, by small moves first: the page's height, as UI Automation has it, leaves out the
+    # cards that were not drawn yet, and a control cut off by the view's edge says less than it moved.
+    step, pace = 0.2, None
+    for _ in range(20):
+        if place is None:
+            raise SystemExit(f'"{text}" is out of sight.')
+        if place == goal:
+            # Between two pixels WinUI draws the page at the further one, and UI Automation names the nearer: some languages came out one row
+            # off, and with it every pixel of a picture on the page. Half a pixel back both mean this row, wherever between the two it was.
+            if pace:
+                go(scroll.CurrentVerticalScrollPercent - 0.5 / pace)
+            return
+        before = scroll.CurrentVerticalScrollPercent
+        now = go(before + ((place - goal) / pace if pace else step if place > goal else -step))
+        gone, moved = scroll.CurrentVerticalScrollPercent - before, place - (now or place)
+        if gone and moved / gone > 0 and (pace is None or abs(moved) > 30):
+            pace = moved / gone
+        elif pace is None:
+            step *= 2
+        place = now
+    raise SystemExit(f'"{text}" stands at {place} and not at {goal}: its page ends there.')
+
+
 def wait_until(ask, seconds, what):
     """Asks until there is an answer: a recipe never goes on with a window that is not there yet.
 
@@ -320,8 +486,6 @@ def crash():
     rows = json.loads(subprocess.run(["powershell", "-NoProfile", "-Command",
         "@(Get-CimInstance Win32_Process -Filter \"Name='BetterClipboard.exe'\" | Select-Object ProcessId,CommandLine) | ConvertTo-Json"],
         capture_output=True, text=True).stdout)
-    kernel = ctypes.WinDLL("kernel32")
-    kernel.OpenProcess.restype = ctypes.c_void_p
     for row in rows if isinstance(rows, list) else [rows]:
         # The watcher itself must live: it is what brings the app back.
         if "--watch-crashes" not in (row["CommandLine"] or ""):
@@ -483,6 +647,32 @@ def start(build, overrides):
     print("started", build, flush=True)
 
 
+def photo_folder():
+    """The folder of the photos: the languages have one each inside the English one's, or they would write over each other.
+
+    Returns:
+        The folder, made if it was not there.
+    """
+    place = OUT if language == "en" else OUT / language
+    place.mkdir(parents=True, exist_ok=True)
+    return place
+
+
+def note(words, edges, frame):
+    """Writes down where a control stood when a recipe clicked it: the pointer of a clip clicks there too, and what the words' length moves
+    it has to follow (make_pictures.py, CLICKS).
+
+    Args:
+        words: The control's English words, its name in places.json. A later click on the same words counts instead.
+        edges: Its left, top, right and bottom, in pixels of the screen.
+        frame: The frame of the window the steps are about: a photo of that window alone counts from its corner.
+    """
+    file = photo_folder() / "places.json"
+    places = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+    places[words] = {"screen": edges, "window": [edge - frame[i % 2] for i, edge in enumerate(edges)]}
+    file.write_text(json.dumps(places, indent=1), encoding="utf-8")
+
+
 def grab(name, frame, scale):
     """Saves a part of the screen as it is now, with everything that lies over it.
 
@@ -496,10 +686,8 @@ def grab(name, frame, scale):
     if len(parts) == 5:
         x, y, width, height = (float(p) * scale for p in parts[1:])
         left, top, right, bottom = left + round(x), top + round(y), left + round(x + width), top + round(y + height)
-    folder = OUT if language == "en" else OUT / language
-    folder.mkdir(parents=True, exist_ok=True)
     picture = ImageGrab.grab((left, top, right, bottom), all_screens=True).convert("RGB")
-    picture.save(folder / f"{parts[0]}.png")
+    picture.save(photo_folder() / f"{parts[0]}.png")
     print("saved", parts[0], picture.size, flush=True)
 
 
@@ -553,8 +741,17 @@ def do(steps, build=None):
             type_text(value)
         elif what == "wait":
             time.sleep(int(value) / 1000)
-        elif what in ("click", "ctrlclick"):
-            move(at(value))
+        elif what == "bring":
+            words, _, height = value.rpartition("@")
+            bring(words.replace("_", " "), frame()[1] + round(float(height) * scale))
+        elif what in ("click", "ctrlclick", "clickon"):
+            if what == "clickon":
+                words = value.replace("_", " ")
+                rect = wait_until(lambda: control(words), 15, f'a control "{words}"').CurrentBoundingRectangle
+                note(words, [rect.left, rect.top, rect.right, rect.bottom], frame())
+                move(((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2))
+            else:
+                move(at(value))
             if what == "ctrlclick":
                 key("ctrl", False)
                 time.sleep(0.05)

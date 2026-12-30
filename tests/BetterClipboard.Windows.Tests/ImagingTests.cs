@@ -34,6 +34,23 @@ public sealed class ImagingTests
     }
 
     /// <summary>
+    /// The upper picture may have a table of its colors with an opacity for each: the form the languages' pictures come in, a third of the
+    /// weight. Read without the opacities, the table's first color would paint the English picture over from edge to edge.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task LayOver_ReadsAPictureWithATableOfColors()
+    {
+        // Two by two, as Pillow writes it: transparent, red, white, transparent.
+        byte[] words = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAMAAABFaP0WAAAAM1BMVEUAAADIAAD///8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAh57gt"
+            + "AAAAEXRSTlMA//8AAAAAAAAAAAAAAAAAANI/HbMAAAAOSURBVHjaY2BgZGBiAAAADgAE2+AyjgAAAABJRU5ErkJggg==");
+        byte[] gray = [43, 43, 43, 255, 43, 43, 43, 255, 43, 43, 43, 255, 44, 45, 46, 255];
+        using var laid = await ImageCodec.LayOverAsync(await Png(gray, 2, 2), words, 2, TestContext.Current.CancellationToken);
+        Assert.Equal([43, 43, 43, 255, 0, 0, 200, 255, 255, 255, 255, 255, 44, 45, 46, 255], Pixels(laid));
+    }
+
+    /// <summary>
     /// Asked for smaller, the two are laid together first and scaled then: a picture made of both looks exactly like the whole one scaled
     /// to that size. Scaled first, the words' edges would mix with what lies under them, the English words.
     /// </summary>
