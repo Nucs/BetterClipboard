@@ -56,8 +56,8 @@ public sealed partial class SettingsResetSourceTests
 
     /// <summary>
     /// The keyboard starts on Cancel, by the event that announces every move of it. WinUI gives it to the first control of the content,
-    /// which is the box that deletes when the list is short, and a <c>Focus</c> at <c>Opened</c> lost to that 8 times out of 9 (the test
-    /// desktop, 2026-12-31): a Space still on its way ticked the box.
+    /// which is the box that deletes when the list is short, and a <c>Focus</c> at <c>Opened</c> lost to that 9 times out of 9 (the test
+    /// desktop, 2026-12-31): a Space still on its way would have ticked the box.
     /// </summary>
     [Fact]
     public void TheKeyboard_StartsOnCancel()
