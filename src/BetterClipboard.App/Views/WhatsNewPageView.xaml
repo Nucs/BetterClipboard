@@ -9,6 +9,9 @@
   and places change with the version and the window's width (Core's WhatsNewLayout). Styles instead of brushes in code, because a
   style's theme resources follow the theme of the element it is given to.
 
+  No words here either, and no {loc:Tr}: that one gives the interface's language, and the window can show English beside it
+  (WhatsNewLanguage). The code gives every text the language of its page (WhatsNewLanguageTests).
+
   Glyphs (checked by rendering): E70D = ChevronDown, E73E = CheckMark, E8A7 = OpenInNewWindow.
 -->
 <UserControl
@@ -16,7 +19,6 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:BetterClipboard.App.Controls"
-    xmlns:loc="using:BetterClipboard.App.Localization"
     IsTabStop="False">
     <UserControl.Resources>
         <ResourceDictionary>
@@ -264,11 +266,10 @@
                 x:Name="WinkButton"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
-                AutomationProperties.Name="{loc:Tr Text='More details'}"
                 Click="WinkButton_Click"
                 Style="{StaticResource WinkButtonStyle}">
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                    <TextBlock VerticalAlignment="Center" Text="{loc:Tr Text='More details'}" />
+                    <TextBlock x:Name="WinkText" VerticalAlignment="Center" />
                     <FontIcon
                         x:Name="WinkIcon"
                         Width="17"
@@ -290,9 +291,9 @@
             <Border x:Name="AlsoCard" Style="{StaticResource GroupStyle}">
                 <StackPanel Spacing="10">
                     <TextBlock
+                        x:Name="AlsoTitle"
                         AutomationProperties.HeadingLevel="Level2"
-                        Style="{StaticResource GroupTitleStyle}"
-                        Text="{loc:Tr Text='Also new'}" />
+                        Style="{StaticResource GroupTitleStyle}" />
                     <Grid x:Name="AlsoNotes" ColumnSpacing="28" RowSpacing="12" />
                 </StackPanel>
             </Border>

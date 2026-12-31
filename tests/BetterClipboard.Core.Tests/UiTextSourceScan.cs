@@ -110,7 +110,8 @@ internal sealed partial class UiTextSourceScan
                 case "Translate" when literals.Count > 0 && literals[0] is { } text:
                     Lookups.Add((text.Value, where));
                     break;
-                case "Format" when literals.Count > 0 && literals[^1] is { Interpolated: true } template:
+                // The template comes last, or before the language it is asked for in.
+                case "Format" when literals.LastOrDefault(l => l is { Interpolated: true }) is { } template:
                     Lookups.Add((template.Value, where));
                     break;
                 case "Plural":

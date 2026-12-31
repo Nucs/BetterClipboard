@@ -333,9 +333,11 @@ public sealed partial class AppController
         try
         {
             var time = Stopwatch.StartNew();
-            string language = UiText.Current.Tag;
+
+            // The interface's, at every opening: the button that turns the window into English and back is this window's alone.
+            var language = UiText.Current;
             string? seenBefore = Settings.Current.WhatsNewSeen;
-            var pages = await Task.Run(() => ReadWhatsNew(language)).ConfigureAwait(true);
+            var pages = await Task.Run(() => ReadWhatsNew(language.Tag)).ConfigureAwait(true);
             if (ClosingDown)
             {
                 return;
@@ -361,7 +363,7 @@ public sealed partial class AppController
                 AppLog.Warn($"What's new: {missing} picture(s) are missing beside the program; their places stay empty.");
             }
 
-            var window = new WhatsNewWindow(this, pages, seenBefore, updatedOn == DateOnly.FromDateTime(DateTime.Now));
+            var window = new WhatsNewWindow(this, pages, language, seenBefore, updatedOn == DateOnly.FromDateTime(DateTime.Now));
             window.Closed += OnWhatsNewWindowClosed;
             whatsNewWindow = window;
             AppLog.Info($"What's new: the window with {pages.Count} version(s) was made in {time.ElapsedMilliseconds} ms.");
@@ -409,6 +411,37 @@ public sealed partial class AppController
 
         return pages;
     }
+
+    /// <summary>Reads the versions a window shows in another language, for its button that turns it into English and back.</summary>
+    /// <remarks>
+    /// The same versions in the same order, whatever happens: the window counts on it, its list stays as it is and only changes its
+    /// words. Reads files, so it runs on the thread pool.
+    /// </remarks>
+    /// <param name="pages">What the window shows.</param>
+    /// <param name="language">The language it is to show.</param>
+    /// <returns>
+    /// A page for each of <paramref name="pages"/>. One whose content cannot be read in that language stays as it is (logged): the
+    /// others still change.
+    /// </returns>
+    internal static Task<IReadOnlyList<WhatsNewPage>> ReadWhatsNewAsync(IReadOnlyList<WhatsNewPage> pages, UiLanguage language) =>
+        Task.Run<IReadOnlyList<WhatsNewPage>>(() =>
+        {
+            var translated = new List<WhatsNewPage>(pages.Count);
+            foreach (var page in pages)
+            {
+                try
+                {
+                    translated.Add(WhatsNewCatalog.Load(page.Release.Version, language.Tag, AppContext.BaseDirectory));
+                }
+                catch (InvalidDataException ex)
+                {
+                    AppLog.Error($"What's new: the content of {page.Release.Version} cannot be shown in {language}.", ex);
+                    translated.Add(page);
+                }
+            }
+
+            return translated;
+        });
 
     /// <summary>The window shows: its newest version counts as seen from now on.</summary>
     /// <param name="how">How it came up, for the log.</param>

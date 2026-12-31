@@ -38,6 +38,16 @@ app. `action` is the button under a story: `panel` opens the panel, `settings` o
 
 "Shift+click" and "Notepad++" stay on one line by themselves: the app glues every plus sign to its word. Write them as they are.
 
+### The window in English
+
+Where BetterClipboard speaks another language, a button at the foot of the window's list shows all of it in English, and back: the
+words, the pictures, the dates, the title. No text in the window may take the interface's language, then: in code every text is asked
+for with one (`UiText.Translate("Pause", language)`), and the markup has none (`{loc:Tr}` is the interface's). `WhatsNewLanguageTests`
+name what forgets it.
+
+Look at a new version both ways: press the button at the top of its page and in the middle of a story. The place, the picture and its
+moment stay, so whatever moves is a difference between the two languages.
+
 ### Scenes
 
 All times are in milliseconds, all sizes and places in DIPs. A picture is drawn at the size the content file's `pictures` give it,

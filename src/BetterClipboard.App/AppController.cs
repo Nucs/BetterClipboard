@@ -1356,9 +1356,17 @@ public sealed partial class AppController
     /// (<c>Language = Root.Language</c>, <c>ClipboardFlyout.OpenTip</c>). Never throws.
     /// </remarks>
     /// <param name="root">The window's content.</param>
-    public static void ApplyTextLanguage(FrameworkElement root)
+    public static void ApplyTextLanguage(FrameworkElement root) => ApplyTextLanguage(root, UiText.Current);
+
+    /// <summary>
+    /// <see cref="ApplyTextLanguage(FrameworkElement)"/> for words in a given language: a window that can show another one than the
+    /// interface's (What's new, CLAUDE.md §2.96), and what stands in it in a language of its own.
+    /// </summary>
+    /// <param name="root">The element whose words, and those of everything below it, are in that language.</param>
+    /// <param name="textLanguage">The language of the words.</param>
+    public static void ApplyTextLanguage(FrameworkElement root, UiLanguage textLanguage)
     {
-        string language = UiText.Current.TextLanguage(WindowsFirstLanguage.Value);
+        string language = textLanguage.TextLanguage(WindowsFirstLanguage.Value);
         try
         {
             root.Language = language;

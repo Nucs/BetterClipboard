@@ -29,7 +29,7 @@ public sealed class WhatsNewWindowSourceTests
     /// A picture that slides out when the window closes is left alone. Its slide ends on Windows' own clock, up to a fifth of a second
     /// later, and at the app's exit WinUI is gone by then: taking the picture away failed, and an exit asked for within that fifth of a
     /// second wrote an error into the log (7 of 24 exits around it, 2026-12-30). The page before or after the one that shows can have
-    /// such a picture too.
+    /// such a picture too, and so can one that comes or goes with a change of language.
     /// </summary>
     /// <exception cref="InvalidOperationException">The tests do not run from inside the repository.</exception>
     [Fact]
@@ -40,8 +40,20 @@ public sealed class WhatsNewWindowSourceTests
         string close = Body(Code("Views/WhatsNewView.xaml.cs"), "internal void Close(");
         Assert.Matches(@"\bpage\?\.GiveUp\(\);[\s\S]*\bpage = null;", close);
         Assert.Matches(@"\bspare\?\.Page\.GiveUp\(\);[\s\S]*\bspare = null;", close);
+        Assert.Matches(@"foreach \(var (\w+) in Wings\.Children\.OfType<WhatsNewPageView>\(\)\)\s*\{\s*\1\.GiveUp\(\);[\s\S]*\bWings\.Children\.Clear\(\);", close);
         Assert.Matches(@"foreach \(var player in Players\)\s*\{\s*player\.GiveUp\(\);", Body(Code("Views/WhatsNewPageView.xaml.cs"), "internal void GiveUp("));
     }
+
+    /// <summary>
+    /// Another language does not stop the page on its way to a story. What says where it goes survives the exchange of the pages, which
+    /// forgets it for every other page: forgotten here too, a press of the language button within a quarter of a second of a click on a
+    /// tile left the window stranded between two stories (2026-12-31).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The tests do not run from inside the repository.</exception>
+    [Fact]
+    public void AnotherLanguage_LetsThePageGoOnToItsStory() => Assert.Matches(
+        @"\((\w+), (\w+), (\w+)\) = \(spot, chosen, travels\);[\s\S]*\bExchange\(current, coming\);\s*\(spot, chosen, travels\) = \(\1, \2, \3\);\s*KeepSpot\(coming\);",
+        Body(Code("Views/WhatsNewView.xaml.cs"), "private void TakeOver("));
 
     /// <summary>A method's body.</summary>
     /// <param name="code">The code of its file, without comments.</param>

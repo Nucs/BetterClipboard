@@ -339,7 +339,7 @@ public sealed partial class ClipboardFlyout
     /// itself, it would show a Chinese interface in Windows' Japanese font beside a panel that shows it in a Chinese one.
     /// </summary>
     /// <remarks>
-    /// WinUI's tip makes its popup itself, without a parent it could inherit from (<see cref="AppController.ApplyTextLanguage"/>),
+    /// WinUI's tip makes its popup itself, without a parent it could inherit from (<see cref="AppController.ApplyTextLanguage(FrameworkElement)"/>),
     /// and only in the next frame: until then there is nothing to give the language to. It keeps that popup for its next
     /// openings, so the language stays, also when WinUI turned this opening down.
     /// </remarks>

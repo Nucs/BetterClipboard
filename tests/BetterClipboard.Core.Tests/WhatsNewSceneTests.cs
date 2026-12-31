@@ -654,6 +654,55 @@ public sealed class WhatsNewSceneTests
         Assert.Equal((0, 1000.0), (run.Index, run.Time));
     }
 
+    /// <summary>
+    /// The same pictures in another language go on where these are, as if only their words had changed: at the same picture and moment, and
+    /// held when the user held them. One that does not run rests on its telling moment.
+    /// </summary>
+    [Fact]
+    public void Run_GoesOnWhereAnotherOneIs()
+    {
+        var run = new PictureRun([Clip, Looks]);
+        run.Start();
+        Pass(run, Clip.Length + 700);
+        Assert.Equal(new PictureMoment(1, 700, false), run.Moment);
+
+        var other = new PictureRun([Clip, Looks]);
+        other.Start();
+        other.GoOn(run.Moment);
+        Assert.Equal((run.Moment, true), (other.Moment, other.IsRunning));
+        other.Advance(10);
+        Assert.Equal(710, other.Time);
+
+        // Made ahead, not in sight yet: at the telling moment of the right picture, which is what gets decoded.
+        var ahead = new PictureRun([Clip, Looks]);
+        ahead.GoOn(run.Moment);
+        Assert.Equal((1, Looks.Still, false), (ahead.Index, ahead.Time, ahead.IsRunning));
+
+        // Held by its user, it stands at that very moment and does not begin to move, in sight or not; and one that was let go goes on.
+        run.Pause();
+        ahead.GoOn(run.Moment);
+        ahead.Start();
+        Assert.Equal(PictureStep.None, ahead.Advance(50));
+        Assert.Equal((700.0, true), (ahead.Time, ahead.IsPaused));
+        run.Play();
+        ahead.GoOn(run.Moment);
+        ahead.Advance(50);
+        Assert.Equal((750.0, false), (ahead.Time, ahead.IsPaused));
+    }
+
+    /// <summary>A moment these pictures do not have leads to one they have: content whose scenes differ must not end the window.</summary>
+    [Fact]
+    public void Run_GoesOnWithinItsOwnPictures()
+    {
+        var run = new PictureRun([Clip]);
+        run.Start();
+        run.GoOn(new PictureMoment(4, 1e9, false));
+        Assert.Equal((0, Clip.Length), (run.Index, run.Time));
+        Assert.Equal(1, run.Share);
+        run.GoOn(new PictureMoment(-1, -5, true));
+        Assert.Equal((0, 0.0, true), (run.Index, run.Time, run.IsPaused));
+    }
+
     /// <summary>With Windows' animations off a run begins paused, on its telling moment; the play button starts it from its beginning.</summary>
     [Fact]
     public void Run_PausedBeforeItRan_PlaysFromTheBeginning()

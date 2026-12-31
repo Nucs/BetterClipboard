@@ -15,8 +15,8 @@ namespace BetterClipboard.App.Views;
 /// and reports; scrolling, keys, the clock and the change to another version are the window's (<see cref="WhatsNewView"/>).
 /// </summary>
 /// <remarks>
-/// Made for one version and given up with it, its decoded pictures included. Two are there at most: the one that shows, and one in
-/// reserve (<see cref="WhatsNewView"/>). UI thread only.
+/// Made for one version in one language and given up with it, its decoded pictures included. Two are there at most, the one that shows and
+/// one in reserve (<see cref="WhatsNewView"/>), and a third only while the window changes its language. UI thread only.
 /// </remarks>
 public sealed partial class WhatsNewPageView : UserControl
 {
@@ -37,6 +37,7 @@ public sealed partial class WhatsNewPageView : UserControl
 
     private readonly WhatsNewRelease release;
     private readonly WhatsNewRelease? older;
+    private readonly UiLanguage textLanguage;
     private readonly ScenePictures pictures;
     private readonly bool animates;
     private readonly List<Tile> tiles = [];
@@ -60,25 +61,35 @@ public sealed partial class WhatsNewPageView : UserControl
     private bool awake;
 
     /// <summary>Makes a version's page.</summary>
-    /// <param name="page">The version with its pictures.</param>
-    /// <param name="older">The version the end of the page leads to; <see langword="null"/> for the oldest one.</param>
+    /// <param name="page">The version with its pictures, in <paramref name="language"/>.</param>
+    /// <param name="older">The version the end of the page leads to, in the same language; <see langword="null"/> for the oldest one.</param>
+    /// <param name="language">The language it is in: everything it says around the version's own words.</param>
     /// <param name="updatedToday">Whether this PC got the version today.</param>
     /// <param name="animates">Whether Windows' animations are on.</param>
     /// <param name="pixelScale">The screen's pixels per DIP.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="page"/> is <see langword="null"/>.</exception>
-    internal WhatsNewPageView(WhatsNewPage page, WhatsNewRelease? older, bool updatedToday, bool animates, double pixelScale)
+    /// <exception cref="ArgumentNullException"><paramref name="page"/> or <paramref name="language"/> is <see langword="null"/>.</exception>
+    internal WhatsNewPageView(WhatsNewPage page, WhatsNewRelease? older, UiLanguage language, bool updatedToday, bool animates, double pixelScale)
     {
         ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(language);
         release = page.Release;
         this.older = older;
+        textLanguage = language;
         this.animates = animates;
         pictures = new ScenePictures(page.Pictures, pixelScale);
         InitializeComponent();
+
+        // Its own, not the window's: a page is made and measured while the window is still in the other language, and fades away beside
+        // its successor when it is not any more. With the window's, a Chinese page would change its font on the way.
+        AppController.ApplyTextLanguage(this, textLanguage);
         storyStyles = NotesStyles("StoryTextStyle");
         noteStyles = NotesStyles("NoteTextStyle");
 
         VersionText.Text = release.Version.ToString();
-        InfoText.Text = WhatsNewText.Info(release, updatedToday);
+        InfoText.Text = WhatsNewText.Info(release, updatedToday, textLanguage);
+        WinkText.Text = UiText.Translate("More details", textLanguage);
+        AutomationProperties.SetName(WinkButton, WinkText.Text);
+        AlsoTitle.Text = UiText.Translate("Also new", textLanguage);
         MakeTiles();
         WinkRow.Visibility = release.Features.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         MakeStories();
@@ -116,6 +127,18 @@ public sealed partial class WhatsNewPageView : UserControl
     /// page is laid out: before that nothing knows how large a picture is needed. Never faults.
     /// </summary>
     internal Task FirstScreenReady => Task.WhenAll([.. tiles.Select(tile => tile.Player.Ready), .. stories.Take(1).Select(story => story.Player.Ready)]);
+
+    /// <summary>
+    /// Completes once every picture shows that was asked for until now (<see cref="PrepareNear"/>): for a page that takes the place of
+    /// another one in the middle of it, where the pictures of its first screen are not the ones that count. Never faults.
+    /// </summary>
+    internal Task PicturesReady => Task.WhenAll([.. Players.Select(player => player.Ready)]);
+
+    /// <summary>
+    /// Where the pictures of each player are, for the same version's page in another language (<see cref="GoOn"/>). Of no use for any other
+    /// page, whose players are others.
+    /// </summary>
+    internal IReadOnlyList<PictureMoment> Moments => [.. Players.Select(player => player.Moment)];
 
     /// <summary>Whether the arrow winks: it is seen, and Windows' animations are on.</summary>
     private bool Winks => animates && release.Features.Count > 0 && WinkRow.Opacity > 0.02;
@@ -258,6 +281,19 @@ public sealed partial class WhatsNewPageView : UserControl
         RingFill.StrokeDashArray = [share * RingLength, RingLength * 2];
     }
 
+    /// <summary>
+    /// Has its pictures go on where those of the same version's page in another language are. Before they are asked for, that brings the right
+    /// ones; once the page shows and its place is known (<see cref="Follow"/>), the very moment.
+    /// </summary>
+    /// <param name="moments">What that page's <see cref="Moments"/> say.</param>
+    internal void GoOn(IReadOnlyList<PictureMoment> moments)
+    {
+        foreach (var (player, moment) in Players.Zip(moments))
+        {
+            player.GoOn(moment);
+        }
+    }
+
     /// <summary>Asks for all pictures in the size they are drawn at now.</summary>
     /// <param name="pixelScale">The screen's pixels per DIP.</param>
     internal void Sharpen(double pixelScale)
@@ -334,7 +370,7 @@ public sealed partial class WhatsNewPageView : UserControl
         button.Click += (_, _) => TileChosen?.Invoke(this, index);
 
         var player = new ScenePlayer();
-        player.Load(big ? feature.Scenes : [feature.Scenes[0]], pictures, big ? ScenePlayerKind.BigTile : ScenePlayerKind.Tile, animates);
+        player.Load(big ? feature.Scenes : [feature.Scenes[0]], pictures, big ? ScenePlayerKind.BigTile : ScenePlayerKind.Tile, animates, textLanguage);
         player.Used += (_, _) => Used?.Invoke(this, EventArgs.Empty);
 
         // The button says these words to a screen reader already.
@@ -470,7 +506,7 @@ public sealed partial class WhatsNewPageView : UserControl
         foreach (var feature in release.Features)
         {
             var player = new ScenePlayer();
-            player.Load(feature.Scenes, pictures, ScenePlayerKind.Story, animates);
+            player.Load(feature.Scenes, pictures, ScenePlayerKind.Story, animates, textLanguage);
             player.Used += (_, _) => Used?.Invoke(this, EventArgs.Empty);
 
             var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -528,11 +564,11 @@ public sealed partial class WhatsNewPageView : UserControl
     /// <summary>What the button beside a story says.</summary>
     /// <param name="feature">The feature.</param>
     /// <returns>The words; <see langword="null"/> for a feature without a button.</returns>
-    private static string? ActionName(WhatsNewFeature feature) => feature.Action switch
+    private string? ActionName(WhatsNewFeature feature) => feature.Action switch
     {
-        WhatsNewAction.Panel => UiText.Translate("Open the panel"),
-        WhatsNewAction.Settings when feature.Card is not null => UiText.Translate("Show in Settings"),
-        WhatsNewAction.Settings => UiText.Translate("Open Settings"),
+        WhatsNewAction.Panel => UiText.Translate("Open the panel", textLanguage),
+        WhatsNewAction.Settings when feature.Card is not null => UiText.Translate("Show in Settings", textLanguage),
+        WhatsNewAction.Settings => UiText.Translate("Open Settings", textLanguage),
         _ => null,
     };
 
@@ -553,7 +589,7 @@ public sealed partial class WhatsNewPageView : UserControl
         {
             var mark = new FontIcon { Style = (Style)Resources["FixedMarkStyle"], VerticalAlignment = VerticalAlignment.Center };
             AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
-            var title = new TextBlock { Text = WhatsNewText.FixesHeading(group.Area), Style = (Style)Resources["GroupTitleStyle"] };
+            var title = new TextBlock { Text = WhatsNewText.FixesHeading(group.Area, textLanguage), Style = (Style)Resources["GroupTitleStyle"] };
             AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
             var count = new TextBlock { Text = $"{group.Lines.Count:N0}", Style = (Style)Resources["GroupCountStyle"], VerticalAlignment = VerticalAlignment.Center };
             var head = new Grid { ColumnSpacing = 9, Margin = new Thickness(0, 0, 0, 1) };
@@ -630,13 +666,13 @@ public sealed partial class WhatsNewPageView : UserControl
     {
         if (older is not null)
         {
-            EndTitle.Text = UiText.Format($"Keep scrolling for {older.Version}");
-            EndText.Text = UiText.JoinLine(" · ", older.Features.Take(3).Select(feature => feature.Title));
+            EndTitle.Text = UiText.Format($"Keep scrolling for {older.Version}", textLanguage);
+            EndText.Text = UiText.JoinLine(" · ", older.Features.Take(3).Select(feature => feature.Title), textLanguage);
         }
         else
         {
-            EndTitle.Text = UiText.Format($"That was {release.Version}");
-            EndText.Text = UiText.Translate("Older versions are on GitHub.");
+            EndTitle.Text = UiText.Format($"That was {release.Version}", textLanguage);
+            EndText.Text = UiText.Translate("Older versions are on GitHub.", textLanguage);
             RingIcon.Glyph = "\uE8A7";
         }
 

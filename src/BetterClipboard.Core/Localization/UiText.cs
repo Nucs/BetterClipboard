@@ -365,6 +365,20 @@ public static partial class UiText
         Finish(Fill(provider, Translate(message.Format), message.GetArguments()));
 
     /// <summary>
+    /// <see cref="Format(FormattableString)"/> into a given language, whatever <see cref="Language"/> says: for a window that can show
+    /// another one than the interface's (What's new, CLAUDE.md §2.96).
+    /// </summary>
+    /// <param name="message">Application-owned interpolation whose arguments are not translated.</param>
+    /// <param name="language">The language to word it in.</param>
+    /// <returns>The translated template formatted using the user's numeric and date culture.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="message"/> or <paramref name="language"/> is <see langword="null"/>.</exception>
+    public static string Format(FormattableString message, UiLanguage language)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        return Finish(Fill(CultureInfo.CurrentCulture, Translate(message.Format, language), message.GetArguments()));
+    }
+
+    /// <summary>
     /// Joins the pieces of one line that the code puts together instead of a catalog template (a card's caption
     /// "Notepad · 5 min ago · 3 lines"): a plain join, except in a right-to-left language, where the whole line is embedded
     /// right to left so it reads from its first piece, at the right. Whole sentences go through
@@ -671,10 +685,20 @@ public static partial class UiText
     /// <param name="regional">Windows' formatting culture (usually <see cref="CultureInfo.CurrentUICulture"/>).</param>
     /// <returns>The culture to format dates with.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="regional"/> is <see langword="null"/>.</exception>
-    public static CultureInfo DateCulture(CultureInfo regional)
+    public static CultureInfo DateCulture(CultureInfo regional) => DateCulture(regional, Current);
+
+    /// <summary>
+    /// <see cref="DateCulture(CultureInfo)"/> for a given language: for a window that can show another one than the interface's (What's
+    /// new, CLAUDE.md §2.96), whose months would otherwise keep the interface's names.
+    /// </summary>
+    /// <param name="regional">Windows' formatting culture.</param>
+    /// <param name="language">The language the dates stand in.</param>
+    /// <returns>The culture to format dates with.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="regional"/> or <paramref name="language"/> is <see langword="null"/>.</exception>
+    public static CultureInfo DateCulture(CultureInfo regional, UiLanguage language)
     {
         ArgumentNullException.ThrowIfNull(regional);
-        var language = Current;
+        ArgumentNullException.ThrowIfNull(language);
 
         // The invariant culture names days and months in English: it belongs to English (callers that pin it, such as
         // the tests, keep their exact output), and to no other language.

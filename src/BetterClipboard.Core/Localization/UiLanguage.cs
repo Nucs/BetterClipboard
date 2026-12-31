@@ -133,7 +133,7 @@ public sealed class UiLanguage
     /// <summary>
     /// The .NET culture of the tag (<c>zh-Hans</c>, <c>en</c>): its day and month names and time patterns are the
     /// language's own, so dates in the panel read "周三 14:02" in Chinese even on an English Windows
-    /// (<see cref="UiText.DateCulture"/>). The invariant culture when this .NET has no culture of that name (never for
+    /// (<see cref="UiText.DateCulture(CultureInfo)"/>). The invariant culture when this .NET has no culture of that name (never for
     /// the shipped tags; a guard for a catalog added under an unusual name).
     /// </summary>
     public CultureInfo Culture => culture ??= ResolveCulture(Tag);

@@ -277,22 +277,22 @@ public sealed class WhatsNewPageTests
     public void RowDate_IsShort()
     {
         var today = new DateOnly(2026, 12, 29);
-        Assert.Equal("25 Dec", WhatsNewText.RowDate(new DateOnly(2026, 12, 25), false, today, CultureInfo.InvariantCulture));
-        Assert.Equal("25 Dec 2025", WhatsNewText.RowDate(new DateOnly(2025, 12, 25), false, today, CultureInfo.InvariantCulture));
-        Assert.Equal("today", WhatsNewText.RowDate(new DateOnly(2026, 12, 25), true, today, CultureInfo.InvariantCulture));
-        Assert.Equal(string.Empty, WhatsNewText.RowDate(null, false, today, CultureInfo.InvariantCulture));
+        Assert.Equal("25 Dec", WhatsNewText.RowDate(new DateOnly(2026, 12, 25), false, today, UiText.English, CultureInfo.InvariantCulture));
+        Assert.Equal("25 Dec 2025", WhatsNewText.RowDate(new DateOnly(2025, 12, 25), false, today, UiText.English, CultureInfo.InvariantCulture));
+        Assert.Equal("today", WhatsNewText.RowDate(new DateOnly(2026, 12, 25), true, today, UiText.English, CultureInfo.InvariantCulture));
+        Assert.Equal(string.Empty, WhatsNewText.RowDate(null, false, today, UiText.English, CultureInfo.InvariantCulture));
     }
 
     /// <summary>The last line of a version's contents says what stands under its stories, and nothing where nothing does.</summary>
     [Fact]
     public void LastRow_SaysWhatIsUnderTheStories()
     {
-        Assert.Equal("3 more, 12 fixes", WhatsNewText.LastRow(Release(null, 2, 3, 12)));
-        Assert.Equal("1 fix", WhatsNewText.LastRow(Release(null, 2, 0, 1)));
-        Assert.Equal("2 more", WhatsNewText.LastRow(Release(null, 2, 2)));
-        Assert.Equal(string.Empty, WhatsNewText.LastRow(Release(null, 2, 0)));
-        Assert.Equal("Fixed: Pasting", WhatsNewText.FixesHeading("Pasting"));
-        Assert.Equal("Fixed", WhatsNewText.FixesHeading(string.Empty));
+        Assert.Equal("3 more, 12 fixes", WhatsNewText.LastRow(Release(null, 2, 3, 12), UiText.English));
+        Assert.Equal("1 fix", WhatsNewText.LastRow(Release(null, 2, 0, 1), UiText.English));
+        Assert.Equal("2 more", WhatsNewText.LastRow(Release(null, 2, 2), UiText.English));
+        Assert.Equal(string.Empty, WhatsNewText.LastRow(Release(null, 2, 0), UiText.English));
+        Assert.Equal("Fixed: Pasting", WhatsNewText.FixesHeading("Pasting", UiText.English));
+        Assert.Equal("Fixed", WhatsNewText.FixesHeading(string.Empty, UiText.English));
     }
 
     /// <summary>
@@ -315,13 +315,13 @@ public sealed class WhatsNewPageTests
         {
             UiText.Language = tag;
             var release = Release(new DateOnly(2026, 12, 25), 3, 2, 20, 3);
-            Assert.Equal(info, Plain(WhatsNewText.Info(release, false)));
-            Assert.Equal(last, Plain(WhatsNewText.LastRow(release)));
-            Assert.StartsWith(today + " · ", Plain(WhatsNewText.Info(release, true)), StringComparison.Ordinal);
+            Assert.Equal(info, Plain(WhatsNewText.Info(release, false, UiText.Current)));
+            Assert.Equal(last, Plain(WhatsNewText.LastRow(release, UiText.Current)));
+            Assert.StartsWith(today + " · ", Plain(WhatsNewText.Info(release, true, UiText.Current)), StringComparison.Ordinal);
             if (UiText.Current.IsRightToLeft)
             {
                 // One run from the first to the last character: two runs side by side would change places.
-                string line = WhatsNewText.Info(release, false);
+                string line = WhatsNewText.Info(release, false, UiText.Current);
                 Assert.Equal('\u202B', line[0]);
                 Assert.Equal('\u202C', line[^1]);
             }
@@ -346,7 +346,7 @@ public sealed class WhatsNewPageTests
     /// <param name="release">The version.</param>
     /// <param name="updatedToday">Whether it came today.</param>
     /// <returns>The line.</returns>
-    private static string Info(WhatsNewRelease release, bool updatedToday = false) => WhatsNewText.Info(release, updatedToday, CultureInfo.InvariantCulture);
+    private static string Info(WhatsNewRelease release, bool updatedToday = false) => WhatsNewText.Info(release, updatedToday, UiText.English, CultureInfo.InvariantCulture);
 
     /// <summary>A version with so many things of each kind.</summary>
     /// <param name="date">Its day.</param>

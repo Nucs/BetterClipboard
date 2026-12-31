@@ -54,27 +54,30 @@ public sealed class WhatsNewWindow : Window
 
     /// <summary>Makes the window, not shown yet: <see cref="ShowBesideWorkAsync"/> or <see cref="PresentAsync"/>.</summary>
     /// <param name="controller">The app.</param>
-    /// <param name="pages">The versions, the newest first; at least one.</param>
+    /// <param name="pages">The versions in the interface's language, the newest first; at least one.</param>
+    /// <param name="ownLanguage">The interface's language: the window begins in it, and has a button into English and back in any other.</param>
     /// <param name="seenBefore">The newest version whose news the user had seen before (<c>AppSettings.WhatsNewSeen</c>).</param>
     /// <param name="updatedToday">Whether this PC got the newest version today.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="controller"/> or <paramref name="pages"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="controller"/>, <paramref name="pages"/> or <paramref name="ownLanguage"/> is <see langword="null"/>.
+    /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">There is no version.</exception>
-    internal WhatsNewWindow(AppController controller, IReadOnlyList<WhatsNewPage> pages, string? seenBefore, bool updatedToday)
+    internal WhatsNewWindow(AppController controller, IReadOnlyList<WhatsNewPage> pages, UiLanguage ownLanguage, string? seenBefore, bool updatedToday)
     {
         ArgumentNullException.ThrowIfNull(controller);
         hwnd = WindowNative.GetWindowHandle(this);
-        Title = UiText.Translate("What's new in BetterClipboard");
         AppWindow.SetIcon(AppController.IconPath);
         SystemBackdrop = new MicaBackdrop();
 
         // Placed first: the pictures are decoded for the scaling of the screen it opens on.
         SizeAndCenter();
-        view = new WhatsNewView(controller, pages, seenBefore, updatedToday, new UISettings().AnimationsEnabled, WindowInterop.GetScale(hwnd));
+        view = new WhatsNewView(controller, pages, ownLanguage, seenBefore, updatedToday, new UISettings().AnimationsEnabled, WindowInterop.GetScale(hwnd));
         Content = view;
-        AppController.ApplyTextLanguage(view.ThemeRoot);
+        FollowLanguage();
         controller.ApplyTheme(view.ThemeRoot);
         ApplyCaptionTheme();
         view.ThemeRoot.ActualThemeChanged += OnThemeChanged;
+        view.LanguageTurned += OnLanguageTurned;
         view.CloseRequested += OnCloseRequested;
         AppWindow.Changed += OnAppWindowChanged;
         Closed += OnClosed;
@@ -177,8 +180,21 @@ public sealed class WhatsNewWindow : Window
         Closed -= OnClosed;
         AppWindow.Changed -= OnAppWindowChanged;
         view.ThemeRoot.ActualThemeChanged -= OnThemeChanged;
+        view.LanguageTurned -= OnLanguageTurned;
         view.CloseRequested -= OnCloseRequested;
         view.Close();
+    }
+
+    /// <summary>The window's language button was pressed, and its content is in the other language now.</summary>
+    /// <param name="sender">The view.</param>
+    /// <param name="e">Nothing.</param>
+    private void OnLanguageTurned(object? sender, EventArgs e) => FollowLanguage();
+
+    /// <summary>Gives the title bar and the taskbar their words in the language of the content, and names that language for its text.</summary>
+    private void FollowLanguage()
+    {
+        Title = UiText.Translate("What's new in BetterClipboard", view.ShownLanguage);
+        AppController.ApplyTextLanguage(view.ThemeRoot, view.ShownLanguage);
     }
 
     /// <summary>Esc was pressed.</summary>

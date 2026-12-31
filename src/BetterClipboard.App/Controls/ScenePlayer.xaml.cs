@@ -55,6 +55,7 @@ public sealed partial class ScenePlayer : UserControl
     private ScenePictures? pictures;
     private ScenePicture? shown;
     private ScenePlayerKind kind;
+    private UiLanguage textLanguage = UiText.English;
     private bool slides;
 
     /// <summary>Whether its window has closed (<see cref="GiveUp"/>).</summary>
@@ -82,6 +83,9 @@ public sealed partial class ScenePlayer : UserControl
     /// <summary>Completes once the picture that shows has its files, for a window that waits with coming up. Never faults.</summary>
     internal Task Ready => shown?.Ready ?? Task.CompletedTask;
 
+    /// <summary>Where it is, for the player of the same pictures in another language (<see cref="GoOn"/>).</summary>
+    internal PictureMoment Moment => run?.Moment ?? default;
+
     /// <summary>Gives it its pictures. Called once.</summary>
     /// <param name="scenes">The feature's scenes; at least one.</param>
     /// <param name="pictures">The version's pictures.</param>
@@ -90,14 +94,19 @@ public sealed partial class ScenePlayer : UserControl
     /// Whether Windows' animations are on. Without them the pictures begin paused, and change without sliding: the user can still
     /// start them.
     /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="scenes"/> or <paramref name="pictures"/> is <see langword="null"/>.</exception>
-    internal void Load(IReadOnlyList<PictureScene> scenes, ScenePictures pictures, ScenePlayerKind kind, bool animates)
+    /// <param name="language">The language of the page: what its buttons are called in.</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="scenes"/>, <paramref name="pictures"/> or <paramref name="language"/> is <see langword="null"/>.
+    /// </exception>
+    internal void Load(IReadOnlyList<PictureScene> scenes, ScenePictures pictures, ScenePlayerKind kind, bool animates, UiLanguage language)
     {
         ArgumentNullException.ThrowIfNull(scenes);
         ArgumentNullException.ThrowIfNull(pictures);
+        ArgumentNullException.ThrowIfNull(language);
         this.scenes = scenes;
         this.pictures = pictures;
         this.kind = kind;
+        textLanguage = language;
         slides = animates;
         run = new PictureRun(scenes);
         if (!animates)
@@ -127,10 +136,42 @@ public sealed partial class ScenePlayer : UserControl
 
         if (!alone)
         {
+            NameButton(PreviousButton, UiText.Translate("Previous picture", textLanguage));
+            NameButton(NextButton, UiText.Translate("Next picture", textLanguage));
             MakeBars();
         }
 
         ShowPause();
+    }
+
+    /// <summary>
+    /// Goes on where the player of the same pictures in another language is (<see cref="PictureRun.GoOn"/>): the page's words change, and
+    /// not what the user is watching, nor whether they hold it.
+    /// </summary>
+    /// <param name="moment">Where that one is.</param>
+    internal void GoOn(PictureMoment moment)
+    {
+        if (run is null)
+        {
+            return;
+        }
+
+        int before = run.Index;
+        run.GoOn(moment);
+        if (shown is not null)
+        {
+            if (run.Index != before)
+            {
+                Put(run.Index, 0);
+            }
+
+            Draw();
+        }
+
+        if (kind != ScenePlayerKind.Tile)
+        {
+            ShowPause();
+        }
     }
 
     /// <summary>
@@ -221,9 +262,7 @@ public sealed partial class ScenePlayer : UserControl
                 Style = (Style)Application.Current.Resources["SceneBarStyle"],
                 Content = new Border { Style = (Style)Application.Current.Resources["SceneBarFillStyle"], RenderTransform = fill },
             };
-            string name = UiText.Format($"Picture {i + 1} of {scenes.Count}");
-            AutomationProperties.SetName(bar, name);
-            ToolTipService.SetToolTip(bar, name);
+            NameButton(bar, UiText.Format($"Picture {i + 1} of {scenes.Count}", textLanguage));
             bar.Click += (_, _) => GoTo(index);
             fills.Add(fill);
             Bars.Children.Add(bar);
@@ -360,10 +399,17 @@ public sealed partial class ScenePlayer : UserControl
     private void ShowPause()
     {
         bool paused = run?.IsPaused == true;
-        string name = paused ? UiText.Translate("Play") : UiText.Translate("Pause");
         PauseButton.Content = paused ? "\uE768" : "\uE769";
-        AutomationProperties.SetName(PauseButton, name);
-        ToolTipService.SetToolTip(PauseButton, name);
+        NameButton(PauseButton, paused ? UiText.Translate("Play", textLanguage) : UiText.Translate("Pause", textLanguage));
+    }
+
+    /// <summary>Gives a button without words its name, for a screen reader and as its tooltip.</summary>
+    /// <param name="button">The button.</param>
+    /// <param name="name">The name, in the language of the page.</param>
+    private static void NameButton(Button button, string name)
+    {
+        AutomationProperties.SetName(button, name);
+        ToolTipService.SetToolTip(button, name);
     }
 
     /// <summary>The picture's room changed: it is cut off at the new edges and placed anew.</summary>

@@ -438,6 +438,9 @@ same code as an MSIX package).
 - Its words are in all five languages, its pictures in the interface's language where the version has them and in English else; both
   come with the program, it loads nothing. Buttons and links in it open the panel and Settings' cards; while Windows' animations
   are off, nothing in it moves (§2.96).
+- In every interface language but English a button at its lower left (the flag and "ENG") turns all of it into English and becomes the
+  interface's own flag and name, which turn it back. The version, the place on its page and the pictures' moment stay; every opening
+  begins in the interface's language (§2.96).
 
 ### Install and editions
 - `install.ps1` (the README's `irm | iex` or a script block): verified download for the OS architecture, a folder swap, Start
@@ -750,6 +753,9 @@ same code as an MSIX package).
 - How much a scene of the What's new window shows depends on the window's width: its camera goes by itself where the pointer clicks
   or drags something (`SceneMotion.Look`), so keyframes are written for what the scene is about. A scene's `still` is a moment at rest
   in every size (§2.96).
+- WinUI brings pictures onto the screen some frames after their page enters the window, decoded ones too. A page that takes another
+  one's place first waits in the window, as good as invisible, until they are drawn (`WhatsNewView.DrawUnseenAsync`); what is moved
+  from there within one turn of the dispatcher stays drawn (§2.96).
 - What stands still there is drawn pixel for pixel, decoded to the size it is drawn in and begun on a whole pixel (`DrawnSize`,
   `SceneStage.Settled`): a second scaling by a hundredth softens every letter. A clip's layers are made for one grid
   (`WhatsNewPicture.PlaceOn`, `PictureSampler`), never scaled or moved each by itself (§2.96).
@@ -777,6 +783,8 @@ same code as an MSIX package).
   is an element of its own, or the text gets `TextReadingOrder="UseFlowDirection"`: a Hebrew word takes it to the far end.
 - Every window names its language (`AppController.ApplyTextLanguage(Root)`), and so does every `Popup` and `ContentDialog` made in
   code (`Language = Root.Language`); the panel's teaching tips open through `OpenTip`. WinUI picks the font of Chinese by it alone.
+- The What's new window can speak another language than the interface: every text of it is asked for with a language
+  (`UiText.Translate(…, language)`), its markup holds none, and each page names its own (`WhatsNewLanguageTests`, §2.96).
 - A new string gets its Chinese, Russian, Spanish and Hebrew too; update failures are `UpdateMessages` constants; before a release
   run the check for text that bypasses the catalogs (`docs/localization.md`).
 - Logs and `bclip` stay English; never pass `UiText` output to `AppLog`.

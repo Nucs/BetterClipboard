@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using BetterClipboard.App.Controls;
+using BetterClipboard.App.Localization;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Settings;
@@ -40,6 +41,11 @@ namespace BetterClipboard.App.Views;
 /// comes near the end of the page (<see cref="PlanSpare"/>), and the one just left is kept for the way back.
 /// </para>
 /// <para>
+/// <b>Another language, the same place.</b> The button at the foot of the list turns the window into English and back
+/// (<see cref="TurnAsync"/>, <see cref="WhatsNewLanguage"/>). The version, what of it is being read, and how far its pictures are, stay;
+/// the words change. So nothing here may take a text in the interface's language: <see cref="shownLanguage"/> is the one to ask for.
+/// </para>
+/// <para>
 /// <b>One clock, and only while something moves.</b> XAML draws frame after frame for as long as anybody listens to
 /// <see cref="CompositionTarget.Rendering"/>. So the handler goes as soon as nothing moves, while the window is minimized, and
 /// after <see cref="RestAfter"/> without a sign of the user: a window left open on a second screen costs nothing. The event is
@@ -61,17 +67,51 @@ public sealed partial class WhatsNewView : UserControl
     /// <summary>See <see cref="OutTime"/>.</summary>
     private static readonly TimeSpan InTime = TimeSpan.FromMilliseconds(380);
 
+    /// <summary>How long one language takes to give way to the other, page over page.</summary>
+    private static readonly TimeSpan TurnTime = TimeSpan.FromMilliseconds(220);
+
+    /// <summary>
+    /// The longest the window waits, after a press of the language button, for the pictures of the page in the other language: past it the
+    /// words come alone, since a press without an answer looks broken sooner than an empty place does.
+    /// </summary>
+    private static readonly TimeSpan TurnPatience = TimeSpan.FromSeconds(0.6);
+
+    /// <summary>The opacity of a page that is to be drawn but not seen: at none at all WinUI would leave the drawing for later.</summary>
+    private const float AsGoodAsInvisible = 0.004f;
+
+    /// <summary>
+    /// What WinUI gets to bring a page's pictures onto the screen once they are decoded (<see cref="DrawUnseenAsync"/>): three frames, and at
+    /// least this long, since a screen with 240 frames a second has three of them before anything is copied. Two frames were enough on a
+    /// slow test desktop; nobody waits for the rest, the old page plays on.
+    /// </summary>
+    private static readonly TimeSpan DrawTime = TimeSpan.FromMilliseconds(80);
+
     /// <summary>How much of the window's height an arrow key scrolls where there is no next stop: as one notch of the wheel.</summary>
     private const double LineShare = 0.15;
 
     private readonly AppController controller;
-    private readonly IReadOnlyList<WhatsNewPage> pages;
+    private readonly UiLanguage ownLanguage;
     private readonly bool updatedToday;
     private readonly bool animates;
     private readonly List<VersionRow> versions = [];
     private readonly SoftChange soft = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly DispatcherQueueTimer sharpen;
+
+    /// <summary>The versions in each language the window has shown, so that the way back reads no file again.</summary>
+    private readonly Dictionary<UiLanguage, IReadOnlyList<WhatsNewPage>> contents = [];
+
+    /// <summary>The versions in <see cref="shownLanguage"/>, the newest first. The same ones in every language.</summary>
+    private IReadOnlyList<WhatsNewPage> pages;
+
+    /// <summary>The language of everything the window shows, the interface's at first: what every text here is asked for in.</summary>
+    private UiLanguage shownLanguage;
+
+    /// <summary>The language of the last press of the button: another one than <see cref="shownLanguage"/> while the window makes ready to turn to it.</summary>
+    private UiLanguage wantedLanguage;
+
+    /// <summary>Whether the window makes ready to turn to another language (<see cref="TurnAsync"/>): a press meanwhile only says which.</summary>
+    private bool turns;
     private WhatsNewPageView? page;
     private int current = -1;
     private WhatsNewLayout layout = WhatsNewLayout.For(WhatsNewLayout.OpenWidth);
@@ -93,19 +133,24 @@ public sealed partial class WhatsNewView : UserControl
     private WhatsNewSpot spot;
 
     /// <summary>
-    /// Where a new width put the page. The scroller's word of it is not the user's and leaves <see cref="spot"/> as it is, or every
-    /// step of a dragged window edge would add its rounding. <see langword="null"/> once the page is elsewhere.
+    /// Where a new layout put the page: another width, or another language. The scroller's word of it is not the user's and leaves
+    /// <see cref="spot"/> as it is, or every step of a dragged window edge would add its rounding, and there and back between two languages
+    /// would end elsewhere. <see langword="null"/> once the page is elsewhere.
     /// </summary>
-    private double? putByWidth;
+    private double? putBack;
 
     /// <summary>Whether one version glides out or the next one in: nothing else changes the page meanwhile.</summary>
     private bool glides;
 
+    /// <summary>Completes once the version on its way is there (<see cref="glides"/>), for a change of language that waits for it.</summary>
+    private TaskCompletionSource? arrival;
+
     /// <summary>
-    /// A page that is ready although it does not show, with its version's number in the list: the next older one, or the one just
-    /// left (class remarks). One at most, since each holds its decoded pictures.
+    /// A page that is ready although it does not show, with its version's number in the list and its language: the next older one, or the
+    /// one just left (class remarks), be it for another version or for the other language. One at most, since each holds its decoded
+    /// pictures.
     /// </summary>
-    private (int Index, WhatsNewPageView Page)? spare;
+    private (int Index, UiLanguage Language, WhatsNewPageView Page)? spare;
 
     /// <summary>Whether a page is about to be made ahead (<see cref="PlanSpare"/>).</summary>
     private bool sparePlanned;
@@ -154,20 +199,33 @@ public sealed partial class WhatsNewView : UserControl
 
     /// <summary>Makes the content with the newest version's page.</summary>
     /// <param name="controller">The app: its settings, and what the buttons open.</param>
-    /// <param name="pages">The versions, the newest first; at least one.</param>
+    /// <param name="pages">The versions in the interface's language, the newest first; at least one.</param>
+    /// <param name="ownLanguage">The interface's language, which the window begins in. In any but English it gets the button into English and back.</param>
     /// <param name="seenBefore">What the user had seen before this window (<c>AppSettings.WhatsNewSeen</c>), for the word "New".</param>
     /// <param name="updatedToday">Whether this PC got the newest version today.</param>
     /// <param name="animates">Whether Windows' animations are on.</param>
     /// <param name="pixelScale">The pixels per DIP of the screen the window opens on.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="controller"/> or <paramref name="pages"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="controller"/>, <paramref name="pages"/> or <paramref name="ownLanguage"/> is <see langword="null"/>.
+    /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">There is no version.</exception>
-    internal WhatsNewView(AppController controller, IReadOnlyList<WhatsNewPage> pages, string? seenBefore, bool updatedToday, bool animates, double pixelScale)
+    internal WhatsNewView(
+        AppController controller,
+        IReadOnlyList<WhatsNewPage> pages,
+        UiLanguage ownLanguage,
+        string? seenBefore,
+        bool updatedToday,
+        bool animates,
+        double pixelScale)
     {
         ArgumentNullException.ThrowIfNull(controller);
         ArgumentNullException.ThrowIfNull(pages);
+        ArgumentNullException.ThrowIfNull(ownLanguage);
         ArgumentOutOfRangeException.ThrowIfZero(pages.Count);
         this.controller = controller;
         this.pages = pages;
+        this.ownLanguage = shownLanguage = wantedLanguage = ownLanguage;
+        contents[ownLanguage] = pages;
         this.updatedToday = updatedToday;
         this.animates = animates;
         this.pixelScale = pixelScale;
@@ -179,6 +237,12 @@ public sealed partial class WhatsNewView : UserControl
             Rail.Children.Add(versions[i].Contents);
         }
 
+        // Its words are the interface's whatever the window shows: its tooltip, and the language's own name once English shows.
+        AppController.ApplyTextLanguage(LanguageButton, ownLanguage);
+        EnglishFlag.Source = FlagImages.For(UiText.English);
+        OwnFlag.Source = FlagImages.For(ownLanguage);
+        WordRail();
+        WordLanguageButton();
         ShowAfterUpdates.IsChecked = controller.Settings.Current.ShowWhatsNew;
         controller.Settings.Changed += Settings_Changed;
         sharpen = DispatcherQueue.CreateTimer();
@@ -191,11 +255,17 @@ public sealed partial class WhatsNewView : UserControl
         Root.AddHandler(PointerMovedEvent, new PointerEventHandler(Root_PointerMoved), handledEventsToo: true);
         Root.AddHandler(PointerPressedEvent, new PointerEventHandler(Root_PointerPressed), handledEventsToo: true);
         Root.Loaded += Root_Loaded;
-        Put(0, MakePage(0), WhatsNewPlace.Top);
+        Put(0, PageFor(0), WhatsNewPlace.Top);
     }
 
     /// <summary>Esc was pressed.</summary>
     internal event EventHandler? CloseRequested;
+
+    /// <summary>The content turns to another language (<see cref="ShownLanguage"/> has it): what stands around it follows, the title and the taskbar.</summary>
+    internal event EventHandler? LanguageTurned;
+
+    /// <summary>The language everything here is in: the interface's, or English after a press of the language button.</summary>
+    internal UiLanguage ShownLanguage => shownLanguage;
 
     /// <summary>
     /// What the theme and the text's language are set on: the view itself, the window's outermost element. Mica takes its theme from
@@ -279,12 +349,19 @@ public sealed partial class WhatsNewView : UserControl
 
         page?.GiveUp();
         spare?.Page.GiveUp();
+        foreach (var beside in Wings.Children.OfType<WhatsNewPageView>())
+        {
+            // On its way in or out, in reserve no more or not yet.
+            beside.GiveUp();
+        }
+
         Stage.Children.Clear();
+        Wings.Children.Clear();
         page = null;
         spare = null;
     }
 
-    /// <summary>Makes a version's row in the list, and under it the rows of what it has.</summary>
+    /// <summary>Makes a version's row in the list, and under it the rows of what it has. Their words come from <see cref="WordRail"/>.</summary>
     /// <param name="index">Which version.</param>
     /// <param name="seenBefore">What the user had seen before.</param>
     /// <returns>The rows.</returns>
@@ -293,17 +370,14 @@ public sealed partial class WhatsNewView : UserControl
         var release = pages[index].Release;
         bool isNew = WhatsNewRules.IsNew(release.Version, pages[0].Release.Version, seenBefore);
         var number = new TextBlock { Text = release.Version.ToString(), FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var word = new TextBlock { Style = (Style)Resources["NewPillTextStyle"] };
         var pill = new Border
         {
             Style = (Style)Resources["NewPillStyle"],
-            Child = new TextBlock { Text = UiText.Translate("New"), Style = (Style)Resources["NewPillTextStyle"] },
+            Child = word,
             Visibility = isNew ? Visibility.Visible : Visibility.Collapsed,
         };
-        var date = new TextBlock
-        {
-            Text = WhatsNewText.RowDate(release.Date, updatedToday && index == 0, DateOnly.FromDateTime(DateTime.Now)),
-            Style = (Style)Resources["VersionDateStyle"],
-        };
+        var date = new TextBlock { Style = (Style)Resources["VersionDateStyle"] };
         var face = new Grid { ColumnSpacing = 9, Margin = new Thickness(16, 0, 12, 0) };
         face.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         face.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -318,41 +392,68 @@ public sealed partial class WhatsNewView : UserControl
         var row = new SettingsMenuRow { Style = (Style)Application.Current.Resources["MenuRowStyle"], Height = 38, Margin = new Thickness(0, 0, 0, 3), Content = face };
         AutomationProperties.SetName(row, release.Version.ToString());
         AutomationProperties.SetLevel(row, 1);
-        AutomationProperties.SetHelpText(row, WhatsNewText.Info(release, updatedToday && index == 0));
         row.Click += (_, _) => GoToVersion(index);
 
         // What the version has, listed while it shows: a stop of the page for each line.
         var contents = new StackPanel { Margin = new Thickness(21, 2, 0, 9), Visibility = Visibility.Collapsed };
-        var stops = new List<SettingsMenuRow>();
+        var stops = new List<StopRow>();
         for (int i = 0; i < release.Features.Count; i++)
         {
-            stops.Add(MakeStop(release.Features[i].Title, i, i < 9 ? $"{i + 1}" : null));
+            stops.Add(MakeStop(i, i < 9 ? $"{i + 1}" : null));
         }
 
-        if (WhatsNewText.LastRow(release) is { Length: > 0 } last)
+        if (WhatsNewText.LastRow(release, shownLanguage).Length > 0)
         {
-            stops.Add(MakeStop(last, release.Features.Count, null));
+            stops.Add(MakeStop(release.Features.Count, null));
         }
 
         foreach (var stop in stops)
         {
-            contents.Children.Add(stop);
+            contents.Children.Add(stop.Row);
         }
 
-        return new VersionRow(row, face, pill, date, contents, stops, isNew);
+        return new VersionRow(row, face, pill, word, date, contents, stops, isNew);
     }
 
-    /// <summary>Makes the row of a feature, or of the last part.</summary>
-    /// <param name="title">What it says.</param>
+    /// <summary>
+    /// Puts the words of the list and of its foot into the language the window shows. The rows stay the same ones, whatever the language:
+    /// the keyboard may be in one of them, and a long list may be scrolled.
+    /// </summary>
+    private void WordRail()
+    {
+        AutomationProperties.SetName(RailScroller, UiText.Translate("Versions", shownLanguage));
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        for (int i = 0; i < versions.Count; i++)
+        {
+            var release = pages[i].Release;
+            var version = versions[i];
+            bool cameToday = updatedToday && i == 0;
+            version.Word.Text = UiText.Translate("New", shownLanguage);
+            version.Date.Text = WhatsNewText.RowDate(release.Date, cameToday, today, shownLanguage);
+            AutomationProperties.SetHelpText(version.Row, WhatsNewText.Info(release, cameToday, shownLanguage));
+            for (int stop = 0; stop < version.Stops.Count; stop++)
+            {
+                string title = stop < release.Features.Count ? release.Features[stop].Title : WhatsNewText.LastRow(release, shownLanguage);
+                version.Stops[stop].Title.Text = title;
+                AutomationProperties.SetName(version.Stops[stop].Row, title);
+            }
+        }
+
+        ShowAfterUpdatesText.Text = UiText.Translate("Show after updates", shownLanguage);
+        AllVersionsText.Text = UiText.Translate("All versions on GitHub", shownLanguage);
+    }
+
+    /// <summary>Makes the row of a feature, or of the last part, without its words.</summary>
     /// <param name="stop">Where it goes to: a feature's number, or the number of features.</param>
     /// <param name="digit">The digit that goes there; <see langword="null"/> for none.</param>
     /// <returns>The row.</returns>
-    private SettingsMenuRow MakeStop(string title, int stop, string? digit)
+    private StopRow MakeStop(int stop, string? digit)
     {
         var face = new Grid();
         face.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         face.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        face.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, LineHeight = 17, VerticalAlignment = VerticalAlignment.Center });
+        var title = new TextBlock { TextWrapping = TextWrapping.Wrap, LineHeight = 17, VerticalAlignment = VerticalAlignment.Center };
+        face.Children.Add(title);
         if (digit is not null)
         {
             var key = new TextBlock { Text = digit, Style = (Style)Resources["DigitTextStyle"] };
@@ -363,7 +464,6 @@ public sealed partial class WhatsNewView : UserControl
         }
 
         var row = new SettingsMenuRow { Style = (Style)Application.Current.Resources["MenuSubRowStyle"], FontSize = 12.5, MinHeight = 28, Content = face };
-        AutomationProperties.SetName(row, title);
         AutomationProperties.SetLevel(row, 2);
         if (digit is not null)
         {
@@ -371,15 +471,21 @@ public sealed partial class WhatsNewView : UserControl
         }
 
         row.Click += (_, _) => GoTo(stop);
-        return row;
+        return new StopRow(row, title);
     }
 
     /// <summary>Makes a version's page so that it can come up whole: laid out for the window, and its first pictures asked for.</summary>
+    /// <param name="from">The versions in the page's language.</param>
     /// <param name="index">Which version.</param>
+    /// <param name="language">The page's language.</param>
+    /// <param name="prepare">
+    /// Asks for the pictures that will be in sight first (<see cref="WhatsNewPageView.PrepareNear"/>), given the page laid out: only then
+    /// is it known where on it anything is, and how large. Not asked before the window has a size.
+    /// </param>
     /// <returns>The page, in no window.</returns>
-    private WhatsNewPageView MakePage(int index)
+    private WhatsNewPageView MakePage(IReadOnlyList<WhatsNewPage> from, int index, UiLanguage language, Action<WhatsNewPageView> prepare)
     {
-        var made = new WhatsNewPageView(pages[index], index + 1 < pages.Count ? pages[index + 1].Release : null, updatedToday && index == 0, animates, pixelScale);
+        var made = new WhatsNewPageView(from[index], index + 1 < from.Count ? from[index + 1].Release : null, language, updatedToday && index == 0, animates, pixelScale);
         made.Apply(layout);
         if (Scroller.ViewportWidth > 0)
         {
@@ -389,7 +495,7 @@ public sealed partial class WhatsNewView : UserControl
             made.Width = Scroller.ViewportWidth;
             Backstage.Children.Add(made);
             Backstage.UpdateLayout();
-            made.PrepareNear(0, Scroller.ViewportHeight);
+            prepare(made);
             Backstage.Children.Remove(made);
             made.Width = double.NaN;
         }
@@ -397,18 +503,32 @@ public sealed partial class WhatsNewView : UserControl
         return made;
     }
 
-    /// <summary>A version's page: the one that is ready, or a new one.</summary>
+    /// <summary>Whether a version's page is ready in a language, although it does not show.</summary>
+    /// <param name="index">Which version.</param>
+    /// <param name="language">The language.</param>
+    /// <returns><see langword="true"/> for the one in reserve (<see cref="spare"/>).</returns>
+    private bool IsReady(int index, UiLanguage language) => spare is { } ready && ready.Index == index && ReferenceEquals(ready.Language, language);
+
+    /// <summary>A version's page in the language that shows, to be read from its top: the one that is ready, or a new one.</summary>
     /// <param name="index">Which version.</param>
     /// <returns>The page; it is no longer in reserve.</returns>
-    private WhatsNewPageView PageFor(int index)
+    private WhatsNewPageView PageFor(int index) =>
+        TakeSpare(index, shownLanguage) ?? MakePage(pages, index, shownLanguage, made => made.PrepareNear(0, Scroller.ViewportHeight));
+
+    /// <summary>Takes a page out of the reserve, to show it.</summary>
+    /// <param name="index">Which version.</param>
+    /// <param name="language">In which language.</param>
+    /// <returns>The page; <see langword="null"/> when another one is in reserve, or none.</returns>
+    private WhatsNewPageView? TakeSpare(int index, UiLanguage language)
     {
-        if (spare is { } ready && ready.Index == index)
+        if (!IsReady(index, language))
         {
-            spare = null;
-            return ready.Page;
+            return null;
         }
 
-        return MakePage(index);
+        var ready = spare?.Page;
+        spare = null;
+        return ready;
     }
 
     /// <summary>
@@ -417,8 +537,9 @@ public sealed partial class WhatsNewView : UserControl
     /// </summary>
     private void PlanSpare()
     {
+        // Not while the window is about to turn to another language either: the page would be in the wrong one.
         int next = current + 1;
-        if (sparePlanned || glides || next >= pages.Count || spare?.Index == next || Scroller.ViewportHeight <= 0
+        if (sparePlanned || glides || turns || next >= pages.Count || IsReady(next, shownLanguage) || Scroller.ViewportHeight <= 0
             || Scroller.VerticalOffset + (2 * Scroller.ViewportHeight) < Scroller.ExtentHeight)
         {
             return;
@@ -428,9 +549,9 @@ public sealed partial class WhatsNewView : UserControl
         DispatcherQueue.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
         {
             sparePlanned = false;
-            if (!closed && !glides && current + 1 == next && spare?.Index != next)
+            if (!closed && !glides && !turns && current + 1 == next && !IsReady(next, shownLanguage))
             {
-                spare = (next, MakePage(next));
+                spare = (next, shownLanguage, PageFor(next));
             }
         });
     }
@@ -443,20 +564,40 @@ public sealed partial class WhatsNewView : UserControl
     {
         if (page is { } left)
         {
+            left.SetAwake(false);
+            if (!ReferenceEquals(left, next))
+            {
+                spare = (current, shownLanguage, left);
+            }
+        }
+
+        Exchange(index, next);
+        double offset = stop is { } at ? Math.Min(next.OffsetOf(at), Scroller.ScrollableHeight) : Scroller.ScrollableHeight;
+        Scroller.ChangeView(null, offset, null, disableAnimation: true);
+        Follow(offset);
+    }
+
+    /// <summary>
+    /// Puts a page into the window in the place of the one that shows, and lays it out. Where it is scrolled to is the caller's next step,
+    /// and so is what becomes of the other one: it goes on standing at the moment it is at.
+    /// </summary>
+    /// <param name="index">Its version.</param>
+    /// <param name="next">The page.</param>
+    private void Exchange(int index, WhatsNewPageView next)
+    {
+        if (page is { } left)
+        {
             left.TileChosen -= Page_TileChosen;
             left.EndChosen -= Page_EndChosen;
             left.ActionChosen -= Page_ActionChosen;
             left.LinkChosen -= Page_LinkChosen;
             left.Used -= Page_Used;
             left.ClockNeeded -= Page_ClockNeeded;
-            left.SetAwake(false);
             left.Pull(0);
-            if (!ReferenceEquals(left, next))
-            {
-                spare = (current, left);
-            }
         }
 
+        // From beside the stage, where it was drawn, or may still be fading away while a version changes back.
+        TakeDown(next);
         current = index;
         page = next;
         page.TileChosen += Page_TileChosen;
@@ -471,7 +612,7 @@ public sealed partial class WhatsNewView : UserControl
         pullTarget = pullShown = 0;
         chosen = null;
         travels = false;
-        putByWidth = null;
+        putBack = null;
         for (int i = 0; i < versions.Count; i++)
         {
             versions[i].Contents.Visibility = i == index && layout.RailIsFull ? Visibility.Visible : Visibility.Collapsed;
@@ -483,9 +624,262 @@ public sealed partial class WhatsNewView : UserControl
         // Laid out now, since a place on it is asked for: before the window is there (the first page) this does nothing, and the
         // page begins at its top anyway.
         Scroller.UpdateLayout();
-        double offset = stop is { } at ? Math.Min(page.OffsetOf(at), Scroller.ScrollableHeight) : Scroller.ScrollableHeight;
-        Scroller.ChangeView(null, offset, null, disableAnimation: true);
-        Follow(offset);
+    }
+
+    /// <summary>The language button was pressed: into English, or back into the interface's language.</summary>
+    /// <param name="sender">The button.</param>
+    /// <param name="e">Nothing.</param>
+    private void LanguageButton_Click(object sender, RoutedEventArgs e)
+    {
+        Use();
+        wantedLanguage = WhatsNewLanguage.Other(wantedLanguage, ownLanguage) ?? wantedLanguage;
+
+        // The button answers at once, however long the page takes.
+        WordLanguageButton();
+        if (!turns)
+        {
+            _ = TurnAsync();
+        }
+    }
+
+    /// <summary>
+    /// Shows on the language button where a press of it leads, as the release notes' "ENG / 简体中文" does, and leaves the button out where the
+    /// interface is in English.
+    /// </summary>
+    private void WordLanguageButton()
+    {
+        if (WhatsNewLanguage.Other(wantedLanguage, ownLanguage) is not { } other)
+        {
+            LanguageButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        bool back = ReferenceEquals(other, ownLanguage);
+        EnglishFlag.Opacity = back ? 0 : 1;
+        OwnFlag.Opacity = back ? 1 : 0;
+        LanguageText.Text = WhatsNewLanguage.Label(other);
+
+        // In the interface's language both ways: somebody who cannot read the English window finds the way back out of it. The button's
+        // name begins with the word on it, which is what a user of voice control says.
+        string tip = back ? UiText.Translate("Show in your language", ownLanguage) : UiText.Translate("Show in English", ownLanguage);
+        ToolTipService.SetToolTip(LanguageButton, tip);
+        AutomationProperties.SetName(LanguageButton, UiText.JoinLine(UiText.Translate(", ", ownLanguage), [LanguageText.Text, tip], ownLanguage));
+        LanguageButton.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Turns the window to the language the button was pressed for, and again for as long as another press comes meanwhile. Never throws.</summary>
+    /// <returns>A task completing when the window shows the language of the last press, or has to stay in its own.</returns>
+    private async Task TurnAsync()
+    {
+        turns = true;
+        try
+        {
+            while (!closed && !ReferenceEquals(wantedLanguage, shownLanguage))
+            {
+                await TurnToAsync(wantedLanguage).ConfigureAwait(true);
+            }
+        }
+        catch (Exception ex)
+        {
+            // The window stays as it is, and the button offers the other language again: news in one language are better than none.
+            AppLog.Error($"What's new: the window could not be turned to {wantedLanguage}.", ex);
+            wantedLanguage = shownLanguage;
+            if (!closed)
+            {
+                foreach (var beside in Wings.Children.OfType<WhatsNewPageView>().ToList())
+                {
+                    // The page that was to come would wait there for good, over the one that shows.
+                    TakeDown(beside);
+                }
+
+                WordLanguageButton();
+            }
+        }
+        finally
+        {
+            turns = false;
+        }
+    }
+
+    /// <summary>
+    /// Has the page that shows made and drawn in another language, and only then lets it take over: until then everything goes on as if nobody
+    /// had pressed anything. Gives up without a word when the user has gone on to another version or language meanwhile;
+    /// <see cref="TurnAsync"/> sees to it.
+    /// </summary>
+    /// <param name="language">The language.</param>
+    /// <returns>A task completing when the page is there, or not wanted any more.</returns>
+    /// <exception cref="Exception">The page could not be made; the one that shows is untouched.</exception>
+    private async Task TurnToAsync(UiLanguage language)
+    {
+        var time = Stopwatch.StartNew();
+        if (!contents.TryGetValue(language, out var translated))
+        {
+            contents[language] = translated = await AppController.ReadWhatsNewAsync(pages, language).ConfigureAwait(true);
+        }
+
+        if (glides)
+        {
+            // A version on its way arrives first, in the language it was made in.
+            arrival = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await arrival.Task.ConfigureAwait(true);
+        }
+
+        if (closed || page is not { } reading || !ReferenceEquals(wantedLanguage, language))
+        {
+            return;
+        }
+
+        int index = current;
+        var madeFor = (appliedWidth, pixelScale);
+        var coming = TakeSpare(index, language) ?? MakePage(translated, index, language, _ => { });
+        bool isDrawn = await DrawUnseenAsync(coming, reading, () => !glides && ReferenceEquals(page, reading) && ReferenceEquals(wantedLanguage, language)).ConfigureAwait(true);
+        if (closed)
+        {
+            return;
+        }
+
+        if (!isDrawn)
+        {
+            // Made for nothing, unless the button is pressed once more: then it is there at once.
+            TakeDown(coming);
+            spare ??= (index, language, coming);
+            return;
+        }
+
+        TakeOver(language, translated, coming);
+        AppLog.Info($"What's new: the window turned to {language} in {time.ElapsedMilliseconds} ms.");
+        if (madeFor != (appliedWidth, pixelScale))
+        {
+            // The window was pulled to another size, or onto another screen, while the pictures were decoded for the old one.
+            SharpenSoon();
+        }
+    }
+
+    /// <summary>
+    /// Puts a page into the window, as good as invisible and where it will be read, until what is in sight of it is drawn, at the moment the
+    /// pictures of the page that shows are at.
+    /// </summary>
+    /// <remarks>
+    /// <b>Why in the window.</b> WinUI brings a picture onto the screen only once its page is in one, some frames later, also one that is
+    /// decoded already. Shown at once, the new page came with the pictures' bare violet ground, and one language gave way to the other by way
+    /// of it (filmed on 2026-12-31). Moved from here to its place, within one turn of the dispatcher, the page keeps what is drawn.
+    /// </remarks>
+    /// <param name="coming">The page, in no window.</param>
+    /// <param name="reading">The same version's page that shows.</param>
+    /// <param name="isWanted">Whether the page is still the one to show next.</param>
+    /// <returns>Whether it is drawn, or has taken too long, and is still wanted.</returns>
+    private async Task<bool> DrawUnseenAsync(WhatsNewPageView coming, WhatsNewPageView reading, Func<bool> isWanted)
+    {
+        // It may still be fading away: whoever presses the button twice has it back before it is gone.
+        TakeDown(coming);
+        SetOpacity(coming, AsGoodAsInvisible);
+        coming.Width = Scroller.ViewportWidth;
+        Wings.Children.Add(coming);
+        Wings.UpdateLayout();
+        for (int round = 1; ; round++)
+        {
+            coming.GoOn(reading.Moments);
+            double offset = PlaceOf(coming, coming.ActualHeight);
+            Canvas.SetTop(coming, -offset);
+            coming.PrepareNear(offset, Scroller.ViewportHeight);
+            await Task.WhenAny(coming.PicturesReady, Task.Delay(TurnPatience)).ConfigureAwait(true);
+            await Task.WhenAll(ClipboardFlyout.RenderedFramesAsync(3, TurnPatience), Task.Delay(DrawTime)).ConfigureAwait(true);
+            if (closed || !isWanted())
+            {
+                return false;
+            }
+
+            // The page that shows plays on meanwhile. Has it come to its next picture, that one has to be drawn too; not for ever, though.
+            if (round == 3 || coming.Moments.Select(moment => moment.Index).SequenceEqual(reading.Moments.Select(moment => moment.Index)))
+            {
+                return true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Lets the page in another language, drawn already, take the place of the one that shows, and the list its words. What is being read
+    /// stays where it is in the window, and the pictures go on from their moment, so that only what differs is seen to change. The page that
+    /// leaves is kept for the way back.
+    /// </summary>
+    /// <param name="language">The language.</param>
+    /// <param name="translated">All versions in it.</param>
+    /// <param name="coming">The page of the version that shows, in it.</param>
+    private void TakeOver(UiLanguage language, IReadOnlyList<WhatsNewPage> translated, WhatsNewPageView coming)
+    {
+        if (page is not { } leaving)
+        {
+            return;
+        }
+
+        double offset = Scroller.VerticalOffset;
+        var moments = leaving.Moments;
+        var (read, goal, onItsWay) = (spot, chosen, travels);
+        bool hasKeyboard = IsIn(FocusManager.GetFocusedElement(XamlRoot) as DependencyObject, leaving);
+        spare = (current, shownLanguage, leaving);
+        shownLanguage = language;
+        pages = translated;
+        LanguageTurned?.Invoke(this, EventArgs.Empty);
+        WordRail();
+        Exchange(current, coming);
+        (spot, chosen, travels) = (read, goal, onItsWay);
+        KeepSpot(coming);
+
+        // Only now: what runs and what rests follows from the place, and a picture that is told to run begins at its beginning. One that its
+        // user started by hand, with Windows' animations off, runs only from here on: the clock is asked for once more.
+        coming.GoOn(moments);
+        StartClock();
+        if (hasKeyboard)
+        {
+            // A tile or a link of the page that is gone had it; the page itself takes it, as after a click into it.
+            FocusPage();
+        }
+
+        if (!animates || travels)
+        {
+            // Nor while the page glides to a story: it goes on doing so, and the other one would stand still over it.
+            SetOpacity(coming, 1);
+            leaving.SetAwake(false);
+            return;
+        }
+
+        // The page that leaves stands over its successor, as it was, and fades away. What it is marked with says at the end whether this is
+        // still the same fading: back and gone again within it, the page belongs to the next one.
+        var token = new object();
+        leaving.Tag = token;
+        leaving.Width = Scroller.ViewportWidth;
+        Canvas.SetTop(leaving, -offset);
+        Wings.Children.Add(leaving);
+        Glide(coming, 0, 0, 0, 1, TurnTime, new Vector2(0.1f, 0.6f), new Vector2(0.3f, 1f), () => { });
+        Glide(leaving, 0, 0, 1, 0, TurnTime, new Vector2(0.4f, 0f), new Vector2(0.7f, 1f), () =>
+        {
+            if (!closed && ReferenceEquals(leaving.Tag, token))
+            {
+                TakeDown(leaving);
+                leaving.SetAwake(false);
+            }
+        });
+    }
+
+    /// <summary>Sets how much of an element is seen, whatever glide it may be in (<see cref="Glide"/>).</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="opacity">0 to 1.</param>
+    private static void SetOpacity(UIElement element, float opacity)
+    {
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        visual.StopAnimation("Opacity");
+        visual.Opacity = opacity;
+    }
+
+    /// <summary>Takes a page out of the place beside the stage, where one waits to be shown and one fades away. Nothing for any other.</summary>
+    /// <param name="waiting">The page.</param>
+    private void TakeDown(WhatsNewPageView waiting)
+    {
+        if (Wings.Children.Remove(waiting))
+        {
+            waiting.Tag = null;
+            waiting.Width = double.NaN;
+        }
     }
 
     /// <summary>Goes to another version: the page that shows glides out, the other one in, from below for an older one.</summary>
@@ -549,7 +943,12 @@ public sealed partial class WhatsNewView : UserControl
             }
 
             Put(index, coming, stop);
-            Glide(coming, direction * 110, 0, 0, 1, InTime, new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1f), () => glides = false);
+            Glide(coming, direction * 110, 0, 0, 1, InTime, new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1f), () =>
+            {
+                glides = false;
+                arrival?.TrySetResult();
+                arrival = null;
+            });
         }
     }
 
@@ -628,9 +1027,9 @@ public sealed partial class WhatsNewView : UserControl
         var (tops, last) = page.Tops();
         int stories = page.Release.Features.Count;
         place = WhatsNewPlace.Find(offset, Scroller.ViewportHeight, Scroller.ExtentHeight, tops, last);
-        if (putByWidth is not { } put || Math.Abs(offset - put) >= 1)
+        if (putBack is not { } put || Math.Abs(offset - put) >= 1)
         {
-            putByWidth = null;
+            putBack = null;
             spot = WhatsNewSpot.Find(offset, Scroller.ViewportHeight, Scroller.ExtentHeight, tops, last);
         }
 
@@ -657,7 +1056,7 @@ public sealed partial class WhatsNewView : UserControl
             versions[i].Row.IsCurrent = i == index;
             foreach (var stop in versions[i].Stops)
             {
-                stop.IsCurrent = false;
+                stop.Row.IsCurrent = false;
             }
         }
     }
@@ -671,7 +1070,7 @@ public sealed partial class WhatsNewView : UserControl
             int stories = pages[i].Release.Features.Count;
             for (int stop = 0; stop < versions[i].Stops.Count; stop++)
             {
-                versions[i].Stops[stop].IsCurrent = i == current && (stop == stories ? place.AtFixes : !place.AtFixes && stop == place.Story);
+                versions[i].Stops[stop].Row.IsCurrent = i == current && (stop == stories ? place.AtFixes : !place.AtFixes && stop == place.Story);
             }
         }
     }
@@ -821,7 +1220,7 @@ public sealed partial class WhatsNewView : UserControl
         spare = null;
         layout = WhatsNewLayout.For(width);
         RailColumn.Width = new GridLength(layout.RailWidth);
-        RailFoot.Visibility = layout.RailIsFull ? Visibility.Visible : Visibility.Collapsed;
+        ApplyFoot();
         for (int i = 0; i < versions.Count; i++)
         {
             versions[i].Contents.Visibility = i == current && layout.RailIsFull ? Visibility.Visible : Visibility.Collapsed;
@@ -831,6 +1230,26 @@ public sealed partial class WhatsNewView : UserControl
         }
 
         page.Apply(layout);
+    }
+
+    /// <summary>
+    /// Gives the foot of the list the shape that fits the list's width. A narrow one, which has room for the versions' numbers alone, keeps
+    /// the language button, its word under its flag: it is the only way to read the window in English, while the other two are in Settings
+    /// and at the end of the last page as well.
+    /// </summary>
+    private void ApplyFoot()
+    {
+        bool full = layout.RailIsFull;
+        ShowAfterUpdates.Visibility = AllVersions.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
+        RailFoot.Visibility = full || LanguageButton.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        RailFoot.Margin = new Thickness(full ? 6 : 0, 0, full ? 6 : 0, 0);
+        RailFoot.Padding = full ? new Thickness(6, 8, 6, 10) : new Thickness(0, 6, 0, 6);
+        LanguageFace.Orientation = full ? Orientation.Horizontal : Orientation.Vertical;
+        LanguageFace.Spacing = full ? 8 : 3;
+        LanguageText.FontSize = full ? 13 : 12;
+        LanguageButton.HorizontalAlignment = full ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        LanguageButton.Margin = new Thickness(0, full ? 7 : 0, 0, 0);
+        LanguageButton.Padding = full ? new Thickness(10, 4, 12, 5) : new Thickness(2, 7, 2, 6);
     }
 
     /// <summary>
@@ -876,17 +1295,29 @@ public sealed partial class WhatsNewView : UserControl
         sharpen.Start();
     }
 
+    /// <summary>Where a page has to be scrolled to so that it shows what is being read: the stop the user went to, or else the place noted last.</summary>
+    /// <param name="page">The page, laid out: the one that shows, or the same version's in another language.</param>
+    /// <param name="extent">How long it is.</param>
+    /// <returns>The scroll position.</returns>
+    private double PlaceOf(WhatsNewPageView page, double extent)
+    {
+        if (chosen is { } goal)
+        {
+            return Math.Min(page.OffsetOf(goal.Stop), Math.Max(0, extent - Scroller.ViewportHeight));
+        }
+
+        var (tops, last) = page.Tops();
+        return spot.OffsetIn(Scroller.ViewportHeight, extent, tops, last);
+    }
+
     /// <summary>
-    /// Puts back what is being read, in the page's new layout: the stop the user went to, also when the page was still on its way
-    /// there, or else the place noted last (<see cref="spot"/>).
+    /// Puts back what is being read, in the page's new layout or in the page of another language: the stop the user went to, also when the
+    /// page was still on its way there, or else the place noted last (<see cref="spot"/>).
     /// </summary>
     /// <param name="page">The page that shows, laid out anew.</param>
     private void KeepSpot(WhatsNewPageView page)
     {
-        var (tops, last) = page.Tops();
-        double offset = chosen is { } goal
-            ? Math.Min(page.OffsetOf(goal.Stop), Scroller.ScrollableHeight)
-            : spot.OffsetIn(Scroller.ViewportHeight, Scroller.ExtentHeight, tops, last);
+        double offset = PlaceOf(page, Scroller.ExtentHeight);
         if (chosen is { } stop)
         {
             chosen = (stop.Stop, offset);
@@ -900,7 +1331,7 @@ public sealed partial class WhatsNewView : UserControl
             Scroller.ChangeView(null, offset, null, disableAnimation: true);
         }
 
-        putByWidth = offset;
+        putBack = offset;
         Follow(offset);
     }
 
@@ -1146,11 +1577,17 @@ public sealed partial class WhatsNewView : UserControl
     /// <summary>Whether an element is one of the list's rows, or stands in one.</summary>
     /// <param name="element">The element.</param>
     /// <returns><see langword="true"/> for a row.</returns>
-    private bool IsInRail(DependencyObject? element)
+    private bool IsInRail(DependencyObject? element) => IsIn(element, Rail);
+
+    /// <summary>Whether an element is another one, or stands in it.</summary>
+    /// <param name="element">The element; <see langword="null"/> stands nowhere.</param>
+    /// <param name="ancestor">The other one.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    private static bool IsIn(DependencyObject? element, DependencyObject ancestor)
     {
         for (; element is not null; element = VisualTreeHelper.GetParent(element))
         {
-            if (ReferenceEquals(element, Rail))
+            if (ReferenceEquals(element, ancestor))
             {
                 return true;
             }
@@ -1162,7 +1599,7 @@ public sealed partial class WhatsNewView : UserControl
     /// <summary>The rows of the list that show, from top to bottom.</summary>
     /// <returns>The rows.</returns>
     private List<SettingsMenuRow> Rows() =>
-        [.. versions.SelectMany(version => version.Contents.Visibility == Visibility.Visible ? version.Stops.Prepend(version.Row) : [version.Row])];
+        [.. versions.SelectMany(version => version.Contents.Visibility == Visibility.Visible ? version.Stops.Select(stop => stop.Row).Prepend(version.Row) : [version.Row])];
 
     /// <summary>The arrow keys, Home and End go through the rows of the list; Enter and Space press one, as every button.</summary>
     /// <param name="sender">The list.</param>
@@ -1337,10 +1774,24 @@ public sealed partial class WhatsNewView : UserControl
     /// <summary>A version's rows in the list.</summary>
     /// <param name="Row">The version itself.</param>
     /// <param name="Face">What stands in it.</param>
-    /// <param name="Pill">The word "New".</param>
+    /// <param name="Pill">What the word "New" stands on.</param>
+    /// <param name="Word">The word "New" itself.</param>
     /// <param name="Date">Its date.</param>
     /// <param name="Contents">What it has, listed while it shows.</param>
     /// <param name="Stops">The rows of <paramref name="Contents"/>: one per feature, then the last part's.</param>
     /// <param name="IsNew">Whether it carries the word "New".</param>
-    private sealed record VersionRow(SettingsMenuRow Row, Grid Face, Border Pill, TextBlock Date, StackPanel Contents, IReadOnlyList<SettingsMenuRow> Stops, bool IsNew);
+    private sealed record VersionRow(
+        SettingsMenuRow Row,
+        Grid Face,
+        Border Pill,
+        TextBlock Word,
+        TextBlock Date,
+        StackPanel Contents,
+        IReadOnlyList<StopRow> Stops,
+        bool IsNew);
+
+    /// <summary>The row of a stop of a version's page.</summary>
+    /// <param name="Row">The row.</param>
+    /// <param name="Title">What it says.</param>
+    private sealed record StopRow(SettingsMenuRow Row, TextBlock Title);
 }

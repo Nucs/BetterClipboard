@@ -7,13 +7,15 @@
   A UserControl, with the window made in code (WhatsNewWindow.cs), like the Microsoft Store edition's setup: a window's own compiled
   bindings would keep the closed window in memory (CLAUDE.md §2.45).
 
+  No words here, and no {loc:Tr}: that one gives the interface's language, once and for all, and this window turns into English and back
+  at a press of its LanguageButton. The code words everything in the language that shows (WordRail, WhatsNewLanguageTests).
+
   Glyph (checked by rendering): E8A7 = OpenInNewWindow.
 -->
 <UserControl
     x:Class="BetterClipboard.App.Views.WhatsNewView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:loc="using:BetterClipboard.App.Localization">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <UserControl.Resources>
         <!--  "New" beside a version: the accent, and on it the color that stands on an accent.  -->
         <Style x:Key="NewPillStyle" TargetType="Border">
@@ -72,7 +74,6 @@
             <ScrollViewer
                 x:Name="RailScroller"
                 AutomationProperties.LandmarkType="Navigation"
-                AutomationProperties.Name="{loc:Tr Text='Versions'}"
                 IsTabStop="False"
                 TabFocusNavigation="Once"
                 VerticalScrollBarVisibility="Auto">
@@ -95,19 +96,62 @@
                     MinHeight="30"
                     Click="ShowAfterUpdates_Click">
                     <TextBlock
+                        x:Name="ShowAfterUpdatesText"
                         FontSize="13"
-                        Text="{loc:Tr Text='Show after updates'}"
                         TextWrapping="Wrap" />
                 </CheckBox>
                 <HyperlinkButton
+                    x:Name="AllVersions"
                     Margin="-7,0,0,0"
                     Padding="7,4,7,5"
                     Click="AllVersions_Click">
-                    <TextBlock FontSize="13" TextWrapping="Wrap"><Run Text="{loc:Tr Text='All versions on GitHub'}" /><Run Text="&#x2002;" /><Run
+                    <TextBlock FontSize="13" TextWrapping="Wrap"><Run x:Name="AllVersionsText" /><Run Text="&#x2002;" /><Run
                             FontFamily="{ThemeResource SymbolThemeFontFamily}"
                             FontSize="11"
                             Text="&#xE8A7;" /></TextBlock>
                 </HyperlinkButton>
+                <!--
+                  Into English and back, where the interface speaks another language (the owner, 2026-12-31): the flag and the name of the
+                  language a press leads to. ApplyFoot gives it its shape. A click leaves the keyboard with the page, where Page Down and
+                  End go on working; the Tab key gets here all the same.
+                -->
+                <Button
+                    x:Name="LanguageButton"
+                    AllowFocusOnInteraction="False"
+                    Click="LanguageButton_Click"
+                    Visibility="Collapsed">
+                    <StackPanel x:Name="LanguageFace">
+                        <!--
+                          Both flags lie here from the start, 3:2 as every flag (FlagImages), and only one is seen: a picture given to an
+                          Image on the spot is drawn a moment later, and the button would stand without a flag that long. A screen reader
+                          gets neither, nor the word: the button's name says it all, and an unseen flag would be a picture without a name.
+                        -->
+                        <Grid
+                            Width="21"
+                            Height="14"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                            <Image
+                                x:Name="EnglishFlag"
+                                AutomationProperties.AccessibilityView="Raw"
+                                Stretch="Uniform" />
+                            <Image
+                                x:Name="OwnFlag"
+                                AutomationProperties.AccessibilityView="Raw"
+                                Stretch="Uniform" />
+                        </Grid>
+                        <!--
+                          At a large text size of Windows the narrow list has no room for a language's name: it gets as large there as fits
+                          into one line, since a word broken before its last letter is harder to read than a smaller one.
+                        -->
+                        <Viewbox
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            StretchDirection="DownOnly">
+                            <TextBlock x:Name="LanguageText" AutomationProperties.AccessibilityView="Raw" />
+                        </Viewbox>
+                    </StackPanel>
+                </Button>
             </StackPanel>
         </Grid>
 
@@ -125,6 +169,20 @@
             <!--  Under the page, and transparent: a turn of the wheel passes here before the scroller gets it, also between two parts.  -->
             <Grid x:Name="Stage" Background="Transparent" PointerWheelChanged="Stage_PointerWheelChanged" />
         </ScrollViewer>
+
+        <!--
+          Over the page, for the moment in which the window changes its language (TurnToAsync). The page in the other language waits here, as
+          good as invisible, until WinUI has drawn its pictures; the one that has left stands here while it fades away. Outside the scroller,
+          so that neither page's length has a say in the other's place.
+        -->
+        <Canvas
+            x:Name="Wings"
+            Grid.Column="1"
+            Width="0"
+            Height="0"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
+            IsHitTestVisible="False" />
 
         <!--  Where a page is laid out before it is needed, within one turn of the dispatcher (MakePage): nothing is ever seen here.  -->
         <Canvas

@@ -17,7 +17,7 @@ namespace BetterClipboard.Core.Presentation;
 /// </para>
 /// <para>
 /// The menu tells the modified time like the card captions do ("5 min ago"); the viewer, with room to spare, tells exact
-/// times in the date culture's short date and time (<see cref="UiText.DateCulture"/>), and leaves out the creation time when
+/// times in the date culture's short date and time (<see cref="UiText.DateCulture(CultureInfo)"/>), and leaves out the creation time when
 /// it is within a minute of the last write — a screenshot is written once, and the two would only repeat each other.
 /// </para>
 /// </remarks>
@@ -93,7 +93,7 @@ public static class SourceFileText
     /// </summary>
     /// <param name="file">The picture's file.</param>
     /// <param name="zone">The time zone to tell the times in (the user's, <see cref="TimeZoneInfo.Local"/>).</param>
-    /// <param name="culture">Windows' formatting culture; the interface language decides through <see cref="UiText.DateCulture"/>.</param>
+    /// <param name="culture">Windows' formatting culture; the interface language decides through <see cref="UiText.DateCulture(CultureInfo)"/>.</param>
     /// <returns>The pieces in reading order ("created …", "modified …"); none when the file system reported no times.</returns>
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
     public static IReadOnlyList<string> Dates(SourceFile file, TimeZoneInfo zone, CultureInfo culture)

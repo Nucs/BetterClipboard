@@ -11,6 +11,15 @@ public enum PictureStep
 }
 
 /// <summary>
+/// Where a <see cref="PictureRun"/> is: what the same feature's pictures in another language need to go on from there, so that a change
+/// of language changes the words and nothing else (<see cref="PictureRun.GoOn"/>).
+/// </summary>
+/// <param name="Index">The picture that shows.</param>
+/// <param name="Time">How long it has shown, in milliseconds.</param>
+/// <param name="IsPaused">Whether the user holds it.</param>
+public readonly record struct PictureMoment(int Index, double Time, bool IsPaused);
+
+/// <summary>
 /// Which of a feature's pictures shows and how far it is (CLAUDE.md §2.96): the pictures run on by themselves, ‹ and › go by
 /// hand, and the pause button holds them. The view asks it at every frame and draws what it says.
 /// </summary>
@@ -51,6 +60,9 @@ public sealed class PictureRun
 
     /// <summary>Whether the user paused it (see the class remarks), or Windows' animations are off, which begins it paused.</summary>
     public bool IsPaused { get; private set; }
+
+    /// <summary>Where it is, for the run that takes over from it (<see cref="GoOn"/>).</summary>
+    public PictureMoment Moment => new(Index, Time, IsPaused);
 
     /// <summary>How much of the picture's time is over, 0 to 1: its bar under the picture.</summary>
     public double Share => lengths[Index] <= 0 ? 1 : Math.Clamp(Time / lengths[Index], 0, 1);
@@ -99,6 +111,24 @@ public sealed class PictureRun
         {
             Time = stills[Index];
         }
+    }
+
+    /// <summary>
+    /// Goes on where another run of the same scenes is: at its picture, at its moment, and held if its user held it. Whether it runs
+    /// stays as it is, since that is the window's to say.
+    /// </summary>
+    /// <remarks>
+    /// Without it a change of language would start every picture over, and set one in motion that the user had stopped. A moment these
+    /// scenes do not have is moved to the nearest one they do have.
+    /// </remarks>
+    /// <param name="moment">Where the other one is.</param>
+    public void GoOn(PictureMoment moment)
+    {
+        Index = Math.Clamp(moment.Index, 0, Count - 1);
+        IsPaused = moment.IsPaused;
+
+        // One that rests stands on its telling moment, whatever the other one was doing: out of sight nothing goes on.
+        Time = IsRunning || IsPaused ? Math.Clamp(moment.Time, 0, lengths[Index]) : stills[Index];
     }
 
     /// <summary>Lets time pass.</summary>
