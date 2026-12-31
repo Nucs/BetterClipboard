@@ -94,6 +94,22 @@ public sealed partial class SettingsResetSourceTests
     }
 
     /// <summary>
+    /// A list that goes on is seen to: the view tells the panel where the middle of each row's first line is, and that place follows from
+    /// the padding of the row's template. Changed there alone, the list would end between two rows again and look complete.
+    /// </summary>
+    [Fact]
+    public void AListThatGoesOn_EndsInTheWordsOfARow()
+    {
+        string view = File.ReadAllText(Path.Combine(AppFolder(), "Views", "ResetSettingsView.xaml.cs"));
+        Assert.Contains("Lines.ListEnds = ListEnds;", view, StringComparison.Ordinal);
+
+        var template = XDocument.Load(Path.Combine(AppFolder(), "Views", "ResetSettingsView.xaml")).Descendants().Single(element => element.Name.LocalName == "DataTemplate");
+        string padding = ((string)template.Elements().Single().Attribute("Padding")!).Split(',')[1];
+        Assert.Contains($"private const double MiddleOfFirstLine = {padding} + 10;", view, StringComparison.Ordinal);
+        Assert.Contains("ListEnds?.Invoke()", File.ReadAllText(Path.Combine(AppFolder(), "Controls", "DialogLinesPanel.cs")), StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// The panel, built once and kept, follows the tabs' arrangement in the settings: it used to read it at its start only and to write
     /// all of it at every change, so the first tab moved after a reset would have brought the hidden tabs back into the settings.
     /// </summary>

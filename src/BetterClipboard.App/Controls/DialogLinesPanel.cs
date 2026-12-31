@@ -34,8 +34,8 @@ public sealed partial class DialogLinesPanel : Panel
     public int ListAt { get; set; } = -1;
 
     /// <summary>
-    /// The least height the list is squeezed to, in DIPs: enough to read a few of its lines while it scrolls. A shorter list keeps its
-    /// own height. Set once, in XAML.
+    /// What the list may take in any case, in DIPs: enough to read a few of its lines while it scrolls. A shorter list keeps its own
+    /// height. Set once, in XAML.
     /// </summary>
     public double LeastListHeight { get; set; }
 
@@ -44,6 +44,13 @@ public sealed partial class DialogLinesPanel : Panel
     /// then. Set once, in XAML.
     /// </summary>
     public double MostListHeight { get; set; } = double.PositiveInfinity;
+
+    /// <summary>
+    /// Says where the list may end while it scrolls, in DIPs from its top, each in the middle of a line's words: cut between two lines it
+    /// would look whole (<see cref="DialogListRoom.Height"/>). Asked while the panel is measured, right after the list was measured with
+    /// all its lines, so their heights are known; it must change nothing. <see langword="null"/> when any place will do.
+    /// </summary>
+    public Func<IReadOnlyList<double>>? ListEnds { get; set; }
 
     /// <summary>
     /// The height there is for all lines, in DIPs. Set it from the measure of the element that holds the panel's scroller, before its
@@ -85,7 +92,7 @@ public sealed partial class DialogLinesPanel : Panel
             double whole = list.DesiredSize.Height;
 
             // The gap is the list's own.
-            double height = DialogListRoom.Height(whole, Room - HeightOf(i => i != ListAt) - Spacing, LeastListHeight, MostListHeight);
+            double height = DialogListRoom.Height(whole, Room - HeightOf(i => i != ListAt) - Spacing, LeastListHeight, MostListHeight, ListEnds?.Invoke() ?? []);
             if (height < whole)
             {
                 list.Measure(new Size(availableSize.Width, height));

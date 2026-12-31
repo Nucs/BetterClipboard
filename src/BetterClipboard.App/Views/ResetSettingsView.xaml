@@ -58,7 +58,7 @@
         </DataTemplate>
     </UserControl.Resources>
 
-    <!--  Scrolls only in a window too low for two lines of the list and everything else.  -->
+    <!--  Scrolls only in a window too low for a few lines of the list and everything else.  -->
     <ScrollViewer
         x:Name="LinesScroller"
         HorizontalScrollBarVisibility="Disabled"
@@ -68,7 +68,7 @@
         VerticalScrollBarVisibility="Auto">
         <controls:DialogLinesPanel
             x:Name="Lines"
-            LeastListHeight="72"
+            LeastListHeight="84"
             ListAt="1"
             MostListHeight="294"
             SizeChanged="Lines_SizeChanged"
@@ -80,6 +80,7 @@
 
             <!--  A tab stop only while it scrolls (code-behind): the keyboard needs it then, and has nothing to do there otherwise.  -->
             <Border
+                x:Name="ChangesBorder"
                 Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
@@ -94,6 +95,7 @@
                     UseSystemFocusVisuals="True"
                     VerticalScrollBarVisibility="Auto">
                     <ItemsControl
+                        x:Name="ChangesList"
                         Margin="0,4,0,4"
                         IsTabStop="False"
                         ItemTemplate="{StaticResource ChangeRowTemplate}"

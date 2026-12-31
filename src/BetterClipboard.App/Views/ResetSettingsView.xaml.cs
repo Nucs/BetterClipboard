@@ -12,6 +12,12 @@ namespace BetterClipboard.App.Views;
 /// </summary>
 public sealed partial class ResetSettingsView : UserControl
 {
+    /// <summary>
+    /// From a row's top to the middle of its first line, in DIPs: the padding of the row's template and half of a line. With larger text
+    /// in Windows' settings it is a little above the middle, and still in the words.
+    /// </summary>
+    private const double MiddleOfFirstLine = 6 + 10;
+
     /// <summary>Creates the view over a model.</summary>
     /// <param name="viewModel">The dialog's model.</param>
     /// <exception cref="ArgumentNullException"><paramref name="viewModel"/> is <see langword="null"/>.</exception>
@@ -19,6 +25,7 @@ public sealed partial class ResetSettingsView : UserControl
     {
         ViewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         InitializeComponent();
+        Lines.ListEnds = ListEnds;
     }
 
     /// <summary>The model x:Bind reads.</summary>
@@ -66,6 +73,24 @@ public sealed partial class ResetSettingsView : UserControl
     {
         Lines.Room = availableSize.Height;
         return base.MeasureOverride(availableSize);
+    }
+
+    /// <summary>
+    /// Where the list of changes may end while it scrolls: in the first line of a setting, wherever the ones above it take two. Cut between
+    /// two settings, a list of ten showed eight and looked complete.
+    /// </summary>
+    /// <returns>The places in DIPs from the list's top, one for each setting; none before the list has made its rows.</returns>
+    private IReadOnlyList<double> ListEnds()
+    {
+        var ends = new List<double>(ViewModel.Changes.Count);
+        double top = ChangesBorder.BorderThickness.Top + ChangesList.Margin.Top;
+        foreach (var row in (IEnumerable<UIElement>?)ChangesList.ItemsPanelRoot?.Children ?? [])
+        {
+            ends.Add(top + MiddleOfFirstLine);
+            top += row.DesiredSize.Height;
+        }
+
+        return ends;
     }
 
     /// <summary>

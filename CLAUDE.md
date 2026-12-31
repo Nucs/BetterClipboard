@@ -783,6 +783,8 @@ same code as an MSIX package).
 - A `ContentDialog` cuts off what does not fit it, and gives the keyboard to the first control of its content before or after
   `Opened`: a long list stands in a `DialogLinesPanel`, and a dialog that can delete keeps the keyboard on Cancel through
   `GettingFocus` (§2.97).
+- WinUI shows a scroll bar only under the mouse: a list cut between two rows looks complete. The panel's `ListEnds` says where the
+  middle of each row's words is, and a list that scrolls ends there (§2.97).
 - An animation's end (`CompositionScopedBatch.Completed`) can come after its window's close, at an exit even after WinUI's own:
   whoever waits for it asks first whether the window is gone (`ScenePlayer.GiveUp`, §2.96). So can a picture made on the thread pool:
   it takes the window's token along, also for a page the window has given up before (`ScenePictures`).
