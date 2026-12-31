@@ -1223,7 +1223,7 @@
   "Unsaved edit": "未保存的编辑",
   "Unsaved edit: Edit (F2) brings it back": "未保存的编辑：“编辑”（F2）可恢复",
   "Unsaved “new” tabs show up here once they rest for a minute, and every file the moment you open it in Notepad++.": "未保存的“新”标签页在静置一分钟后显示在这里；在 Notepad++ 中打开的每个文件会立即显示在这里。",
-  "Unticked, these {0:N0} settings stay as they are, because their defaults can delete something.#other": "不勾选时，这 {0:N0} 项设置保持不变，因为它们的默认值可能会删除某些内容。",
+  "Unticked, these {0:N0} settings stay as they are, because their defaults can delete something.#other": "不勾选时，这 {0:N0} 项设置保持不变，因为其默认值可能会删除某些内容。",
   "Update and restart": "更新并重启",
   "Update available: BetterClipboard {0}": "发现更新：BetterClipboard {0}",
   "Update progress": "更新进度",

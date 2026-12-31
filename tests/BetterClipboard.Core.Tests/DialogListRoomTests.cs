@@ -14,13 +14,17 @@ public sealed class DialogListRoomTests
     /// <summary>The height of all lines, what the rest of the dialog leaves, and the list's height.</summary>
     public static TheoryData<double, double, double> Dialogs => new()
     {
-        // Short: whole. Longer than it should be by a hair, or by a line: whole all the same. Longer than that: it scrolls.
+        // Short: whole. Longer than it should be by a hair, or by one or two lines: whole all the same. Longer than that: it scrolls.
         { 100, 500, 100 },
         { 294, 500, 294 },
         { 295, 500, 295 },
-        { 326, 500, 326 },
-        { 327, 500, 294 },
+        { 358, 500, 358 },
+        { 359, 500, 294 },
         { 1500, 500, 294 },
+
+        // Nine settings, two or three of them on two lines: with the last one out of sight, the button would count one more than anybody sees.
+        { 327, 500, 327 },
+        { 346, 500, 346 },
 
         // Before the dialog says how much there is.
         { 1500, double.PositiveInfinity, 294 },

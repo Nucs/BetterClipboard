@@ -34,6 +34,24 @@ public sealed class SettingsResetTextTests
     });
 
     /// <summary>
+    /// Chinese has one form for every number, so its line has to fit a single setting as well: "their defaults" (它们) said of one does not.
+    /// </summary>
+    [Fact]
+    public void Unticked_InChinese_FitsOneSettingToo()
+    {
+        string previous = UiText.Language;
+        try
+        {
+            UiText.Language = "zh-Hans";
+            Assert.Equal("不勾选时，这 1 项设置保持不变，因为其默认值可能会删除某些内容。", SettingsResetText.Unticked(1));
+        }
+        finally
+        {
+            UiText.Language = previous;
+        }
+    }
+
+    /// <summary>
     /// The size budget: how much goes when Settings closes, or that nothing goes yet and when it will; "Counting…" until it is known,
     /// never a "nothing" nobody counted.
     /// </summary>

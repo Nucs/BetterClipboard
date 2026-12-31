@@ -15,10 +15,10 @@ namespace BetterClipboard.Core.Presentation;
 public static class DialogListRoom
 {
     /// <summary>
-    /// How much taller than its most the list may get to be seen whole: a line. It would otherwise scroll by a hair, with a scroll bar
-    /// as long as the list beside it.
+    /// How much taller than its most the list may get to be seen whole: two lines. WinUI shows a scroll bar only under the mouse, so a
+    /// list that hides one line reads as one that ends there, and nobody misses it. Where there is room, what scrolls hides more.
     /// </summary>
-    public const double Slack = 32;
+    public const double Slack = 64;
 
     /// <summary>
     /// What the list leaves free of the room. Heights are rounded up to whole pixels, and a hair too much would give the scroller
