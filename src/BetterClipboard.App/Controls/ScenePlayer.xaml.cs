@@ -38,8 +38,10 @@ public enum ScenePlayerKind
 /// </para>
 /// <para>
 /// Nothing is loaded before the player comes near the window's view (<see cref="Prepare"/>): a version has some fifty megabytes of
-/// decoded pictures, and most readers see a third of them. UI thread only.
+/// decoded pictures, and most readers see a third of them. So a picture's files are read when its turn comes, and the one before it stays
+/// until they are drawn (<see cref="ComeInAsync"/>).
 /// </para>
+/// <para>UI thread only.</para>
 /// </remarks>
 public sealed partial class ScenePlayer : UserControl
 {
@@ -49,11 +51,20 @@ public sealed partial class ScenePlayer : UserControl
     /// <summary>See <see cref="ComeTime"/>.</summary>
     private static readonly TimeSpan GoTime = TimeSpan.FromMilliseconds(220);
 
+    /// <summary>The longest a picture stays for its successor's files: past it the next one comes as it is.</summary>
+    private static readonly TimeSpan ComePatience = TimeSpan.FromSeconds(1);
+
     private readonly List<ScaleTransform> fills = [];
     private PictureRun? run;
     private IReadOnlyList<PictureScene> scenes = [];
     private ScenePictures? pictures;
     private ScenePicture? shown;
+
+    /// <summary>
+    /// The picture that is still seen while its successor, <see cref="shown"/> already, is drawn unseen over it; <see langword="null"/> once
+    /// that one is in sight. Time stands still for as long.
+    /// </summary>
+    private ScenePicture? staying;
     private ScenePlayerKind kind;
     private UiLanguage textLanguage = UiText.English;
     private bool slides;
@@ -216,8 +227,9 @@ public sealed partial class ScenePlayer : UserControl
     /// <param name="milliseconds">How much.</param>
     internal void Advance(double milliseconds)
     {
-        if (run is null || !NeedsClock)
+        if (run is null || !NeedsClock || staying is not null)
         {
+            // What nobody sees yet does not begin.
             return;
         }
 
@@ -290,9 +302,12 @@ public sealed partial class ScenePlayer : UserControl
         Used?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Puts a picture on the ground; the one before it slides out as the new one slides in.</summary>
+    /// <summary>Puts a picture on the ground; the one before it slides out as the new one slides in, once that one is drawn.</summary>
     /// <param name="index">Which one.</param>
-    /// <param name="direction">Where it comes from: positive from the right, negative from the left, 0 without a move.</param>
+    /// <param name="direction">
+    /// Where it comes from: positive from the right, negative from the left, 0 at once and without a move, for a player that is not seen
+    /// itself (<see cref="GoOn"/>).
+    /// </param>
     private void Put(int index, int direction)
     {
         if (pictures is null)
@@ -309,13 +324,62 @@ public sealed partial class ScenePlayer : UserControl
             return;
         }
 
-        if (!slides || direction == 0)
+        if (direction == 0)
         {
+            Layers.Children.Remove(old);
+            if (staying is not null)
+            {
+                Layers.Children.Remove(staying);
+                staying = null;
+            }
+
+            return;
+        }
+
+        if (staying is null)
+        {
+            staying = old;
+        }
+        else
+        {
+            // Pressed on before it was in sight: the one that is seen gives way to the last one asked for.
+            Layers.Children.Remove(old);
+        }
+
+        UnseenDrawing.Hide(shown);
+        _ = ComeInAsync(shown, direction);
+    }
+
+    /// <summary>Waits until a picture is drawn, and lets it take the place of the one that is seen.</summary>
+    /// <param name="coming">The picture, on the ground and hidden.</param>
+    /// <param name="direction">Where it comes from, as in <see cref="Put"/>.</param>
+    /// <returns>A task completing when it begins to come in, or another one was asked for meanwhile. Never faults.</returns>
+    private async Task ComeInAsync(ScenePicture coming, int direction)
+    {
+        await UnseenDrawing.DrawnAsync(coming.Ready, ComePatience).ConfigureAwait(true);
+        UiCallbacks.Run(() => ComeIn(coming, direction));
+    }
+
+    /// <summary>A picture is drawn: it slides in, and the one that was seen until now slides out. Without Windows' animations they change at once.</summary>
+    /// <param name="coming">The picture.</param>
+    /// <param name="direction">Where it comes from.</param>
+    private void ComeIn(ScenePicture coming, int direction)
+    {
+        if (givenUp || !ReferenceEquals(shown, coming) || staying is not { } old)
+        {
+            return;
+        }
+
+        staying = null;
+        Draw();
+        if (!slides)
+        {
+            UnseenDrawing.Show(coming);
             Layers.Children.Remove(old);
             return;
         }
 
-        Slide(shown, direction * 0.07 * Ground.ActualWidth, 0, 0, 1, ComeTime, null);
+        Slide(coming, direction * 0.07 * Ground.ActualWidth, 0, 0, 1, ComeTime, null);
         Slide(old, 0, -direction * 0.05 * Ground.ActualWidth, 1, 0, GoTime, () =>
         {
             if (!givenUp)
@@ -378,6 +442,12 @@ public sealed partial class ScenePlayer : UserControl
         for (int i = 0; i < fills.Count; i++)
         {
             fills[i].ScaleX = i < run.Index ? 1 : i == run.Index ? run.Share : 0;
+        }
+
+        if (staying is not null)
+        {
+            // The line belongs to the picture that is seen and changes with it; the bars answer a press at once.
+            return;
         }
 
         string line = SceneMotion.CaptionAt(shown.Scene, run.Time, shown.NamesBesidePicture);

@@ -45,6 +45,35 @@ public sealed class WhatsNewWindowSourceTests
     }
 
     /// <summary>
+    /// A picture that is still being made when the window closes says nothing and touches nothing. At the app's exit WinUI is gone a moment
+    /// later: a picture that came out of the thread pool after that could not be given to it, and a warning about it stood in the log (one of
+    /// some forty exits right after a press of the language button, 2026-12-31). The end comes from the window, since pages that were given
+    /// up before it closed have pictures on their way too.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The tests do not run from inside the repository.</exception>
+    [Fact]
+    public void APictureThatOutlivesTheWindow_SaysNothing()
+    {
+        string pictures = Code("Controls/ScenePictures.cs");
+        var words = Regex.Matches(pictures, @"\bAppLog\.\w+\(|\bLogMissing\(file, ex\);");
+        Assert.True(words.Count >= 5, $"Only {words.Count} words to the log were found: the search no longer matches the source.");
+
+        // Whatever is tried, the first thing asked of a failure is whether the window is still there.
+        foreach (Match attempt in Regex.Matches(pictures, @"\btry\s*\{"))
+        {
+            string first = Regex.Match(pictures[attempt.Index..], @"\b(?:catch [^\n]*|finally)").Value;
+            Assert.True(first is "finally" or "catch (Exception) when (IsClosed)", $"A picture that fails after the window's end meets \"{first}\" first.");
+        }
+
+        Assert.Matches(@"await Task\.Run\(make, closed\)[^;]*;\s*closed\.ThrowIfCancellationRequested\(\);\s*var source = new SoftwareBitmapSource\(\);", pictures);
+        Assert.DoesNotContain("CancellationToken.None", pictures, StringComparison.Ordinal);
+        Assert.Contains("!Pictures.IsClosed", Code("Controls/SceneStages.cs"), StringComparison.Ordinal);
+        string view = Code("Views/WhatsNewView.xaml.cs");
+        Assert.Contains("life.Cancel();", Body(view, "internal void Close("), StringComparison.Ordinal);
+        Assert.Matches(@"new WhatsNewPageView\([^;]*\blife\.Token\);", view);
+    }
+
+    /// <summary>
     /// Another language does not stop the page on its way to a story. What says where it goes survives the exchange of the pages, which
     /// forgets it for every other page: forgotten here too, a press of the language button within a quarter of a second of a click on a
     /// tile left the window stranded between two stories (2026-12-31).
@@ -54,6 +83,41 @@ public sealed class WhatsNewWindowSourceTests
     public void AnotherLanguage_LetsThePageGoOnToItsStory() => Assert.Matches(
         @"\((\w+), (\w+), (\w+)\) = \(spot, chosen, travels\);[\s\S]*\bExchange\(current, coming\);\s*\(spot, chosen, travels\) = \(\1, \2, \3\);\s*KeepSpot\(coming\);",
         Body(Code("Views/WhatsNewView.xaml.cs"), "private void TakeOver("));
+
+    /// <summary>
+    /// What takes another one's place in the window is drawn first: a picture, a version's page, a page in another language. WinUI brings
+    /// pictures onto the screen some frames after they enter the window, and decodes them before that: shown at once, each one that was new
+    /// left its bare violet ground in sight for up to 0.27 s, while its predecessor was gone already (2026-12-31).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The tests do not run from inside the repository.</exception>
+    [Fact]
+    public void WhatTakesAnothersPlace_IsDrawnFirst()
+    {
+        string player = Code("Controls/ScenePlayer.xaml.cs");
+        string put = Body(player, "private void Put(");
+        Assert.DoesNotContain("Slide(", put, StringComparison.Ordinal);
+        Assert.Matches(@"\bUnseenDrawing\.Hide\(shown\);\s*_ = ComeInAsync\(shown, direction\);\s*$", put);
+        Assert.Matches(@"await UnseenDrawing\.DrawnAsync\(coming\.Ready, \w+\)[^;]*;\s*UiCallbacks\.Run\(\(\) => ComeIn\(coming, direction\)\);", Body(player, "private async Task ComeInAsync("));
+
+        string view = Code("Views/WhatsNewView.xaml.cs");
+        Assert.Matches(@"StandBeside\(made\);[\s\S]*await DrawnBesideAsync\(made, [\s\S]*coming = made;", Body(view, "private void Change("));
+        Assert.Matches(@"StandBeside\(coming\);[\s\S]*await DrawnBesideAsync\(coming, ", Body(view, "private async Task<bool> DrawUnseenAsync("));
+        Assert.Contains("UnseenDrawing.Hide(coming);", Body(view, "private void StandBeside("), StringComparison.Ordinal);
+        Assert.Contains("await UnseenDrawing.DrawnAsync(coming.PicturesReady, ", Body(view, "private async Task DrawnBesideAsync("), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The last click in the list of versions counts, also one that comes while another version is still on its way: that one arrives, and the
+    /// clicked one follows. The way takes half a second and more, and whoever sees at once that they hit the wrong row clicks the right one.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The tests do not run from inside the repository.</exception>
+    [Fact]
+    public void AClickWhileAVersionIsOnItsWay_ComesNext()
+    {
+        string view = Code("Views/WhatsNewView.xaml.cs");
+        Assert.Matches(@"if \(glides\)\s*\{\s*clicked = index;\s*\}", Body(view, "private void GoToVersion("));
+        Assert.Matches(@"glides = false;[\s\S]*var next = clicked;\s*clicked = null;[\s\S]*Change\(wanted, WhatsNewPlace\.Top\);", Body(view, "private void Change("));
+    }
 
     /// <summary>A method's body.</summary>
     /// <param name="code">The code of its file, without comments.</param>

@@ -753,9 +753,9 @@ same code as an MSIX package).
 - How much a scene of the What's new window shows depends on the window's width: its camera goes by itself where the pointer clicks
   or drags something (`SceneMotion.Look`), so keyframes are written for what the scene is about. A scene's `still` is a moment at rest
   in every size (§2.96).
-- WinUI brings pictures onto the screen some frames after their page enters the window, decoded ones too. A page that takes another
-  one's place first waits in the window, as good as invisible, until they are drawn (`WhatsNewView.DrawUnseenAsync`); what is moved
-  from there within one turn of the dispatcher stays drawn (§2.96).
+- WinUI brings pictures onto the screen some frames after they enter the window, decoded ones too. What takes another one's place in
+  the What's new window (a picture, a version, a language) first waits in it as good as invisible until it is drawn (`UnseenDrawing`);
+  what is moved from there within one turn of the dispatcher stays drawn (§2.96).
 - What stands still there is drawn pixel for pixel, decoded to the size it is drawn in and begun on a whole pixel (`DrawnSize`,
   `SceneStage.Settled`): a second scaling by a hundredth softens every letter. A clip's layers are made for one grid
   (`WhatsNewPicture.PlaceOn`, `PictureSampler`), never scaled or moved each by itself (§2.96).
@@ -769,7 +769,8 @@ same code as an MSIX package).
 - A closing window removes every handler on itself and its timers (`SettingsWindow.OnClosed`); no title-bar extension on a window
   that opens and closes often; `BitmapImage` to its `Image` before its source; no spell checker in search/shortcut/name boxes.
 - An animation's end (`CompositionScopedBatch.Completed`) can come after its window's close, at an exit even after WinUI's own:
-  whoever waits for it asks first whether the window is gone (`ScenePlayer.GiveUp`, §2.96).
+  whoever waits for it asks first whether the window is gone (`ScenePlayer.GiveUp`, §2.96). So can a picture made on the thread pool:
+  it takes the window's token along, also for a page the window has given up before (`ScenePictures`).
 - A WinUI template copied into App.xaml (`SearchBoxTextBoxStyle`) is diffed against the new `generic.xaml` after a WinUI upgrade;
   re-run `callback_exception_lab` and `dpi_move_lab` after a Windows App SDK upgrade.
 - Windows reads fonts once per process: name fonts through `IsFontDrawable`; WinUI ends the app when its last window closes.

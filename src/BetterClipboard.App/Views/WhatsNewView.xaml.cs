@@ -71,20 +71,10 @@ public sealed partial class WhatsNewView : UserControl
     private static readonly TimeSpan TurnTime = TimeSpan.FromMilliseconds(220);
 
     /// <summary>
-    /// The longest the window waits, after a press of the language button, for the pictures of the page in the other language: past it the
-    /// words come alone, since a press without an answer looks broken sooner than an empty place does.
+    /// The longest a page waits for its pictures before it comes in, after a click on a version or on the language button: past it the words
+    /// come alone, since a press without an answer looks broken sooner than an empty place does.
     /// </summary>
-    private static readonly TimeSpan TurnPatience = TimeSpan.FromSeconds(0.6);
-
-    /// <summary>The opacity of a page that is to be drawn but not seen: at none at all WinUI would leave the drawing for later.</summary>
-    private const float AsGoodAsInvisible = 0.004f;
-
-    /// <summary>
-    /// What WinUI gets to bring a page's pictures onto the screen once they are decoded (<see cref="DrawUnseenAsync"/>): three frames, and at
-    /// least this long, since a screen with 240 frames a second has three of them before anything is copied. Two frames were enough on a
-    /// slow test desktop; nobody waits for the rest, the old page plays on.
-    /// </summary>
-    private static readonly TimeSpan DrawTime = TimeSpan.FromMilliseconds(80);
+    private static readonly TimeSpan PagePatience = TimeSpan.FromSeconds(0.6);
 
     /// <summary>How much of the window's height an arrow key scrolls where there is no next stop: as one notch of the wheel.</summary>
     private const double LineShare = 0.15;
@@ -139,8 +129,14 @@ public sealed partial class WhatsNewView : UserControl
     /// </summary>
     private double? putBack;
 
-    /// <summary>Whether one version glides out or the next one in: nothing else changes the page meanwhile.</summary>
+    /// <summary>Whether one version glides out, or the next one is made ready or glides in: nothing else changes the page meanwhile.</summary>
     private bool glides;
+
+    /// <summary>
+    /// The version clicked in the list while another one was on its way (<see cref="glides"/>): the last click counts and comes next. A turn
+    /// of the wheel or a key is lost meanwhile, since a spin that goes on means no further version.
+    /// </summary>
+    private int? clicked;
 
     /// <summary>Completes once the version on its way is there (<see cref="glides"/>), for a change of language that waits for it.</summary>
     private TaskCompletionSource? arrival;
@@ -184,6 +180,12 @@ public sealed partial class WhatsNewView : UserControl
 
     /// <summary>Set by <see cref="Close"/>: no handler does anything after it.</summary>
     private bool closed;
+
+    /// <summary>
+    /// Cancelled by <see cref="Close"/>, for the pictures that are being made then, those of pages given up long before included. Never
+    /// disposed: it has no timer, and one of them may still ask.
+    /// </summary>
+    private readonly CancellationTokenSource life = new();
 
     /// <summary>A stroke of a finger that began with the page at its end (<see langword="true"/>) or its top; <see langword="null"/> for any other.</summary>
     private bool? strokePastEnd;
@@ -337,6 +339,7 @@ public sealed partial class WhatsNewView : UserControl
         }
 
         closed = true;
+        life.Cancel();
         StopClock();
         controller.Settings.Changed -= Settings_Changed;
         sharpen.Stop();
@@ -485,7 +488,8 @@ public sealed partial class WhatsNewView : UserControl
     /// <returns>The page, in no window.</returns>
     private WhatsNewPageView MakePage(IReadOnlyList<WhatsNewPage> from, int index, UiLanguage language, Action<WhatsNewPageView> prepare)
     {
-        var made = new WhatsNewPageView(from[index], index + 1 < from.Count ? from[index + 1].Release : null, language, updatedToday && index == 0, animates, pixelScale);
+        var made = new WhatsNewPageView(
+            from[index], index + 1 < from.Count ? from[index + 1].Release : null, language, updatedToday && index == 0, animates, pixelScale, life.Token);
         made.Apply(layout);
         if (Scroller.ViewportWidth > 0)
         {
@@ -679,21 +683,17 @@ public sealed partial class WhatsNewView : UserControl
                 await TurnToAsync(wantedLanguage).ConfigureAwait(true);
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!closed)
         {
             // The window stays as it is, and the button offers the other language again: news in one language are better than none.
             AppLog.Error($"What's new: the window could not be turned to {wantedLanguage}.", ex);
             wantedLanguage = shownLanguage;
-            if (!closed)
-            {
-                foreach (var beside in Wings.Children.OfType<WhatsNewPageView>().ToList())
-                {
-                    // The page that was to come would wait there for good, over the one that shows.
-                    TakeDown(beside);
-                }
-
-                WordLanguageButton();
-            }
+            ClearBeside();
+            WordLanguageButton();
+        }
+        catch (Exception)
+        {
+            // The window went away under it: nobody waits for the page any more, and what WinUI says of it is no fault.
         }
         finally
         {
@@ -717,9 +717,9 @@ public sealed partial class WhatsNewView : UserControl
             contents[language] = translated = await AppController.ReadWhatsNewAsync(pages, language).ConfigureAwait(true);
         }
 
-        if (glides)
+        while (glides)
         {
-            // A version on its way arrives first, in the language it was made in.
+            // A version on its way arrives first, in the language it was made in, and so does one that was clicked meanwhile.
             arrival = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             await arrival.Task.ConfigureAwait(true);
         }
@@ -756,34 +756,42 @@ public sealed partial class WhatsNewView : UserControl
     }
 
     /// <summary>
-    /// Puts a page into the window, as good as invisible and where it will be read, until what is in sight of it is drawn, at the moment the
-    /// pictures of the page that shows are at.
+    /// Puts a page into the window beside the stage, laid out as it will be there and as good as invisible (<see cref="UnseenDrawing"/>), so
+    /// that it can be drawn before it takes another one's place.
     /// </summary>
-    /// <remarks>
-    /// <b>Why in the window.</b> WinUI brings a picture onto the screen only once its page is in one, some frames later, also one that is
-    /// decoded already. Shown at once, the new page came with the pictures' bare violet ground, and one language gave way to the other by way
-    /// of it (filmed on 2026-12-31). Moved from here to its place, within one turn of the dispatcher, the page keeps what is drawn.
-    /// </remarks>
+    /// <param name="coming">The page, in no window or still fading away: whoever presses twice has it back before it is gone.</param>
+    private void StandBeside(WhatsNewPageView coming)
+    {
+        TakeDown(coming);
+        UnseenDrawing.Hide(coming);
+        coming.Width = Scroller.ViewportWidth;
+        Wings.Children.Add(coming);
+        Wings.UpdateLayout();
+    }
+
+    /// <summary>Waits until what will be in sight of a page beside the stage is drawn.</summary>
+    /// <param name="coming">The page (<see cref="StandBeside"/>).</param>
+    /// <param name="offset">Where it will be scrolled to.</param>
+    /// <returns>A task completing when it is drawn, or has taken too long (<see cref="PagePatience"/>).</returns>
+    private async Task DrawnBesideAsync(WhatsNewPageView coming, double offset)
+    {
+        Canvas.SetTop(coming, -offset);
+        coming.PrepareNear(offset, Scroller.ViewportHeight);
+        await UnseenDrawing.DrawnAsync(coming.PicturesReady, PagePatience).ConfigureAwait(true);
+    }
+
+    /// <summary>Has a page in another language drawn unseen, at the place that is being read and at the moment its pictures are at.</summary>
     /// <param name="coming">The page, in no window.</param>
     /// <param name="reading">The same version's page that shows.</param>
     /// <param name="isWanted">Whether the page is still the one to show next.</param>
     /// <returns>Whether it is drawn, or has taken too long, and is still wanted.</returns>
     private async Task<bool> DrawUnseenAsync(WhatsNewPageView coming, WhatsNewPageView reading, Func<bool> isWanted)
     {
-        // It may still be fading away: whoever presses the button twice has it back before it is gone.
-        TakeDown(coming);
-        SetOpacity(coming, AsGoodAsInvisible);
-        coming.Width = Scroller.ViewportWidth;
-        Wings.Children.Add(coming);
-        Wings.UpdateLayout();
+        StandBeside(coming);
         for (int round = 1; ; round++)
         {
             coming.GoOn(reading.Moments);
-            double offset = PlaceOf(coming, coming.ActualHeight);
-            Canvas.SetTop(coming, -offset);
-            coming.PrepareNear(offset, Scroller.ViewportHeight);
-            await Task.WhenAny(coming.PicturesReady, Task.Delay(TurnPatience)).ConfigureAwait(true);
-            await Task.WhenAll(ClipboardFlyout.RenderedFramesAsync(3, TurnPatience), Task.Delay(DrawTime)).ConfigureAwait(true);
+            await DrawnBesideAsync(coming, PlaceOf(coming, coming.ActualHeight)).ConfigureAwait(true);
             if (closed || !isWanted())
             {
                 return false;
@@ -838,7 +846,7 @@ public sealed partial class WhatsNewView : UserControl
         if (!animates || travels)
         {
             // Nor while the page glides to a story: it goes on doing so, and the other one would stand still over it.
-            SetOpacity(coming, 1);
+            UnseenDrawing.Show(coming);
             leaving.SetAwake(false);
             return;
         }
@@ -861,16 +869,6 @@ public sealed partial class WhatsNewView : UserControl
         });
     }
 
-    /// <summary>Sets how much of an element is seen, whatever glide it may be in (<see cref="Glide"/>).</summary>
-    /// <param name="element">The element.</param>
-    /// <param name="opacity">0 to 1.</param>
-    private static void SetOpacity(UIElement element, float opacity)
-    {
-        var visual = ElementCompositionPreview.GetElementVisual(element);
-        visual.StopAnimation("Opacity");
-        visual.Opacity = opacity;
-    }
-
     /// <summary>Takes a page out of the place beside the stage, where one waits to be shown and one fades away. Nothing for any other.</summary>
     /// <param name="waiting">The page.</param>
     private void TakeDown(WhatsNewPageView waiting)
@@ -882,7 +880,19 @@ public sealed partial class WhatsNewView : UserControl
         }
     }
 
-    /// <summary>Goes to another version: the page that shows glides out, the other one in, from below for an older one.</summary>
+    /// <summary>Takes down every page beside the stage, after one of them failed there: it would wait for good, over the one that shows.</summary>
+    private void ClearBeside()
+    {
+        foreach (var beside in Wings.Children.OfType<WhatsNewPageView>().ToList())
+        {
+            TakeDown(beside);
+        }
+    }
+
+    /// <summary>
+    /// Goes to another version: the page that shows glides out, the other one in, from below for an older one. That one comes with its
+    /// pictures: it is drawn unseen while the first one leaves, and for a moment longer where that is not enough.
+    /// </summary>
     /// <param name="index">Which version.</param>
     /// <param name="stop">Where on it, as in <see cref="Put"/>.</param>
     private void Change(int index, int? stop)
@@ -893,26 +903,29 @@ public sealed partial class WhatsNewView : UserControl
         }
 
         int direction = index > current ? 1 : -1;
-        if (!animates)
-        {
-            Put(index, PageFor(index), stop);
-            return;
-        }
-
         glides = true;
 
         // The list answers a click at once, however long the page takes.
         MarkVersion(index);
-        bool isGone = false;
+
+        // Without Windows' animations the page that shows stays until the other one is there.
+        bool isGone = !animates;
         WhatsNewPageView? coming = null;
-        Glide(leaving, 0, -direction * 120, 1, 0, OutTime, new Vector2(0.7f, 0f), new Vector2(1f, 0.5f), () =>
+        var madeFor = (appliedWidth, pixelScale);
+        if (animates)
         {
-            isGone = true;
-            Arrive();
-        });
+            Glide(leaving, 0, -direction * 120, 1, 0, OutTime, new Vector2(0.7f, 0f), new Vector2(1f, 0.5f), () =>
+            {
+                isGone = true;
+                Arrive();
+            });
+        }
 
         // Not in this turn of the dispatcher: the glide goes on by itself while a page is made, but only once Windows has it.
-        DispatcherQueue.TryEnqueueGuarded(DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueueGuarded(DispatcherQueuePriority.Low, () => _ = ComeAsync());
+
+        // Has the other page made and drawn. Never throws: the change ends with a page in the window, whatever happens.
+        async Task ComeAsync()
         {
             if (closed)
             {
@@ -921,20 +934,31 @@ public sealed partial class WhatsNewView : UserControl
 
             try
             {
-                coming = PageFor(index);
+                var made = PageFor(index);
+                StandBeside(made);
+                double end = Math.Max(0, made.ActualHeight - Scroller.ViewportHeight);
+                await DrawnBesideAsync(made, stop is { } at ? Math.Min(made.OffsetOf(at), end) : end).ConfigureAwait(true);
+                coming = made;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!closed)
             {
                 // Back to the page that was just left: an empty window that takes no turn of the wheel any more would be worse.
                 AppLog.Error($"What's new: the page of {pages[index].Release.Version} could not be made.", ex);
+                ClearBeside();
                 index = current;
                 stop = WhatsNewPlace.Top;
                 coming = leaving;
             }
+            catch (Exception)
+            {
+                // The window went away under it, and with it whoever waited for the page.
+                return;
+            }
 
-            Arrive();
-        });
+            UiCallbacks.Run(Arrive);
+        }
 
+        // Asked when the first page is gone, and again when the other one is drawn: whichever comes last brings it in.
         void Arrive()
         {
             if (closed || !isGone || coming is null)
@@ -943,12 +967,34 @@ public sealed partial class WhatsNewView : UserControl
             }
 
             Put(index, coming, stop);
-            Glide(coming, direction * 110, 0, 0, 1, InTime, new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1f), () =>
+            if (madeFor != (appliedWidth, pixelScale))
             {
-                glides = false;
-                arrival?.TrySetResult();
-                arrival = null;
-            });
+                // Pulled to another size, or onto another screen, while it was drawn for the old one.
+                SharpenSoon();
+            }
+
+            if (!animates)
+            {
+                UnseenDrawing.Show(coming);
+                HasArrived();
+                return;
+            }
+
+            Glide(coming, direction * 110, 0, 0, 1, InTime, new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1f), HasArrived);
+        }
+
+        // From here on the window takes turns of the wheel again, and a language that was asked for meanwhile comes next.
+        void HasArrived()
+        {
+            glides = false;
+            arrival?.TrySetResult();
+            arrival = null;
+            var next = clicked;
+            clicked = null;
+            if (next is { } wanted && wanted != current)
+            {
+                Change(wanted, WhatsNewPlace.Top);
+            }
         }
     }
 
@@ -988,7 +1034,11 @@ public sealed partial class WhatsNewView : UserControl
     private void GoToVersion(int index)
     {
         Use();
-        if (index == current)
+        if (glides)
+        {
+            clicked = index;
+        }
+        else if (index == current)
         {
             GoTo(WhatsNewPlace.Top);
         }

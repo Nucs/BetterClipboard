@@ -67,8 +67,9 @@ public sealed partial class WhatsNewPageView : UserControl
     /// <param name="updatedToday">Whether this PC got the version today.</param>
     /// <param name="animates">Whether Windows' animations are on.</param>
     /// <param name="pixelScale">The screen's pixels per DIP.</param>
+    /// <param name="closed">Cancelled when the window closes, whether it still has this page or not (<see cref="ScenePictures"/>).</param>
     /// <exception cref="ArgumentNullException"><paramref name="page"/> or <paramref name="language"/> is <see langword="null"/>.</exception>
-    internal WhatsNewPageView(WhatsNewPage page, WhatsNewRelease? older, UiLanguage language, bool updatedToday, bool animates, double pixelScale)
+    internal WhatsNewPageView(WhatsNewPage page, WhatsNewRelease? older, UiLanguage language, bool updatedToday, bool animates, double pixelScale, CancellationToken closed)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(language);
@@ -76,7 +77,7 @@ public sealed partial class WhatsNewPageView : UserControl
         this.older = older;
         textLanguage = language;
         this.animates = animates;
-        pictures = new ScenePictures(page.Pictures, pixelScale);
+        pictures = new ScenePictures(page.Pictures, pixelScale, closed);
         InitializeComponent();
 
         // Its own, not the window's: a page is made and measured while the window is still in the other language, and fades away beside

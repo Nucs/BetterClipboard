@@ -266,7 +266,7 @@ internal abstract class SceneStage
         // A slow disk may give the picture of the old size after that of the new one: then it comes too late. An element still
         // empty takes it all the same.
         var image = wanted.Image;
-        if (await picture.ConfigureAwait(true) is { } bitmap && (image.Source is null || ReferenceEquals(awaited[image], picture)))
+        if (await picture.ConfigureAwait(true) is { } bitmap && !Pictures.IsClosed && (image.Source is null || ReferenceEquals(awaited[image], picture)))
         {
             image.Source = bitmap;
 
