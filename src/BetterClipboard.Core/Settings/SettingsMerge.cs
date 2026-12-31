@@ -21,8 +21,11 @@ namespace BetterClipboard.Core.Settings;
 /// </remarks>
 internal static class SettingsMerge
 {
-    /// <summary>Every member a snapshot is made of: public, readable and settable (the computed ones have no setter).</summary>
-    private static readonly PropertyInfo[] Members =
+    /// <summary>
+    /// Every member a snapshot is made of: public, readable and settable (the computed ones have no setter). The reset reads
+    /// and sets settings by these too (<see cref="SettingsReset"/>).
+    /// </summary>
+    internal static readonly PropertyInfo[] Members =
         [.. typeof(AppSettings).GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p is { CanRead: true, CanWrite: true })];
 
     /// <summary>The lists that say an order, which "added" and "removed" cannot express.</summary>
@@ -67,7 +70,7 @@ internal static class SettingsMerge
     /// <param name="left">One value.</param>
     /// <param name="right">The other value.</param>
     /// <returns><see langword="true"/> when nothing changed between them.</returns>
-    private static bool Same(object? left, object? right) => (left, right) switch
+    internal static bool Same(object? left, object? right) => (left, right) switch
     {
         (IReadOnlyList<string> a, IReadOnlyList<string> b) => a.SequenceEqual(b, StringComparer.Ordinal),
         (IReadOnlyDictionary<string, string> a, IReadOnlyDictionary<string, string> b) =>

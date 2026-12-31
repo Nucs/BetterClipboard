@@ -348,6 +348,45 @@ public class EditionTests
         Assert.True(EditionDataMigrator.HasPendingMove(target.Path));
     }
 
+    /// <summary>
+    /// Settings a reset archived (CLAUDE.md §2.97) are kept for good, and a move ends with deleting the old folder: they come along,
+    /// byte for byte. By themselves they are no reason for a move, and one that is undone takes back its own copies only: an
+    /// archive this edition made is the only one there is, also when it has the name of another.
+    /// </summary>
+    /// <returns>A task for the asynchronous test.</returns>
+    [Fact]
+    public async Task ArchivedSettings_ComeAlong_AndAnUndoneMoveTakesBackItsCopiesOnly()
+    {
+        using var source = new TempDirectory();
+        using var target = new TempDirectory();
+        const string first = "settings-before-reset-20261231-140509.json", second = "settings-before-reset-20270101-000000-2.json";
+        Write(source.Path, first, "BC-TEST first");
+        Write(source.Path, second, "BC-TEST second");
+        Assert.Empty(EditionDataMigrator.Inspect(source.Path).Files);
+
+        Write(source.Path, "settings.json", "{}");
+        var data = EditionDataMigrator.Inspect(source.Path);
+        Assert.Equal(["settings.json", first, second], data.Files.Select(file => file.RelativePath));
+
+        string own = Write(target.Path, "settings-before-reset-20261111-111111.json", "BC-TEST this edition's");
+        await EditionDataMigrator.CopyAsync(data, target.Path, progress: null, CancellationToken.None);
+        Assert.Equal("BC-TEST first", File.ReadAllText(Path.Combine(target.Path, first)));
+        Assert.Equal("BC-TEST second", File.ReadAllText(Path.Combine(target.Path, second)));
+
+        // Saved over since: no copy of the move's any more.
+        Write(target.Path, second, "BC-TEST another reset within the same second");
+        EditionDataMigrator.Rollback(target.Path);
+
+        Assert.Equal(new[] { own, Path.Combine(target.Path, second) }.Order(), Directory.GetFiles(target.Path).Order());
+        Assert.Equal(3, Directory.GetFiles(source.Path).Length);
+
+        // The marker of a move that a power cut ended before its first word names no folder: nothing is taken for a copy then.
+        Write(target.Path, EditionDataMigrator.PendingMarkerName, string.Empty);
+        EditionDataMigrator.Rollback(target.Path);
+        Assert.True(File.Exists(own));
+        Assert.False(EditionDataMigrator.HasPendingMove(target.Path));
+    }
+
     /// <summary>A copy that does not open, or opens but is no history, fails the check with a reason and no store.</summary>
     /// <returns>A task for the asynchronous test.</returns>
     [Fact]

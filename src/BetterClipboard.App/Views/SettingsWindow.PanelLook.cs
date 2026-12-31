@@ -33,6 +33,17 @@ public sealed partial class SettingsWindow
     {
         // Nobody uses a control on the page while a screen reader sends its own command, say: then there is none to hold.
         var used = Content?.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is UIElement element && IsOnPage(element) ? element : null;
+        KeepInPlace(change, used);
+    }
+
+    /// <summary>
+    /// The same for a given element: where the change comes from a dialog, which has the keyboard then
+    /// (<c>SettingsWindow.Reset.cs</c>).
+    /// </summary>
+    /// <param name="change">The change.</param>
+    /// <param name="used">What stays where it is on screen, an element on the page; <see langword="null"/> for nothing.</param>
+    private void KeepInPlace(Action change, UIElement? used)
+    {
         double before = used is null ? 0 : TopInScroller(used);
         change();
         Scroller.UpdateLayout();

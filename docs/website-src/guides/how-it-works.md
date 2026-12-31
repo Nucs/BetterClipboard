@@ -91,6 +91,11 @@ after: command-line-for-scripts-and-ai-agents
 Limits you change in *Settings › History* apply when you close Settings; until then a line under the box says how many
 items the new number deletes.
 
+*Settings › App › Reset all settings* first shows every setting it would change, with its old and its new value, and
+archives your settings as `settings-before-reset-<time>.json` in the data folder. It takes nothing you copied: a setting
+whose default could delete something, a size budget for example, keeps its value unless you tick *Delete data too*. To go
+back, exit BetterClipboard and copy the archived file over `settings.json`.
+
 Data lives in `%LOCALAPPDATA%\BetterClipboard` (`stores\<id>\history.db` + `history.key`, `settings.json`,
 `interface-language.txt`, `logs\`, `updates\`), for every kind of install, the Microsoft Store edition included (where
 Windows does not let it write that folder for real, it uses

@@ -11,7 +11,7 @@ same code as an MSIX package).
 - Current state only: what exists and what is decided, as dash lines of one to three lines, in the present tense. No dates,
   versions, measurements, QA records or history: those belong in commit messages (extensive, per the global rules).
 - A feature line ends with its tag (§N.N); code comments cite it as `CLAUDE.md §N.N`. A new feature takes the next free number
-  (§2.97 on). A changed feature edits its line; a removed one deletes it.
+  (§2.98 on). A changed feature edits its line; a removed one deletes it.
 - The design notes, verified facts and history behind every tag, up to this rewrite: `git show a8393fb:CLAUDE.md`.
 - Longer write-ups live in `docs/`: `ditto.md`, `rich-previews.md`, `app-formats.md`, `microsoft-store.md`, `store-listing.md`
   (the Store listing kit), `chocolatey.md`, `code-signing.md`, `localization.md`, `release-notes-languages.md`,
@@ -62,7 +62,8 @@ same code as an MSIX package).
 ### Data and overrides
 - `%LOCALAPPDATA%\BetterClipboard\`: `stores\{id}\history.db` + `history.key`, `settings.json`, `interface-language.txt` (the
   language once more, §2.88), `logs\betterclipboard-*.log` (14 days), `installer.json`, `updates\`, `dev-builds\`,
-  `error-reports\` (20 at most, 30 days). Every edition uses this folder; it stays after an uninstall.
+  `error-reports\` (20 at most, 30 days), `settings-before-reset-<time>.json` (one per reset, kept for good, §2.97). Every edition
+  uses this folder; it stays after an uninstall.
 - The Store edition's update switch leaves `logs\betterclipboard-store-update.log` (its helper's, logged again and deleted by
   the next start) and, when File Explorer started the new version, `store-update.start` (its arguments, taken once within
   2 minutes) (§2.47).
@@ -394,7 +395,15 @@ same code as an MSIX package).
 - Windows' own title bar; Settings is never kept in memory after it closes, and the app restarts itself silently a few seconds
   later to give back what Settings loaded (§2.45, §2.46).
 - App section: Language, Start with Windows, Restart after a crash, Keep the panel in memory (never keep … for 1 s–7 days …
-  never release, the default), Data folder, About (§2.37, §2.34, §2.85, §2.69).
+  never release, the default), Data folder, Reset all settings, About (§2.37, §2.34, §2.85, §2.69, §2.97).
+- *Reset all settings* puts every setting back to its default and takes no copy, pin, group or title. Its dialog lists each setting
+  that changes with its old and its new value. Pause capturing, Error reports, Ignored apps, Language and Start with Windows stay,
+  and so does whatever the user was asked or told once (§2.97).
+- A setting whose default can delete something (a limit that keeps less; a switch or a largest item that records fewer formats,
+  which the copies already kept then lose one by one) stays too, unless the user ticks *Delete data too*. It is never ticked by
+  itself; the dialog then says how much goes, its button turns red, and a limit still waits until Settings closes (§2.97).
+- Every reset first archives the settings in the data folder, and without the archive nothing is reset. Going back is putting that
+  file in the place of `settings.json` while BetterClipboard is closed. A limit typed before the reset is dropped (§2.97).
 
 ### Languages
 - English, Simplified Chinese, Russian, Spanish and Hebrew; one embedded catalog per language keyed by the English text, with
@@ -613,6 +622,9 @@ same code as an MSIX package).
   from before an await.
 - Never add a member to an enum `settings.json` stores by name: an older version would set the whole file aside; add a refining
   member or a leniently read name. Settings members are additive; an older version drops unknown ones when it saves.
+- A new settings member joins a row of `SettingsReset`, or its `Kept` with the reason (`SettingsResetTests` fail until it does).
+  Its `Deletes` says when the default can take something from the user, also slowly: the latest copy replaces the formats of the
+  one kept. A value the Settings page saves later is a field called `pending…`, and `ForgetWhatWaits` lets go of it (§2.97).
 - SQLite's own checks (`quick_check`, `integrity_check`) run on a connection of their own (`Open(pooled: false)`): on one that
   searched before another connection wrote, FTS5 reports damage that is not there.
 - What runs after a copy or at every start costs the same however large the history is (`CopyCostTests` count the pages SQLite
@@ -630,7 +642,7 @@ same code as an MSIX package).
   (`InitializeSchema` does); never repair inside an exception filter (the failed statement's connection is still open).
 - Whoever acts because "nothing was chosen yet", or on a setting in a way nobody can take back (deletes, imports, asks the
   network), asks `SettingsStore.HasUnreadFile` first; a new integration starts in `AppController.StartIntegrations`; small files
-  that must survive go through `AtomicFile`; a limit that deletes joins `PendingLimits`.
+  that must survive go through `AtomicFile`; a limit that deletes joins `PendingLimits` (`Tighter` and `KeepOutOf` included).
 - Folders are watched with `FolderWatch`, never a bare `FileSystemWatcher`: Windows ends a watch without a word when its folder
   goes. It looks after itself. An exception that leaves a watch's or timer's callback ends the process.
 - A file that is not dealt with yet holds back the mark up to which everything is known (`FileLedger`): place the hold before
@@ -768,6 +780,9 @@ same code as an MSIX package).
   (`KeptBitmapSourceTests`, §2.96).
 - A closing window removes every handler on itself and its timers (`SettingsWindow.OnClosed`); no title-bar extension on a window
   that opens and closes often; `BitmapImage` to its `Image` before its source; no spell checker in search/shortcut/name boxes.
+- A `ContentDialog` cuts off what does not fit it, and gives the keyboard to the first control of its content before or after
+  `Opened`: a long list stands in a `DialogLinesPanel`, and a dialog that can delete keeps the keyboard on Cancel through
+  `GettingFocus` (§2.97).
 - An animation's end (`CompositionScopedBatch.Completed`) can come after its window's close, at an exit even after WinUI's own:
   whoever waits for it asks first whether the window is gone (`ScenePlayer.GiveUp`, §2.96). So can a picture made on the thread pool:
   it takes the window's token along, also for a page the window has given up before (`ScenePictures`).

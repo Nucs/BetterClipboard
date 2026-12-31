@@ -48,6 +48,64 @@ public sealed record PendingLimits
     public bool IsEmpty => this == None;
 
     /// <summary>
+    /// Whether going from one limit to another keeps less, so that it can delete: now, or once the list has grown. For every
+    /// limit here, 0 or less means "no limit".
+    /// </summary>
+    /// <param name="now">The limit in effect.</param>
+    /// <param name="next">The limit to come.</param>
+    /// <returns><see langword="true"/> for a lower number, and for any number in place of no limit.</returns>
+    public static bool KeepsLess(int now, int next) => next > 0 && (now <= 0 || next < now);
+
+    /// <summary>
+    /// The limits that keep less in one snapshot than in another: whoever changes many settings at once (a reset,
+    /// <see cref="SettingsReset"/>) holds these back like the ones typed into Settings, and applies the rest at once.
+    /// </summary>
+    /// <param name="now">The settings in effect.</param>
+    /// <param name="next">The settings to come.</param>
+    /// <returns>The limits of <paramref name="next"/> that <see cref="KeepsLess"/>; <see cref="IsEmpty"/> when none does.</returns>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    public static PendingLimits Tighter(AppSettings now, AppSettings next)
+    {
+        ArgumentNullException.ThrowIfNull(now);
+        ArgumentNullException.ThrowIfNull(next);
+        static int? IfLess(int now, int next) => KeepsLess(now, next) ? next : null;
+        return new PendingLimits
+        {
+            MaxItems = IfLess(now.MaxItems, next.MaxItems),
+            RetentionDays = IfLess(now.RetentionDays, next.RetentionDays),
+            MaxTotalSizeMB = IfLess(now.MaxTotalSizeMB, next.MaxTotalSizeMB),
+            MaxKeptCmdCommands = IfLess(now.MaxKeptCmdCommands, next.MaxKeptCmdCommands),
+            MaxHiddenCmdCommands = IfLess(now.MaxHiddenCmdCommands, next.MaxHiddenCmdCommands),
+            MaxHiddenPowerShellCommands = IfLess(now.MaxHiddenPowerShellCommands, next.MaxHiddenPowerShellCommands),
+            MaxHiddenEverythingPicks = IfLess(now.MaxHiddenEverythingPicks, next.MaxHiddenEverythingPicks),
+        };
+    }
+
+    /// <summary>
+    /// Takes these limits out of settings to come: each keeps the number it has now, and applies later
+    /// (<see cref="ApplyTo"/>).
+    /// </summary>
+    /// <param name="next">The settings to come.</param>
+    /// <param name="now">The settings in effect.</param>
+    /// <returns><paramref name="next"/> with the numbers of <paramref name="now"/> for every limit that waits here.</returns>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    public AppSettings KeepOutOf(AppSettings next, AppSettings now)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        ArgumentNullException.ThrowIfNull(now);
+        return next with
+        {
+            MaxItems = MaxItems is null ? next.MaxItems : now.MaxItems,
+            RetentionDays = RetentionDays is null ? next.RetentionDays : now.RetentionDays,
+            MaxTotalSizeMB = MaxTotalSizeMB is null ? next.MaxTotalSizeMB : now.MaxTotalSizeMB,
+            MaxKeptCmdCommands = MaxKeptCmdCommands is null ? next.MaxKeptCmdCommands : now.MaxKeptCmdCommands,
+            MaxHiddenCmdCommands = MaxHiddenCmdCommands is null ? next.MaxHiddenCmdCommands : now.MaxHiddenCmdCommands,
+            MaxHiddenPowerShellCommands = MaxHiddenPowerShellCommands is null ? next.MaxHiddenPowerShellCommands : now.MaxHiddenPowerShellCommands,
+            MaxHiddenEverythingPicks = MaxHiddenEverythingPicks is null ? next.MaxHiddenEverythingPicks : now.MaxHiddenEverythingPicks,
+        };
+    }
+
+    /// <summary>
     /// The same changes without the ones that are none: a number put back to what the settings say is no change, and Settings
     /// must stop announcing it.
     /// </summary>

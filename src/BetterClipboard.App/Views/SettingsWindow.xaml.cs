@@ -69,6 +69,7 @@ public sealed partial class SettingsWindow : Window
 
         // Before the search indexes the page: each edition keeps only the cards that are true for it.
         ApplyEdition();
+        InitializeReset();
         hwnd = WindowNative.GetWindowHandle(this);
 
         // Windows' own title bar (the content is not extended into it): WinUI's extended title bar leaked about 30 GDI

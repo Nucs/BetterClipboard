@@ -271,6 +271,35 @@ public static class TempImageFiles
     }
 
     /// <summary>
+    /// How many pictures <see cref="Clean"/> would delete for a number of days: what the reset of Settings says before it lowers
+    /// that number (CLAUDE.md §2.97). Reads a few small folders on the caller's thread: call it off the UI thread.
+    /// </summary>
+    /// <param name="root">The saved pictures' folder (<see cref="RootIn"/>); a missing or unreadable one holds nothing.</param>
+    /// <param name="nowUtc">The time to count from; the next start counts from its own, so it may find a few more.</param>
+    /// <param name="keepDays">The number of days to try.</param>
+    /// <returns>The number of pictures; an interrupted save's <c>.part</c> is none.</returns>
+    public static int CountExpired(string root, DateTimeOffset nowUtc, int keepDays)
+    {
+        if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
+        {
+            return 0;
+        }
+
+        try
+        {
+            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            return new DirectoryInfo(root).EnumerateFiles("*", options).Count(file =>
+                !file.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase)
+                && IsExpired(new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero), nowUtc, keepDays));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Gone or refused meanwhile: Clean would delete nothing there either.
+            return 0;
+        }
+    }
+
+    /// <summary>
     /// How many saved pictures the folder holds and their size together: Settings' "Now:" line under <em>Keep temporary
     /// pictures for (days)</em>, so the user sees what the setting is about before changing it.
     /// </summary>

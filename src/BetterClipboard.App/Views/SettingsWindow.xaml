@@ -1845,7 +1845,10 @@
                     </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
 
-                <!--  App: the language, starting with Windows, how long the panel stays in memory, the data folder and the version.  -->
+                <!--
+                  App: the language, starting with Windows, how long the panel stays in memory, the data folder, the reset and the
+                  version.
+                -->
                 <TextBlock controls:SettingsSection.Glyph="&#xE713;" Style="{StaticResource SettingsSectionHeaderStyle}" Text="{loc:Tr Text='App'}" />
                 <controls:SettingsCard
                     Description="{loc:Tr Text='Restart BetterClipboard to apply the language. History and custom names are not translated.'}"
@@ -1967,6 +1970,30 @@
                     Header="{loc:Tr Text='Data folder'}"
                     Keywords="{loc:Tr Text='storage location, files, backup, path'}">
                     <Button Click="OpenDataFolder_Click" Content="{loc:Tr Text='Open'}" />
+                </controls:SettingsCard>
+                <!--
+                  Every setting back to its default (CLAUDE.md §2.97, SettingsWindow.Reset.cs): a dialog lists what changes, and what
+                  could delete anything changes only with its box ticked. Behind the data folder, where the settings of before are
+                  archived. The line in its footer is there only when it has something to say (ShowResetStatus). E777 =
+                  UpdateRestore, an arrow that turns back (checked by rendering).
+                -->
+                <controls:SettingsCard
+                    x:Name="ResetSettingsCard"
+                    Description="{loc:Tr Text='Puts every setting back to how BetterClipboard came. Everything you copied stays, and the settings you have now are archived in the data folder first.'}"
+                    Glyph="&#xE777;"
+                    Header="{loc:Tr Text='Reset all settings'}"
+                    Keywords="{loc:Tr Text='defaults, default settings, restore, factory settings, start over'}">
+                    <Button AutomationProperties.Name="{loc:Tr Text='Reset all settings'}" Click="ResetSettings_Click" Content="{loc:Tr Text='Reset…'}" />
+                    <controls:SettingsCard.Footer>
+                        <TextBlock
+                            x:Name="ResetStatusLine"
+                            AutomationProperties.LiveSetting="Polite"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            IsTextSelectionEnabled="True"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind ViewModel.ResetStatus, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                    </controls:SettingsCard.Footer>
                 </controls:SettingsCard>
                 <controls:SettingsCard
                     Description="{x:Bind ViewModel.VersionText}"

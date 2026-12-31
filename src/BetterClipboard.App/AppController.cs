@@ -2209,9 +2209,11 @@ public sealed partial class AppController
         // panel is closed, sends it back to All at once (ClipboardFlyout.Navigation.cs). A peek switched off in Settings ›
         // Panel › Peek on hover stops waiting at once, and the change is logged (ClipboardFlyout.HoverPeek.cs). The fonts
         // copied text is drawn in follow Settings › Panel › Text font: the cards at once, the viewers at their next text
-        // (AppController.Fonts.cs). A panel not built yet reads them all when it is.
+        // (AppController.Fonts.cs). The tabs' order and the hidden ones follow a reset of all settings
+        // (ClipboardFlyout.TabArrangement.cs). A panel not built yet reads them all when it is.
         .Add("the panel", _ =>
         {
+            flyout?.ApplyTabArrangement();
             flyout?.ApplySearchBoxPlace();
             flyout?.ApplyBottomBar();
             flyout?.ApplyHeaderButtons();
