@@ -1,6 +1,6 @@
 [ENG](https://github.com/Nucs/BetterClipboard/releases/tag/v0.2.17) / **简体中文**
 
-<!-- source sha256:734302f43d3fd9a36716836d5daa8add671a7832eb1a077f257a8509c7f6e6e2 -->
+<!-- source sha256:51f5ed3148916e374309b4f2fe40c2e1733362173882596d13132530cda3b9cf -->
 
 BetterClipboard 0.2.17
 
@@ -29,6 +29,7 @@ irm https://raw.githubusercontent.com/Nucs/BetterClipboard/main/install.ps1 | ie
 **修复：设置与主题**
 - 在“设置”还在打开时按数字键，会转到对应的部分，不会再跳到页面末尾。
 - BetterClipboard 的主题与 Windows 不同时，Microsoft Store 版的首次启动窗口也能看清。
+- 希伯来语界面中，冒号、破折号或括号两侧的词不会再互换位置。
 
 | 下载 | 说明 |
 |---|---|

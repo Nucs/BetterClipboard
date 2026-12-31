@@ -46,5 +46,6 @@
   "Shift+Enter with the right Shift key pastes as plain text, as it does with the left one.": "用右侧的 Shift 键按 Shift+Enter，也会粘贴为纯文本，与左侧的 Shift 键一样。",
   "Settings and themes": "设置与主题",
   "A number key pressed while Settings is still opening goes to its section, no longer to the end of the page.": "在“设置”还在打开时按数字键，会转到对应的部分，不会再跳到页面末尾。",
-  "The Microsoft Store edition's first window is readable when BetterClipboard's theme differs from Windows'.": "BetterClipboard 的主题与 Windows 不同时，Microsoft Store 版的首次启动窗口也能看清。"
+  "The Microsoft Store edition's first window is readable when BetterClipboard's theme differs from Windows'.": "BetterClipboard 的主题与 Windows 不同时，Microsoft Store 版的首次启动窗口也能看清。",
+  "In Hebrew, words around a colon, a dash or a bracket no longer trade places.": "希伯来语界面中，冒号、破折号或括号两侧的词不会再互换位置。"
 }

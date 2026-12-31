@@ -46,5 +46,6 @@
   "Shift+Enter with the right Shift key pastes as plain text, as it does with the left one.": "Shift+Enter con la tecla Shift derecha pega como texto sin formato, igual que con la izquierda.",
   "Settings and themes": "Configuración y temas",
   "A number key pressed while Settings is still opening goes to its section, no longer to the end of the page.": "Una tecla de número pulsada mientras Configuración aún se abre lleva a su sección, y ya no al final de la página.",
-  "The Microsoft Store edition's first window is readable when BetterClipboard's theme differs from Windows'.": "La primera ventana de la edición de Microsoft Store se lee bien también cuando el tema de BetterClipboard no es el de Windows."
+  "The Microsoft Store edition's first window is readable when BetterClipboard's theme differs from Windows'.": "La primera ventana de la edición de Microsoft Store se lee bien también cuando el tema de BetterClipboard no es el de Windows.",
+  "In Hebrew, words around a colon, a dash or a bracket no longer trade places.": "En hebreo, las palabras a ambos lados de unos dos puntos, una raya o un paréntesis ya no cambian de lugar."
 }

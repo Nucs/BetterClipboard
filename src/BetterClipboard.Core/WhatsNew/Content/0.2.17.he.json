@@ -46,5 +46,6 @@
   "Shift+Enter with the right Shift key pastes as plain text, as it does with the left one.": "Shift+Enter עם מקש Shift הימני מדביק כטקסט רגיל, בדיוק כמו עם השמאלי.",
   "Settings and themes": "הגדרות וערכות נושא",
   "A number key pressed while Settings is still opening goes to its section, no longer to the end of the page.": "מקש ספרה שנלחץ בזמן שההגדרות עוד נפתחות מוביל לחלק שלו, ולא לסוף הדף.",
-  "The Microsoft Store edition's first window is readable when BetterClipboard's theme differs from Windows'.": "החלון הראשון של מהדורת Microsoft Store קריא גם כשערכת הנושא של BetterClipboard שונה מזו של Windows."
+  "The Microsoft Store edition's first window is readable when BetterClipboard's theme differs from Windows'.": "החלון הראשון של מהדורת Microsoft Store קריא גם כשערכת הנושא של BetterClipboard שונה מזו של Windows.",
+  "In Hebrew, words around a colon, a dash or a bracket no longer trade places.": "בעברית, מילים משני צידי נקודתיים, קו מפריד או סוגריים כבר לא מחליפות מקום."
 }

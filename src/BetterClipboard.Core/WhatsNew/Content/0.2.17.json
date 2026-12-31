@@ -64,7 +64,8 @@
       "area": "Settings and themes",
       "lines": [
         "A number key pressed while Settings is still opening goes to its section, no longer to the end of the page.",
-        "The Microsoft Store edition's first window is readable when BetterClipboard's theme differs from Windows'."
+        "The Microsoft Store edition's first window is readable when BetterClipboard's theme differs from Windows'.",
+        "In Hebrew, words around a colon, a dash or a bracket no longer trade places."
       ]
     }
   ],
