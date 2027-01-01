@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using BetterClipboard.Core.Security;
+using BetterClipboard.Core.Settings;
 using BetterClipboard.Core.Storage;
 
 namespace BetterClipboard.Core.Editions;
@@ -145,6 +146,13 @@ public static class EditionDataMigrator
 
                 files.Add(new EditionDataFile(Path.GetRelativePath(root, path), new FileInfo(path).Length));
             }
+        }
+
+        // The settings archived by resets (CLAUDE.md §2.97) are kept for good, and the folder they lie in is deleted after the
+        // move. They come along with settings or a history, but are no reason for a move themselves.
+        if (files.Count > 0)
+        {
+            files.AddRange(SettingsStore.ArchivesIn(root).Select(path => new EditionDataFile(Path.GetFileName(path), new FileInfo(path).Length)));
         }
 
         return new EditionData(root, files, files.Sum(f => f.Length));
@@ -386,8 +394,8 @@ public static class EditionDataMigrator
 
     /// <summary>
     /// Removes what <see cref="CopyAsync"/> (and a failed <see cref="Validate"/>) put into the target folder: its
-    /// settings file and its whole <c>stores</c> folder, and then the marker of the unfinished move. The source was never
-    /// changed, so after this the PC is as before.
+    /// settings file, the archived settings and its whole <c>stores</c> folder, and then the marker of the unfinished
+    /// move. The source was never changed, so after this the PC is as before.
     /// </summary>
     /// <remarks>
     /// The marker goes last: when something could not be deleted, the folder stays marked, and the next attempt undoes
@@ -410,7 +418,41 @@ public static class EditionDataMigrator
         }
 
         File.Delete(Path.Combine(targetDataDirectory, SettingsFileName));
-        File.Delete(Path.Combine(targetDataDirectory, PendingMarkerName));
+        string marker = Path.Combine(targetDataDirectory, PendingMarkerName);
+        if (File.Exists(marker))
+        {
+            DeleteCopiedArchives(File.ReadAllText(marker), targetDataDirectory);
+        }
+
+        File.Delete(marker);
+    }
+
+    /// <summary>
+    /// The part of <see cref="Rollback"/> for archived settings (<see cref="SettingsStore.Archive"/>): only copies whose original
+    /// is still where the move took it from go. An archive this edition made itself is the only one there is, and stays.
+    /// </summary>
+    /// <param name="sourceDataDirectory">The folder the marker names; nothing is deleted when it is blank or gone.</param>
+    /// <param name="targetDataDirectory">The folder with the copies.</param>
+    /// <exception cref="IOException">A copy could not be deleted, or a folder could not be listed.</exception>
+    /// <exception cref="UnauthorizedAccessException">Deleting or listing was refused.</exception>
+    private static void DeleteCopiedArchives(string sourceDataDirectory, string targetDataDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(sourceDataDirectory))
+        {
+            return; // a marker cut off by a power failure: written before the first file, so nothing was copied yet
+        }
+
+        foreach (string original in SettingsStore.ArchivesIn(sourceDataDirectory))
+        {
+            string copy = Path.Combine(targetDataDirectory, Path.GetFileName(original));
+
+            // The same name is the same second, not yet the same settings: compared, or a chance twin would be lost. A copy the
+            // move did not finish is shorter than its original, and stays as a harmless extra file.
+            if (File.Exists(copy) && File.ReadAllBytes(copy).AsSpan().SequenceEqual(File.ReadAllBytes(original)))
+            {
+                File.Delete(copy);
+            }
+        }
     }
 
     /// <summary>

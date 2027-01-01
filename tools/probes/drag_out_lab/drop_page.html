@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BC-TEST drop page</title>
+<style>
+  body { margin: 0; font: 15px "Segoe UI", sans-serif; background: #fff; color: #222; }
+  #zone { height: 45vh; margin: 8px; padding: 8px; border: 4px dashed #888; }
+  pre { margin: 8px; white-space: pre-wrap; }
+</style>
+<div id="zone">BC-TEST drop here</div>
+<pre id="log"></pre>
+<script>
+  // Says in the window's title what a drop brought, so the driver reads it without a debugging port.
+  const zone = document.getElementById("zone"), log = document.getElementById("log");
+  let overs = 0;
+  zone.addEventListener("dragenter", e => { e.preventDefault(); overs = 0; log.textContent += "enter " + [...e.dataTransfer.types].join("|") + " items=" + e.dataTransfer.items.length + "\n"; });
+  zone.addEventListener("dragover", e => { e.preventDefault(); overs++; e.dataTransfer.dropEffect = "copy"; });
+  zone.addEventListener("dragleave", () => { log.textContent += "leave after " + overs + " overs\n"; });
+  zone.addEventListener("drop", async e => {
+    e.preventDefault();
+    const data = e.dataTransfer, types = [...data.types].join("|"), text = data.getData("text/plain"), html = data.getData("text/html"), files = [...data.files];
+    const sizes = [];
+    for (const file of files) {
+      try { sizes.push(file.name + ":" + (await file.arrayBuffer()).byteLength); } catch (failure) { sizes.push(file.name + ":unreadable"); }
+    }
+    document.title = "BC-TEST dropped types=" + types + " files=" + files.length + " [" + sizes.join(", ") + "] text=" + text.length + " html=" + html.length;
+    log.textContent += document.title + "\n";
+  });
+</script>

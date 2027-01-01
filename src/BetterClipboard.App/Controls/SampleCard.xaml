@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  One card in Settings (CLAUDE.md §2.87): drawn with the card template's own pieces (ClipboardFlyout.xaml), bound to the same Look
+  and laid out by the same card panel, so a choice shows here what it does to every card. The two templates must stay alike:
+  CardLayoutTests compares every element that has a Look. What differs on purpose: the picture is drawn here (an example has no
+  thumbnail) in a lower box, and nothing reacts to the mouse, since there is nothing to open.
+-->
+<UserControl
+    x:Class="BetterClipboard.App.Controls.SampleCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:BetterClipboard.App.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:views="using:BetterClipboard.App.Views"
+    xmlns:vm="using:BetterClipboard.App.ViewModels"
+    IsTabStop="False"
+    mc:Ignorable="d">
+    <UserControl.Resources>
+        <DataTemplate x:Key="SampleTemplate" x:DataType="vm:ClipItemViewModel">
+            <controls:CardPanel Look="{x:Bind Look, Mode=OneWay}">
+                <FontIcon
+                    controls:CardPanel.Role="TypeIcon"
+                    FontSize="12"
+                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                    Glyph="{x:Bind KindGlyph}"
+                    Visibility="{x:Bind Look.TypeIcon, Mode=OneWay}" />
+                <TextBlock
+                    controls:CardPanel.Role="Above"
+                    views:CaptionInlines.Line="{x:Bind Lines.Above, Mode=OneWay}"
+                    views:CaptionInlines.TitleWeight="{x:Bind TitleWeight, Mode=OneWay}"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Tag="{ThemeResource TextFillColorPrimaryBrush}"
+                    TextTrimming="CharacterEllipsis"
+                    Visibility="{x:Bind Look.Above, Mode=OneWay}" />
+                <TextBlock
+                    controls:CardPanel.Role="AboveEdge"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind Lines.Above.Edge, Mode=OneWay}"
+                    Visibility="{x:Bind Look.AboveEdge, Mode=OneWay}" />
+                <FontIcon
+                    controls:CardPanel.Role="UnsavedEdit"
+                    FontSize="12"
+                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                    Glyph="&#xE932;"
+                    Visibility="{x:Bind Look.UnsavedEdit, Mode=OneWay}" />
+                <TextBlock
+                    VerticalAlignment="Center"
+                    controls:CardPanel.Role="Groups"
+                    FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind GroupBadges, Mode=OneWay}"
+                    Visibility="{x:Bind Look.Groups, Mode=OneWay}" />
+                <FontIcon
+                    controls:CardPanel.Role="Pin"
+                    FontSize="12"
+                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                    Glyph="&#xE842;"
+                    Visibility="{x:Bind Look.Pin, Mode=OneWay}" />
+                <TextBlock
+                    controls:CardPanel.Role="TitleAbove"
+                    FontSize="13"
+                    FontWeight="{x:Bind TitleWeight, Mode=OneWay}"
+                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                    MaxLines="1"
+                    Text="{x:Bind Lines.Above.SecondLine, Mode=OneWay}"
+                    TextReadingOrder="DetectFromContent"
+                    TextTrimming="CharacterEllipsis"
+                    Visibility="{x:Bind Look.TitleAbove, Mode=OneWay}" />
+
+                <Grid
+                    controls:CardPanel.Role="Content"
+                    Background="Transparent"
+                    Visibility="{x:Bind Look.Text, Mode=OneWay}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock
+                        FontFamily="{x:Bind BodyFontFamily, Mode=OneWay}"
+                        FontSize="13.5"
+                        MaxLines="{x:Bind CardLines, Mode=OneWay}"
+                        Text="{x:Bind CardText, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        Grid.Row="1"
+                        Margin="0,-3,0,-1"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        LineHeight="12"
+                        LineStackingStrategy="BlockLineHeight"
+                        Text="&#x22EF;"
+                        Visibility="{x:Bind Look.MoreLine, Mode=OneWay}" />
+                    <Button
+                        Grid.RowSpan="2"
+                        Margin="0,0,-2,-2"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Bottom"
+                        Content="&#xE7B3;"
+                        Style="{StaticResource TextViewButtonStyle}"
+                        Visibility="{x:Bind Look.TextEye, Mode=OneWay}" />
+                </Grid>
+
+                <!--  The panel's box is 128 high and holds the thumbnail; the example's picture is drawn: a sky, a sun and hills.  -->
+                <Border
+                    Height="46"
+                    controls:CardPanel.Role="Content"
+                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                    CornerRadius="6"
+                    Visibility="{x:Bind Look.Picture, Mode=OneWay}">
+                    <Grid>
+                        <Viewbox Stretch="Uniform">
+                            <Grid Width="160" Height="90">
+                                <Grid.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Offset="0" Color="#2B5D8C" />
+                                        <GradientStop Offset="1" Color="#F2B880" />
+                                    </LinearGradientBrush>
+                                </Grid.Background>
+                                <Ellipse
+                                    Width="24"
+                                    Height="24"
+                                    Margin="40,26,0,0"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Top"
+                                    Fill="#FFF3D6" />
+                                <Path Data="M0,90 L0,62 C30,42 52,74 84,58 C112,44 136,62 160,52 L160,90 Z" Fill="#274B52" />
+                            </Grid>
+                        </Viewbox>
+                        <Button
+                            Margin="0,0,6,6"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Content="&#xE7B3;"
+                            Style="{StaticResource ImageViewButtonStyle}"
+                            Visibility="{x:Bind Look.PictureEye, Mode=OneWay}" />
+                    </Grid>
+                </Border>
+
+                <StackPanel
+                    controls:CardPanel.Role="Content"
+                    Orientation="Horizontal"
+                    Spacing="12"
+                    Visibility="{x:Bind Look.ColorRow, Mode=OneWay}">
+                    <Border
+                        Width="32"
+                        Height="32"
+                        Background="{x:Bind ColorBrush}"
+                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="16"
+                        Visibility="{x:Bind Look.Color, Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontFamily="{x:Bind CardFontFamily, Mode=OneWay}"
+                        FontSize="14"
+                        IsTextSelectionEnabled="False"
+                        Text="{x:Bind Preview}"
+                        Visibility="{x:Bind Look.ColorCode, Mode=OneWay}" />
+                </StackPanel>
+
+                <TextBlock
+                    controls:CardPanel.Role="TitleBelow"
+                    FontSize="13"
+                    FontWeight="{x:Bind TitleWeight, Mode=OneWay}"
+                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                    MaxLines="1"
+                    Text="{x:Bind Lines.Below.SecondLine, Mode=OneWay}"
+                    TextReadingOrder="DetectFromContent"
+                    TextTrimming="CharacterEllipsis"
+                    Visibility="{x:Bind Look.TitleBelow, Mode=OneWay}" />
+                <TextBlock
+                    controls:CardPanel.Role="Below"
+                    views:CaptionInlines.Line="{x:Bind Lines.Below, Mode=OneWay}"
+                    views:CaptionInlines.TitleWeight="{x:Bind TitleWeight, Mode=OneWay}"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Tag="{ThemeResource TextFillColorPrimaryBrush}"
+                    TextTrimming="CharacterEllipsis"
+                    Visibility="{x:Bind Look.Below, Mode=OneWay}" />
+                <TextBlock
+                    controls:CardPanel.Role="BelowEdge"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind Lines.Below.Edge, Mode=OneWay}"
+                    Visibility="{x:Bind Look.BelowEdge, Mode=OneWay}" />
+            </controls:CardPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <!--
+            A card's box, as ClipItemContainerStyle draws it in the panel's list, and the list's own ground of a card under the
+            mouse. Both under the words: over them, the light theme's washed them out (seen in the live check, 2026-12-24). Not by
+            the list's key for it (ListViewItemBackgroundPointerOver): in a high-contrast theme that is the color of a selection,
+            and the words here would not change theirs with it. There the ground is solid, too, and covers the box's edge: it
+            brings one of its own, in the color of what one is on, and in light and dark none.
+        -->
+        <Border
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="8" />
+        <Border
+            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+            BorderBrush="{ThemeResource MenuRowHoverEdgeBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Visibility="{x:Bind MouseVisibility, Mode=OneWay}" />
+
+        <!--  The list's padding of 12 and 10 inside the box's border of 1.  -->
+        <ContentPresenter
+            Margin="13,11,13,11"
+            HorizontalContentAlignment="Stretch"
+            Content="{x:Bind Card, Mode=OneWay}"
+            ContentTemplate="{StaticResource SampleTemplate}" />
+        <!--  Windows' own arrow in outline, its tip on the card and its end over the card's edge, so it is never over a word.  -->
+        <Path
+            Margin="0,0,26,-9"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Bottom"
+            Data="M0,0 V16 L4,12.4 L6.6,18.4 L9,17.4 L6.4,11.5 H12 Z"
+            Fill="White"
+            Stroke="Black"
+            StrokeThickness="0.8"
+            Visibility="{x:Bind MouseVisibility, Mode=OneWay}" />
+    </Grid>
+</UserControl>

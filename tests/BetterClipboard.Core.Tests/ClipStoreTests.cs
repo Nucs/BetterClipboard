@@ -347,6 +347,65 @@ public sealed class ClipStoreTests : IDisposable
         Assert.Equal(2, top.UseCount);
     }
 
+    /// <summary>
+    /// Several entries used at once move to the top together and keep the order they had, whatever order they were chosen in;
+    /// each counts one use, one that is gone or named twice changes nothing.
+    /// </summary>
+    [Fact]
+    public void TouchOfSeveral_KeepsTheirOrder()
+    {
+        long[] ids = [.. "abcde".Select((name, index) => Add(TestData.Text(name.ToString(), TestData.Now.AddMinutes(index)))!.Entry.Id)];
+        var now = TestData.Now.AddMinutes(10);
+
+        Assert.Equal([ids[0], ids[2], ids[3]], store.Touch([ids[3], ids[0], 9_999, ids[2], ids[0]], now));
+
+        var list = store.Query(new ClipQuery());
+        Assert.Equal("dcaeb", string.Concat(list.Select(entry => entry.Preview)));
+        Assert.Equal([2, 2, 2, 1, 1], list.Select(entry => entry.UseCount));
+        Assert.Equal(now, list[0].LastUsedUtc);
+        Assert.Empty(store.Touch([9_999], now));
+        Assert.Empty(store.Touch([], now));
+    }
+
+    /// <summary>
+    /// Entries of one and the same moment keep the order of their ids, as the list has them, and pinned ones their place among
+    /// the pins.
+    /// </summary>
+    [Fact]
+    public void TouchOfSeveral_KeepsTiesAndPins()
+    {
+        long[] ids = [.. "abcd".Select(name => Add(TestData.Text(name.ToString(), TestData.Now))!.Entry.Id)];
+        store.SetPinned(ids[0], true, TestData.Now);
+        store.SetPinned(ids[3], true, TestData.Now);
+        Assert.Equal("dacb", string.Concat(store.Query(new ClipQuery()).Select(entry => entry.Preview)));
+
+        store.Touch(ids, TestData.Now.AddMinutes(1));
+
+        Assert.Equal("dacb", string.Concat(store.Query(new ClipQuery()).Select(entry => entry.Preview)));
+        Assert.Equal("dcba", string.Concat(store.Query(new ClipQuery { PinnedFirst = false }).Select(entry => entry.Preview)));
+    }
+
+    /// <summary>
+    /// No other entry ends up among them, not even one recorded in the same millisecond, pinned or not; an entry whose time
+    /// lies ahead (the clock was set back) keeps it and pulls nobody along.
+    /// </summary>
+    [Fact]
+    public void TouchOfSeveral_LeavesNoOtherEntryAmongThem()
+    {
+        long[] ids = [.. "abc".Select((name, index) => Add(TestData.Text(name.ToString(), TestData.Now.AddMinutes(index)))!.Entry.Id)];
+        var now = TestData.Now.AddMinutes(10);
+        store.SetPinned(Add(TestData.Text("p", now))!.Entry.Id, true, now);
+        Add(TestData.Text("x", now.AddMilliseconds(-1)));
+        store.Touch(ids, now);
+        Assert.Equal("cbapx", string.Concat(store.Query(new ClipQuery { PinnedFirst = false }).Select(entry => entry.Preview)));
+
+        Add(TestData.Text("f", now.AddHours(1)));
+        store.Touch([ids[0], ids[1]], now.AddMinutes(1));
+        var list = store.Query(new ClipQuery { PinnedFirst = false });
+        Assert.Equal("fbacpx", string.Concat(list.Select(entry => entry.Preview)));
+        Assert.Equal(now.AddMinutes(1), list[1].LastUsedUtc);
+    }
+
     /// <summary>Thumbnails and image dimensions are stored and the preview carries the size.</summary>
     [Fact]
     public void Upsert_StoresImageAnalysis()

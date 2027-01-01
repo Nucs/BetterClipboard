@@ -111,6 +111,74 @@ public sealed class SettingsPageMovesTests
         Assert.True(moves.BeginNewWidth());
     }
 
+    /// <summary>
+    /// What the user did while a new width was laid out, when no report counts: a page that was at its top and is somewhere else once
+    /// that is over was scrolled, and the mark has to follow. Where there was a place to keep, the page goes back to it.
+    /// </summary>
+    /// <param name="offset">Where the page is once the new width is laid out.</param>
+    /// <param name="keepsPlace">Whether it had a place to keep.</param>
+    /// <param name="missed">Whether the user moved it.</param>
+    [Theory]
+    [InlineData(10808, false, true)]
+    [InlineData(1, false, true)]
+    [InlineData(0, false, false)]
+    [InlineData(0.67, false, false)]
+    [InlineData(10808, true, false)]
+    [InlineData(0, true, false)]
+    public void AScrollDuringANewWidth_IsNotLost(double offset, bool keepsPlace, bool missed)
+    {
+        var moves = new SettingsPageMoves();
+        Assert.True(moves.BeginNewWidth());
+        Assert.False(moves.IsByUser(offset, isMoving: false));
+        moves.EndNewWidth();
+
+        Assert.Equal(missed, SettingsPageMoves.MissedTheUsers(offset, keepsPlace));
+    }
+
+    /// <summary>
+    /// The numbers of the test desktop (2026-12-29): 9 pressed while Settings still opened. The page glided to "App" at 9,367 when
+    /// the end of its first layout put it back to where it was: cut short like that, the glide ended at the page's bottom, 10,703.
+    /// </summary>
+    [Fact]
+    public void AGlideUnderWay_IsLeftAloneOrGetsANewGoal()
+    {
+        var moves = new SettingsPageMoves();
+        Assert.False(moves.IsGliding);
+        Assert.True(moves.BeginNewWidth());
+        moves.Put(9367, moves: true, glides: true);
+        moves.EndNewWidth();
+        Assert.True(moves.IsGliding);
+        Assert.True(moves.IsGlidingTo(9367));
+        Assert.True(moves.IsGlidingTo(9366.5));
+
+        // The width changed for real meanwhile: the place is elsewhere now.
+        Assert.False(moves.IsGlidingTo(8811));
+        Assert.False(moves.IsByUser(4000, isMoving: true));
+        Assert.True(moves.IsGliding);
+
+        // There: from now on a new width puts the page at once.
+        Assert.False(moves.IsByUser(9367, isMoving: false));
+        Assert.False(moves.IsGliding);
+        Assert.False(moves.IsGlidingTo(9367));
+    }
+
+    /// <summary>Only a glide counts: a page that is put somewhere at once, or that has nothing to move, is not on its way for anybody.</summary>
+    [Fact]
+    public void WhatDoesNotGlide_IsNotUnderWay()
+    {
+        var moves = new SettingsPageMoves();
+        moves.Put(3000, moves: true);
+        Assert.False(moves.IsGliding);
+        moves.Put(3000, moves: false, glides: true);
+        Assert.False(moves.IsGliding);
+
+        // The wheel ends a glide halfway: from there on the page is the user's.
+        moves.Put(5000, moves: true, glides: true);
+        Assert.True(moves.IsByUser(3900, isMoving: false));
+        Assert.False(moves.IsGliding);
+        Assert.False(moves.IsGlidingTo(5000));
+    }
+
     /// <summary>The scroller rounds to the screen's pixels, so an offset a fraction away is the same place.</summary>
     /// <param name="offset">Where the page is.</param>
     /// <param name="same">Whether that is where it was put (at 100).</param>

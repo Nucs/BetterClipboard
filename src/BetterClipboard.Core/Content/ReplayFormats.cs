@@ -108,4 +108,49 @@ public static class ReplayFormats
             new ClipFormatData(ClipFormatNames.PreferredDropEffect, copy),
         ];
     }
+
+    /// <summary>Builds the one format of a text that is not taken from the history as it is: several cards joined.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns><c>CF_UNICODETEXT</c>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
+    public static ClipFormatData ForText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return new ClipFormatData(ClipFormatNames.UnicodeText, UnicodeTextCodec.Encode(text));
+    }
+
+    /// <summary>The plain text a target would get from a payload.</summary>
+    /// <param name="formats">The payload.</param>
+    /// <returns>The text; <see langword="null"/> for a payload without one (files, a picture).</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="formats"/> is <see langword="null"/>.</exception>
+    public static string? TextOf(IReadOnlyList<ClipFormatData> formats)
+    {
+        ArgumentNullException.ThrowIfNull(formats);
+        return formats.FirstOrDefault(f => f.Name == ClipFormatNames.UnicodeText) is { } text ? UnicodeTextCodec.Decode(text.Data) : null;
+    }
+
+    /// <summary>
+    /// Lets a text begin on a new line, for the text that follows another one in the same window with something else pasted
+    /// between them.
+    /// </summary>
+    /// <remarks>
+    /// The plain text gets a line break in front and the HTML one inside what is pasted of it. RTF stays as it is: the
+    /// programs that read it put a picture into the text, where it keeps the two apart anyway.
+    /// </remarks>
+    /// <param name="formats">The payload; not changed.</param>
+    /// <returns>The payload to write instead, with the same formats in the same order.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="formats"/> is <see langword="null"/>.</exception>
+    public static IReadOnlyList<ClipFormatData> OnNewLine(IReadOnlyList<ClipFormatData> formats)
+    {
+        ArgumentNullException.ThrowIfNull(formats);
+        return
+        [
+            .. formats.Select(format => format.Name switch
+            {
+                ClipFormatNames.UnicodeText => ForText("\r\n" + UnicodeTextCodec.Decode(format.Data)),
+                ClipFormatNames.Html => new ClipFormatData(format.Name, HtmlClipboardFormat.InsertBeforeFragment(format.Data, "<br>")),
+                _ => format,
+            }),
+        ];
+    }
 }

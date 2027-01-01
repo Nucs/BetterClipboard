@@ -149,8 +149,9 @@ public sealed partial class ClipboardFlyout
 
             // Concealed meanwhile (the user pasted, pressed Esc, the shortcut again), the app is exiting, or the panel or
             // one of its popups has the keyboard: nothing to do. Nor for a panel that shows without the keyboard by now (a
-            // pinned one brought forward that way meanwhile): its hooks decide.
-            if (closingForExit || !IsOpen || focusless || ForegroundHelper.IsForeground(hwnd))
+            // pinned one brought forward that way meanwhile): its hooks decide. Nor while the user holds cards of the panel in
+            // hand: the end of the drag decides (ClipboardFlyout.DragOut.cs).
+            if (closingForExit || !IsOpen || focusless || IsCarryingCards || ForegroundHelper.IsForeground(hwnd))
             {
                 return;
             }
@@ -259,6 +260,7 @@ public sealed partial class ClipboardFlyout
     /// element's place in the panel's coordinates (its popups share them), scaled and moved by the panel's client origin.
     /// </summary>
     /// <param name="element">The element.</param>
+    /// <param name="alsoLeft">How far beside the element, to its left, still counts as it, in DIPs: for a card's row, its box.</param>
     /// <returns>
     /// <see langword="true"/> while the cursor is within the element's rectangle; <see langword="false"/> otherwise, when the
     /// cursor cannot be read, and when the element is not in the tree any more.
@@ -268,7 +270,7 @@ public sealed partial class ClipboardFlyout
     /// from a real exit, which is all it answers. The check of the update button's tooltip does the same arithmetic
     /// (<see cref="IsPointerOverUpdateToolTip"/>, ClipboardFlyout.UpdateReminder.cs).
     /// </remarks>
-    private bool CursorIsOver(FrameworkElement element)
+    private bool CursorIsOver(FrameworkElement element, double alsoLeft = 0)
     {
         if (Root.XamlRoot is not { } root || ScreenPointer.Cursor() is not { } cursor)
         {
@@ -282,7 +284,7 @@ public sealed partial class ClipboardFlyout
             var origin = element.TransformToVisual(null).TransformPoint(default);
             double left = clientLeft + (origin.X * scale);
             double top = clientTop + (origin.Y * scale);
-            return cursor.X >= left && cursor.X < left + (element.ActualWidth * scale)
+            return cursor.X >= left - (alsoLeft * scale) && cursor.X < left + (element.ActualWidth * scale)
                 && cursor.Y >= top && cursor.Y < top + (element.ActualHeight * scale);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)

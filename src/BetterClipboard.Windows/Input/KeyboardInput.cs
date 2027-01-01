@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using BetterClipboard.Core.Diagnostics;
+using BetterClipboard.Core.Presentation;
 using static BetterClipboard.Windows.Interop.NativeMethods;
 
 namespace BetterClipboard.Windows.Input;
@@ -44,6 +46,105 @@ public static class KeyboardInput
     private const ushort VK_V = 0x56;
     private const ushort VK_ESCAPE = 0x1B;
 
+    /// <summary>1 while a paste holds its Ctrl down (<see cref="HoldsCtrl"/>), otherwise 0.</summary>
+    private static int holdsCtrl;
+
+    /// <summary>When the last pastes held theirs (<see cref="HeldCtrlAt"/>).</summary>
+    private static readonly PasteCtrlTimes CtrlTimes = new();
+
+    /// <summary>
+    /// Whether a Ctrl that was down at a moment that has passed was a paste's own, for a click that is handled later than it was
+    /// made: by then <see cref="HoldsCtrl"/> may say no, and the panel has been told of a Ctrl going up.
+    /// </summary>
+    /// <param name="moment">The moment, on the clock of <see cref="ClickKeyChanges.Now"/>.</param>
+    /// <returns><see langword="true"/> when a paste held it then.</returns>
+    public static bool HeldCtrlAt(long moment) => CtrlTimes.Covers(moment);
+
+    /// <summary>
+    /// Whether the Ctrl that is down right now is a paste's own (<see cref="SendCtrlVHoldingCtrl"/>): for as long as the window
+    /// needs to take the V, a second at most. The keys the user types are held back meanwhile (<see cref="PasteKeyGuard"/>), so a
+    /// Ctrl of theirs shows nowhere, and what is down is never theirs.
+    /// </summary>
+    public static bool HoldsCtrl => Volatile.Read(ref holdsCtrl) != 0;
+
+    /// <summary>
+    /// Whether the user holds a key, for a program that asks the keyboard about a click: the Ctrl of a paste is not theirs.
+    /// Taken for it, a click on a card of the pinned panel selected the card instead of pasting it, for as long as the window
+    /// before it was busy with its paste (CLAUDE.md §2.94).
+    /// </summary>
+    /// <param name="virtualKey">The key.</param>
+    /// <param name="isDown">Asks whether it is down, as the keyboard or a thread has it.</param>
+    /// <returns><see langword="true"/> when it is down and not a paste's.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isDown"/> is <see langword="null"/>.</exception>
+    public static bool IsDownByTheUser(uint virtualKey, Func<bool> isDown)
+    {
+        ArgumentNullException.ThrowIfNull(isDown);
+        return IsDownByTheUser(virtualKey, isDown, () => HoldsCtrl);
+    }
+
+    /// <summary>The rule of <see cref="IsDownByTheUser(uint, Func{bool})"/> over a seam, so that a test needs no paste.</summary>
+    /// <param name="virtualKey">The key.</param>
+    /// <param name="isDown">Asks whether it is down.</param>
+    /// <param name="pasteHoldsCtrl">Asks whether a paste holds its Ctrl.</param>
+    /// <returns>Whether the user holds it.</returns>
+    internal static bool IsDownByTheUser(uint virtualKey, Func<bool> isDown, Func<bool> pasteHoldsCtrl)
+    {
+        if (virtualKey is not (VK_CONTROL or VK_LCONTROL or VK_RCONTROL))
+        {
+            return isDown();
+        }
+
+        // Asked before the key and after it: the paste may press or let go of its Ctrl in between.
+        bool isThePastes = pasteHoldsCtrl();
+        return isDown() && !isThePastes && !pasteHoldsCtrl();
+    }
+
+    /// <summary>The modifier keys, without a side and with each of them.</summary>
+    private static readonly int[] ModifierKeys =
+    [
+        VK_SHIFT, VK_CONTROL, VK_MENU, (int)VK_LSHIFT, (int)VK_RSHIFT, (int)VK_LCONTROL, (int)VK_RCONTROL, (int)VK_LMENU, (int)VK_RMENU, VK_LWIN, VK_RWIN,
+    ];
+
+    /// <summary>
+    /// Lets go of the modifier keys the calling thread has for held although the keyboard has them up. A thread that was joined to
+    /// another one's input (<see cref="ForegroundHelper.Activate"/>) leaves with that one's keys as they are then, and of a release
+    /// that is still on its way it may never hear.
+    /// </summary>
+    /// <remarks>
+    /// Win+V a moment after a click that pasted: the paste held its Ctrl while the panel took the front, and from then on the panel's
+    /// thread had Ctrl for held, in every use, until somebody pressed the key. A click on a card selected it instead of pasting it,
+    /// and a letter was a shortcut (7 of 29 tries on a busy PC, QA of 2026-12-25). A key event that still waits in the thread's queue
+    /// tells of the release itself, in its order with the clicks and letters: then nothing is changed.
+    /// </remarks>
+    /// <returns><see langword="true"/> when there was such a key, and it was let go.</returns>
+    public static bool ForgetMissedReleases()
+    {
+        Span<byte> state = stackalloc byte[256];
+        if (!GetKeyboardState(ref state[0]))
+        {
+            return false;
+        }
+
+        bool missed = false;
+        foreach (int key in ModifierKeys)
+        {
+            // The low bit is another matter: whether the key is toggled.
+            if ((state[key] & 0x80) != 0 && !IsDown(key))
+            {
+                state[key] &= 0x7F;
+                missed = true;
+            }
+        }
+
+        if (!missed || GetQueueStatus(QS_KEY) >> 16 != 0 || !SetKeyboardState(ref state[0]))
+        {
+            return false;
+        }
+
+        AppLog.Info("A modifier key whose release this thread was not told of was let go.");
+        return true;
+    }
+
     /// <summary>
     /// Reads which modifiers are currently down (asynchronous key state).
     /// </summary>
@@ -65,6 +166,18 @@ public static class KeyboardInput
     public static bool TapMaskKey() => Send([Key(MaskKey, up: false), Key(MaskKey, up: true)]) == 2;
 
     /// <summary>
+    /// The modifier keys as a keyboard sends them, both sides of each. Always with a side: a key-up of <c>VK_SHIFT</c>, <c>VK_CONTROL</c> or
+    /// <c>VK_MENU</c> is the left key's for Windows, and leaves the right one down.
+    /// </summary>
+    internal static readonly HeldKey[] Modifiers =
+    [
+        new(VK_LSHIFT, 0x2A, 0), new(VK_RSHIFT, 0x36, 0),
+        new(VK_LCONTROL, 0x1D, 0), new(VK_RCONTROL, 0x1D, LLKHF_EXTENDED),
+        new(VK_LMENU, 0x38, 0), new(VK_RMENU, 0x38, LLKHF_EXTENDED),
+        new(VK_LWIN, 0x5B, LLKHF_EXTENDED), new(VK_RWIN, 0x5C, LLKHF_EXTENDED),
+    ];
+
+    /// <summary>
     /// Releases every held modifier with synthetic key-ups, tapping the mask key first when Win or Alt is
     /// down so the release does not open Start / focus a menu bar.
     /// </summary>
@@ -74,27 +187,22 @@ public static class KeyboardInput
     /// </remarks>
     public static void ReleaseModifiers()
     {
-        var inputs = new List<INPUT>();
-        bool winDown = IsDown(VK_LWIN) || IsDown(VK_RWIN);
-        bool altDown = IsDown(VK_MENU);
-        if (winDown || altDown)
+        var events = ReleaseEvents(key => IsDown((int)key));
+        if (events.Length > 0)
         {
-            inputs.Add(Key(MaskKey, up: false));
-            inputs.Add(Key(MaskKey, up: true));
+            Send(events);
         }
+    }
 
-        foreach (var vk in new[] { VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN })
-        {
-            if (IsDown(vk))
-            {
-                inputs.Add(Key(vk, up: true));
-            }
-        }
-
-        if (inputs.Count > 0)
-        {
-            Send([.. inputs]);
-        }
+    /// <summary>The events <see cref="ReleaseModifiers"/> injects, in their order (a seam for tests).</summary>
+    /// <param name="isDown">Whether a key is down, by its virtual key.</param>
+    /// <returns>A key-up per held modifier, behind the mask key where one is needed; none when no modifier is held.</returns>
+    internal static INPUT[] ReleaseEvents(Func<uint, bool> isDown)
+    {
+        var down = Array.FindAll(Modifiers, key => isDown(key.VirtualKey));
+        bool needsMask = down.Any(key => key.VirtualKey is VK_LWIN or VK_RWIN or VK_LMENU or VK_RMENU);
+        INPUT[] mask = needsMask ? [Key(MaskKey, up: false), Key(MaskKey, up: true)] : [];
+        return [.. mask, .. down.Select(key => Key((ushort)key.VirtualKey, up: true, key.IsExtended))];
     }
 
     /// <summary>
@@ -119,8 +227,13 @@ public static class KeyboardInput
     /// path, also when this reports fewer events injected — a Ctrl left down makes every key the user types Ctrl+key.
     /// </remarks>
     /// <returns><see langword="true"/> when all three events were injected (UIPI can block them).</returns>
-    public static bool SendCtrlVHoldingCtrl() =>
-        Send([Key(VK_CONTROL, up: false), Key(VK_V, up: false), Key(VK_V, up: true)]) == 3;
+    public static bool SendCtrlVHoldingCtrl()
+    {
+        // Before the key goes down: whoever sees it down also sees whose it is (HoldsCtrl, HeldCtrlAt).
+        CtrlTimes.Begin(ClickKeyChanges.Now);
+        Volatile.Write(ref holdsCtrl, 1);
+        return Send([Key(VK_CONTROL, up: false), Key(VK_V, up: false), Key(VK_V, up: true)]) == 3;
+    }
 
     /// <summary>
     /// Types keys again that <see cref="PasteKeyGuard"/> held back, in their order and with their scan codes and extended
@@ -181,7 +294,15 @@ public static class KeyboardInput
     /// <summary>Releases the Ctrl that <see cref="SendCtrlVHoldingCtrl"/> left down.</summary>
     /// <remarks>Harmless when Ctrl is up already: the window gets a key-up for a key it does not see down.</remarks>
     /// <returns><see langword="true"/> when the key-up was injected.</returns>
-    public static bool ReleaseCtrl() => Send([Key(VK_CONTROL, up: true)]) == 1;
+    public static bool ReleaseCtrl()
+    {
+        bool released = Send([Key(VK_CONTROL, up: true)]) == 1;
+
+        // After the key went up, for the same reason as above.
+        CtrlTimes.End(ClickKeyChanges.Now);
+        Volatile.Write(ref holdsCtrl, 0);
+        return released;
+    }
 
     /// <summary>
     /// Injects a no-op mouse event. Counts as "the calling process received the last input event" for
@@ -203,11 +324,15 @@ public static class KeyboardInput
     /// <summary>Builds a keyboard event.</summary>
     /// <param name="vk">Virtual key.</param>
     /// <param name="up">Key-up (otherwise key-down).</param>
+    /// <param name="extended">Whether it is one of the extended keys (<see cref="HeldKey.IsExtended"/>).</param>
     /// <returns>The event.</returns>
-    private static INPUT Key(ushort vk, bool up) => new()
+    private static INPUT Key(ushort vk, bool up, bool extended = false) => new()
     {
         type = INPUT_KEYBOARD,
-        u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? KEYEVENTF_KEYUP : 0, dwExtraInfo = OwnInjectionMarker } },
+        u = new InputUnion
+        {
+            ki = new KEYBDINPUT { wVk = vk, dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0), dwExtraInfo = OwnInjectionMarker },
+        },
     };
 
     /// <summary>Injects events.</summary>

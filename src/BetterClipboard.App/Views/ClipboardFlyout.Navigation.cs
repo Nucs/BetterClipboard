@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using BetterClipboard.App.Controls;
 using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Presentation;
@@ -401,6 +403,16 @@ public sealed partial class ClipboardFlyout
         ForgetClickedTab();
         ForgetSelectingPress();
         LeaveGroupsNavigation();
+
+        // The search is empty and nobody is on a card: the box goes behind its glass (ClipboardFlyout.SearchPlace.cs), and no
+        // card shows what waits for the mouse (ClipboardFlyout.HeldCard.cs).
+        CloseSearchBox();
+        LetGoOfCard();
+
+        // Cards selected in the last use and never pasted are not waiting for this one (ClipboardFlyout.Selection.cs), and the room
+        // of the boxes closes before the list is put to its start (ClipboardFlyout.SelectionBoxes.cs).
+        ClearCardSelection();
+        ApplyBoxRoom(atOnce: true);
     }
 
     /// <summary>
@@ -562,6 +574,78 @@ public sealed partial class ClipboardFlyout
         }
     }
 
+    /// <summary>The row at the top of the view, which may have begun above it: the first visible one, ListView's own panel knows it.</summary>
+    /// <returns>Its index; -1 while the list shows none.</returns>
+    private int FirstRowInView() => ItemsList.ItemsPanelRoot is ItemsStackPanel panel ? panel.FirstVisibleIndex : -1;
+
+    /// <summary>Where a row begins in the view, for <see cref="PutRowAt"/> after the rows have changed.</summary>
+    /// <param name="index">The row; -1 is none.</param>
+    /// <returns>
+    /// The row and how far below the view's upper edge it begins, negative when its top is scrolled past; <see langword="null"/>
+    /// when the list has not made that row, or has no scroll viewer yet.
+    /// </returns>
+    private (int Index, double FromTop)? PlaceOfRow(int index) =>
+        index >= 0 && scrollViewer is { } viewer && ItemsList.ContainerFromIndex(index) is UIElement row
+            ? (index, CardBoxes.PlaceInList(row).Y - viewer.VerticalOffset)
+            : null;
+
+    /// <summary>
+    /// Scrolls the list so that a row begins again where it did (<see cref="PlaceOfRow"/>), after the rows or the view changed their
+    /// size. Without animation, in the layout the caller has just asked for.
+    /// </summary>
+    /// <remarks>
+    /// Setting an old offset again after one layout pass does not hold: the list moves by itself in that pass. So the row is measured,
+    /// as <see cref="ScrollPinsOutOfView"/> measures the armed card, and the offset that puts it where it was is set in up to three
+    /// passes.
+    /// </remarks>
+    /// <param name="index">The row.</param>
+    /// <param name="fromTop">How far below the view's upper edge it is to begin.</param>
+    /// <param name="addsRoom">
+    /// Whether a list too short to be scrolled that far gets the room it lacks below its last card
+    /// (<see cref="PanelNavigation.RoomBelowRows"/>); otherwise the row ends as close to its place as the list allows.
+    /// </param>
+    private void PutRowAt(int index, double fromTop, bool addsRoom)
+    {
+        if (scrollViewer is not { } viewer)
+        {
+            return;
+        }
+
+        for (int pass = 0; pass < 3; pass++)
+        {
+            if (ItemsList.ContainerFromIndex(index) is not UIElement row)
+            {
+                return; // no longer realized: the list stays where the layout put it
+            }
+
+            double target = Math.Max(0, CardBoxes.PlaceInList(row).Y - fromTop);
+            double room = listRoom;
+            if (addsRoom)
+            {
+                room = PanelNavigation.RoomBelowRows(target, viewer.ExtentHeight, viewer.ViewportHeight, listRoom);
+            }
+            else
+            {
+                target = Math.Min(target, viewer.ScrollableHeight);
+            }
+
+            // As in ScrollPinsOutOfView: within a unit counts as held (layout rounds to physical pixels).
+            bool roomHolds = Math.Abs(room - listRoom) <= 1;
+            if (!roomHolds)
+            {
+                SetListRoom(room);
+                ItemsList.UpdateLayout();
+            }
+
+            viewer.ChangeView(null, target, null, disableAnimation: true);
+            ItemsList.UpdateLayout();
+            if (roomHolds && Math.Abs(viewer.VerticalOffset - target) <= 0.5)
+            {
+                return;
+            }
+        }
+    }
+
     /// <summary>
     /// Sets the empty room below the list's last card (<see cref="listRoom"/>), on top of the bottom padding the list has in
     /// XAML. A no-op when it is the room in place.
@@ -656,20 +740,25 @@ public sealed partial class ClipboardFlyout
     /// <param name="isRepeat">
     /// Whether the key repeats because it is held down: a held Up stops at the top row, and a held Down on the lowest group.
     /// </param>
-    private void MoveVertical(int delta, bool isRepeat)
+    /// <param name="cards">
+    /// What the move does to the selected cards: with Shift it selects the rows it passes, and never walks into the groups column.
+    /// </param>
+    private void MoveVertical(int delta, bool isRepeat, MoveSelection cards = MoveSelection.None)
     {
         arrowNavigating = true;
 
         // A typed change still waits out SearchDelay.AfterTyping, or its search loads, or moves wait already: the move waits
         // behind them for the results of what was typed, or the reload that brings them would undo it by arming its own card
-        // (ClipboardFlyout.SearchDelay.cs). Not while the keys walk the groups column, which does not follow the search.
-        if (!groupsNavigation && (movesForSearch.HasMoves || ViewModel.IsSearchPending))
+        // (ClipboardFlyout.SearchDelay.cs). Not while the keys walk the groups column, which does not follow the search. A key that
+        // selects also waits for the cards of a tab or a group just gone to: it would select among those of the one that was left,
+        // and nobody would see it.
+        if (!groupsNavigation && (movesForSearch.HasMoves || ViewModel.IsSearchPending || (cards != MoveSelection.None && ViewModel.ShowsAnotherView)))
         {
-            WaitForSearchBeforeMove(new SelectionMove(delta, isRepeat));
+            WaitForSearchBeforeMove(new SelectionMove(delta, isRepeat, cards));
             return;
         }
 
-        MoveVerticalNow(delta, isRepeat);
+        MoveVerticalNow(delta, isRepeat, cards);
     }
 
     /// <summary>
@@ -680,25 +769,44 @@ public sealed partial class ClipboardFlyout
     /// <param name="isRepeat">
     /// Whether the key repeated because it was held down: a held Up stops at the top row, and a held Down on the lowest group.
     /// </param>
-    private void MoveVerticalNow(int delta, bool isRepeat)
+    /// <param name="cards">What the move does to the selected cards.</param>
+    private void MoveVerticalNow(int delta, bool isRepeat, MoveSelection cards = MoveSelection.None)
     {
         arrowNavigating = true;
+        if (cards == MoveSelection.Toggle)
+        {
+            // Ctrl+Space, which moves nowhere. Replayed behind an Up that walked into the groups column, it is on no card.
+            if (!groupsNavigation)
+            {
+                ToggleCurrentCard();
+            }
+
+            return;
+        }
+
         if (groupsNavigation)
         {
             MoveGroupCursor(delta, isRepeat);
             return;
         }
 
-        var move = PanelNavigation.MoveInList(ItemsList.SelectedIndex, ViewModel.Items.Count, delta, isRepeat, CanWalkGroups);
+        int from = ItemsList.SelectedIndex;
+        var move = PanelNavigation.MoveInList(from, ViewModel.Items.Count, delta, isRepeat, CanWalkGroups && cards == MoveSelection.None);
         if (move.EntersGroups)
         {
             EnterGroupsNavigation();
         }
         else if (move.Index >= 0)
         {
-            // The keyboard owns the selection now: the list may scroll rows under a mouse that lies still.
+            // The keyboard owns the selection now: the list may scroll rows under a mouse that lies still. Held before it is
+            // scrolled to, so that the list brings all of it into view (ClipboardFlyout.HeldCard.cs).
             SuspendPointerSelection();
+            HoldCard(ViewModel.Items[move.Index], byPointer: false);
             SelectIndex(move.Index);
+            if (cards != MoveSelection.None)
+            {
+                SelectRunByKeys(from, move.Index, adds: cards == MoveSelection.AddRun);
+            }
         }
     }
 
@@ -1203,10 +1311,10 @@ public sealed partial class ClipboardFlyout
 
     /// <summary>
     /// Whether hovering may select rows at all right now: the panel shows, and nothing else has the pointer's attention —
-    /// one of our menus or flyouts, the image viewer, a window drag, a card being dragged onto a group.
+    /// one of our menus or flyouts, the image viewer, a window drag, cards being dragged out of the panel or onto a group.
     /// </summary>
     /// <returns><see langword="true"/> when a row under the mouse may be selected.</returns>
-    private bool CanPointerSelect() => presented && openPopups == 0 && drag is null && draggedClipIds is null;
+    private bool CanPointerSelect() => presented && openPopups == 0 && drag is null && cardDrag is null;
 
     /// <summary>
     /// Makes a list row report the pointer entering it (once per row: rows are reused for other cards as the list scrolls,
@@ -1280,6 +1388,41 @@ public sealed partial class ClipboardFlyout
             pointerGate.Activate();
             StopWatchingPointerMoves();
         }
+
+        ScrollWithCtrl(e);
+    }
+
+    /// <summary>
+    /// The way of one notch of the wheel, as a part of the list's height: what WinUI scrolls without Ctrl (measured on 2026-12-25 at
+    /// three heights, 41 of 276 pixels, 74 of 496, 106 of 708).
+    /// </summary>
+    private const double WheelNotch = 0.15;
+
+    /// <summary>How long a notch after another one goes on from where that one leads to, instead of from where the list is on its way there.</summary>
+    private static readonly TimeSpan WheelTurn = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>Where the last notch with Ctrl leads to, and when it was turned.</summary>
+    private (double Offset, long At) wheelGoal;
+
+    /// <summary>
+    /// Scrolls the list for a turn of the wheel with Ctrl held, as far as one without. WinUI keeps Ctrl and the wheel for zooming, and
+    /// does nothing where nothing can be zoomed. But the user holds Ctrl to select cards and turns the wheel on the way to the next
+    /// one (CLAUDE.md §2.94): the list stood still, and the next click took the first card out again.
+    /// </summary>
+    /// <param name="e">Wheel data.</param>
+    private void ScrollWithCtrl(PointerRoutedEventArgs e)
+    {
+        var wheel = e.GetCurrentPoint(ItemsList).Properties;
+        if (scrollViewer is not { } viewer || wheel.IsHorizontalMouseWheel || (e.KeyModifiers & VirtualKeyModifiers.Control) == 0)
+        {
+            return;
+        }
+
+        double from = Stopwatch.GetElapsedTime(wheelGoal.At) < WheelTurn ? wheelGoal.Offset : viewer.VerticalOffset;
+        double to = Math.Clamp(from - (wheel.MouseWheelDelta / 120.0 * WheelNotch * viewer.ViewportHeight), 0, viewer.ScrollableHeight);
+        wheelGoal = (to, Stopwatch.GetTimestamp());
+        viewer.ChangeView(null, to, null);
+        e.Handled = true;
     }
 
     /// <summary>
@@ -1295,13 +1438,20 @@ public sealed partial class ClipboardFlyout
         {
             ItemsList.SelectedItem = card;
         }
+
+        HoldCard(card, byPointer: true);
     }
 
-    /// <summary>The card of the list row an element belongs to (itself or an ancestor inside the list).</summary>
+    /// <summary>The card of the list row an element belongs to: itself or an ancestor inside the list, or the box beside it.</summary>
     /// <param name="element">The element under the pointer (an event's original source).</param>
     /// <returns>The card, or <see langword="null"/> for the list's empty space or anything outside it.</returns>
     private ClipItemViewModel? CardUnder(DependencyObject? element)
     {
+        if (boxes?.RowOf(element) is { } beside)
+        {
+            return ItemsList.ItemFromContainer(beside) as ClipItemViewModel;
+        }
+
         for (var current = element; current is not null && !ReferenceEquals(current, ItemsList); current = VisualTreeHelper.GetParent(current))
         {
             if (current is SelectorItem row)

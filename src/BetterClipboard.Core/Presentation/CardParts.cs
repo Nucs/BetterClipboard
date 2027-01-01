@@ -1,8 +1,9 @@
 namespace BetterClipboard.Core.Presentation;
 
 /// <summary>
-/// One part of a card in the panel that Settings › Panel › What cards show can hide (CLAUDE.md §2.87; issue #20). Every
-/// element the card template draws belongs to exactly one of them, so nothing on a card is out of the user's reach.
+/// One part of a card in the panel that Settings › Panel › What cards show can place or hide (<see cref="CardPlace"/>,
+/// CLAUDE.md §2.87; issue #20). Every element the card template draws belongs to exactly one of them, so nothing on a card is
+/// out of the user's reach.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -11,15 +12,16 @@ namespace BetterClipboard.Core.Presentation;
 /// sample card that shows it (<see cref="CardSamples"/>); the tests fail until all four are there.
 /// </para>
 /// <para>
-/// Stored by name in <see cref="Settings.AppSettings.HiddenCardParts"/>, read leniently (<see cref="CardParts.TryParse"/>) and
-/// never written as an enum, for <see cref="PanelButton"/>'s reason: a name an older version does not know would make its JSON
-/// reader throw and set the whole settings file aside. Never rename a member: its stored name would stop answering, and the
-/// part would show again.
+/// Stored by name in the list of its place (<see cref="Settings.AppSettings.HiddenCardParts"/>,
+/// <see cref="Settings.AppSettings.CardPartsBelow"/>, <see cref="Settings.AppSettings.CardPartsOnHover"/>), read leniently
+/// (<see cref="CardParts.TryParse"/>) and never written as an enum, for <see cref="PanelButton"/>'s reason: a name an older
+/// version does not know would make its JSON reader throw and set the whole settings file aside. Never rename a member: its
+/// stored name would stop answering, and the part would go back to where it ships.
 /// </para>
 /// </remarks>
 public enum CardPart
 {
-    /// <summary>The icon of what the card is (text, link, picture, prompt…), at the start of its first line.</summary>
+    /// <summary>The icon of what the card is (text, link, picture, prompt…), at the start of the line it stands on.</summary>
     TypeIcon,
 
     /// <summary>The app the copy came from ("Notepad", "Claude Code", "Unknown app").</summary>
@@ -78,20 +80,18 @@ public enum CardPart
 }
 
 /// <summary>
-/// The three groups Settings lists the parts of a card in, each under a box that shows or hides the whole group at once: issue
-/// #20's "option to hide the card header" is one click on <see cref="FirstLine"/>.
+/// The tables Settings lists the parts in (Settings › Panel › What cards show), each with a row of circles that moves all of
+/// its parts at once. The owner's own ask, hiding the app and the time, is one click on the first.
 /// </summary>
-/// <remarks>Never stored: a group is only a way to change its parts together.</remarks>
 public enum CardPartGroup
 {
-    /// <summary>Where the copy came from and when: the card's first line.</summary>
-    FirstLine,
-
     /// <summary>
-    /// What the user put on the card: its title, its groups, its pin, an unsaved edit. A group of its own, so hiding the first
-    /// line never takes away marks the user set; with the first line gone they stand beside the content
-    /// (<see cref="CardLayout.MarksBesideContent"/>).
+    /// What says where the copy came from and when: the type icon and the words. Named "First line" until its parts could stand
+    /// below the content too (2026-12-24).
     /// </summary>
+    Copy,
+
+    /// <summary>What the user added to the card: a title, an unsaved edit, groups, the pin.</summary>
     Added,
 
     /// <summary>The copied content, and what lies on it.</summary>
@@ -99,73 +99,18 @@ public enum CardPartGroup
 }
 
 /// <summary>
-/// Which parts a card shows: a small value every card holds, cheap to compare and to ask for each part of each card. Its
-/// default value shows everything, so a set nobody filled hides nothing.
-/// </summary>
-/// <remarks>Immutable and thread-safe. Made from the stored names once per settings change (<see cref="FromHidden"/>).</remarks>
-public readonly record struct CardPartSet
-{
-    /// <summary>One bit per hidden part (bit = the member's number). A <see cref="uint"/> holds 32 parts; the tests check there is room.</summary>
-    private readonly uint hidden;
-
-    /// <summary>Creates a set from its bits.</summary>
-    /// <param name="hidden">One bit per hidden part.</param>
-    private CardPartSet(uint hidden) => this.hidden = hidden;
-
-    /// <summary>Everything shows: how cards looked before parts could be hidden, and the default.</summary>
-    public static CardPartSet Everything => default;
-
-    /// <summary>Whether cards show a part.</summary>
-    /// <param name="part">The part.</param>
-    /// <returns><see langword="true"/> unless it is hidden.</returns>
-    public bool Shows(CardPart part) => (hidden & Bit(part)) == 0;
-
-    /// <summary>The set with one part shown or hidden, the others as they are.</summary>
-    /// <param name="part">The part.</param>
-    /// <param name="shown">Whether it shows.</param>
-    /// <returns>The new set; this value is not changed.</returns>
-    public CardPartSet With(CardPart part, bool shown) => new(shown ? hidden & ~Bit(part) : hidden | Bit(part));
-
-    /// <summary>
-    /// The set that hides the parts named in <paramref name="names"/> (<see cref="Settings.AppSettings.HiddenCardParts"/>), read
-    /// leniently: a name no part answers to hides nothing.
-    /// </summary>
-    /// <param name="names">The stored names (may be <see langword="null"/> or hold <see langword="null"/>).</param>
-    /// <returns>The set.</returns>
-    public static CardPartSet FromHidden(IReadOnlyList<string>? names)
-    {
-        var set = Everything;
-        foreach (var name in names ?? [])
-        {
-            if (CardParts.TryParse(name, out var part))
-            {
-                set = set.With(part, shown: false);
-            }
-        }
-
-        return set;
-    }
-
-    /// <summary>A part's bit.</summary>
-    /// <param name="part">The part.</param>
-    /// <returns>A value with that one bit set.</returns>
-    private static uint Bit(CardPart part) => 1u << (int)part;
-}
-
-/// <summary>
-/// Rules for <see cref="Settings.AppSettings.HiddenCardParts"/>: the parts in Settings' order, the group of each, reading a
-/// stored name, keeping the list canonical, and what a tick or a group's box does to it (CLAUDE.md §2.87).
+/// The parts in Settings' order, the table each is in, the places each can have, and reading a stored name (CLAUDE.md §2.87).
 /// </summary>
 /// <remarks>Pure and thread-safe, so the rules are unit-tested; the panel and Settings only apply them.</remarks>
 public static class CardParts
 {
     /// <summary>
-    /// Every part, in the order Settings lists them: each group's parts together, the first line's as they stand on a card.
-    /// Also the order the hidden ones are stored in.
+    /// Every part, in the order Settings lists them: each group's parts together, the words as they ship on a card.
+    /// Also the order the lists of a place are stored in (<see cref="CardPlaces.NamesAt"/>).
     /// </summary>
     public static IReadOnlyList<CardPart> All { get; } = Enum.GetValues<CardPart>();
 
-    /// <summary>Settings' groups, from left to right.</summary>
+    /// <summary>Settings' groups, from top to bottom.</summary>
     public static IReadOnlyList<CardPartGroup> Groups { get; } = Enum.GetValues<CardPartGroup>();
 
     /// <summary>The group Settings lists a part in.</summary>
@@ -174,7 +119,7 @@ public static class CardParts
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is no member: a new one needs its group here.</exception>
     public static CardPartGroup GroupOf(CardPart part) => part switch
     {
-        CardPart.TypeIcon or CardPart.App or CardPart.Document or CardPart.Time or CardPart.Edited or CardPart.Details => CardPartGroup.FirstLine,
+        CardPart.TypeIcon or CardPart.App or CardPart.Document or CardPart.Time or CardPart.Edited or CardPart.Details => CardPartGroup.Copy,
         CardPart.Title or CardPart.UnsavedEdit or CardPart.Groups or CardPart.Pin => CardPartGroup.Added,
         CardPart.Text or CardPart.MoreLine or CardPart.TextEye or CardPart.Picture or CardPart.PictureEye or CardPart.Color or CardPart.ColorCode => CardPartGroup.Content,
         _ => throw new ArgumentOutOfRangeException(nameof(part), part, "No group for it."),
@@ -216,55 +161,21 @@ public static class CardParts
     }
 
     /// <summary>
-    /// The canonical form of a stored list of hidden parts: the known names, spelled as their member, each once, in Settings'
-    /// order (<see cref="All"/>).
+    /// Whether a part can have a place: the words, the icons and the title all four; the two eyes can show, wait for the mouse or
+    /// be hidden; the rest of the content can show or be hidden.
     /// </summary>
     /// <remarks>
-    /// Idempotent, since <see cref="Settings.AppSettings.Normalize"/> runs on every load and save. A name no part answers to (a
-    /// part of a newer version, a typo in a hand-edited file, a blank) is dropped: the cost is that a newer version's part
-    /// shows again after an older version saved the file, never a broken file.
+    /// A text or a picture that came with the mouse would open and close the card under it, and nothing would be left to know it
+    /// by at rest; the dotted line says that there is more, which a mouse is not needed for.
     /// </remarks>
-    /// <param name="names">The stored names (may be <see langword="null"/> or hold <see langword="null"/>).</param>
-    /// <returns>The known names, canonical, distinct and in Settings' order.</returns>
-    public static string[] Normalize(IReadOnlyList<string>? names) => ToHidden(CardPartSet.FromHidden(names));
-
-    /// <summary>The list to store for a set: the hidden parts' names, in Settings' order; empty while everything shows.</summary>
-    /// <param name="set">The set.</param>
-    /// <returns>The names (<see cref="Settings.AppSettings.HiddenCardParts"/>).</returns>
-    public static string[] ToHidden(CardPartSet set) => All.Where(part => !set.Shows(part)).Select(part => part.ToString()).ToArray();
-
-    /// <summary>The hidden list after Settings showed or hid one part, the rest kept, canonical.</summary>
-    /// <param name="hidden">The stored names (may be <see langword="null"/>).</param>
-    /// <param name="part">The part the user ticked or unticked.</param>
-    /// <param name="shown">Whether it should show.</param>
-    /// <returns>The new list, normalized (<see cref="Normalize"/>).</returns>
-    public static string[] WithShown(IReadOnlyList<string>? hidden, CardPart part, bool shown) =>
-        ToHidden(CardPartSet.FromHidden(hidden).With(part, shown));
-
-    /// <summary>The hidden list after a group's box showed or hid all of its parts, the other groups kept, canonical.</summary>
-    /// <param name="hidden">The stored names (may be <see langword="null"/>).</param>
-    /// <param name="group">The group whose box the user ticked or unticked.</param>
-    /// <param name="shown">Whether its parts should show.</param>
-    /// <returns>The new list, normalized (<see cref="Normalize"/>).</returns>
-    public static string[] WithShown(IReadOnlyList<string>? hidden, CardPartGroup group, bool shown)
+    /// <param name="part">The part.</param>
+    /// <param name="place">The place.</param>
+    /// <returns><see langword="true"/> when Settings offers it.</returns>
+    public static bool CanStand(CardPart part, CardPlace place) => place switch
     {
-        var set = CardPartSet.FromHidden(hidden);
-        foreach (var part in In(group))
-        {
-            set = set.With(part, shown);
-        }
-
-        return ToHidden(set);
-    }
-
-    /// <summary>What a group's box shows: ticked, empty, or the dash of a box that stands for a mix.</summary>
-    /// <param name="set">The parts cards show.</param>
-    /// <param name="group">The group.</param>
-    /// <returns><see langword="true"/> when all of its parts show, <see langword="false"/> when none does, <see langword="null"/> for some.</returns>
-    public static bool? StateOf(CardPartSet set, CardPartGroup group)
-    {
-        var parts = In(group);
-        int shown = parts.Count(set.Shows);
-        return shown == parts.Count ? true : shown == 0 ? false : null;
-    }
+        CardPlace.Above or CardPlace.Hidden => true,
+        CardPlace.Below => GroupOf(part) != CardPartGroup.Content,
+        CardPlace.OnHover => GroupOf(part) != CardPartGroup.Content || part is CardPart.TextEye or CardPart.PictureEye,
+        _ => false,
+    };
 }

@@ -68,6 +68,28 @@ public class StageTimeline
     }
 
     /// <summary>
+    /// When a stage was marked, for what counts from it: a paste of several cards waits for its target from the moment the
+    /// keys were "sent" (CLAUDE.md §2.94).
+    /// </summary>
+    /// <param name="stage">The stage's name.</param>
+    /// <returns>The <see cref="Stopwatch.GetTimestamp"/> value of its latest mark, or <see langword="null"/> when it was not marked.</returns>
+    public long? MomentOf(string stage)
+    {
+        lock (gate)
+        {
+            for (int index = marks.Count - 1; index >= 0; index--)
+            {
+                if (string.Equals(marks[index].Stage, stage, StringComparison.Ordinal))
+                {
+                    return marks[index].At;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
     /// The stages with their own times, in order: "search 0 ms, formats 3 ms, clipboard 2 ms" — whole milliseconds, rounded,
     /// invariant culture. Empty before any mark.
     /// </summary>

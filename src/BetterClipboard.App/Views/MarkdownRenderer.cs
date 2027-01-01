@@ -17,7 +17,15 @@ namespace BetterClipboard.App.Views;
 /// <param name="Rule">A horizontal rule.</param>
 /// <param name="TableCell">The frame of one table cell (its bottom line and padding).</param>
 /// <param name="Monospace">The font of code, inline and in blocks.</param>
-internal sealed record MarkdownStyles(Style Text, Style CodeBorder, Style QuoteBorder, Style Rule, Style TableCell, FontFamily Monospace);
+internal sealed record MarkdownStyles(Style Text, Style CodeBorder, Style QuoteBorder, Style Rule, Style TableCell, FontFamily Monospace)
+{
+    /// <summary>
+    /// What a link's tooltip says; <see langword="null"/> for a link gives it none. By default the link's address, so nobody
+    /// follows one blindly. For notes whose links lead into the app itself (the What's new window's
+    /// <c>https://settings/…</c>, CLAUDE.md §2.96): the address is a made-up one there, and says nothing to a reader.
+    /// </summary>
+    public Func<Uri, string?> LinkTip { get; init; } = link => link.AbsoluteUri;
+}
 
 /// <summary>
 /// Draws parsed release notes (<see cref="MarkdownParser"/>) with plain WinUI text controls: one element per block,
@@ -270,7 +278,11 @@ internal static class MarkdownRenderer
 
                 // No NavigateUri: the caller opens the link (see the class remarks). The tooltip shows where it leads.
                 hyperlink.Click += (_, _) => openLink(link);
-                ToolTipService.SetToolTip(hyperlink, link.AbsoluteUri);
+                if (styles.LinkTip(link) is { } tip)
+                {
+                    ToolTipService.SetToolTip(hyperlink, tip);
+                }
+
                 text.Inlines.Add(hyperlink);
             }
             else

@@ -189,8 +189,9 @@ edition that already has a history never merges another one into it, and the pag
 **The move:**
 
 1. **Close the other copy** (it stores what was copied first). This process takes the instance lock.
-2. **Copy** `settings.json` and everything below `stores`, each file with a checksum against its original. The
-   files are listed again right before the copy: closing the copy removes its database's write-ahead log.
+2. **Copy** `settings.json`, the settings archived by resets (`settings-before-reset-*.json`) and everything below
+   `stores`, each file with a checksum against its original. The files are listed again right before the copy: closing
+   the copy removes its database's write-ahead log.
 3. **Check the copy**: it must open with this account's key (the same DPAPI key and machine binding, which work
    inside a package) and pass SQLite's own check. The app later goes on with this very store.
 4. **Uninstall the other copy** with the `install.ps1` the package carries, in its uninstall mode

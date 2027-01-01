@@ -1,0 +1,128 @@
+{
+  "date": "2026-12-06",
+  "features": [
+    {
+      "id": "edit",
+      "title": "Edit a card",
+      "summary": "F2 opens its text in an editor. Esc keeps a draft for later.",
+      "text": "`F2` opens a card's text in an editor. *Save* (`Ctrl+S`) changes the card where it is, *Save as copy* (`Ctrl+Shift+S`) adds a new card, and `Esc` keeps a draft for later, also through a restart.",
+      "action": "panel",
+      "scenes": ["edit"]
+    },
+    {
+      "id": "fuzzy",
+      "title": "Fuzzy search",
+      "summary": "Typos, accents, abbreviations, even the wrong keyboard layout.",
+      "text": "*FUZZ* (`Alt+F`), at the end of the search box, finds words however they are spelled: accents, typos, abbreviations, sounds and the wrong keyboard layout (`invoce`, `clpbrd`, `ghbdtn` for \"привет\"), best matches first.",
+      "action": "panel",
+      "scenes": ["fuzzy"]
+    },
+    {
+      "id": "card-titles",
+      "title": "Card titles",
+      "summary": "In bold on the card, and the search finds it too.",
+      "text": "`Ctrl+T` gives a card a title of your own, in bold at the start or the end of its first row or on a line of its own. The search finds it too.",
+      "action": "panel",
+      "scenes": ["card-titles"]
+    },
+    {
+      "id": "font",
+      "title": "A font of your choice",
+      "summary": "For the cards, the viewer, the peek and the editor.",
+      "text": "[Settings › Panel › Text font](https://settings/Text%20font) sets the font of copied text on the cards, in the viewer, the peek and the editor, for all of them or for each one.",
+      "action": "settings",
+      "card": "Text font",
+      "scenes": ["font"]
+    },
+    {
+      "id": "icons",
+      "title": "192 group icons",
+      "summary": "In eight sections, with a search box.",
+      "text": "The groups column's *+* offers 192 icons in eight sections, with a search box (`mug`, `bin`, `wifi`).",
+      "action": "panel",
+      "scenes": ["icons"]
+    }
+  ],
+  "also": [
+    {
+      "title": "The search waits for a pause",
+      "text": "The search now runs once you stop typing for 0.4 s, so the list holds still while you type. `Enter` and the arrow keys don't wait."
+    },
+    {
+      "title": "A caret in the search",
+      "text": "The search box now shows a blinking caret while your app keeps the keyboard, and `Ctrl+A` selects the whole search."
+    },
+    {
+      "title": "Peek on hover, your way",
+      "text": "A picture's peek opens only over the picture, a long text's is off by default, and [Settings › Panel › Peek on hover](https://settings/Peek%20on%20hover) sets each kind, its delay and whether it needs `Shift`."
+    },
+    { "title": "Always open in All", "text": "A new setting, off by default, opens the panel in the *All* tab every time." },
+    {
+      "title": "Asking for a rating",
+      "text": "After 100 pastes and two weeks, the Microsoft Store edition asks in a banner whether you would rate it."
+    }
+  ],
+  "fixes": [
+    {
+      "area": "",
+      "lines": [
+        "The panel could switch to another tab by itself, as when you unpinned an item in *All*. It now stays in its tab.",
+        "After a start, the first click into the panel scrolled the list up to your pinned items. The list now stays.",
+        "The Microsoft Store edition ignored Windows' request to close for an update or an uninstall, and Windows ended it 30 s later as a hang. It now closes at once.",
+        "Over Windows 11's Notepad, the search kept typing in the keyboard layout from before `Win+Space`. It now types in the one you switched to.",
+        "When Windows closed BetterClipboard while it asked which language you want, the highlighted one was saved as your answer. It now asks again at the next start."
+      ]
+    }
+  ],
+  "scenes": {
+    "edit": {
+      "kind": "clip",
+      "caption": "F2 opens the editor",
+      "length": 4600,
+      "still": 4600,
+      "size": [1396, 777],
+      "layers": [
+        { "picture": "editor" }
+      ],
+      "camera": [[0, 0, 0, 1240], [4600, 0, 0, 640]],
+      "closeUp": [[0, 0, 0, 520]]
+    },
+    "fuzzy": {
+      "kind": "looks",
+      "caption": "Type it as you remember it",
+      "length": 4600,
+      "still": 0,
+      "closeUpTop": 45,
+      "looks": [
+        { "picture": "fuzzy" }
+      ]
+    },
+    "card-titles": {
+      "kind": "looks",
+      "caption": "In bold, on the first row or a line of its own",
+      "length": 4600,
+      "still": 0,
+      "closeUpTop": 318,
+      "looks": [
+        { "picture": "titles" }
+      ]
+    },
+    "font": {
+      "kind": "window",
+      "caption": "Settings › Panel › Text font",
+      "length": 4400,
+      "still": 0,
+      "picture": "font",
+      "closeUp": [400, 188, 405]
+    },
+    "icons": {
+      "kind": "window",
+      "caption": "Eight sections and a search box",
+      "length": 5600,
+      "still": 0,
+      "picture": "icons",
+      "closeUp": [52, 228, 392]
+    }
+  },
+  "pictures": { "editor": [1396, 777], "fuzzy": [419, 772], "titles": [419, 772], "font": [825, 408], "icons": [463, 772] }
+}

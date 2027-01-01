@@ -625,6 +625,29 @@ public sealed class RowWrapTests
     }
 
     /// <summary>
+    /// A row that is not stretched is given exactly the width it asked for, which WinUI hands over as a 32-bit number: it breaks
+    /// where it did when it was measured, on a screen at any scale.
+    /// </summary>
+    /// <param name="scale">The screen's scale: sizes are whole pixels of it.</param>
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2.25)]
+    public void ARowGivenItsOwnWidth_BreaksWhereItDid(double scale)
+    {
+        var chance = new Random(5);
+        for (int run = 0; run < 500; run++)
+        {
+            var items = Enumerable.Range(0, chance.Next(2, 7)).Select(_ => ((double)(float)(chance.Next(40, 160) / scale), 32.0)).ToArray();
+            var measured = RowWrap.Lay(items, width: 343, spacing: 6, rowSpacing: 6);
+
+            Assert.Equal(measured.Slots, RowWrap.Lay(items, (float)measured.Width, spacing: 6, rowSpacing: 6).Slots);
+        }
+    }
+
+    /// <summary>
     /// The update tip's own case: three buttons that need about 406 DIPs in English against the content's 374 wrap the
     /// third to a second row, and the estimate's height is both rows (CLAUDE.md §2.30).
     /// </summary>

@@ -86,13 +86,14 @@ public static class StoredText
     };
 
     /// <summary>
-    /// Glues the keys of a shortcut written in a text ("Win+PrtScn", "Ctrl+Shift+V") with word joiners (U+2060) around
-    /// each "+" that stands between two letters or digits, so a wrapping line never breaks inside one: DirectWrite broke
-    /// the dialog's title as "…Win" / "+PrtScn?" (the test desktop, 2026-11-09). Joiners are invisible and screen readers
-    /// skip them; a "+" anywhere else ("Notepad++", "C++17", "60+") is left alone.
+    /// Glues the keys of a shortcut written in a text ("Win+PrtScn", "Ctrl+Shift+V") and a name's own plus signs ("Notepad++") with
+    /// word joiners (U+2060), so a wrapping line never breaks inside one: DirectWrite broke the Delete stored dialog's title as
+    /// "…Win" / "+PrtScn?" (the test desktop, 2026-11-09) and a line of the What's new window as "Notepad+" / "+" (2026-12-29).
+    /// Joiners are invisible and screen readers skip them; a "+" that follows no letter or digit ("a + b") is left alone.
     /// </summary>
+    /// <remarks>For words the app shows and nobody copies: a joiner copied along makes a command or a file's name another one.</remarks>
     /// <param name="text">A text to show.</param>
-    /// <returns>The text with its shortcuts glued; the same instance when it holds no such "+".</returns>
+    /// <returns>The text with its shortcuts glued; the same instance when it holds no "+".</returns>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
     public static string KeepShortcutsTogether(string text)
     {
@@ -105,15 +106,25 @@ public static class StoredText
         var builder = new System.Text.StringBuilder(text.Length + 8);
         for (int i = 0; i < text.Length; i++)
         {
-            char c = text[i];
-            if (c == '+' && i > 0 && i + 1 < text.Length && char.IsLetterOrDigit(text[i - 1]) && char.IsLetterOrDigit(text[i + 1]))
+            if (text[i] != '+' || i == 0 || !char.IsLetterOrDigit(text[i - 1]))
             {
-                builder.Append('\u2060').Append('+').Append('\u2060');
+                builder.Append(text[i]);
+                continue;
             }
-            else
+
+            // Every sign of the row goes with the word before it, and the next key, or the "17" of "C++17", with the last of them.
+            for (; i < text.Length && text[i] == '+'; i++)
             {
-                builder.Append(c);
+                builder.Append('\u2060').Append('+');
             }
+
+            if (i < text.Length && char.IsLetterOrDigit(text[i]))
+            {
+                builder.Append('\u2060');
+            }
+
+            // The outer loop steps on by itself: back to the last sign, so that the character behind it is not left out.
+            i--;
         }
 
         return builder.ToString();

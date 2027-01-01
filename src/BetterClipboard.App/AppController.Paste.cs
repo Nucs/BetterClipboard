@@ -3,6 +3,8 @@ using BetterClipboard.Core.Content;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Localization;
 using BetterClipboard.Core.Model;
+using BetterClipboard.Core.Presentation;
+using BetterClipboard.Windows.Clipboard;
 using BetterClipboard.Windows.Input;
 
 namespace BetterClipboard.App;
@@ -34,6 +36,10 @@ namespace BetterClipboard.App;
 /// <see cref="pasteTarget"/> while it shows (<see cref="NoteForeignForeground"/>). The bump updates the card in place, so
 /// nothing moves under the mouse for the next click.
 /// </para>
+/// <para>
+/// <b>Several cards</b> (CLAUDE.md §2.94, <c>AppController.SeveralCards.cs</c>) go the same way between the same two halves of
+/// putting the panel away; only what happens in between differs (<see cref="Delivery"/>).
+/// </para>
 /// </remarks>
 public sealed partial class AppController
 {
@@ -50,6 +56,12 @@ public sealed partial class AppController
     /// deactivated, and waits for it) — a UI thread busy laying out the hidden list would hold the paste back.
     /// </summary>
     private static readonly TimeSpan FinishAfterPaste = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>
+    /// The longest a paste waits for the pinned panel to have the keyboard again before it types the held keys: they then go to
+    /// whatever has it, as they did without the panel. Windows takes a few milliseconds.
+    /// </summary>
+    private static readonly TimeSpan PanelReturnTime = TimeSpan.FromMilliseconds(600);
 
     /// <summary>
     /// The formats of the card selected in the panel, read ahead (<see cref="PrefetchFormats"/>): the entry, its content hash
@@ -203,8 +215,62 @@ public sealed partial class AppController
     /// <exception cref="System.ComponentModel.Win32Exception">Emptying the clipboard failed.</exception>
     private async Task DeliverAsync(IReadOnlyList<ClipFormatData> formats, bool paste, PasteTimeline timeline)
     {
-        nint target = pasteTarget?.TargetWindow ?? 0;
-        bool pasteOnSelect = Settings.Current.PasteOnSelect;
+        // A card clicked in the pinned panel while several others still go in: written now, it would take the place of one of
+        // theirs before the target has read that. Without such a paste under way, as nearly always, there is no turn to take.
+        using var turn = pasteTurn is null ? null : await TakePasteTurnAsync();
+        if (turn is not null)
+        {
+            timeline.Mark("turn");
+        }
+
+        var outcome = await RunDeliveryAsync(paste, timeline, async delivery =>
+        {
+            await delivery.Writer.WriteAsync(formats).ConfigureAwait(false);
+            timeline.Mark("clipboard");
+            delivery.Activate();
+            return delivery.Inject
+                ? await PasteInjector.PasteIntoWithOutcomeAsync(delivery.Target, delivery.ActivatedAt, timeline).ConfigureAwait(false)
+                : (PasteOutcome?)null;
+        });
+
+        // The injector says nothing when the window the panel came from is gone (closed while the panel showed).
+        if (outcome == PasteOutcome.NoTarget)
+        {
+            AppLog.Info("Not pasted: the window the panel was opened from is gone. The item is on the clipboard.");
+        }
+
+        if (outcome == PasteOutcome.Pasted)
+        {
+            LogPaste(timeline);
+        }
+
+        // The item is on the clipboard: one more paste toward the Store edition's rating banner (CLAUDE.md §2.75), also
+        // for a choice that only copied. After the panel's put-away, so the banner never changes a panel on screen.
+        NoteRatedPaste();
+    }
+
+    /// <summary>
+    /// The way of every delivery, of one card and of several: the panel goes off the screen, the payload goes out off the UI
+    /// thread while the user's keys are held back, and the rest of putting the panel away comes after it (the remarks of
+    /// <see cref="DeliverAsync"/> say why in this order).
+    /// </summary>
+    /// <param name="paste">Whether the user asked for a paste, not only for a copy.</param>
+    /// <param name="timeline">The delivery's timeline.</param>
+    /// <param name="put">
+    /// Puts the payload on the clipboard, activates the target (<see cref="Delivery.Activate"/>) and pastes; runs on the thread
+    /// pool. It returns the outcome of its (last) Ctrl+V, or <see langword="null"/> when it only copied.
+    /// </param>
+    /// <param name="spot">
+    /// Where the user let the cards go (CLAUDE.md §2.95): the paste goes into the window there, whatever *Paste after choosing an item* says, for
+    /// "Paste here" stood beside the cards. <see langword="null"/> for every other paste.
+    /// </param>
+    /// <returns>What <paramref name="put"/> returned.</returns>
+    /// <exception cref="InvalidOperationException">The clipboard monitor is not running.</exception>
+    /// <exception cref="Exception">Whatever <paramref name="put"/> throws; the target has the foreground back then as well.</exception>
+    private async Task<PasteOutcome?> RunDeliveryAsync(bool paste, PasteTimeline timeline, Func<Delivery, Task<PasteOutcome?>> put, DropSpot? spot = null)
+    {
+        nint target = spot?.Place.Window ?? pasteTarget?.TargetWindow ?? 0;
+        bool pasteOnSelect = spot is not null || Settings.Current.PasteOnSelect;
         bool inject = paste && pasteOnSelect && target != 0;
 
         // A choice that was meant to paste and only copies says why (content-free): until 2026-11-18 these ended without a
@@ -215,57 +281,35 @@ public sealed partial class AppController
         }
 
         var panel = flyout;
-        var writer = monitor ?? throw new InvalidOperationException("The clipboard monitor is not running.");
+        var delivery = new Delivery(target, inject, monitor ?? throw new InvalidOperationException("The clipboard monitor is not running."), timeline, spot);
         panel?.PutAwayForPaste();
 
         // A pinned panel stays on screen and only lost its overlays (CLAUDE.md §2.55): the stage is named for what happened,
         // so a slow paste's log line tells the two apart.
         timeline.Mark(panel?.IsOpen == true ? "panel kept" : "panel away");
-        bool activated = false;
         PasteOutcome? outcome = null;
         try
         {
             outcome = await Task.Run(async () =>
             {
-                // From the Enter until the paste's Ctrl is up again, keys the user types are held back and typed after the
-                // pasted text, in their order (CLAUDE.md §2.54): typed now, they would go to the panel on its way out (it
-                // still has the keyboard until the target is activated), or reach the target before the paste. The
-                // injector joins this engagement. Not for a window that runs as administrator: the paste into it is
-                // refused, and Windows would drop the held keys typed into it again (UIPI), where the user's own reach it.
-                var guard = inject && !ProcessIntegrity.IsAboveCurrent(target) ? PasteKeyGuard.TryGetShared() : null;
-                bool guarding = guard is not null && await guard.EngageAsync().ConfigureAwait(false);
+                await delivery.HoldKeysAsync().ConfigureAwait(false);
                 try
                 {
-                    await writer.WriteAsync(formats).ConfigureAwait(false);
-                    timeline.Mark("clipboard");
-                    long activatedAt = 0;
-                    if (target != 0)
-                    {
-                        ForegroundHelper.Activate(target);
-                        activatedAt = Stopwatch.GetTimestamp();
-                        activated = true;
-                        timeline.Mark("target");
-                    }
-
-                    return inject
-                        ? await PasteInjector.PasteIntoWithOutcomeAsync(target, activatedAt, timeline).ConfigureAwait(false)
-                        : (PasteOutcome?)null;
+                    return await put(delivery).ConfigureAwait(false);
                 }
                 finally
                 {
                     // The injector released Ctrl before it returned: the held keys follow the paste (or, when nothing was
-                    // pasted, go to whatever window has the keyboard).
-                    if (guarding)
-                    {
-                        timeline.KeysHeldBack += (await guard!.ReleaseAsync().ConfigureAwait(false)).Held;
-                    }
+                    // pasted, go to whatever window has the keyboard), which is the panel's when the user is not done with it.
+                    await GiveKeyboardBackAsync(panel).ConfigureAwait(false);
+                    await delivery.ReleaseKeysAsync().ConfigureAwait(false);
                 }
             });
         }
         finally
         {
             // A delivery that failed before the hand-over still owes the user their window (the panel is already gone).
-            if (!activated && target != 0)
+            if (delivery.ActivatedAt == 0 && target != 0)
             {
                 ForegroundHelper.Activate(target);
             }
@@ -278,12 +322,13 @@ public sealed partial class AppController
             }
 
             panel?.FinishPuttingAway();
-        }
 
-        // The injector says nothing when the window the panel came from is gone (closed while the panel showed).
-        if (outcome == PasteOutcome.NoTarget)
-        {
-            AppLog.Info("Not pasted: the window the panel was opened from is gone. The item is on the clipboard.");
+            // On screen again, or still: the panel's thread may have had the paste's Ctrl for held when it took the front, and
+            // letters typed into its search would be shortcuts from then on.
+            if (panel is { IsOpen: true })
+            {
+                KeyboardInput.ForgetMissedReleases();
+            }
         }
 
         if (outcome == PasteOutcome.TargetElevated && elevatedPasteNotified.Add(target))
@@ -293,14 +338,137 @@ public sealed partial class AppController
                 UiText.Translate("That window runs as administrator, and Windows does not let BetterClipboard type into it. The item is on the clipboard."));
         }
 
-        if (outcome == PasteOutcome.Pasted)
+        return outcome;
+
+        // The pasted cards took the front from the panel (PasteSeries), and the user has selected the next ones in it since: what
+        // they typed meanwhile, the Enter for those cards, must find it in front again. Any thread.
+        static async Task GiveKeyboardBackAsync(Views.ClipboardFlyout? panel)
         {
-            LogPaste(timeline);
+            if (panel is { WantsKeyboardBack: true } && !ForegroundHelper.IsForeground(panel.Handle))
+            {
+                ForegroundHelper.Activate(panel.Handle);
+                await ForegroundHelper.WaitForForegroundAsync(panel.Handle, PanelReturnTime).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// One delivery from the panel (<see cref="RunDeliveryAsync"/>) as the code that puts its payload out sees it: where it goes,
+    /// and the steps both kinds of paste have in common. Used on the thread pool, one call after the other.
+    /// </summary>
+    /// <param name="target">The window the user came from, or 0 when none was captured.</param>
+    /// <param name="inject">Whether a Ctrl+V is wanted, allowed by the settings, and has a window to go to.</param>
+    /// <param name="writer">Writes to the clipboard.</param>
+    /// <param name="timeline">The delivery's timeline.</param>
+    /// <param name="spot">Where the user let the cards go, or <see langword="null"/> (<see cref="PointAsync"/>).</param>
+    private sealed class Delivery(nint target, bool inject, ClipboardMonitor writer, PasteTimeline timeline, DropSpot? spot)
+    {
+        /// <summary>
+        /// The longest a click waits for its window to be in front. Some programs only come forward for a click made behind another window, and
+        /// drop it; one that takes longer gets it all the same.
+        /// </summary>
+        private static readonly TimeSpan FrontTime = TimeSpan.FromMilliseconds(300);
+
+        /// <summary>The guard this delivery engaged, or <see langword="null"/>.</summary>
+        private PasteKeyGuard? guard;
+
+        /// <summary>
+        /// The window the user came from, or 0 when none was captured; for cards let go somewhere the window there, or the one of its family that
+        /// has the keyboard after the click.
+        /// </summary>
+        public nint Target => target;
+
+        /// <summary>Whether a Ctrl+V is wanted, allowed by the settings, and has a window to go to; otherwise only a copy.</summary>
+        public bool Inject => inject;
+
+        /// <summary>Writes to the clipboard.</summary>
+        public ClipboardMonitor Writer => writer;
+
+        /// <summary>When <see cref="Activate"/> activated the target (a <see cref="Stopwatch.GetTimestamp"/> value); 0 until then, and without a target.</summary>
+        public long ActivatedAt { get; private set; }
+
+        /// <summary>
+        /// Gives the target the foreground, which this process owns until then; does nothing without a target. Call it once: the
+        /// target's settle time counts from it.
+        /// </summary>
+        public void Activate()
+        {
+            if (target != 0)
+            {
+                ForegroundHelper.Activate(target);
+                ActivatedAt = Stopwatch.GetTimestamp();
+                timeline.Mark("target");
+            }
         }
 
-        // The item is on the clipboard: one more paste toward the Store edition's rating banner (CLAUDE.md §2.75), also
-        // for a choice that only copied. After the panel's put-away, so the banner never changes a panel on screen.
-        NoteRatedPaste();
+        /// <summary>
+        /// Puts the caret where the user let the cards go, by a click there, once the window is in front, and waits until the field has the keyboard (CLAUDE.md §2.95); does nothing
+        /// for every other paste, and no click in a console, whose text goes to its prompt.
+        /// </summary>
+        /// <returns>
+        /// <see langword="false"/> when the place could not be clicked (<see cref="PointerClick.At"/> says why in the log): the paste would go
+        /// anywhere, so it must not be made.
+        /// </returns>
+        public async Task<bool> PointAsync()
+        {
+            if (spot is null)
+            {
+                return true;
+            }
+
+            await ForegroundHelper.WaitForForegroundAsync(target, FrontTime).ConfigureAwait(false);
+            bool pointed = !spot.Place.Kind.NeedsClick() || PointerClick.At(spot.Place, spot.At);
+            timeline.Mark("click");
+
+            // The panel, pinned, may stand over the place again: only the click needed it out of the way.
+            spot.Clicked();
+            if (pointed)
+            {
+                FieldKeyboard.WaitFor(spot.Place);
+                timeline.Mark("field");
+            }
+
+            target = ForegroundHelper.InFrontOfFamily(target);
+            return pointed;
+        }
+
+        /// <summary>
+        /// Holds back what the user types from now on, unless it is held back already: called again after a long step, for which
+        /// the keys were released (<see cref="ReleaseKeysAsync"/>) or the guard let go by itself
+        /// (<see cref="PasteKeyGuard.MaximumEngagement"/>).
+        /// </summary>
+        /// <returns>A task completing when the guard is engaged, or cannot be.</returns>
+        public async Task HoldKeysAsync()
+        {
+            // From the Enter until the paste's Ctrl is up again, keys the user types are held back and typed after the
+            // pasted text, in their order (CLAUDE.md §2.54): typed now, they would go to the panel on its way out (it
+            // still has the keyboard until the target is activated), or reach the target before the paste. The
+            // injector joins this engagement. Not for a window that runs as administrator: the paste into it is
+            // refused, and Windows would drop the held keys typed into it again (UIPI), where the user's own reach it.
+            if (guard is { IsEngaged: true } || !inject || ProcessIntegrity.IsAboveCurrent(target))
+            {
+                return;
+            }
+
+            if (PasteKeyGuard.TryGetShared() is { } shared && await shared.EngageAsync().ConfigureAwait(false))
+            {
+                guard = shared;
+            }
+        }
+
+        /// <summary>
+        /// Types the held keys and holds back no more, now that the last Ctrl is up or while a long step leaves the user time to
+        /// type. Never throws; harmless when nothing is held back.
+        /// </summary>
+        /// <returns>A task completing when they are typed.</returns>
+        public async Task ReleaseKeysAsync()
+        {
+            if (guard is { } engaged)
+            {
+                guard = null;
+                timeline.KeysHeldBack += (await engaged.ReleaseAsync().ConfigureAwait(false)).Held;
+            }
+        }
     }
 
     /// <summary>

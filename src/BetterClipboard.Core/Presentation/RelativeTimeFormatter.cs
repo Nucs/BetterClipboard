@@ -22,7 +22,7 @@ public static class RelativeTimeFormatter
     /// <param name="culture">
     /// Windows' culture for day/month names and time patterns (defaults to current UI culture). When
     /// <paramref name="localized"/>, it is used only while it belongs to the interface language
-    /// (<see cref="UiText.DateCulture"/>); otherwise the interface language's own culture names the days.
+    /// (<see cref="UiText.DateCulture(CultureInfo)"/>); otherwise the interface language's own culture names the days.
     /// </param>
     /// <param name="localized">
     /// Whether the words ("just now", "min ago", "Yesterday"), the day and month names and the date patterns follow the

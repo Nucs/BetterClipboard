@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text;
 using BetterClipboard.Core.Startup;
 using BetterClipboard.Core.Updates;
+using BetterClipboard.Core.WhatsNew;
 using BetterClipboard.Windows.Shell;
 
 namespace BetterClipboard.Windows.Updates;
@@ -239,7 +240,8 @@ public static class PortableUpdateCommand
 /// here only the files the release ships are touched: each old file is renamed into a folder of its own inside the portable
 /// folder (a rename, so a DLL another program loaded through the PATH can still be moved), then the new file is copied
 /// to its place. Files the release does not ship stay as they are — the user's own files, and also files an older
-/// release had and this one no longer ships (no list of them exists).
+/// release had and this one no longer ships (no list of them exists). Only the pictures of the What's new window go, whose place tells
+/// them (<see cref="RemovePastNews"/>): every release leaves those of one version behind.
 /// </para>
 /// <para>
 /// <b>All or nothing.</b> A file that cannot be moved or written within <see cref="FileRetry"/> (a program holds it open
@@ -646,7 +648,59 @@ public sealed class PortableUpdateHelper
         log.Write(removed
             ? "Removed the previous version's files."
             : $"Some of the previous version's files are still in use by another program; they stay in {target} and are removed at a later start or update.");
+        RemovePastNews(target, files, log);
         return new ReplaceOutcome(null, null, RestoredCompletely: true);
+    }
+
+    /// <summary>
+    /// Takes the pictures out of the folder that the What's new window no longer shows (CLAUDE.md §2.96): it keeps the last few versions, so every
+    /// update leaves those of one version behind, some 2 MB that nobody would ever remove.
+    /// </summary>
+    /// <remarks>
+    /// Only pictures the new version does not ship, and only in folders named by a version (<see cref="WhatsNewCatalog.PicturesFolder"/>); anything
+    /// else there is the user's and stays. Never throws, for the update is done: what cannot be removed costs room and nothing more.
+    /// </remarks>
+    /// <param name="target">The portable folder, in which the new version is complete.</param>
+    /// <param name="shipped">The new version's files, relative to it.</param>
+    /// <param name="log">The helper's log.</param>
+    private static void RemovePastNews(string target, IEnumerable<string> shipped, HelperLog log)
+    {
+        try
+        {
+            string news = Path.Combine(target, WhatsNewCatalog.PicturesFolder.Replace('/', Path.DirectorySeparatorChar));
+            if (!Directory.Exists(news))
+            {
+                return;
+            }
+
+            var ships = shipped.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            int removed = 0;
+            foreach (var folder in Directory.GetDirectories(news))
+            {
+                // Behind a link lies somebody else's folder, whatever the link is called.
+                if (!SemanticVersion.TryParse(Path.GetFileName(folder), out _) || File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+                {
+                    continue;
+                }
+
+                foreach (var picture in Directory.GetFiles(folder, "*.png").Where(picture => !ships.Contains(Path.GetRelativePath(target, picture))))
+                {
+                    File.Delete(picture);
+                    removed++;
+                }
+
+                RemoveIfEmpty(folder);
+            }
+
+            if (removed > 0)
+            {
+                log.Write($"Removed {removed:N0} pictures that the What's new window no longer shows.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Write($"Pictures that the What's new window no longer shows stay: {ex.Message}");
+        }
     }
 
     /// <summary>Whether a folder still holds a file, in it or below it.</summary>

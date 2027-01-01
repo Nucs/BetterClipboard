@@ -8,10 +8,10 @@ using BetterClipboard.Core.Presentation;
 namespace BetterClipboard.Core.Tests;
 
 /// <summary>
-/// A translation reads right where it stands: with its language's own marks and spaces, inside the sentences that take it in, and
-/// saying what the English says. No other check sees any of this: such a text has its entry, its placeholders and no English in
-/// it. Every row and rule here was found by reading (<c>docs/localization.md</c>, "Checking that nothing bypasses the catalogs");
-/// a new finding becomes a new row.
+/// A translation reads right where it stands: with its language's own marks and spaces, inside the sentences that take it in,
+/// saying what the English says, calling a thing by the name it has beside it, and fitting its room. No other check sees any of
+/// this: such a text has its entry, its placeholders and no English in it. Every row and rule here was found by reading
+/// (<c>docs/localization.md</c>, "Checking that nothing bypasses the catalogs"); a new finding becomes a new row.
 /// </summary>
 public sealed partial class TranslationWordingTests
 {
@@ -38,11 +38,55 @@ public sealed partial class TranslationWordingTests
         // It said "the app in which you were the last one".
         { "ru", "приложение, с которым вы работали последним", "The panel now stays open after pasting: click item after item, and each goes into the app you were last in. Click the pin again to unpin." },
 
+        // It said "they move at once, except cards", as if the cards were titles.
+        { "ru", "на всех карточках, кроме тех, которым", "Where titles stand (a card's menu › Title…, or Ctrl+T). They move at once, except on cards you gave a place of their own in the title dialog." },
+
         // They said "a copy of the installer is in this folder".
         { "es", "copia instalada con el instalador", "A copy from the installer is in {0} (version {1}). Only one BetterClipboard can be installed, so the Microsoft Store edition takes its place and uninstalls the other copy." },
         { "es", "copia instalada con el instalador", "A copy from the installer is in {0} (version {1}). Only one BetterClipboard can be installed, so the Microsoft Store edition takes its place and uninstalls the other copy. This edition already has a history of its own, so the other copy's history is not brought over: it stays in {2}." },
         { "es", "copia instalada con el instalador", "A copy from the installer is in {0} (version {1}). Only one BetterClipboard can be installed, so the Microsoft Store edition takes its place and uninstalls the other copy. Your history, pins and settings stay as they are: both copies use the same folder." },
         { "es", "copia instalada con el instalador", "A copy from the installer is in {0} (version {1}). Only one BetterClipboard can be installed, so the Microsoft Store edition takes its place: it brings your history over, checks it, and then uninstalls the other copy." },
+    };
+
+    /// <summary>
+    /// A language, the part of its word that no ending changes, and the English texts that name the thing. The first text of a
+    /// row is the one the others follow: a column's heading, a setting's title.
+    /// </summary>
+    public static TheoryData<string, string, string[]> OneThing => new()
+    {
+        // What cards show: the column "On hover", the setting that opens a picture under the mouse, and the captions over the
+        // examples. The captions once said "the same text, the mouse is on it".
+        {
+            "ru",
+            "наведени",
+            [
+                "On hover",
+                "Peek on hover",
+                "The same text with the mouse on it",
+                "The same picture with the mouse on it",
+                "The same link with the mouse on it",
+                "Where each part of a card shows: above the content, below it, only while the mouse is on the card, or not at all. A card never goes blank: with nothing else left to show, its content stays. The text viewer still shows where a copy came from and when.",
+            ]
+        },
+
+        // Search box: the pictures' captions stand alone, so "the glass" of the last one needs its whole name. Alone, the word is
+        // the frosted glass of Background transparency, a few cards further up.
+        {
+            "he",
+            "המגדלת",
+            ["After a click on the glass, Ctrl+F or the first letter"]
+        },
+
+        // Bottom bar: the word for a row or a line made the title "the bottom line", as in a conclusion.
+        {
+            "he",
+            "סרגל",
+            [
+                "Bottom bar",
+                "The end of the panel, with the bar",
+                "The end of the panel: the cards take the bar's room",
+            ]
+        },
     };
 
     /// <summary>
@@ -315,6 +359,53 @@ public sealed partial class TranslationWordingTests
         Assert.Contains(words, UiText.Translate(english, language), StringComparison.Ordinal);
     }
 
+    /// <summary>Every text of a row names the thing by the row's word (see <see cref="OneThing"/>).</summary>
+    /// <param name="tag">The language.</param>
+    /// <param name="word">The part of the word every text must hold.</param>
+    /// <param name="english">The English texts whose translations are looked at.</param>
+    [Theory]
+    [MemberData(nameof(OneThing))]
+    public void OneThing_HasOneName(string tag, string word, string[] english)
+    {
+        Assert.True(UiText.TryFind(tag, out var language));
+        Assert.All(
+            english,
+            text =>
+            {
+                // A text whose English changed falls back to English here: say so instead of blaming its translation.
+                Assert.True(language.Strings.ContainsKey(text), $"{tag} has no entry for \"{text}\"");
+                Assert.Contains(word, UiText.Translate(text, language), StringComparison.OrdinalIgnoreCase);
+            });
+    }
+
+    /// <summary>
+    /// The panel's key hints stay short enough for the bar they share with the number of items. The bar cuts the end of a hint
+    /// that has no room, in the middle of a word, so a long translation loses the last key it names: the Russian and the Spanish
+    /// "type to search" pushed "Ctrl+P pin" out of the panel's default width, beside no more than "213 items".
+    /// </summary>
+    /// <remarks>
+    /// Characters stand in for a width that no test can measure without the fonts: 60 of them take about 290 DIPs of the bar's
+    /// type, and "213 items" leaves 280 to 310 there, by the language.
+    /// </remarks>
+    [Fact]
+    public void KeyHints_LeaveTheNumberOfItemsItsRoom()
+    {
+        const int Room = 60;
+
+        // The sign of the Enter key is in every hint and in no other text.
+        var hints = UiText.AllShipped.SelectMany(language => language.Strings.Keys).Where(english => english.Contains('↵')).Distinct().ToList();
+        Assert.True(hints.Count >= 7, $"only {hints.Count} hints were found: are they still told by the sign of the Enter key?");
+
+        var tooLong =
+            from language in UiText.AllShipped
+            from english in hints
+            let hint = UiText.Translate(english, language)
+            let length = hint.Sum(LettersWide)
+            where length > Room
+            select $"{language.Tag}, {length} of {Room}: {hint}";
+        Assert.Empty(tooLong);
+    }
+
     /// <summary>
     /// A text that takes another one in reads as one sentence: no word stands twice in a row where the two meet. In Chinese the
     /// file a prompt is read from comes after the verb, and both halves had one: "reads reads C:\…\history.jsonl".
@@ -335,6 +426,12 @@ public sealed partial class TranslationWordingTests
             Assert.False(WordTwice().IsMatch(whole), $"{language.Tag}: {whole}");
         }
     }
+
+    /// <summary>How many Latin letters a character is as wide as, roughly.</summary>
+    /// <param name="character">A character of a translation.</param>
+    /// <returns>0 for a direction mark, which is not drawn; 2 for a Chinese character or its punctuation; else 1.</returns>
+    private static int LettersWide(char character) =>
+        char.GetUnicodeCategory(character) == UnicodeCategory.Format ? 0 : character >= '\u2E80' ? 2 : 1;
 
     /// <summary>A language's texts with the English each one translates.</summary>
     /// <param name="tag">The language.</param>

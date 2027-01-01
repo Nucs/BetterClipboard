@@ -50,10 +50,12 @@ public sealed partial class ClipboardFlyout
     private async Task ReloadPromptTabAsync()
     {
         var selected = (ItemsList.SelectedItem as ClipItemViewModel)?.Entry.ContentHash;
+        var held = HeldNow();
         await ViewModel.ReloadAsync();
         if (selected is not null && ViewModel.Items.FirstOrDefault(i => i.Entry.ContentHash == selected) is { } again)
         {
             ItemsList.SelectedItem = again;
+            HoldAgain(held, again);
         }
     }
 
@@ -114,6 +116,7 @@ public sealed partial class ClipboardFlyout
         AddLeadingItems(menu, leading);
         menu.Items.Add(MenuItem(UiText.Translate("Paste"), "\uE77F", "Enter", () => _ = PasteItemAsync(item, plainText: false)));
         menu.Items.Add(MenuItem(UiText.Translate("Copy only"), "\uE8C8", null, () => _ = PasteItemAsync(item, plainText: false, paste: false)));
+        AddSelectItem(menu, item, leading);
         AddViewItem(menu, item);
         AddTitleItem(menu, item);
         AddEditItem(menu, item);

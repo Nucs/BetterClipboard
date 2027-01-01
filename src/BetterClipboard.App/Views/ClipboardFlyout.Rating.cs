@@ -177,9 +177,8 @@ public sealed partial class ClipboardFlyout
     /// Collapsing the banner gives its height back to the list, and the list's scroll viewer then went back to its top
     /// (measured 2026-12-02 in a test desktop: 2.9 % → 0 %), which brought the pinned cards into view above the newest copy
     /// that a summon puts at the top (CLAUDE.md §2.28). Setting the old offset again after one layout pass did not hold
-    /// either (the same 0 %). So the row is measured, as <see cref="ScrollPinsOutOfView"/> measures the armed card: its top
-    /// in the scroll viewer's content before, the same row's top after, and the offset that puts it where it was, in up to
-    /// three passes, with the room below the last card a taller view needs (<see cref="PanelNavigation.RoomBelowRows"/>).
+    /// either (the same 0 %). So the row is measured before and after, and put where it was (<see cref="PutRowAt"/>), with the
+    /// room below the last card that a taller view needs.
     /// </para>
     /// <para>
     /// Without a scroll viewer, or with no row on screen, the banner just goes.
@@ -187,43 +186,13 @@ public sealed partial class ClipboardFlyout
     /// </remarks>
     private void CollapseRatingBannerOnScreen()
     {
-        // The row at the top of the view (the first visible one, ListView's own panel knows it) and how far into the view it
-        // starts: negative for a row whose top is scrolled past.
-        int index = ItemsList.ItemsPanelRoot is ItemsStackPanel panel ? panel.FirstVisibleIndex : -1;
-        if (scrollViewer is not { } viewer || viewer.Content is not UIElement content || index < 0 ||
-            ItemsList.ContainerFromIndex(index) is not FrameworkElement before)
-        {
-            RatingBanner.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        double fromTop = before.TransformToVisual(content).TransformPoint(default).Y - viewer.VerticalOffset;
+        // The row at the top of the view and how far into the view it starts: negative for a row whose top is scrolled past.
+        var first = PlaceOfRow(FirstRowInView());
         RatingBanner.Visibility = Visibility.Collapsed;
-        ItemsList.UpdateLayout();
-        for (int pass = 0; pass < 3; pass++)
+        if (first is { } place)
         {
-            if (ItemsList.ContainerFromIndex(index) is not FrameworkElement row)
-            {
-                return; // no longer realized: the list stays where the layout put it
-            }
-
-            double target = Math.Max(0, row.TransformToVisual(content).TransformPoint(default).Y - fromTop);
-            double room = PanelNavigation.RoomBelowRows(target, viewer.ExtentHeight, viewer.ViewportHeight, listRoom);
-
-            // As in ScrollPinsOutOfView: within a unit counts as held (layout rounds to physical pixels).
-            bool roomHolds = Math.Abs(room - listRoom) <= 1;
-            if (!roomHolds)
-            {
-                SetListRoom(room);
-                ItemsList.UpdateLayout();
-            }
-
-            viewer.ChangeView(null, target, null, disableAnimation: true);
             ItemsList.UpdateLayout();
-            if (roomHolds && Math.Abs(viewer.VerticalOffset - target) <= 0.5)
-            {
-                return;
-            }
+            PutRowAt(place.Index, place.FromTop, addsRoom: true);
         }
     }
 }

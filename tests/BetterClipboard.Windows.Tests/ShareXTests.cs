@@ -338,12 +338,11 @@ public sealed class ShareXLocatorTests : IDisposable
     /// nobody watched the folder in which ShareX really saves.
     /// </summary>
     /// <param name="file">The file that is held.</param>
-    /// <returns>A task.</returns>
     [Theory]
     [InlineData("ApplicationConfig.json")]
     [InlineData("HotkeysConfig.json")]
     [InlineData("PersonalPath.cfg")]
-    public async Task Resolve_SettingsHeldForAMoment_AreReadAllTheSame(string file)
+    public void Resolve_SettingsHeldForAMoment_AreReadAllTheSame(string file)
     {
         // The settings may be elsewhere, which a file in the default folder says; that one is read first.
         var home = Directory.CreateDirectory(Path.Combine(documents, "ShareX")).FullName;
@@ -355,13 +354,9 @@ public sealed class ShareXLocatorTests : IDisposable
         WriteJson(Path.Combine(personal, "HotkeysConfig.json"), $$"""{ "Hotkeys": [ { "TaskSettings": { "OverrideScreenshotsFolder": true, "ScreenshotsFolder": {{Json(hotkeyRoot)}} } } ] }""");
         string held = Path.Combine(file == "PersonalPath.cfg" ? home : personal, file);
         var holder = new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.None);
-        var letsGo = Task.Run(async () =>
-        {
-            await Task.Delay(400);
-            await holder.DisposeAsync();
-        }, TestContext.Current.CancellationToken);
+        var letsGo = ShortHold.LetGoAfter(holder, TimeSpan.FromMilliseconds(400));
         var found = ShareXLocator.Resolve(Inputs());
-        await letsGo;
+        letsGo.Join();
         Assert.Equal([primary, hotkeyRoot], found.WatchFolders);
     }
 

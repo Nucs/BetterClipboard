@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  One version in the What's new window (CLAUDE.md §2.96): its number, the tiles with everything new (the big one first), the arrow
+  that winks down to the stories, a story per feature with its words beside the pictures, the smaller news and the fixes, and at the
+  end the ring that fills while the wheel goes on to the version before it. The owner's choices of 2026-12-29 over live mock-ups:
+  "top row to be Tiles and a winking arrow points or more details down and you have below Story", then "Big one first".
+
+  The markup holds what every version has, and the styles; WhatsNewPageView.xaml.cs makes the tiles, stories and fixes, whose number
+  and places change with the version and the window's width (Core's WhatsNewLayout). Styles instead of brushes in code, because a
+  style's theme resources follow the theme of the element it is given to.
+
+  No words here either, and no {loc:Tr}: that one gives the interface's language, and the window can show English beside it
+  (WhatsNewLanguage). The code gives every text the language of its page (WhatsNewLanguageTests).
+
+  Glyphs (checked by rendering): E70D = ChevronDown, E73E = CheckMark, E8A7 = OpenInNewWindow.
+-->
+<UserControl
+    x:Class="BetterClipboard.App.Views.WhatsNewPageView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:BetterClipboard.App.Controls"
+    IsTabStop="False">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <!--
+              Wink*: the pill of "More details", a tint of the accent. TileHoverEdgeBrush: a tile's edge under the pointer. High
+              contrast has no half tones: there the pill is a button like any other, and the edge alone tells the pointer's place.
+            -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="WinkFillBrush" Opacity="0.13" Color="{ThemeResource SystemAccentColorLight2}" />
+                    <SolidColorBrush x:Key="WinkFillPointerOverBrush" Opacity="0.24" Color="{ThemeResource SystemAccentColorLight2}" />
+                    <SolidColorBrush x:Key="WinkFillPressedBrush" Opacity="0.08" Color="{ThemeResource SystemAccentColorLight2}" />
+                    <SolidColorBrush x:Key="WinkEdgeBrush" Opacity="0.4" Color="{ThemeResource SystemAccentColorLight2}" />
+                    <SolidColorBrush x:Key="TileHoverEdgeBrush" Color="#33FFFFFF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="WinkFillBrush" Opacity="0.1" Color="{ThemeResource SystemAccentColorDark1}" />
+                    <SolidColorBrush x:Key="WinkFillPointerOverBrush" Opacity="0.18" Color="{ThemeResource SystemAccentColorDark1}" />
+                    <SolidColorBrush x:Key="WinkFillPressedBrush" Opacity="0.06" Color="{ThemeResource SystemAccentColorDark1}" />
+                    <SolidColorBrush x:Key="WinkEdgeBrush" Opacity="0.45" Color="{ThemeResource SystemAccentColorDark1}" />
+                    <SolidColorBrush x:Key="TileHoverEdgeBrush" Color="#33000000" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="WinkFillBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="WinkFillPointerOverBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="WinkFillPressedBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="WinkEdgeBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="TileHoverEdgeBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <!--  A tile's ground: the whole of it is one button, under a picture and words that take no clicks.  -->
+            <Style x:Key="TileButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="UseSystemFocusVisuals" Value="{StaticResource UseSystemFocusVisuals}" />
+                <Setter Property="FocusVisualMargin" Value="-3" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border
+                                x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+                                                <Setter Target="Chrome.BorderBrush" Value="{ThemeResource TileHoverEdgeBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                                                <Setter Target="Chrome.BorderBrush" Value="{ThemeResource TileHoverEdgeBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <!--  What lies on a tile's ground: one pixel in from its edge, cut off at the same round corners.  -->
+            <Style x:Key="TileFaceStyle" TargetType="Grid">
+                <Setter Property="Margin" Value="1" />
+                <Setter Property="CornerRadius" Value="7" />
+            </Style>
+            <Style x:Key="TileTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+                <Setter Property="LineHeight" Value="19" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="TileTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="LineHeight" Value="17" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="BigTileTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <!--  "More details": a pill in a tint of the accent, so that it is seen without shouting over the tiles.  -->
+            <Style x:Key="WinkButtonStyle" TargetType="Button">
+                <Setter Property="Height" Value="34" />
+                <Setter Property="Padding" Value="18,0,15,1" />
+                <Setter Property="CornerRadius" Value="17" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Background" Value="{ThemeResource WinkFillBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource WinkEdgeBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="UseSystemFocusVisuals" Value="{StaticResource UseSystemFocusVisuals}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border
+                                x:Name="Chrome"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource WinkFillPointerOverBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource WinkFillPressedBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    Content="{TemplateBinding Content}"
+                                    FontWeight="{TemplateBinding FontWeight}"
+                                    Foreground="{TemplateBinding Foreground}" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!--  The page's last line, which is a button too: whoever has no wheel gets to the older version by a click.  -->
+            <Style x:Key="EndButtonStyle" TargetType="Button">
+                <Setter Property="Padding" Value="18,10,20,10" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="UseSystemFocusVisuals" Value="{StaticResource UseSystemFocusVisuals}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border
+                                x:Name="Chrome"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="{TemplateBinding CornerRadius}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                                <Setter Target="Chrome.BorderBrush" Value="{ThemeResource MenuRowHoverEdgeBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter AutomationProperties.AccessibilityView="Raw" Content="{TemplateBinding Content}" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!--  The words of a story, and of the smaller news and the fixes.  -->
+            <Style x:Key="StoryTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}">
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="StoryTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="NoteTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="LineHeight" Value="18" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="GroupStyle" TargetType="Border">
+                <Setter Property="Padding" Value="16,13,16,14" />
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="7" />
+            </Style>
+            <Style x:Key="GroupTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="GroupCountStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+            </Style>
+            <Style x:Key="FixedMarkStyle" TargetType="FontIcon">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorSuccessBrush}" />
+                <Setter Property="Glyph" Value="&#xE73E;" />
+            </Style>
+            <!--  For Markdown the release notes could hold and this content never does: code blocks, quotes, tables.  -->
+            <Style x:Key="PlainBorderStyle" TargetType="Border">
+                <Setter Property="Padding" Value="8,4" />
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <StackPanel x:Name="Page" Margin="24,2,26,0">
+        <StackPanel.RenderTransform>
+            <!--  The page gives a little while the wheel pulls at its end.  -->
+            <TranslateTransform x:Name="Give" />
+        </StackPanel.RenderTransform>
+        <!--  The line stands on the number's baseline, five DIPs above the bottom of its row, and wraps under it when it must.  -->
+        <controls:WrapRowPanel Margin="0,0,0,10" Spacing="14">
+            <TextBlock
+                x:Name="VersionText"
+                AutomationProperties.HeadingLevel="Level1"
+                Style="{StaticResource TitleTextBlockStyle}" />
+            <TextBlock
+                x:Name="InfoText"
+                Margin="0,0,0,5"
+                VerticalAlignment="Bottom"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap" />
+        </controls:WrapRowPanel>
+        <Grid x:Name="Tiles" ColumnSpacing="12" RowSpacing="12" />
+        <Grid x:Name="WinkRow" Height="62">
+            <Button
+                x:Name="WinkButton"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Click="WinkButton_Click"
+                Style="{StaticResource WinkButtonStyle}">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock x:Name="WinkText" VerticalAlignment="Center" />
+                    <FontIcon
+                        x:Name="WinkIcon"
+                        Width="17"
+                        Height="17"
+                        VerticalAlignment="Center"
+                        FontSize="15"
+                        Foreground="{ThemeResource PlaceMarkBrush}"
+                        Glyph="&#xE70D;"
+                        RenderTransformOrigin="0.5,0.5">
+                        <FontIcon.RenderTransform>
+                            <CompositeTransform x:Name="Wink" />
+                        </FontIcon.RenderTransform>
+                    </FontIcon>
+                </StackPanel>
+            </Button>
+        </Grid>
+        <StackPanel x:Name="Stories" Spacing="24" />
+        <StackPanel x:Name="LastPart" Margin="0,28,0,0" Spacing="12">
+            <Border x:Name="AlsoCard" Style="{StaticResource GroupStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock
+                        x:Name="AlsoTitle"
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource GroupTitleStyle}" />
+                    <Grid x:Name="AlsoNotes" ColumnSpacing="28" RowSpacing="12" />
+                </StackPanel>
+            </Border>
+            <!--  The groups of fixes, read down the left column and then down the right one; a narrow window has only the left.  -->
+            <Grid x:Name="FixColumns">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="RightColumn" Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel x:Name="LeftFixes" Spacing="12" />
+                <StackPanel x:Name="RightFixes" Grid.Column="1" Spacing="12" />
+            </Grid>
+        </StackPanel>
+        <Button
+            x:Name="EndButton"
+            Margin="0,8,0,14"
+            Click="EndButton_Click"
+            Style="{StaticResource EndButtonStyle}">
+            <Grid ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <!--  The ring: 34 across, a line of 2.5 whose middle runs at 14.5 from the center. It starts at the top.  -->
+                <Grid x:Name="Ring" Width="34" Height="34">
+                    <Ellipse
+                        Width="31.5"
+                        Height="31.5"
+                        Stroke="{ThemeResource SceneBarTrackBrush}"
+                        StrokeThickness="2.5" />
+                    <Ellipse
+                        x:Name="RingFill"
+                        Width="31.5"
+                        Height="31.5"
+                        Opacity="0"
+                        RenderTransformOrigin="0.5,0.5"
+                        Stroke="{ThemeResource PlaceMarkBrush}"
+                        StrokeDashCap="Round"
+                        StrokeThickness="2.5">
+                        <Ellipse.RenderTransform>
+                            <RotateTransform Angle="-90" />
+                        </Ellipse.RenderTransform>
+                    </Ellipse>
+                    <FontIcon x:Name="RingIcon" FontSize="12" Glyph="&#xE70D;" />
+                </Grid>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="EndTitle" Style="{StaticResource GroupTitleStyle}" />
+                    <TextBlock x:Name="EndText" Style="{StaticResource NoteTextStyle}" />
+                </StackPanel>
+            </Grid>
+        </Button>
+    </StackPanel>
+</UserControl>

@@ -4,14 +4,20 @@ using Microsoft.Data.Sqlite;
 namespace BetterClipboard.Core.Storage;
 
 /// <summary>
-/// The store's part for the titles users give cards (CLAUDE.md §2.73): <c>clips.title</c>, <c>clips.title_place</c> and
-/// <c>clips.title_hides_source</c>, and the partial index a search uses to find titled cards.
+/// The store's part for the titles users give cards (CLAUDE.md §2.73): <c>clips.title</c>, <c>clips.title_place</c>,
+/// <c>clips.title_own_place</c> and <c>clips.title_hides_source</c>, and the partial index a search uses to find titled cards.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Additive and unversioned</b>, like the groups' column: added at every <see cref="Initialize"/> when missing, so an older
 /// build still opens the file, ignores the columns, and keeps a title on a row it bumps (its <c>UPDATE</c>s name the columns
-/// they change). <c>NULL</c> text = no title; the place and the flag mean nothing without one.
+/// they change). <c>NULL</c> text = no title; the others mean nothing without one.
+/// </para>
+/// <para>
+/// <b>Whose place it is</b> (since 2026-12-24): a title without a place follows Settings › Panel › Card titles, one with a place has
+/// it of its own. Versions before the choice stored a place with every title, the one Settings offered as a rule, and still do:
+/// <c>title_own_place</c> is 1 once it is known that the user meant it, and <see cref="SortTitlePlaces"/> decides about the
+/// others. An older version shows a title without a place at the start of the first row.
 /// </para>
 /// <para>
 /// <b>What keeps a title.</b> A live copy of the same content bumps the card and keeps it; an edit saved in place keeps it; an
@@ -42,7 +48,7 @@ public sealed partial class ClipStore
     /// <summary>The title columns and their types, in the order <see cref="EnsureTitleColumns"/> adds them.</summary>
     private static readonly (string Name, string Type)[] TitleColumns =
     [
-        ("title", "TEXT"), ("title_place", "INTEGER"), ("title_hides_source", "INTEGER"),
+        ("title", "TEXT"), ("title_place", "INTEGER"), ("title_hides_source", "INTEGER"), ("title_own_place", "INTEGER"),
     ];
 
     /// <summary>
@@ -93,12 +99,51 @@ public sealed partial class ClipStore
         string? text = CardTitles.Normalize(title?.Text);
         using var connection = Open();
         using var command = Command(connection,
-            "UPDATE clips SET title = $title, title_place = $place, title_hides_source = $hides WHERE id = $id;");
+            "UPDATE clips SET title = $title, title_place = $place, title_own_place = $own, title_hides_source = $hides WHERE id = $id;");
         command.Parameters.AddWithValue("$title", (object?)text ?? DBNull.Value);
-        command.Parameters.AddWithValue("$place", text is null ? DBNull.Value : (int)title!.Place);
+        command.Parameters.AddWithValue("$place", text is not null && title!.Place is { } place ? (int)place : DBNull.Value);
+        command.Parameters.AddWithValue("$own", text is not null && title!.Place is not null ? 1 : DBNull.Value);
         command.Parameters.AddWithValue("$hides", text is null ? DBNull.Value : title!.HidesSource ? 1 : 0);
         command.Parameters.AddWithValue("$id", id);
         return command.ExecuteNonQuery() > 0 ? GetEntry(connection, id) : null;
+    }
+
+    /// <summary>
+    /// Decides once for each title of a version before 2026-12-24 whether its place is its own: those versions stored the place
+    /// Settings offered with every title, so a title that stands where Settings puts titles follows Settings from here on, and
+    /// one that stands elsewhere was put there by hand and stays.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Without it, a user who has titles and moves them below the content in Settings would see none of them move. Nothing a card
+    /// shows changes here: a sorted title stands where it stood.
+    /// </para>
+    /// <para>
+    /// For every start, once the settings are read: an older version may have made or changed titles since. It looks only at the
+    /// titles nobody decided about, which have an index of their own (<see cref="CountIndexes"/>), so it costs a page when there
+    /// are none, however many titles there are. Left to a later start when the drive is full (<see cref="WhenThereIsRoom"/>).
+    /// </para>
+    /// </remarks>
+    /// <param name="place">Where Settings puts titles (<see cref="Settings.AppSettings.CardTitlePlaceValue"/>).</param>
+    /// <returns>How many titles were sorted.</returns>
+    /// <exception cref="SqliteException">The write failed for another reason than a full drive (a lock, a damaged page).</exception>
+    public int SortTitlePlaces(TitlePlace place)
+    {
+        int sorted = 0;
+        WhenThereIsRoom("the places of older titles", () =>
+        {
+            using var connection = Open();
+            using var command = Command(connection,
+                """
+                UPDATE clips SET
+                    title_own_place = CASE WHEN title_place <> $place THEN 1 END,
+                    title_place = CASE WHEN title_place <> $place THEN title_place END
+                WHERE title_place IS NOT NULL AND title_own_place IS NULL;
+                """);
+            command.Parameters.AddWithValue("$place", (int)place);
+            sorted = command.ExecuteNonQuery();
+        });
+        return sorted;
     }
 
     /// <summary>
@@ -149,6 +194,7 @@ public sealed partial class ClipStore
             UPDATE clips SET
                 title = (SELECT s.title FROM clips s WHERE s.id = $source),
                 title_place = (SELECT s.title_place FROM clips s WHERE s.id = $source),
+                title_own_place = (SELECT s.title_own_place FROM clips s WHERE s.id = $source),
                 title_hides_source = (SELECT s.title_hides_source FROM clips s WHERE s.id = $source)
             WHERE id = $target AND title IS NULL
               AND EXISTS (SELECT 1 FROM clips s WHERE s.id = $source AND s.title IS NOT NULL);

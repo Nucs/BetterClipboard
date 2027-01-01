@@ -102,8 +102,16 @@ public sealed partial class AppController
     /// writes over one edited since (<see cref="TempImageFiles.Save"/>).
     /// </summary>
     /// <param name="entry">The picture's entry.</param>
+    /// <param name="fileName">
+    /// The name to save it under instead, for one of several pictures that go together (CLAUDE.md §2.94); <see langword="null"/>
+    /// for the name it has alone.
+    /// </param>
+    /// <param name="claimName">
+    /// Asked for every other name the save tries because an edited copy has the first one: <see langword="false"/> when another
+    /// picture of the same paste is called that. <see langword="null"/> when there are no others.
+    /// </param>
     /// <returns>The saved file, or why it could not be saved (logged, never thrown).</returns>
-    public async Task<TempImageSave> SaveImageToTempAsync(ClipEntry entry)
+    public async Task<TempImageSave> SaveImageToTempAsync(ClipEntry entry, string? fileName = null, Func<string, bool>? claimName = null)
     {
         byte[]? png;
         try
@@ -121,12 +129,12 @@ public sealed partial class AppController
             return new TempImageSave(null, UiText.Translate("This image could not be loaded."));
         }
 
-        var name = TempImageFiles.FileNameFor(entry.File, entry.CreatedUtc, TimeZoneInfo.Local);
+        var name = fileName ?? TempImageFiles.FileNameFor(entry.File, entry.CreatedUtc, TimeZoneInfo.Local);
         var folder = TempImagesFolder;
         try
         {
             // Off the UI thread: the disk may be slow, and an earlier copy is read back to compare.
-            var path = await Task.Run(() => TempImageFiles.Save(folder, entry.ContentHash, name, png, DateTimeOffset.UtcNow));
+            var path = await Task.Run(() => TempImageFiles.Save(folder, entry.ContentHash, name, png, DateTimeOffset.UtcNow, claimName));
             AppLog.Info($"Saved the picture of entry {entry.Id} to the temporary pictures folder ({png.Length:N0} bytes).");
             return new TempImageSave(path, null);
         }

@@ -13,7 +13,11 @@ namespace BetterClipboard.Windows.Input;
 /// </param>
 /// <param name="Waited">How long the wait lasted.</param>
 /// <param name="Pings">How many WM_NULL pings it sent.</param>
-public readonly record struct InputThreadWait(bool Done, TimeSpan Waited, int Pings);
+/// <param name="AtRest">
+/// Whether the thread answered at once several times in a row at the end (<see cref="InputThreadWatch.QuickRepliesToRelease"/>):
+/// then everything that was sent to it is dealt with. Without that, <paramref name="Done"/> only says that it had the time.
+/// </param>
+public readonly record struct InputThreadWait(bool Done, TimeSpan Waited, int Pings, bool AtRest = false);
 
 /// <summary>
 /// Waits on the thread that reads a window's keyboard input, by pinging the window with <c>WM_NULL</c>
@@ -254,7 +258,7 @@ public static class InputThreadWatch
                 && ((quick >= QuickRepliesToRelease && now - first >= MinimumHold)
                     || (answers >= FallbackAnswers && now - first >= HoldFallback)))
             {
-                return new InputThreadWait(true, now, pings);
+                return new InputThreadWait(true, now, pings, AtRest: quick >= QuickRepliesToRelease);
             }
 
             // Paced, so the thread gets time to take its messages between two pings; never past the cap.

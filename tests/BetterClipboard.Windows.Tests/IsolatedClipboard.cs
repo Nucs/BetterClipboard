@@ -142,6 +142,9 @@ internal sealed class ClipboardProducer : IDisposable
     /// <summary>Number of delayed renders served.</summary>
     public int RendersServed { get; private set; }
 
+    /// <summary>This "application's" window: what a paste would go into.</summary>
+    public nint Window => thread.Handle;
+
     /// <summary>
     /// Writes each text as its own clipboard session, back to back on the producer thread (no awaits in
     /// between, so a zero gap is as fast as Win32 allows).
@@ -298,8 +301,115 @@ internal sealed class ClipboardProducer : IDisposable
         }
     });
 
+    /// <summary>Reads one format's bytes, as a program that pastes does.</summary>
+    /// <param name="format">The format's id; one that Windows makes from another is made now.</param>
+    /// <param name="withoutWindow">
+    /// Whether to open the clipboard without naming a window, as some terminals do: nobody can tell then who has it open.
+    /// </param>
+    /// <returns>The bytes, or <see langword="null"/> when the clipboard does not have the format.</returns>
+    /// <exception cref="IOException">The clipboard stayed locked for 2 s.</exception>
+    public Task<byte[]?> ReadAsync(uint format, bool withoutWindow = false) => thread.InvokeAsync(() =>
+    {
+        OpenPatiently(withoutWindow ? 0 : thread.Handle);
+        try
+        {
+            nint handle = GetClipboardData(format);
+            if (handle == 0)
+            {
+                return null;
+            }
+
+            var bytes = new byte[(int)GlobalSize(handle)];
+            nint pointer = GlobalLock(handle);
+            try
+            {
+                Marshal.Copy(pointer, bytes, 0, bytes.Length);
+                return bytes;
+            }
+            finally
+            {
+                GlobalUnlock(handle);
+            }
+        }
+        finally
+        {
+            CloseClipboard();
+        }
+    });
+
+    /// <summary>Whether the clipboard gives something for a format whose data is not memory (a <c>CF_BITMAP</c>).</summary>
+    /// <param name="format">The format's id.</param>
+    /// <returns>Whether a handle came back.</returns>
+    /// <exception cref="IOException">The clipboard stayed locked for 2 s.</exception>
+    public Task<bool> GivesAsync(uint format) => thread.InvokeAsync(() =>
+    {
+        OpenPatiently(thread.Handle);
+        try
+        {
+            return GetClipboardData(format) != 0;
+        }
+        finally
+        {
+            CloseClipboard();
+        }
+    });
+
+    /// <summary>
+    /// Opens the clipboard and asks for the text only a while later, as a busy program does: whoever wants to write meanwhile
+    /// has to wait, and must not keep the text from it.
+    /// </summary>
+    /// <param name="opened">Completes once the clipboard is open.</param>
+    /// <param name="after">How long after that the text is asked for.</param>
+    /// <returns>The text, or <see langword="null"/> when there is none.</returns>
+    /// <exception cref="IOException">The clipboard stayed locked for 2 s.</exception>
+    public Task<string?> ReadTextLateAsync(TaskCompletionSource opened, TimeSpan after) => thread.InvokeAsync(() =>
+    {
+        OpenPatiently(thread.Handle);
+        try
+        {
+            opened.TrySetResult();
+            Thread.Sleep(after);
+            nint handle = GetClipboardData(CF_UNICODETEXT);
+            if (handle == 0)
+            {
+                return null;
+            }
+
+            nint pointer = GlobalLock(handle);
+            try
+            {
+                return Marshal.PtrToStringUni(pointer);
+            }
+            finally
+            {
+                GlobalUnlock(handle);
+            }
+        }
+        finally
+        {
+            CloseClipboard();
+        }
+    });
+
     /// <summary>Stops the producer thread.</summary>
     public void Dispose() => thread.Dispose();
+
+    /// <summary>Opens the clipboard, retrying for up to 2 s while somebody else has it open.</summary>
+    /// <param name="window">The window that opens it, or 0 for none.</param>
+    /// <exception cref="IOException">It stayed locked.</exception>
+    private static void OpenPatiently(nint window)
+    {
+        var deadline = Environment.TickCount64 + 2000;
+        while (!OpenClipboard(window))
+        {
+            if (Environment.TickCount64 > deadline)
+            {
+                throw new IOException("The isolated clipboard stayed locked.");
+            }
+
+            Thread.Sleep(1);
+        }
+    }
 
     /// <summary>One Open/Empty/…/Close session, retrying briefly while the consumer is reading.</summary>
     /// <param name="fill">Places the data.</param>

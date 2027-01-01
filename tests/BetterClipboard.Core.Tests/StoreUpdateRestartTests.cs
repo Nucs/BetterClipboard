@@ -67,6 +67,7 @@ public sealed class StoreUpdateRestartTests
         { "settings", "Settings is open" },
         { "picker", "the language picker is open" },
         { "error-report window", "the error report window is open" },
+        { "what's new", "the What's new window is open" },
         { "panel", "the panel is open" },
         { "unsaved setting", "a changed setting could not be saved yet" },
         { "bclip", "a command-line request is being served" },
@@ -114,6 +115,7 @@ public sealed class StoreUpdateRestartTests
         Assert.Equal("Settings opened", StoreUpdateRules.CallOffReason(Quiet with { SettingsOpen = true }));
         Assert.Equal("the language picker opened", StoreUpdateRules.CallOffReason(Quiet with { LanguagePickerOpen = true }));
         Assert.Equal("the error report window opened", StoreUpdateRules.CallOffReason(Quiet with { ErrorReportWindowOpen = true }));
+        Assert.Equal("the What's new window opened", StoreUpdateRules.CallOffReason(Quiet with { WhatsNewOpen = true }));
         Assert.Equal("the panel opened", StoreUpdateRules.CallOffReason(Quiet with { PanelOpen = true }));
         Assert.Equal("a changed setting could not be saved", StoreUpdateRules.CallOffReason(Quiet with { SettingsUnsaved = true }));
         Assert.Equal("a command-line request came in", StoreUpdateRules.CallOffReason(Quiet with { CommandLineRequests = 1 }));
@@ -578,6 +580,7 @@ public sealed class StoreUpdateRestartTests
         "language" => state with { LanguageWouldBeAsked = true },
         "error-report question" => state with { ErrorReportQuestionWouldBeAsked = true },
         "error-report window" => state with { ErrorReportWindowOpen = true },
+        "what's new" => state with { WhatsNewOpen = true },
         "step aside" => state with { WouldStepAside = true },
         "setup" => state with { SetupOpen = true },
         "settings" => state with { SettingsOpen = true },

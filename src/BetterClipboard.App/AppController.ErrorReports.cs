@@ -658,7 +658,8 @@ public sealed partial class AppController
     /// What a launch by hand opens (UI thread): a second launch while BetterClipboard runs (the Start menu, a double click,
     /// the Microsoft Store edition's failure notification, which Windows turns into a launch), and the end of a plain start.
     /// The failure window while reports wait for the user's answer, or the error-report window brought back to the front while
-    /// it shows; Settings otherwise (<see cref="ErrorReportChoice.LaunchOpensReports"/>).
+    /// it shows (<see cref="ErrorReportChoice.LaunchOpensReports"/>); the What's new window while the news of an update wait
+    /// (AppController.WhatsNew.cs: the user is there, and Settings would cover it); Settings otherwise.
     /// </summary>
     /// <remarks>
     /// Looking costs one listing of the reports' folder on the thread pool, and only under an answer that asks each time
@@ -711,6 +712,13 @@ public sealed partial class AppController
                 ? "A launch brings the error report window to the front."
                 : $"A launch opens the {waiting} error report(s) waiting for an answer ({DescribeErrorReportConsent(consent)}), instead of Settings.");
             await OfferKeptErrorReportsAsync();
+            return;
+        }
+
+        if (WhatsNewWillOpen)
+        {
+            AppLog.Info("A launch opens the What's new window, whose news waited for a pause, instead of Settings.");
+            ShowWhatsNew();
             return;
         }
 

@@ -8,8 +8,9 @@ using Microsoft.UI.Xaml;
 namespace BetterClipboard.App.ViewModels;
 
 /// <summary>
-/// What a card shows of the title the user gave it (CLAUDE.md §2.73): its first row split around the title, the title's own
-/// line under that row, and how heavy titles are drawn (Settings › Panel › Card titles).
+/// What a card shows of the title the user gave it (CLAUDE.md §2.73): how heavy titles are drawn, and what the title dialog's
+/// preview draws of the card (Settings › Panel › Card titles). Where the title stands is a matter of the card's lines
+/// (ClipItemViewModel.Parts.cs).
 /// </summary>
 public sealed partial class ClipItemViewModel
 {
@@ -21,24 +22,14 @@ public sealed partial class ClipItemViewModel
     public static bool DefaultTitlesBold { get; set; } = true;
 
     /// <summary>
-    /// The card's first row, split around its title (the card template draws the parts as runs of one text block through
-    /// Views.CaptionInlines, the title bold or not), and the title of its second line when it goes there, without the pieces the
-    /// user hides (ClipItemViewModel.Parts.cs). Refreshed on every flyout show (the time), and when the entry changes
-    /// (<see cref="Update"/>).
-    /// </summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Caption))]
-    public partial CaptionLine Line { get; private set; }
-
-    /// <summary>
-    /// The first row as one text, title included: source app · relative time · extra facts. What a view that shows plain text
-    /// uses (the text viewer's header).
+    /// All of the card's words as one text, title included: source app · relative time · extra facts. What a view that shows
+    /// plain text uses (the text viewer's header).
     /// </summary>
     /// <remarks>
-    /// Always whole, whatever the cards hide (CLAUDE.md §2.87): the viewer is where a user who took the app and the time off the
-    /// cards still finds them. Worded at each read.
+    /// Always whole and on one line, whatever the cards hide and wherever they put it (CLAUDE.md §2.87): the viewer is where a
+    /// user who took the app and the time off the cards still finds them. Worded at each read.
     /// </remarks>
-    public string Caption => CardCaption.Compose(Entry.Title, Pieces(), CardPartSet.Everything).Text;
+    public string Caption => CardCaption.WholeLine(Entry.Title, Pieces());
 
     /// <summary>How heavy the card's title is drawn: bold, or the text's normal weight (<see cref="DefaultTitlesBold"/>).</summary>
     [ObservableProperty]
@@ -55,28 +46,37 @@ public sealed partial class ClipItemViewModel
     public void ApplyTitlesBold(bool bold) => TitleWeight = WeightFor(bold);
 
     /// <summary>
-    /// The card's first row as it would read with another title (the title dialog's preview): the same pieces as the card's
-    /// own row, the title placed and the source kept or left out as <paramref name="title"/> says.
+    /// The card as it would look with another title (the title dialog's preview): its lines with the title placed and the source
+    /// kept or left out as <paramref name="title"/> says, and the look that goes with them.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// For a card that is not stored (an archived prompt, a shell command, an Everything pick), the row it has now: titling it
-    /// keeps it as a history entry first, whose row then names it the way such entries are named.
+    /// For a card that is not stored (an archived prompt, a shell command, an Everything pick), the lines it has now: titling it
+    /// keeps it as a history entry first, whose lines then name it the way such entries are named.
     /// </para>
     /// <para>
-    /// Without the pieces the cards hide, but with the title even while cards show none (<see cref="ShowsTitles"/>): a dialog
-    /// that ignored every key typed into it would look broken.
+    /// The card at rest, without the pieces the cards hide, but always with the title, also while cards show none
+    /// (<see cref="ShowsTitles"/>): a dialog that ignored every key typed into it would look broken. And always with its content,
+    /// which says which card is being titled; without the marks, which the preview does not draw.
     /// </para>
     /// </remarks>
-    /// <param name="title">The title to show, or <see langword="null"/> for the row without one.</param>
-    /// <returns>The row, split around the title, and the second line's title.</returns>
-    public CaptionLine CaptionFor(CardTitle? title) => CardCaption.Compose(title, Pieces(), parts.With(CardPart.Title, shown: true));
+    /// <param name="title">The title to show, or <see langword="null"/> for the card without one.</param>
+    /// <returns>The lines and the look.</returns>
+    public (CardLines Lines, CardLook Look) WithTitle(CardTitle? title)
+    {
+        CardPart[] always = [CardPart.Title, CardPart.Text, CardPart.Picture, CardPart.Color, CardPart.ColorCode];
+        var shown = arrangement with { Places = always.Aggregate(arrangement.Places, (places, part) => places.With(part, CardPlace.Above)) };
+        var lines = CardCaption.Compose(title, Pieces(), shown);
+        var words = LineFacts.Of(lines);
+        var facts = new CardFacts(Kind, HasDraft: false, HasGroups: false, IsPinned: false, IsCutOff: false);
+        return (lines, CardLook.For(CardLayout.For(facts, shown, words, words, isHeld: false)));
+    }
 
     /// <summary>
-    /// Whether the card shows the title it has (Settings › Panel › What cards show › <i>Title</i>): the title dialog says so when
-    /// it does not, since a title saved then changes nothing the user can see.
+    /// Whether the card ever shows the title it has (Settings › Panel › What cards show › <i>Title</i>): the title dialog says so
+    /// when it does not, since a title saved then changes nothing the user can see.
     /// </summary>
-    public bool ShowsTitles => parts.Shows(CardPart.Title);
+    public bool ShowsTitles => arrangement.Places.Of(CardPart.Title) != CardPlace.Hidden;
 
     /// <summary>The weight titles are drawn with.</summary>
     /// <param name="bold">Whether titles are bold.</param>

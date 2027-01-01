@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using BetterClipboard.Core.Diagnostics;
@@ -40,6 +41,15 @@ namespace BetterClipboard.Core.Settings;
 /// </remarks>
 public sealed class SettingsStore
 {
+    /// <summary>
+    /// What the name of an archive begins with (<see cref="Archive"/>). Frozen: a move between editions finds the archives of
+    /// every version by it, and users look for it in the data folder.
+    /// </summary>
+    public const string ArchivePrefix = "settings-before-reset-";
+
+    /// <summary>What it ends with: the content is a whole <c>settings.json</c>.</summary>
+    private const string ArchiveSuffix = ".json";
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -242,6 +252,65 @@ public sealed class SettingsStore
         {
             return saveFailure is null || Write(Current) is null;
         }
+    }
+
+    /// <summary>
+    /// Writes the settings in effect to a new file beside <see cref="FilePath"/>, which stays for good: nothing in BetterClipboard
+    /// replaces or deletes an archive (CLAUDE.md §2.97; the owner: "Keep reset forever in a file archived, simple"). To have
+    /// them back, put it in the place of <c>settings.json</c> while BetterClipboard does not run.
+    /// </summary>
+    /// <remarks>
+    /// The settings in effect, not a copy of the file: a change that could not be saved yet (<see cref="HasUnsavedChanges"/>)
+    /// is in the archive too. Flushed to the drive before this returns, so that whoever changes the settings next
+    /// (<see cref="SettingsReset.Run"/>) can rely on it.
+    /// </remarks>
+    /// <param name="now">The time for the file's name, in the offset the user is to read it in.</param>
+    /// <returns>The full path of the new file.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The user's file was never read (<see cref="HasUnreadFile"/>): these are the defaults, and an archive of them would only
+    /// look like the user's settings.
+    /// </exception>
+    /// <exception cref="IOException">The file could not be written (a full drive); no archive is left behind.</exception>
+    /// <exception cref="UnauthorizedAccessException">The folder is not writable; no archive is left behind.</exception>
+    public string Archive(DateTimeOffset now)
+    {
+        lock (gate)
+        {
+            if (unreadDefaults is not null)
+            {
+                throw new InvalidOperationException("The settings file was never read; there are no settings of the user's to archive.");
+            }
+
+            string folder = Path.GetDirectoryName(FilePath)!;
+            Directory.CreateDirectory(folder);
+            string name = ArchivePrefix + now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            string content = JsonSerializer.Serialize(Current, JsonOptions);
+
+            // Two resets within one second, or in the hour that daylight saving repeats: a number, never the earlier file.
+            for (int number = 1; ; number++)
+            {
+                string path = Path.Combine(folder, number == 1 ? name + ArchiveSuffix : string.Create(CultureInfo.InvariantCulture, $"{name}-{number}{ArchiveSuffix}"));
+                if (!File.Exists(path))
+                {
+                    AtomicFile.WriteAllText(path, content, overwrite: false);
+                    return path;
+                }
+            }
+        }
+    }
+
+    /// <summary>The archives in a data folder (<see cref="Archive"/>), oldest first by their names.</summary>
+    /// <param name="directory">The data folder.</param>
+    /// <returns>Their full paths; empty when there are none, or no such folder.</returns>
+    /// <exception cref="ArgumentException"><paramref name="directory"/> is null or blank.</exception>
+    /// <exception cref="IOException">The folder could not be listed.</exception>
+    /// <exception cref="UnauthorizedAccessException">The folder may not be read.</exception>
+    public static IReadOnlyList<string> ArchivesIn(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        return Directory.Exists(directory)
+            ? [.. Directory.EnumerateFiles(directory, ArchivePrefix + "*" + ArchiveSuffix).Order(StringComparer.OrdinalIgnoreCase)]
+            : [];
     }
 
     /// <summary>

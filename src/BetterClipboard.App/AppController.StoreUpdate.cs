@@ -483,6 +483,7 @@ public sealed partial class AppController
             SettingsOpen = settingsWindow is not null,
             LanguagePickerOpen = languageWindow is not null,
             ErrorReportWindowOpen = errorReportWindow is not null,
+            WhatsNewOpen = whatsNewWindow is { IsShown: true },
             PanelOpen = flyout?.IsOpen == true,
             SettingsUnsaved = settings?.HasUnsavedChanges == true,
             CommandLineRequests = commandLine?.ActiveConnections ?? 0,

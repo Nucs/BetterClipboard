@@ -31,4 +31,12 @@
     <EmbeddedResource Include="Localization\*.json" LogicalName="BetterClipboard.Core.Localization.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Localization\Flags\*.svg" LogicalName="BetterClipboard.Core.Localization.Flags.%(Filename)%(Extension)" />
   </ItemGroup>
+  <!--
+    The What's new window's content (CLAUDE.md §2.96): a file per version and one per version and language, found by their
+    names as the catalogs are. WithCulture="false": MSBuild would take the "ru" of 0.2.17.ru.json for a satellite assembly's
+    language and move the file out of this one.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="WhatsNew\Content\*.json" WithCulture="false" LogicalName="BetterClipboard.Core.WhatsNew.Content.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

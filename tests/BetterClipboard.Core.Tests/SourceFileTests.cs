@@ -53,6 +53,35 @@ public sealed class SourceFileTests : IAsyncLifetime
         temp.Dispose();
     }
 
+    /// <summary>
+    /// A file is the card's picture only while its size and its last change are those it was read with. Two seconds are none (a drive
+    /// that keeps times no better), and what was not known when it was read cannot tell it from another. A picture saved over an old
+    /// screenshot was pasted in place of the one on the card (found in the QA of 2026-12-25).
+    /// </summary>
+    [Fact]
+    public void AFileSavedOver_IsNoLongerTheCardsPicture()
+    {
+        string path = Path.Combine(temp.Path, "BC-TEST shot.png");
+        File.WriteAllBytes(path, new byte[64]);
+        var read = SourceFile.FromDisk(new FileInfo(path), new byte[64]);
+        Assert.True(read.IsUnchanged(new FileInfo(path)));
+
+        File.SetLastWriteTimeUtc(path, read.ModifiedUtc!.Value.UtcDateTime.AddSeconds(1.5));
+        Assert.True(read.IsUnchanged(new FileInfo(path)));
+        File.SetLastWriteTimeUtc(path, read.ModifiedUtc.Value.UtcDateTime.AddSeconds(-5));
+        Assert.False(read.IsUnchanged(new FileInfo(path)));
+        Assert.True((read with { ModifiedUtc = null }).IsUnchanged(new FileInfo(path)));
+
+        // Cropped within the same second.
+        File.WriteAllBytes(path, new byte[40]);
+        File.SetLastWriteTimeUtc(path, read.ModifiedUtc.Value.UtcDateTime);
+        Assert.False(read.IsUnchanged(new FileInfo(path)));
+        Assert.True((read with { SizeBytes = null }).IsUnchanged(new FileInfo(path)));
+
+        File.Delete(path);
+        Assert.False((read with { SizeBytes = null, ModifiedUtc = null }).IsUnchanged(new FileInfo(path)));
+    }
+
     /// <summary>A screenshot stored with its file reads back with every detail, to the millisecond.</summary>
     [Fact]
     public void Insert_KeepsTheFileAndItsDetails()
@@ -384,6 +413,39 @@ public sealed class SourceFileTests : IAsyncLifetime
         Assert.Equal(1, TempImageFiles.Clean(root, TestData.Now, keepDays: 0));
         Assert.Empty(Directory.EnumerateFileSystemEntries(root));
         Assert.Equal(0, TempImageFiles.Clean(System.IO.Path.Combine(temp.Path, "none"), TestData.Now, keepDays: 0));
+    }
+
+    /// <summary>
+    /// What the reset of Settings announces (CLAUDE.md §2.97) is what the next start then deletes, for any number of days, and the
+    /// count itself deletes nothing.
+    /// </summary>
+    [Fact]
+    public void TempCount_IsWhatTheCleanDeletes()
+    {
+        var random = new Random(7);
+        for (int round = 0; round < 12; round++)
+        {
+            var root = System.IO.Path.Combine(temp.Path, $"Images{round}");
+            for (int i = 0; i < 12; i++)
+            {
+                string saved = TempImageFiles.Save(root, $"00000000000{i:x}", "BC-TEST.png", [(byte)i], TestData.Now);
+                File.SetLastWriteTimeUtc(saved, TestData.Now.AddDays(-random.Next(60)).AddHours(-random.Next(24)).UtcDateTime);
+            }
+
+            // An interrupted save is cleaned up too, but it is no picture.
+            var leftover = System.IO.Path.Combine(root, "half.png.part");
+            File.WriteAllBytes(leftover, [3]);
+            File.SetLastWriteTimeUtc(leftover, TestData.Now.AddDays(-90).UtcDateTime);
+
+            int days = round == 0 ? 0 : random.Next(1, 60);
+            int counted = TempImageFiles.CountExpired(root, TestData.Now, days);
+            Assert.Equal(13, Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Count());
+            Assert.Equal(counted, TempImageFiles.Clean(root, TestData.Now, days));
+            Assert.Equal(12 - counted, Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Count());
+        }
+
+        Assert.Equal(0, TempImageFiles.CountExpired(System.IO.Path.Combine(temp.Path, "none"), TestData.Now, keepDays: 0));
+        Assert.Equal(0, TempImageFiles.CountExpired(string.Empty, TestData.Now, keepDays: 0));
     }
 
     /// <summary>The menu's line: the name, then format, size and last change; or "moved or deleted" when the file is gone.</summary>

@@ -11,7 +11,8 @@ namespace BetterClipboard.App;
 
 /// <summary>
 /// The silent restart after Settings (CLAUDE.md §2.46): Settings leaves memory behind that only a new process gives back,
-/// so a few seconds after it closes BetterClipboard replaces itself with a fresh process, unseen and unfelt.
+/// so a few seconds after it closes BetterClipboard replaces itself with a fresh process, unseen and unfelt. The What's new
+/// window (§2.96) does the same when it closes: it leaves some 30 MB, which would stay until the next sign-in.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -114,7 +115,8 @@ public sealed partial class AppController
 
     /// <summary>
     /// Wants the same unseen restart without Settings having been open: for a history that only a new start can set aside
-    /// (<see cref="OnHistoryTrouble"/>). It happens at the next quiet moment, by the same rules.
+    /// (<see cref="OnHistoryTrouble"/>), and once the What's new window closed. It happens at the next quiet moment, by the same
+    /// rules.
     /// </summary>
     private void RestartWhenQuiet()
     {
@@ -158,7 +160,9 @@ public sealed partial class AppController
             ErrorReportWindowOpen = errorReportWindow is not null,
             SettingsOpen = settingsWindow is not null,
             LanguagePickerOpen = languageWindow is not null,
+            WhatsNewOpen = whatsNewWindow is { IsShown: true },
             PanelOpen = flyout?.IsOpen == true,
+            PasteInProgress = pasteTurn is not null,
             UpdateInProgress = UpdateStatus?.IsInstalling == true,
             HistoryBusy = history?.IsBusy == true,
             DataFileHeld = Core.Settings.SettingsStore.IsHeld(paths.SettingsPath),
@@ -276,7 +280,7 @@ public sealed partial class AppController
         string icon = iconHandedOver
             ? "the tray icon was handed over"
             : "the tray icon could not be handed over, so it is missing for a moment";
-        AppLog.Info($"Restarting silently to give back the memory Settings left ({memory.Describe()}); {shortcuts}; {icon}.");
+        AppLog.Info($"Restarting silently to give back the memory a closed window left ({memory.Describe()}); {shortcuts}; {icon}.");
         await ExitAsync();
     }
 

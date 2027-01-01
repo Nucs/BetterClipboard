@@ -100,6 +100,24 @@ def chinese_file(english=ENGLISH, content=CHINESE_CONTENT, line=None, stamp=None
     return f"{line}\n\n{stamp}\n\n{content}\n"
 
 
+def whats_new(folder, text='{ "date": "2026-12-31" }'):
+    """Writes the What's new content of the sample release and points the tool at it.
+
+    Args:
+        folder: The temporary folder.
+        text: The file's text; None for no file.
+
+    Returns:
+        What the tool pointed at before, for the caller to put back.
+    """
+    root = Path(folder) / "whats-new"
+    root.mkdir(parents=True, exist_ok=True)
+    if text is not None:
+        (root / f"{VERSION}.json").write_text(text, encoding="utf-8")
+    saved, release_notes.WHATS_NEW_ROOT = release_notes.WHATS_NEW_ROOT, root
+    return saved
+
+
 def run(folder, files, english=ENGLISH, store=True):
     """Runs `compose` the way the release job does, on a release whose translation files are given.
 
@@ -124,14 +142,14 @@ def run(folder, files, english=ENGLISH, store=True):
     if store:
         arguments += ["--store-dir", str(store_dir)]
 
-    saved = release_notes.TRANSLATIONS_ROOT
+    saved, saved_content = release_notes.TRANSLATIONS_ROOT, whats_new(folder)
     release_notes.TRANSLATIONS_ROOT = folder / "docs" / "release-notes"
     printed = io.StringIO()
     try:
         with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
             code = release_notes.main(arguments)
     finally:
-        release_notes.TRANSLATIONS_ROOT = saved
+        release_notes.TRANSLATIONS_ROOT, release_notes.WHATS_NEW_ROOT = saved, saved_content
 
     def read(path):
         return path.read_text(encoding="utf-8") if path.exists() else None
@@ -282,13 +300,14 @@ def test_commands():
         root = Path(folder) / "docs" / "release-notes"
         (root / VERSION).mkdir(parents=True)
         (root / VERSION / "zh-Hans.md").write_text(chinese_file(), encoding="utf-8")
-        saved = release_notes.TRANSLATIONS_ROOT
+        saved, saved_content = release_notes.TRANSLATIONS_ROOT, whats_new(folder)
         release_notes.TRANSLATIONS_ROOT = root
         try:
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
                 code = release_notes.main(["check", "--version", VERSION, str(notes)])
             check("check passes a translation of these notes", code == 0 and "zh-Hans: translated from these notes" in printed.getvalue(), printed.getvalue())
+            check("check names the day the What's new window gives the release", "released 2026-12-31" in printed.getvalue(), printed.getvalue())
             notes.write_text(ENGLISH + "\n\n**One more.** Change.", encoding="utf-8")
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
@@ -296,7 +315,7 @@ def test_commands():
             check("check fails once the English changed, and prints the new stamp", code == 1 and release_notes.stamp_line(notes.read_text(encoding="utf-8")) in printed.getvalue(),
                   printed.getvalue())
         finally:
-            release_notes.TRANSLATIONS_ROOT = saved
+            release_notes.TRANSLATIONS_ROOT, release_notes.WHATS_NEW_ROOT = saved, saved_content
 
         for name, arguments in {
             "a version with its v": ["check", "--version", "v9.9.9", str(notes)],
@@ -306,6 +325,34 @@ def test_commands():
             with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
                 code = release_notes.main(arguments)
             check(f"{name}: exit code 2", code == 2, f"exit {code}: {printed.getvalue()}")
+
+
+def test_whats_new():
+    """A release whose What's new window would have nothing to show, or no day for it, is refused; a pre-release needs neither."""
+    cases = {
+        "no content": (None, "has no content for 9.9.9"),
+        "no day yet": ("{}", "needs the day of the release"),
+        "a day that is none": ('{ "date": "2026-13-41" }', "needs the day of the release"),
+        "a damaged file": ("{ date", "cannot be read"),
+    }
+    for name, (text, says) in cases.items():
+        with tempfile.TemporaryDirectory() as folder:
+            notes = Path(folder) / "notes.md"
+            notes.write_text(ENGLISH, encoding="utf-8")
+            body = Path(folder) / "body.md"
+            saved = whats_new(folder, text)
+            try:
+                for arguments in (["check", "--version", VERSION, str(notes)],
+                                  ["compose", "--version", VERSION, "--notes", str(notes), "--body", str(body), "--english", str(Path(folder) / "english.md")]):
+                    printed = io.StringIO()
+                    with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+                        code = release_notes.main(arguments)
+                    check(f"{name}: {arguments[0]} refuses it with exit code 1", code == 1, f"exit {code}: {printed.getvalue()}")
+                    check(f"{name}: {arguments[0]} says why", says in printed.getvalue(), printed.getvalue())
+                check(f"{name}: nothing is written", not body.exists())
+                check(f"{name}: a pre-release goes without", release_notes.whats_new_date(f"{VERSION}-beta.1") is None)
+            finally:
+                release_notes.WHATS_NEW_ROOT = saved
 
 
 def test_repository_files():
@@ -333,7 +380,7 @@ def main():
     Returns:
         The exit code: 0 when every check passed, 1 otherwise.
     """
-    for test in (test_stamps, test_language_lines, test_compose, test_refusals, test_commands, test_repository_files):
+    for test in (test_stamps, test_language_lines, test_compose, test_refusals, test_commands, test_whats_new, test_repository_files):
         test()
     if failures:
         print(f"\n{len(failures)} of {checks} checks failed.")

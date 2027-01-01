@@ -6,6 +6,7 @@
   click"). It draws what SettingsWindow.Menu.cs tells it; the rules are Core's SettingsMenu.
   The sizes are NavigationView's (rows of 36, icons of 16, the accent bar of 3 by 16), which has no way to follow a page that
   scrolls. In a narrow window the same rows are a strip of icons (IsCompact on each section), or lie over the page (SetLook).
+  How a row looks is App.xaml's (MenuRowStyle, MenuSubRowStyle): the What's new window lists its versions with the same rows.
 -->
 <UserControl
     x:Class="BetterClipboard.App.Controls.SettingsMenuView"
@@ -18,178 +19,6 @@
     xmlns:vm="using:BetterClipboard.App.ViewModels"
     mc:Ignorable="d">
     <UserControl.Resources>
-        <!--
-          A section's title: transparent at rest, WinUI's subtle fills under the pointer, and while the page shows the section
-          the same fill with an accent bar. The bar and the fill are parts of their own, so hovering the current title changes
-          nothing it has to give back afterwards.
-        -->
-        <Style x:Key="SectionRowStyle" TargetType="controls:SettingsMenuRow">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="VerticalAlignment" Value="Stretch" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="FontFamily" Value="{ThemeResource ContentControlThemeFontFamily}" />
-            <Setter Property="FontSize" Value="{ThemeResource ControlContentThemeFontSize}" />
-            <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
-            <Setter Property="UseSystemFocusVisuals" Value="{StaticResource UseSystemFocusVisuals}" />
-            <Setter Property="FocusVisualMargin" Value="1" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="controls:SettingsMenuRow">
-                        <Grid
-                            x:Name="Chrome"
-                            Background="{TemplateBinding Background}"
-                            CornerRadius="{TemplateBinding CornerRadius}">
-                            <VisualStateManager.VisualStateGroups>
-                                <VisualStateGroup x:Name="CommonStates">
-                                    <VisualState x:Name="Normal" />
-                                    <VisualState x:Name="PointerOver">
-                                        <VisualState.Setters>
-                                            <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
-                                            <Setter Target="HoverEdge.Visibility" Value="Visible" />
-                                        </VisualState.Setters>
-                                    </VisualState>
-                                    <VisualState x:Name="Pressed">
-                                        <VisualState.Setters>
-                                            <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
-                                            <Setter Target="Presenter.Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        </VisualState.Setters>
-                                    </VisualState>
-                                    <VisualState x:Name="Disabled" />
-                                </VisualStateGroup>
-                                <VisualStateGroup x:Name="PlaceStates">
-                                    <VisualState x:Name="NotCurrent" />
-                                    <VisualState x:Name="Current">
-                                        <VisualState.Setters>
-                                            <Setter Target="Fill.Visibility" Value="Visible" />
-                                            <Setter Target="Bar.Visibility" Value="Visible" />
-                                        </VisualState.Setters>
-                                    </VisualState>
-                                </VisualStateGroup>
-                            </VisualStateManager.VisualStateGroups>
-                            <Border
-                                x:Name="Fill"
-                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                CornerRadius="{TemplateBinding CornerRadius}"
-                                Visibility="Collapsed" />
-                            <Border
-                                x:Name="HoverEdge"
-                                BorderBrush="{ThemeResource MenuRowHoverEdgeBrush}"
-                                BorderThickness="1"
-                                CornerRadius="{TemplateBinding CornerRadius}"
-                                Visibility="Collapsed" />
-                            <Border
-                                x:Name="Bar"
-                                Width="3"
-                                Height="16"
-                                HorizontalAlignment="Left"
-                                Background="{ThemeResource PlaceMarkBrush}"
-                                CornerRadius="1.5"
-                                Visibility="Collapsed" />
-                            <ContentPresenter
-                                x:Name="Presenter"
-                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                                AutomationProperties.AccessibilityView="Raw"
-                                Content="{TemplateBinding Content}"
-                                FontFamily="{TemplateBinding FontFamily}"
-                                FontSize="{TemplateBinding FontSize}"
-                                Foreground="{TemplateBinding Foreground}" />
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!--
-          A setting's title under its section: smaller and quieter, hanging on a line that starts under the section's icon. Each
-          row draws its own piece of the line. The one in view is semibold, with the accent bar on the line.
-        -->
-        <Style x:Key="SettingRowStyle" TargetType="controls:SettingsMenuRow">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="FontFamily" Value="{ThemeResource ContentControlThemeFontFamily}" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="MinHeight" Value="26" />
-            <Setter Property="UseSystemFocusVisuals" Value="{StaticResource UseSystemFocusVisuals}" />
-            <Setter Property="FocusVisualMargin" Value="6,0,1,0" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="controls:SettingsMenuRow">
-                        <Grid Background="{TemplateBinding Background}">
-                            <VisualStateManager.VisualStateGroups>
-                                <VisualStateGroup x:Name="CommonStates">
-                                    <VisualState x:Name="Normal" />
-                                    <VisualState x:Name="PointerOver">
-                                        <VisualState.Setters>
-                                            <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
-                                            <Setter Target="HoverEdge.Visibility" Value="Visible" />
-                                            <Setter Target="Presenter.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
-                                        </VisualState.Setters>
-                                    </VisualState>
-                                    <VisualState x:Name="Pressed">
-                                        <VisualState.Setters>
-                                            <Setter Target="Chrome.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
-                                        </VisualState.Setters>
-                                    </VisualState>
-                                    <VisualState x:Name="Disabled" />
-                                </VisualStateGroup>
-                                <VisualStateGroup x:Name="PlaceStates">
-                                    <VisualState x:Name="NotCurrent" />
-                                    <VisualState x:Name="Current">
-                                        <VisualState.Setters>
-                                            <Setter Target="Bar.Visibility" Value="Visible" />
-                                            <Setter Target="Presenter.FontWeight" Value="SemiBold" />
-                                            <Setter Target="Presenter.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
-                                        </VisualState.Setters>
-                                    </VisualState>
-                                </VisualStateGroup>
-                            </VisualStateManager.VisualStateGroups>
-                            <Border
-                                Width="1"
-                                HorizontalAlignment="Left"
-                                Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                            <Border
-                                x:Name="Chrome"
-                                Margin="6,0,0,0"
-                                CornerRadius="{ThemeResource ControlCornerRadius}" />
-                            <Border
-                                x:Name="HoverEdge"
-                                Margin="6,0,0,0"
-                                BorderBrush="{ThemeResource MenuRowHoverEdgeBrush}"
-                                BorderThickness="1"
-                                CornerRadius="{ThemeResource ControlCornerRadius}"
-                                Visibility="Collapsed" />
-                            <Border
-                                x:Name="Bar"
-                                Width="3"
-                                Height="16"
-                                Margin="-1,0,0,0"
-                                HorizontalAlignment="Left"
-                                Background="{ThemeResource PlaceMarkBrush}"
-                                CornerRadius="1.5"
-                                Visibility="Collapsed" />
-                            <ContentPresenter
-                                x:Name="Presenter"
-                                Margin="20,5,2,5"
-                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                                AutomationProperties.AccessibilityView="Raw"
-                                Content="{TemplateBinding Content}"
-                                FontFamily="{TemplateBinding FontFamily}"
-                                FontSize="{TemplateBinding FontSize}"
-                                Foreground="{TemplateBinding Foreground}" />
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <!--  A long name wraps instead of being cut: five of the names in Russian and four in Spanish are wider than the menu.  -->
         <DataTemplate x:Key="SettingTemplate" x:DataType="vm:SettingsMenuSettingViewModel">
             <controls:SettingsMenuRow
@@ -198,7 +27,7 @@
                 AutomationProperties.Name="{x:Bind Title}"
                 Click="Row_Click"
                 IsCurrent="{x:Bind IsCurrent, Mode=OneWay}"
-                Style="{StaticResource SettingRowStyle}"
+                Style="{StaticResource MenuSubRowStyle}"
                 Tag="{x:Bind}"
                 ToolTipService.Placement="Right"
                 ToolTipService.ToolTip="{x:Bind Tip, Mode=OneWay}"
@@ -240,7 +69,7 @@
                         AutomationProperties.Name="{x:Bind Title}"
                         Click="Row_Click"
                         IsCurrent="{x:Bind IsCurrent, Mode=OneWay}"
-                        Style="{StaticResource SectionRowStyle}"
+                        Style="{StaticResource MenuRowStyle}"
                         Tag="{x:Bind}"
                         ToolTipService.Placement="Right"
                         ToolTipService.ToolTip="{x:Bind Tip, Mode=OneWay}">

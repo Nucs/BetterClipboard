@@ -159,9 +159,9 @@ public sealed record GroupRemoval(bool Removed, bool RetentionReset);
 /// the columns existed fills rows through <see cref="SetSourceFile"/>, which never replaces a file a row already has.
 /// </para>
 /// <para>
-/// <b>Card titles.</b> <c>clips.title</c>, <c>title_place</c> and <c>title_hides_source</c> keep the title a user gave a card
-/// (<see cref="ClipEntry.Title"/>, CLAUDE.md §2.73), with a partial index of titled cards that a search reads to find a card by
-/// its title. Added idempotently like the groups' column (<c>ClipStore.Titles.cs</c>); an older build ignores them, and a row
+/// <b>Card titles.</b> <c>clips.title</c>, <c>title_place</c>, <c>title_own_place</c> and <c>title_hides_source</c> keep the
+/// title a user gave a card (<see cref="ClipEntry.Title"/>, CLAUDE.md §2.73), with a partial index of titled cards that a search
+/// reads to find a card by its title. Added idempotently like the groups' column (<c>ClipStore.Titles.cs</c>); an older build ignores them, and a row
 /// it bumps keeps them.
 /// </para>
 /// <para>
@@ -574,6 +574,7 @@ public sealed partial class ClipStore
     /// <item><c>ix_clips_files</c>: the entries of the Files tab, newest first.</item>
     /// <item><c>ix_clips_apps</c>: the entries of the tabs for other apps together (<see cref="AppTabs"/>), newest first, with
     /// what tells one tab from another.</item>
+    /// <item><c>ix_clips_title_places</c>: the titles <see cref="SortTitlePlaces"/> looks for at every start. None, as a rule.</item>
     /// </list>
     /// The kinds, the runs and the pins had theirs before (<c>ix_clips_kind</c>, <c>ix_clips_run</c>, <c>ix_clips_recency</c>).
     /// </remarks>
@@ -584,6 +585,7 @@ public sealed partial class ClipStore
         ("ix_clips_retention", $"(is_pinned, {RetentionKey})"),
         ("ix_clips_files", $"(last_used_utc DESC) WHERE {OnTable(FilterPredicate(ClipFilter.Files)!)}"),
         ("ix_clips_apps", $"(last_used_utc DESC, origin, source_app_name, source_app_path) WHERE {string.Join(" OR ", AppTabs.Select(tab => OnTable(FilterPredicate(tab)!)))}"),
+        ("ix_clips_title_places", "(id) WHERE title_place IS NOT NULL AND title_own_place IS NULL"),
     ];
 
     /// <summary>The tabs for other apps: rare entries, told by where they came from (<c>ix_clips_apps</c>).</summary>
@@ -1735,7 +1737,46 @@ public sealed partial class ClipStore
     public bool SetPinned(long id, bool pinned, DateTimeOffset now)
     {
         using var connection = Open();
+        return SetRowPinned(connection, id, pinned, now);
+    }
 
+    /// <summary>
+    /// Pins or unpins several entries, each as <see cref="SetPinned"/> does, in one transaction: all of
+    /// them or none, and one wait for the drive instead of one per entry, during which no copy is stored.
+    /// </summary>
+    /// <param name="ids">The entry ids; ids of entries that do not exist are skipped.</param>
+    /// <param name="pinned">The new state.</param>
+    /// <param name="now">Timestamp recorded as for a single entry, the same for all.</param>
+    /// <returns>The entries that exist, as they are now, in the order of <paramref name="ids"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ids"/> is <see langword="null"/>.</exception>
+    /// <exception cref="SqliteException">The write failed; nothing was changed.</exception>
+    public IReadOnlyList<ClipEntry> SetPinnedEach(IReadOnlyList<long> ids, bool pinned, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var changed = new List<ClipEntry>(ids.Count);
+        foreach (long id in ids.Distinct())
+        {
+            if (SetRowPinned(connection, id, pinned, now) && GetEntry(connection, id) is { } entry)
+            {
+                changed.Add(entry);
+            }
+        }
+
+        transaction.Commit();
+        return changed;
+    }
+
+    /// <summary>Pins or unpins one entry on an open connection, inside its transaction when it has one.</summary>
+    /// <param name="connection">Open connection.</param>
+    /// <param name="id">The entry id.</param>
+    /// <param name="pinned">The new state.</param>
+    /// <param name="now">Timestamp recorded as the pin time, or as the reset retention clock when the entry is unpinned.</param>
+    /// <returns><see langword="true"/> when the entry exists.</returns>
+    /// <exception cref="SqliteException">The write failed.</exception>
+    private static bool SetRowPinned(SqliteConnection connection, long id, bool pinned, DateTimeOffset now)
+    {
         // SQLite evaluates every SET expression against the row as it was, so is_pinned in the CASE is the old state.
         using var command = Command(connection,
             """
@@ -1789,6 +1830,79 @@ public sealed partial class ClipStore
     }
 
     /// <summary>
+    /// Marks several entries as just used together (pasted, copied or dropped at once): they move to the top and keep the
+    /// order they had in the list, whatever order they are given in. All or none of them.
+    /// </summary>
+    /// <remarks>
+    /// The list is ordered by time, so each entry gets a time of its own, one millisecond after the other and the last one
+    /// <paramref name="now"/>. They start later when another entry was used within those milliseconds, a file recorded in the
+    /// middle of the same use for one: it would end up between them.
+    /// </remarks>
+    /// <param name="ids">The entry ids; one that no longer exists is passed over, one given twice counts once.</param>
+    /// <param name="now">The use time.</param>
+    /// <returns>
+    /// The ids of the entries that exist, the one used longest ago first: a listener that moves them to the top in this order
+    /// gets the order of the list.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ids"/> is <see langword="null"/>.</exception>
+    /// <exception cref="SqliteException">The write failed; no entry was changed.</exception>
+    public IReadOnlyList<long> Touch(IReadOnlyList<long> ids, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var found = new List<(long LastUsed, long Id)>(ids.Count);
+        using (var read = Command(connection, "SELECT last_used_utc FROM clips WHERE id = $id;"))
+        {
+            var idParameter = read.Parameters.Add("$id", SqliteType.Integer);
+            foreach (long id in ids.Distinct())
+            {
+                idParameter.Value = id;
+                if (read.ExecuteScalar() is long lastUsed)
+                {
+                    found.Add((lastUsed, id));
+                }
+            }
+        }
+
+        if (found.Count == 0)
+        {
+            return [];
+        }
+
+        // The list's own order from its end: by time, and by id where two times are the same.
+        found.Sort();
+        long last = now.ToUnixTimeMilliseconds();
+        long stamp = last - (found.Count - 1);
+
+        // Asked for pinned and other entries apart: each is one step in an index, where the newest of all would be a scan.
+        using (var newest = Command(connection,
+            "SELECT max(coalesce((SELECT max(last_used_utc) FROM clips WHERE is_pinned = 0), 0), coalesce((SELECT max(last_used_utc) FROM clips WHERE is_pinned = 1), 0));"))
+        {
+            // A time that lies ahead (the clock was set back since) is no reason to give out more of them.
+            if (newest.ExecuteScalar() is long used && used <= last)
+            {
+                stamp = Math.Max(stamp, used + 1);
+            }
+        }
+
+        using (var update = Command(connection, "UPDATE clips SET last_used_utc = max(last_used_utc, $now), use_count = use_count + 1 WHERE id = $id;"))
+        {
+            var nowParameter = update.Parameters.Add("$now", SqliteType.Integer);
+            var idParameter = update.Parameters.Add("$id", SqliteType.Integer);
+            foreach (var (_, id) in found)
+            {
+                nowParameter.Value = stamp++;
+                idParameter.Value = id;
+                update.ExecuteNonQuery();
+            }
+        }
+
+        transaction.Commit();
+        return [.. found.Select(entry => entry.Id)];
+    }
+
+    /// <summary>
     /// Deletes an entry and tombstones its content hash so imports from Windows' history cannot bring it back.
     /// </summary>
     /// <param name="id">The entry id.</param>
@@ -1799,6 +1913,50 @@ public sealed partial class ClipStore
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        if (!DeleteRow(connection, id, now))
+        {
+            return false;
+        }
+
+        transaction.Commit();
+        return true;
+    }
+
+    /// <summary>
+    /// Deletes several entries, each as <see cref="Delete"/> does, in one transaction: all of them or none,
+    /// and one wait for the drive instead of one per entry, during which no copy is stored.
+    /// </summary>
+    /// <param name="ids">The entry ids; ids of entries that do not exist are skipped.</param>
+    /// <param name="now">Tombstone timestamp, the same for all.</param>
+    /// <returns>The ids of the entries that were deleted, in the order of <paramref name="ids"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ids"/> is <see langword="null"/>.</exception>
+    /// <exception cref="SqliteException">The write failed; nothing was deleted.</exception>
+    public IReadOnlyList<long> DeleteEach(IReadOnlyList<long> ids, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var deleted = new List<long>(ids.Count);
+        foreach (long id in ids)
+        {
+            if (DeleteRow(connection, id, now))
+            {
+                deleted.Add(id);
+            }
+        }
+
+        transaction.Commit();
+        return deleted;
+    }
+
+    /// <summary>Deletes one entry and tombstones its content, inside the caller's transaction: both must be stored or neither.</summary>
+    /// <param name="connection">Open connection, in a transaction.</param>
+    /// <param name="id">The entry id.</param>
+    /// <param name="now">Tombstone timestamp.</param>
+    /// <returns><see langword="true"/> when the entry existed.</returns>
+    /// <exception cref="SqliteException">The write failed.</exception>
+    private static bool DeleteRow(SqliteConnection connection, long id, DateTimeOffset now)
+    {
         string? hash;
         using (var delete = Command(connection, "DELETE FROM clips WHERE id = $id RETURNING content_hash;"))
         {
@@ -1818,7 +1976,6 @@ public sealed partial class ClipStore
             tomb.ExecuteNonQuery();
         }
 
-        transaction.Commit();
         return true;
     }
 

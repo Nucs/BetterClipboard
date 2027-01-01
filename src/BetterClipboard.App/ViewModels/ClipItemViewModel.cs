@@ -59,7 +59,7 @@ public sealed partial class ClipItemViewModel : ObservableObject
         this.thumbnailLoader = thumbnailLoader;
         this.groupLookup = groupLookup ?? (_ => null);
         IsPinned = entry.IsPinned;
-        Line = BuildCaption();
+        RefreshLines();
         (GroupBadges, GroupBadgesTooltip) = BuildGroupBadges();
 
         if (entry.Kind == ClipKind.Color && ColorLiteral.TryParse(entry.Preview, out var argb))
@@ -199,15 +199,6 @@ public sealed partial class ClipItemViewModel : ObservableObject
         _ => UiText.Translate("Text"),
     };
 
-    /// <summary>
-    /// Whether the kind has a text body (text, rich text, links, files), whatever parts cards show: the title dialog's preview
-    /// asks, to show which card is being titled. The card itself binds <see cref="Look"/>.
-    /// </summary>
-    public Visibility TextVisibility => Kind is ClipKind.Image or ClipKind.Color ? Visibility.Collapsed : Visibility.Visible;
-
-    /// <summary>Whether the kind has a picture, like <see cref="TextVisibility"/>.</summary>
-    public Visibility ImageVisibility => Kind == ClipKind.Image ? Visibility.Visible : Visibility.Collapsed;
-
     /// <summary>Swatch brush for color entries.</summary>
     public Brush? ColorBrush { get; }
 
@@ -251,7 +242,7 @@ public sealed partial class ClipItemViewModel : ObservableObject
     {
         Entry = entry;
         IsPinned = entry.IsPinned;
-        Line = BuildCaption();
+        RefreshLines();
         (GroupBadges, GroupBadgesTooltip) = BuildGroupBadges();
 
         // The card's text follows a text replaced in place; an unchanged one is not set again (ClipItemViewModel.TextView.cs).
@@ -261,8 +252,8 @@ public sealed partial class ClipItemViewModel : ObservableObject
         OnPropertyChanged(nameof(AutomationName));
     }
 
-    /// <summary>Re-formats the relative time in the caption.</summary>
-    public void RefreshCaption() => Line = BuildCaption();
+    /// <summary>Words the card's lines again: the relative time in them has moved on.</summary>
+    public void RefreshCaption() => RefreshLines();
 
     /// <summary>
     /// Shows a newer time than the entry's last use in the caption: the time a merged tab (Claude, Codex, Pwsh, Cmd,
@@ -276,7 +267,7 @@ public sealed partial class ClipItemViewModel : ObservableObject
         if (time is { } newer && newer > Entry.LastUsedUtc && newer != newerTime)
         {
             newerTime = newer;
-            Line = BuildCaption();
+            RefreshLines();
         }
     }
 

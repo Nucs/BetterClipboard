@@ -126,6 +126,68 @@ public sealed class RightToLeftTextTests
         { $"{Rle}{Pdf}", string.Empty },
     };
 
+    /// <summary>
+    /// Hebrew texts with names in Latin letters, and whether only a sign parts two halves of a sentence between two of them
+    /// (<see cref="OnlyASignBetweenNames"/>). The first ones stood in the interface and in the What's new window until 2026-12-30;
+    /// lists, labels and explained names read right as they are and have to stay allowed.
+    /// </summary>
+    public static TheoryData<string, bool> NamesAndSigns => new()
+    {
+        { "מגיע עם WinUI 3; BetterClipboard עצמו לא מציג דפי אינטרנט.", true },
+        { "אי אפשר להשתמש ב-0xE8: BetterClipboard עצמו שולח את הקוד הזה.", true },
+        { "ממתין ל-{0} — Windows יוצר אותה.", true },
+        { "BetterClipboard — {0} לפתיחה", true },
+        { "גרסה {0}. BetterClipboard עדיין לא בדק.", true },
+        { "פותח את BetterClipboard. {0} מתוך {1} לא פועלים.", true },
+        { "\"FUZZ\" (Alt+F), בסוף תיבת החיפוש", true },
+        { "הקובץ הפגום בשם \"{0}\" ({1}).", true },
+        { "חוץ מבמהדורת Microsoft Store, BetterClipboard מציע עכשיו גרסה חדשה", true },
+        { $"{Rle}קבצים ב-Notepad++{Lrm}; Everything מציג אותם{Pdf}", true },
+
+        // With a Hebrew word between the two, each half keeps its own words.
+        { "מגיע עם WinUI 3, אבל BetterClipboard עצמו לא מציג דפי אינטרנט.", false },
+        { "BetterClipboard — לפתיחה: {0}", false },
+
+        // A list of names reads from left to right on purpose, and so does a name with what explains it.
+        { "רק Ctrl, Alt, Shift ו-Win יכולים להיות מוחזקים", false },
+        { "יש להחזיק איתו Ctrl, Alt או Win.", false },
+        { "בכרטיסיות Pwsh, Cmd ו-Everything", false },
+        { "מקלדת לא נכונה (invoce, clpbrd, ghbdtn במקום", false },
+        { "טרמינל, cmd, powershell, bash", false },
+        { "אחרי פתיחת Everything (voidtools), הקבצים", false },
+
+        // What a colon announces stands behind its name, and a number behind a Hebrew word keeps to the Hebrew side of a sign.
+        { "לא ניתן היה לעדכן את BetterClipboard: {0}", false },
+        { "התווים הראשונים מתוך {1:N0}. F3 פותח את כולו.", false },
+        { "Comes with WinUI 3; BetterClipboard itself shows no web pages.", false },
+        { string.Empty, false },
+    };
+
+    /// <summary>
+    /// A name in Latin letters with the number behind it ("WinUI 3"), or the place of a value, which may be one. The place of a
+    /// formatted number ("{1:N0}") is none (see the last examples of <see cref="NamesAndSigns"/>).
+    /// </summary>
+    private const string Name = @"(?:[A-Za-z][A-Za-z0-9+#]*(?:\s\d[\d.]*)?|\{\d+\})";
+
+    /// <summary>The signs that part two halves of a sentence, each with a name on both sides of it: one pattern for every kind.</summary>
+    private static readonly string[] SignsBetweenNames =
+    [
+        // A dash or a semicolon.
+        Name + @"[""”)\]]*(?:;|\s[–—-])\s+[""“(\[]*(?:[A-Za-z]|\{\d)",
+
+        // A colon, or the end of a sentence, before a name. A value behind a colon is what the colon announces.
+        Name + @"[""”)\]]*[:.!?…]\s+[""“(\[]*[A-Za-z]",
+
+        // The end of a sentence before a value: a number right behind a name joins its run, too.
+        @"[A-Za-z][A-Za-z0-9+#]*[""”)\]]*[.!?…]\s+\{\d",
+
+        // A quoted name before a bracket: only the opening quotation mark stays where it belongs, at the far end from the closing one.
+        Name + @"[""”]\s*\((?:[A-Za-z]|\{\d)",
+
+        // A comma between two names that are no list: of a list's names a Hebrew "or" or "and" joins the last two, or there are more.
+        @"(?:^|[\u05D0-\u05EA""]\s|[\u05D0-\u05EA]-)[A-Za-z][A-Za-z0-9+#]*(?:\s[A-Za-z][A-Za-z0-9+#]*)*,\s[A-Za-z][A-Za-z0-9+#]*(?:\s[A-Za-z][A-Za-z0-9+#]*)*\s(?!או\s|ו-)[\u05D0-\u05EA]",
+    ];
+
     /// <summary>The shipped Hebrew catalog.</summary>
     private static UiLanguage Hebrew => UiText.AllShipped.Single(language => language.Tag == "he");
 
@@ -172,6 +234,21 @@ public sealed class RightToLeftTextTests
     [Fact]
     public void Hebrew_JoinsPrefixesWithAHyphen() =>
         Assert.Empty(Hebrew.Strings.Values.Where(value => value.Contains('\u05BE', StringComparison.Ordinal)));
+
+    /// <summary>
+    /// "Your" is שלך in Hebrew everywhere, never the plural שלכם: some fifty strings say the first, and the one that said the
+    /// second (an example's caption of 0.2.17) spoke to somebody else than its neighbors in the same Settings card. The verbs
+    /// stay in the plural ("ערכתם", "בחרו"), the usual way to address a reader without guessing a gender, so only the
+    /// possessive is checked.
+    /// </summary>
+    [Fact]
+    public void Hebrew_SaysYourInOneWay()
+    {
+        Assert.DoesNotContain(Hebrew.Strings.Values, value => value.Contains("שלכם", StringComparison.Ordinal) || value.Contains("שלכן", StringComparison.Ordinal));
+
+        // The check means something only while the catalog says it the other way at all.
+        Assert.Contains(Hebrew.Strings.Values, value => value.Contains("שלך", StringComparison.Ordinal));
+    }
 
     /// <summary>Hebrew is written right to left; every other shipped language, English first, is not.</summary>
     [Fact]
@@ -431,6 +508,24 @@ public sealed class RightToLeftTextTests
         Assert.DoesNotContain(joined, value => value.Contains($"+{Lrm}", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// In no Hebrew string does a sign alone part two halves of a sentence that have a name on both sides of it. Unicode's rules run
+    /// Latin letters and the signs between them from left to right, as if they were one name, so the words of the two halves change
+    /// places: the tip of the tray icon ("BetterClipboard — Win+V to open") had the shortcut at its beginning and "to open" beside
+    /// BetterClipboard. A Hebrew word between the two keeps them apart (docs/localization.md, "Two names with only a sign").
+    /// </summary>
+    [Fact]
+    public void HebrewStrings_HaveAWordBetweenTwoNames() =>
+        Assert.Empty(Hebrew.Strings.Where(pair => OnlyASignBetweenNames(pair.Value)).Select(pair => pair.Key));
+
+    /// <summary>What counts as two names with only a sign between them (see <see cref="NamesAndSigns"/>).</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="expected">Whether a sign alone parts a sentence there.</param>
+    [Theory]
+    [MemberData(nameof(NamesAndSigns))]
+    public void OnlyASignBetweenNames_TellsSentencesFromLists(string text, bool expected) =>
+        Assert.Equal(expected, OnlyASignBetweenNames(text));
+
     /// <summary>Which texts count as right-to-left (see <see cref="Texts"/>).</summary>
     /// <param name="text">The text.</param>
     /// <param name="expected">Whether it holds strongly right-to-left text.</param>
@@ -464,4 +559,22 @@ public sealed class RightToLeftTextTests
     [MemberData(nameof(Sentences))]
     public void AsSentence_PutsThePeriodInsideTheEmbedding(string title, string expected) =>
         Assert.Equal(expected, UpdateText.AsSentence(title));
+
+    /// <summary>
+    /// Whether a Hebrew text has two names in Latin letters with only a sign between two halves of a sentence: Unicode's rules run
+    /// both, and the sign with them, from left to right as one name. <see cref="WhatsNewContentTests"/> ask the same of the What's
+    /// new window's texts.
+    /// </summary>
+    /// <param name="text">
+    /// The text as it is shown, without Markdown. The marks nobody sees may be in it; one that turns a sign to the Hebrew side (U+200F
+    /// behind it) counts as a word between the two.
+    /// </param>
+    /// <returns><see langword="true"/> for such a sign; never for a text without Hebrew.</returns>
+    internal static bool OnlyASignBetweenNames(string text)
+    {
+        // The embedding, the marks behind "Notepad++" and the glue of a shortcut stand between a name and its sign for the eye of a pattern
+        // only.
+        string bare = string.Concat(text.Where(c => c is not (Rle or Pdf or Lrm or (char)0x2060)));
+        return UiText.HoldsRightToLeftText(bare) && SignsBetweenNames.Any(pattern => Regex.IsMatch(bare, pattern, RegexOptions.CultureInvariant));
+    }
 }

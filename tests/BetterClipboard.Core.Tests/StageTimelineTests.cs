@@ -34,6 +34,23 @@ public sealed class StageTimelineTests
         Assert.Equal(key, timeline.StartedAt);
     }
 
+    /// <summary>
+    /// What counts from a stage gets the moment it was marked, the latest one when it was marked twice, and nothing for a
+    /// stage that never came (a paste whose keys were not sent).
+    /// </summary>
+    [Fact]
+    public void MomentOf_AStage_IsItsLatestMark()
+    {
+        var timeline = new StageTimeline(1_000);
+        timeline.Mark("sent", 5_000);
+        timeline.Mark("ready", 6_000);
+        timeline.Mark("sent", 7_000);
+
+        Assert.Equal(7_000, timeline.MomentOf("sent"));
+        Assert.Equal(6_000, timeline.MomentOf("ready"));
+        Assert.Null(timeline.MomentOf("settle"));
+    }
+
     /// <summary>A paste's timeline is a stage timeline: code that only reads stages takes either.</summary>
     [Fact]
     public void PasteTimeline_IsAStageTimeline()

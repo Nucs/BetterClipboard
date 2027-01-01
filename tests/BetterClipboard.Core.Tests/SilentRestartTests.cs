@@ -53,7 +53,9 @@ public sealed class SilentRestartTests
     {
         { "settings open", "Settings is open" },
         { "picker open", "the language picker is open" },
+        { "what's new open", "the What's new window is open" },
         { "panel open", "the panel is open" },
+        { "paste of several cards", "several cards are being pasted" },
         { "update", "an update is being installed" },
         { "settings file", "another program holds settings.json" },
         { "unsaved setting", "a changed setting could not be saved yet" },
@@ -103,7 +105,11 @@ public sealed class SilentRestartTests
         // The error-report window (CLAUDE.md §2.86) opens by itself after a failure: the old process exiting under it would
         // close it with the report unanswered, and a silent restart's new process never offers it again.
         Assert.Equal("the error report window opened", SilentRestartRules.CallOffReason(Quiet with { ErrorReportWindowOpen = true }));
+        Assert.Equal("the What's new window opened", SilentRestartRules.CallOffReason(Quiet with { WhatsNewOpen = true }));
         Assert.Equal("an update began", SilentRestartRules.CallOffReason(Quiet with { UpdateInProgress = true }));
+
+        // The panel is gone from the Enter on, but the cards after the first are still to come (CLAUDE.md §2.94).
+        Assert.Equal("several cards are being pasted", SilentRestartRules.CallOffReason(Quiet with { PasteInProgress = true }));
 
         // The new process would wait for the file where this one runs well. Work of the history is no reason: an exit drains it.
         Assert.Equal("another program took settings.json", SilentRestartRules.CallOffReason(Quiet with { DataFileHeld = true }));
@@ -133,7 +139,9 @@ public sealed class SilentRestartTests
     {
         "settings open" => state with { SettingsOpen = true },
         "picker open" => state with { LanguagePickerOpen = true },
+        "what's new open" => state with { WhatsNewOpen = true },
         "panel open" => state with { PanelOpen = true },
+        "paste of several cards" => state with { PasteInProgress = true },
         "update" => state with { UpdateInProgress = true },
         "settings file" => state with { DataFileHeld = true },
         "unsaved setting" => state with { SettingsUnsaved = true },

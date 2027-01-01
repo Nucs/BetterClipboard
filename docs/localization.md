@@ -98,6 +98,11 @@ A catalog is one JSON object:
   kept out of the code: one XAML cannot quote (it holds both kinds of quote mark, a backslash or a brace) or a very long
   one. `en.json` maps the hash key to the English text.
 
+**The What's new window tells each version's news from files of their own**, since they go again some versions later:
+`src/BetterClipboard.Core/WhatsNew/Content/<version>.json` has them in English, `<version>.<tag>.json` beside it maps each
+English text to its translation (`docs/whats-new.md`). The window's buttons and headings ("More details", "Keep scrolling
+for {0}") are rows of the catalogs like every other text.
+
 ## Descriptions for translators
 
 Every row of `en.json` ends with a `//` comment: the string's description, written from the code that shows it.
@@ -191,6 +196,14 @@ choice, confirmed 2026-11-09 ("Keep left-to-right"). The text carries its direct
   them with their word (a left-to-right mark behind them). One "+" with a letter right behind it is left alone, whatever
   the letter's script: it joins a key and a word ("Ctrl+לחיצה", "Win+אות") and stands between the two. Until 2026-12-25 it
   was kept with the key and landed on the key's far side: "+Ctrl" and the word ran together.
+- **Two names with only a sign between them run together.** Latin letters and the signs between them go from left to right
+  as if they were one name, also where the sign parts the sentence: in "מגיע עם WinUI 3; BetterClipboard עצמו …" the two
+  names changed places, a comma at a line's end stood in front of its name, and of `"FUZZ" (Alt+F)` the first quotation
+  mark stayed behind alone (until 2026-12-30, in eleven texts). Write a Hebrew word between the two halves ("…, אבל
+  BetterClipboard …"), no invisible mark. A value counts as a name: in `"{0}" ({1})` it is a file and its size. A list of
+  names ("Ctrl, Alt או Win") reads from left to right on purpose, on one line. The What's new window's stories wrap at any
+  width and have none ("של Pwsh, של Cmd ושל Everything"). `HebrewStrings_HaveAWordBetweenTwoNames` finds the first kind,
+  `Hebrew_HasAWordBetweenTwoNames` both.
 - **Windows' own message box is the exception** (`NativeMessageBox`, the box of a start that failed; the app has no
   other). Windows orders each line it wraps there on its own, so the embedding holds for the first line only, and in the
   lines after it names, numbers and full stops change places. The box is therefore asked to read right to left
@@ -395,8 +408,8 @@ reviewer can see them.
   the header's `direction`.
 - `TranslationWordingTests`: the marks, spaces, full stops and forms of address of "How each language writes"; texts that
   take another one in, read together (each text with a time in it is found in the code, so a new one is checked by
-  itself); and the translations that once said something else than the English. A new finding of that kind becomes a new
-  row.
+  itself); one name for one thing; key hints that fit the bottom bar; and the translations that once said something else
+  than the English. A new finding of that kind becomes a new row.
 - `TextLanguageTests`: which language a window names for every interface language and Windows, that every window names it,
   that every popup and dialog made in code takes it over, and that no teaching tip opens past `OpenTip`.
 
@@ -421,8 +434,11 @@ reviewer can see them.
      case: word such a template so the inserted piece stands in its basic form ("в группах: 4", not "в 4 группах").
 3. When no shipped language uses its flag yet, draw the flag in `tools/make_flags.py` (3:2, no `<use>`, `<text>` or CSS)
    and run it.
-4. Run `dotnet test --solution BetterClipboard.sln`: `LocalizationTests` check the header, the flag, the plural rules
-   and their samples, every key and every placeholder, and print how many strings each language lacks.
+4. Translate the What's new window's news: one `Content/<version>.{tag}.json` for every version there (above). A text
+   without a translation would show in English.
+5. Run `dotnet test --solution BetterClipboard.sln`: `LocalizationTests` check the header, the flag, the plural rules
+   and their samples, every key and every placeholder, and print how many strings each language lacks;
+   `WhatsNewContentTests` name every untranslated text of the news.
 
 Nothing else: once at most one string in ten is missing, the first-start picker and *Settings › App › Language* list
 the new language by themselves. Until then it ships but is not offered, and the app's log says how many strings it
@@ -454,7 +470,7 @@ of new features, 2026-11-21), once before 0.2.14 (2026-12-06, when nothing neede
 an error report; a wait for `settings.json`, which spoke Windows' language; the box's lines out of order in Hebrew;
 CLAUDE.md §2.37). On 2026-12-25 they ran again for 0.2.16 and 0.2.17 together. No text had bypassed the catalogs since,
 and yet some eighty translations and more than a dozen places in the code were wrong, in ways that none of the first
-four checks looks for. The last three come from that run:
+four checks looks for. The last five come from that run:
 
 - **A scan of the sources.** Every literal text attribute and element content in the XAML that is not a markup
   extension, and every C# string literal on its way to the screen that does not pass through `UiText`. Most findings
@@ -489,6 +505,13 @@ four checks looks for. The last three come from that run:
   those seven; tests keep the first six now.
   Compare the marks of the catalogs too: which quotation marks a language uses, where it writes spaces, whether a
   sentence asks in one form throughout.
+- **Old texts in new places.** One English text is one entry, so a new feature that words something as an older text does
+  gets that text's translations. "Edited text" was the editor's box, the text *being* edited in every language, until an
+  example card in Settings showed it for a text whose edit is done. List the texts that more than one place uses and read
+  each translation in all of them; two meanings need two English texts.
+- **The room of each label.** A picture shows a cut label only in its own language. Compare the length of every
+  translation with the room of its place: "type to search" pushed the last key out of the panel's bottom bar in Russian
+  and in Spanish, and stayed in English.
 - **The font and the language of each window.** Pictures of a Chinese window need a reader who looks at the characters
   themselves. A walk through UI Automation that prints each element's culture finds the same without one: in every
   window, menu, tooltip, dialog and tip each element must name the interface's language. The picker's rows are the

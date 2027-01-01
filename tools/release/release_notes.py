@@ -45,6 +45,11 @@ and no "<!--". A right-to-left language (Hebrew) is refused until the dialog dra
 itself must close every code fence and HTML comment it opens: the blocks follow it, an open fence would draw them as
 code for every reader, and an open comment would hide the rest of the notes.
 
+The What's new window (CLAUDE.md section 2.96) shows the same release from a file of its own, compiled into the program:
+src/BetterClipboard.Core/WhatsNew/Content/<version>.json. Without it the window would not open after the update, and
+without its date it would call the release a day old forever. Whether its texts, translations and pictures are complete is
+what the unit tests check; that it is there, and dated, is checked here, by `check` and by the release job.
+
 Usage:
     python tools/release/release_notes.py stamp NOTES.md
     python tools/release/release_notes.py check --version 0.2.12 NOTES.md
@@ -56,11 +61,13 @@ compose writes the release page's body (--body), the English notes that the Stor
 the file the release job always wrote), and with --store-dir one file per translation, <tag>.md, of its notes alone
 for the Store's listing in that language.
 
-Exit codes: 0 done; 1 a translation is stale or malformed, the English leaves a fence or a comment open, or the body is
-over GitHub's limit (each problem is printed with what to do); 2 bad arguments or a file that cannot be read.
+Exit codes: 0 done; 1 a translation is stale or malformed, the English leaves a fence or a comment open, the body is over
+GitHub's limit, or the What's new window has no content for the version (each problem is printed with what to do); 2 bad
+arguments or a file that cannot be read.
 """
 
 import argparse
+import datetime
 import hashlib
 import json
 import re
@@ -72,6 +79,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # Where each release's translations live: docs/release-notes/<version>/<tag>.md.
 TRANSLATIONS_ROOT = ROOT / "docs" / "release-notes"
+
+# What the What's new window shows of each version: <version>.json, with the day of its release.
+WHATS_NEW_ROOT = ROOT / "src" / "BetterClipboard.Core" / "WhatsNew" / "Content"
 
 # The app's catalogs: each one's "$language" header names the language in itself ("name") and its direction.
 CATALOGS = ROOT / "src" / "BetterClipboard.Core" / "Localization"
@@ -451,6 +461,37 @@ def check_english(english):
                          f"Close it.")
 
 
+def whats_new_date(version, content_root=None):
+    """The day the What's new window gives a release, read from its content file.
+
+    Args:
+        version: The version, without its "v".
+        content_root: The folder of the content files; None for the repository's (read when called, so tests can point it
+            elsewhere).
+
+    Returns:
+        The day; None for a pre-release (its number has no content of its own: the release's shows).
+
+    Raises:
+        NotesError: There is no content for this version, it cannot be read, or it has no day yet.
+    """
+    if "-" in version:
+        return None
+    path = Path(content_root if content_root is not None else WHATS_NEW_ROOT) / f"{version}.json"
+    if not path.is_file():
+        raise NotesError(f"{path.name}: the What's new window has no content for {version}, so it would not open after this "
+                         f"update. Write src/BetterClipboard.Core/WhatsNew/Content/{version}.json (docs/whats-new.md).")
+    try:
+        day = json.loads(path.read_text(encoding="utf-8")).get("date")
+    except (OSError, ValueError, AttributeError) as error:
+        raise NotesError(f"{path.name}: the What's new content cannot be read ({error}).") from error
+    try:
+        return datetime.date.fromisoformat(day)
+    except (TypeError, ValueError):
+        raise NotesError(f"{path.name}: the What's new content needs the day of the release, for example "
+                         f"\"date\": \"{datetime.date.today().isoformat()}\" as its first line (found: {day!r}).") from None
+
+
 def compose(english, version, translations, catalogs=None):
     """Composes the release page's body.
 
@@ -522,8 +563,8 @@ def main(argv=None):
         argv: The arguments, without the program's name; None for the command line's.
 
     Returns:
-        The exit code: 0 done; 1 a translation may not ship, the English leaves a fence or a comment open, or the body is
-        too long; 2 bad arguments or an unreadable file.
+        The exit code: 0 done; 1 a translation may not ship, the English leaves a fence or a comment open, the body is too
+        long, or the What's new window has nothing for this version; 2 bad arguments or an unreadable file.
     """
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -563,6 +604,7 @@ def main(argv=None):
     try:
         translations = read_translations(version, english)
         body = compose(english, version, translations)
+        day = whats_new_date(version)
     except NotesError as error:
         print(error, file=sys.stderr)
         return 1
@@ -573,6 +615,8 @@ def main(argv=None):
         for translation in translations:
             print(f"{translation.tag}: translated from these notes; {len(translation.block):,} characters.")
         print(f"The release body: {len(body):,} characters of GitHub's {GITHUB_LIMIT:,}.")
+        if day is not None:
+            print(f"The What's new window: content of {version}, released {day.isoformat()}. Is that the day of the tag?")
         return 0
 
     write(arguments.body, body)

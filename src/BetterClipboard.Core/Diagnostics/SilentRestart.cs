@@ -38,8 +38,20 @@ public sealed record SilentRestartState
     /// <summary>The first start's language picker is open.</summary>
     public bool LanguagePickerOpen { get; init; }
 
+    /// <summary>
+    /// The What's new window is open (CLAUDE.md §2.96): it opens by itself after an update, so its user may be reading it
+    /// without ever having touched BetterClipboard.
+    /// </summary>
+    public bool WhatsNewOpen { get; init; }
+
     /// <summary>The clipboard panel is on screen (presented), with or without a popup of its own.</summary>
     public bool PanelOpen { get; init; }
+
+    /// <summary>
+    /// Several cards are being pasted one after the other (CLAUDE.md §2.94), which takes seconds with a slow target and shows
+    /// nothing of the app: the rest of them would be lost.
+    /// </summary>
+    public bool PasteInProgress { get; init; }
 
     /// <summary>An approved update downloads, is verified or installed: its installer owns the next restart.</summary>
     public bool UpdateInProgress { get; init; }
@@ -103,9 +115,9 @@ public enum SilentRestartDecision
 /// key is in the middle of something; the restart waits for the next short pause.
 /// </para>
 /// <para>
-/// <b>Never</b> while Settings, the language picker, the error-report window or the panel shows, while an update installs
-/// (its installer restarts the app itself), while the history still works off what Settings changed, or while a command-line
-/// request is served. And never when the new process would ask for a language or about error reports: that would open a
+/// <b>Never</b> while Settings, the language picker, the error-report window or the panel shows, while several cards are being
+/// pasted, while an update installs (its installer restarts the app itself), while the history still works off what Settings
+/// changed, or while a command-line request is served. And never when the new process would ask for a language or about error reports: that would open a
 /// window; nor while another program holds the settings file, which the new process would have to wait for, or a changed
 /// setting is not saved, which it would not know.
 /// </para>
@@ -152,7 +164,9 @@ public static class SilentRestartRules
         return state.SettingsOpen ? "Settings is open"
             : state.LanguagePickerOpen ? "the language picker is open"
             : state.ErrorReportWindowOpen ? "the error report window is open"
+            : state.WhatsNewOpen ? "the What's new window is open"
             : state.PanelOpen ? "the panel is open"
+            : state.PasteInProgress ? "several cards are being pasted"
             : state.UpdateInProgress ? "an update is being installed"
             : state.DataFileHeld ? "another program holds settings.json"
             : state.SettingsUnsaved ? "a changed setting could not be saved yet"
@@ -182,7 +196,9 @@ public static class SilentRestartRules
             // It opens by itself after a failure (CLAUDE.md §2.86): exiting under it would close it unanswered, and the new
             // process of a silent restart never offers a kept report.
             : state.ErrorReportWindowOpen ? "the error report window opened"
+            : state.WhatsNewOpen ? "the What's new window opened"
             : state.PanelOpen ? "the panel opened"
+            : state.PasteInProgress ? "several cards are being pasted"
             : state.UpdateInProgress ? "an update began"
             : state.DataFileHeld ? "another program took settings.json"
             : state.SettingsUnsaved ? "a changed setting could not be saved"

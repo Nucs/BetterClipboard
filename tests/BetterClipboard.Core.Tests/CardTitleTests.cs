@@ -18,7 +18,7 @@ namespace BetterClipboard.Core.Tests;
 /// Titles users give cards (CLAUDE.md §2.73): what a title may hold, where it goes in the card's first row (its start, its
 /// end, or a line of its own) and whether it shows instead of the app the content came from, including right-to-left lines;
 /// the store's columns, what keeps a title (a copy made again, an edit in place, a merge, an edited copy), an older store
-/// gaining the columns; the search that finds a card by its title, with and without the search toggles, and the panel's rule
+/// gaining the columns, and whether a title's place is its own or Settings', also for the titles of an older version; the search that finds a card by its title, with and without the search toggles, and the panel's rule
 /// that lists the cards found by their title alone while any title of the slice matches; the history service's update; the
 /// settings and bclip's JSON.
 /// </summary>
@@ -127,16 +127,20 @@ public sealed class CardTitleTests : IAsyncLifetime
     /// <summary>
     /// A place is stored by its number and kept in the settings by its name: names read leniently (any letter case, spaces
     /// around), and anything unknown — a later version's place, a number, a typo — reads as the default, the start of the
-    /// row (the owner: "start of the row is default").
+    /// row (the owner: "start of the row is default"). The numbers and names are stored and never change.
     /// </summary>
     [Fact]
     public void Places_ReadLeniently_DefaultToTheStart()
     {
         Assert.Equal(TitlePlace.Start, CardTitles.DefaultPlace);
-        Assert.Equal("Start", CardTitles.PlaceName(TitlePlace.Start));
-        Assert.Equal("End", CardTitles.PlaceName(TitlePlace.End));
-        Assert.Equal("SecondLine", CardTitles.PlaceName(TitlePlace.SecondLine));
+        Assert.Equal(["Start", "End", "SecondLine", "BelowStart", "BelowEnd", "BelowOwnLine"], Enumerable.Range(0, 6).Select(number => CardTitles.PlaceName((TitlePlace)number)));
+        Assert.Equal(6, Enum.GetValues<TitlePlace>().Length);
         Assert.Equal("Start", CardTitles.PlaceName((TitlePlace)7));
+        Assert.All(Enum.GetValues<TitlePlace>(), place =>
+        {
+            Assert.Equal(place, CardTitles.PlaceOf((long)place));
+            Assert.Equal(place, CardTitles.ParsePlace($" {CardTitles.PlaceName(place).ToUpperInvariant()} "));
+        });
 
         Assert.Equal(TitlePlace.End, CardTitles.ParsePlace("end"));
         Assert.Equal(TitlePlace.SecondLine, CardTitles.ParsePlace(" secondline "));
@@ -146,17 +150,36 @@ public sealed class CardTitleTests : IAsyncLifetime
             Assert.Equal(TitlePlace.Start, CardTitles.ParsePlace(unknown));
         }
 
-        Assert.Equal(TitlePlace.Start, CardTitles.PlaceOf(0));
-        Assert.Equal(TitlePlace.End, CardTitles.PlaceOf(1));
-        Assert.Equal(TitlePlace.SecondLine, CardTitles.PlaceOf(2));
         Assert.Equal(TitlePlace.Start, CardTitles.PlaceOf(null));
-        Assert.Equal(TitlePlace.Start, CardTitles.PlaceOf(5));
+        Assert.Equal(TitlePlace.Start, CardTitles.PlaceOf(6));
         Assert.Equal(TitlePlace.Start, CardTitles.PlaceOf(-1));
     }
 
     /// <summary>
+    /// Each place has a twin on the other side of the content, the same spot of the line there; asked for the side it is on, a
+    /// place stays.
+    /// </summary>
+    [Fact]
+    public void Places_HaveATwinOnTheOtherSide()
+    {
+        foreach (var place in Enum.GetValues<TitlePlace>())
+        {
+            bool below = CardTitles.IsBelow(place);
+            Assert.Equal((int)place >= 3, below);
+            Assert.Equal(place, CardTitles.OnSide(place, below));
+            var twin = CardTitles.OnSide(place, !below);
+            Assert.Equal(!below, CardTitles.IsBelow(twin));
+            Assert.Equal(place, CardTitles.OnSide(twin, below));
+        }
+
+        Assert.Equal((TitlePlace.BelowStart, TitlePlace.BelowEnd, TitlePlace.BelowOwnLine),
+            (CardTitles.OnSide(TitlePlace.Start, true), CardTitles.OnSide(TitlePlace.End, true), CardTitles.OnSide(TitlePlace.SecondLine, true)));
+    }
+
+    /// <summary>
     /// What the store keeps reads back as the title the dialog would have saved: normalized again (a hand-edited value never
-    /// reaches a card as something else), a blank one as none, any non-zero flag as "instead of the source".
+    /// reaches a card as something else), a blank one as none, any non-zero flag as "instead of the source"; without a place it
+    /// follows Settings.
     /// </summary>
     [Fact]
     public void FromStore_ReadsWhatTheStoreKeeps()
@@ -164,7 +187,8 @@ public sealed class CardTitleTests : IAsyncLifetime
         Assert.Null(CardTitles.Normalize(null));
         Assert.Null(CardTitles.FromStore(null, 1, 1));
         Assert.Null(CardTitles.FromStore("   ", 1, 1));
-        Assert.Equal(new CardTitle("Work", TitlePlace.Start, false), CardTitles.FromStore("  Work  ", null, null));
+        Assert.Equal(new CardTitle("Work", null, false), CardTitles.FromStore("  Work  ", null, null));
+        Assert.Equal(new CardTitle("Work", TitlePlace.BelowOwnLine, false), CardTitles.FromStore("Work", 5, 0));
         Assert.Equal(new CardTitle("Work", TitlePlace.End, true), CardTitles.FromStore("Work", 1, 1));
         Assert.Equal(new CardTitle("Work", TitlePlace.SecondLine, false), CardTitles.FromStore("Work", 2, 0));
         Assert.Equal(new CardTitle("a b", TitlePlace.Start, true), CardTitles.FromStore("a\r\nb", 9, 2));
@@ -281,7 +305,8 @@ public sealed class CardTitleTests : IAsyncLifetime
 
     /// <summary>
     /// 2,000 random rows in English and in Hebrew: every piece is kept in order, the source only without "instead", the title
-    /// once at its place (isolated in the row, alone on the second line), and the slot never shows.
+    /// once at its place (isolated in the row, alone on the second line), and the slot never shows. A place below the content
+    /// counts as its twin above, since this is one row, and none as the start.
     /// </summary>
     [Fact]
     public void Compose_RandomRows_KeepEveryPiece()
@@ -297,9 +322,10 @@ public sealed class CardTitleTests : IAsyncLifetime
             var source = Pick(random, pool, random.Next(0, 3));
             var rest = Pick(random, pool, random.Next(0, 4));
             CardTitle? title = random.Next(5) == 0 ? null
-                : new CardTitle(titles[random.Next(titles.Length)], (TitlePlace)random.Next(3), random.Next(2) == 0);
+                : new CardTitle(titles[random.Next(titles.Length)], random.Next(7) is var number && number < 6 ? (TitlePlace)number : null, random.Next(2) == 0);
 
             var line = CardCaption.Compose(title, source, rest, language);
+            title = title is null ? null : title with { Place = CardTitles.OnSide(title.Place ?? TitlePlace.Start, below: false) };
             Assert.DoesNotContain(Slot, line.Text);
             Assert.DoesNotContain(Slot, line.SecondLine);
 
@@ -353,6 +379,13 @@ public sealed class CardTitleTests : IAsyncLifetime
         Assert.Equal(card.Preview, titled.Preview);
         Assert.Equal(card.LastUsedUtc, titled.LastUsedUtc);
 
+        // Every place, and none: a title that follows Settings.
+        foreach (var place in (TitlePlace?[])[null, .. Enum.GetValues<TitlePlace>().Select(place => (TitlePlace?)place), null])
+        {
+            Assert.Equal(place, store.SetTitle(card.Id, new CardTitle("Weekly report", place, true))!.Title!.Place);
+            Assert.Equal(place, Assert.Single(store.Query(new ClipQuery(), TestContext.Current.CancellationToken)).Title!.Place);
+        }
+
         using var json = JsonDocument.Parse(CliJson.Serialize(new CliResponse { Ok = true, Item = CliCommandProcessor.ToItem(titled) }));
         Assert.Equal("Weekly report", json.RootElement.GetProperty("item").GetProperty("title").GetString());
         using var bare = JsonDocument.Parse(CliJson.Serialize(new CliResponse { Ok = true, Item = CliCommandProcessor.ToItem(card) }));
@@ -377,7 +410,7 @@ public sealed class CardTitleTests : IAsyncLifetime
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT title IS NULL AND title_place IS NULL AND title_hides_source IS NULL FROM clips WHERE id = $id;";
+            command.CommandText = "SELECT title IS NULL AND title_place IS NULL AND title_own_place IS NULL AND title_hides_source IS NULL FROM clips WHERE id = $id;";
             command.Parameters.AddWithValue("$id", card.Id);
             Assert.Equal(1L, command.ExecuteScalar());
         }
@@ -425,6 +458,10 @@ public sealed class CardTitleTests : IAsyncLifetime
         store.SetTitle(second.Id, new CardTitle("Another name", TitlePlace.Start, false));
         await service.SaveEditAsync(Edit(second.Id, "BC-TEST the same words"));
         Assert.Equal(new CardTitle("Keep this", TitlePlace.End, true), store.GetEntry(holder.Id)!.Title);
+
+        // A place of its own stays its own on the card that took the title, wherever Settings puts titles.
+        store.SortTitlePlaces(TitlePlace.End);
+        Assert.Equal(new CardTitle("Keep this", TitlePlace.End, true), store.GetEntry(holder.Id)!.Title);
     }
 
     /// <summary>
@@ -452,7 +489,7 @@ public sealed class CardTitleTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// A store from before the columns gets them (and their index) at the next start: its cards read without a title and
+    /// A store from before the columns gets them (and their indexes) at the next start: its cards read without a title and
     /// can be given one.
     /// </summary>
     [Fact]
@@ -465,8 +502,8 @@ public sealed class CardTitleTests : IAsyncLifetime
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText =
-                "DROP INDEX ix_clips_title; ALTER TABLE clips DROP COLUMN title; ALTER TABLE clips DROP COLUMN title_place; " +
-                "ALTER TABLE clips DROP COLUMN title_hides_source;";
+                "DROP INDEX ix_clips_title; DROP INDEX ix_clips_title_places; ALTER TABLE clips DROP COLUMN title; ALTER TABLE clips DROP COLUMN title_place; " +
+                "ALTER TABLE clips DROP COLUMN title_hides_source; ALTER TABLE clips DROP COLUMN title_own_place;";
             command.ExecuteNonQuery();
         }
 
@@ -479,7 +516,119 @@ public sealed class CardTitleTests : IAsyncLifetime
         Assert.Null(store.GetEntry(card.Id)!.Title);
         Assert.Equal("Old card", store.SetTitle(card.Id, new CardTitle("Old card", TitlePlace.Start, false))!.Title!.Text);
         Assert.Single(store.Query(new ClipQuery { SearchText = "old card" }, TestContext.Current.CancellationToken));
+        Assert.Equal(0, store.SortTitlePlaces(TitlePlace.Start));
     }
+
+    // ---- Whose place it is ----
+
+    /// <summary>
+    /// The titles of a version before a title could follow Settings, for every place Settings may name: the ones that stand where
+    /// Settings puts titles follow it from now on, the others keep their place as their own, and none of them moves by being
+    /// sorted. It happens once: a place chosen later is never asked about again, wherever Settings puts titles then.
+    /// </summary>
+    [Fact]
+    public async Task OlderTitles_FollowSettingsWhereTheyStoodWithIt()
+    {
+        foreach (var settings in Enum.GetValues<TitlePlace>())
+        {
+            var cards = new Dictionary<long, int>();
+            foreach (int stored in new[] { 0, 1, 2, 0, 2, 9 })
+            {
+                cards[(await AddAsync($"BC-TEST {settings} {cards.Count}", TestData.Now)).Id] = stored;
+            }
+
+            // As those versions wrote them: a place each (9: one of a version to come), and nothing in the column they do not know.
+            foreach (var (id, stored) in cards)
+            {
+                Raw($"UPDATE clips SET title = 'Older {id}', title_place = {stored}, title_hides_source = {id % 2} WHERE id = {id};");
+            }
+
+            var before = cards.Keys.ToDictionary(id => id, id => store.GetEntry(id)!.Title!);
+            Assert.All(cards, card => Assert.Equal(CardTitles.PlaceOf(card.Value), before[card.Key].Place));
+
+            Assert.Equal(cards.Count, store.SortTitlePlaces(settings));
+            foreach (var (id, stored) in cards)
+            {
+                var title = store.GetEntry(id)!.Title!;
+                Assert.Equal(stored == (int)settings ? null : CardTitles.PlaceOf(stored), title.Place);
+                Assert.Equal(before[id].Place, title.Place ?? settings);
+                Assert.Equal((before[id].Text, before[id].HidesSource), (title.Text, title.HidesSource));
+            }
+
+            // Again, with titles elsewhere in Settings, as at the next start: nothing left to sort.
+            foreach (var elsewhere in Enum.GetValues<TitlePlace>())
+            {
+                Assert.Equal(0, store.SortTitlePlaces(elsewhere));
+            }
+        }
+    }
+
+    /// <summary>
+    /// A stay on an older version and back: a title it made, and one it gave another place, are sorted at the next start; what
+    /// this version decided stays, a place of its own and a title that follows Settings. So after every such stay, not once.
+    /// </summary>
+    [Fact]
+    public async Task OlderTitles_MadeDuringAStayOnAnOlderVersion()
+    {
+        var own = await AddAsync("BC-TEST own", TestData.Now);
+        var follows = await AddAsync("BC-TEST follows", TestData.Now.AddMinutes(1));
+        var changed = await AddAsync("BC-TEST changed there", TestData.Now.AddMinutes(2));
+        var made = await AddAsync("BC-TEST made there", TestData.Now.AddMinutes(3));
+        store.SetTitle(own.Id, new CardTitle("Own", TitlePlace.BelowEnd, false));
+        store.SetTitle(follows.Id, new CardTitle("Follows", null, false));
+        store.SetTitle(changed.Id, new CardTitle("Changed", null, false));
+
+        // The older version's statement, word for word: it knows no fourth column.
+        Raw($"UPDATE clips SET title = 'Changed', title_place = 1, title_hides_source = 0 WHERE id = {changed.Id};");
+        Raw($"UPDATE clips SET title = 'Made', title_place = 0, title_hides_source = 0 WHERE id = {made.Id};");
+
+        Assert.Equal(2, store.SortTitlePlaces(TitlePlace.Start));
+        Assert.Equal((TitlePlace.BelowEnd, null, TitlePlace.End, null),
+            (store.GetEntry(own.Id)!.Title!.Place, store.GetEntry(follows.Id)!.Title!.Place, store.GetEntry(changed.Id)!.Title!.Place, store.GetEntry(made.Id)!.Title!.Place));
+
+        // Another stay, and that one is renamed there, where titles still go: nobody gave it a place of its own by that.
+        Raw($"UPDATE clips SET title = 'Renamed', title_place = 0, title_hides_source = 0 WHERE id = {made.Id};");
+
+        Assert.Equal(1, store.SortTitlePlaces(TitlePlace.Start));
+        Assert.Equal(new CardTitle("Renamed", null, false), store.GetEntry(made.Id)!.Title);
+    }
+
+    /// <summary>
+    /// A drive without room holds no start up over it (CLAUDE.md §2.88): the older titles stay where they are, and the next start
+    /// with room sorts them. Another failure comes out.
+    /// </summary>
+    [Fact]
+    public async Task OlderTitles_WaitForRoom()
+    {
+        var card = await AddAsync("BC-TEST a card", TestData.Now);
+        Raw($"UPDATE clips SET title = 'Older', title_place = 1, title_hides_source = 0 WHERE id = {card.Id};");
+        int code = 13;
+        var refusing = new ClipStore(temp.DatabasePath)
+        {
+            // Refused by the statement that would write, as SQLite does it.
+            ConnectionOpened = connection =>
+            {
+                connection.CreateFunction<long>("bc_refuse", () => Refuse(code));
+                using var command = connection.CreateCommand();
+                command.CommandText = "CREATE TEMP TRIGGER IF NOT EXISTS bc_refuses BEFORE UPDATE OF title_own_place ON main.clips BEGIN SELECT bc_refuse(); END;";
+                command.ExecuteNonQuery();
+            },
+        };
+        Assert.Equal(0, refusing.SortTitlePlaces(TitlePlace.End));
+        Assert.Equal(TitlePlace.End, store.GetEntry(card.Id)!.Title!.Place);
+        code = 8;
+        Assert.Throws<SqliteException>(() => refusing.SortTitlePlaces(TitlePlace.End));
+
+        SqliteConnection.ClearAllPools();
+        Assert.Equal(1, store.SortTitlePlaces(TitlePlace.End));
+        Assert.Null(store.GetEntry(card.Id)!.Title!.Place);
+    }
+
+    /// <summary>A write SQLite refuses, called from inside the statement.</summary>
+    /// <param name="code">SQLite's error: 13 on a full drive, 8 for a file it cannot write.</param>
+    /// <returns>Never anything.</returns>
+    /// <exception cref="SqliteException">Always, with that error.</exception>
+    private static long Refuse(int code) => throw new SqliteException("BC-TEST", code);
 
     // ---- The search ----
 
@@ -729,6 +878,7 @@ public sealed class CardTitleTests : IAsyncLifetime
         Assert.True(reloaded.CardTitleHidesSource);
 
         Assert.Equal("End", new AppSettings { CardTitlePlace = " end " }.Normalize().CardTitlePlace);
+        Assert.Equal("BelowOwnLine", new AppSettings { CardTitlePlace = "belowownline" }.Normalize().CardTitlePlace);
         Assert.Equal("Start", new AppSettings { CardTitlePlace = "middle" }.Normalize().CardTitlePlace);
     }
 
@@ -778,6 +928,17 @@ public sealed class CardTitleTests : IAsyncLifetime
             Origin = ClipOrigin.Edited,
             Source = TestData.Notepad,
         }, id, asCopy);
+
+    /// <summary>Runs SQL on the test's database, as another version of the app would.</summary>
+    /// <param name="sql">The SQL.</param>
+    private void Raw(string sql)
+    {
+        using var connection = new SqliteConnection($"Data Source={temp.DatabasePath};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
 
     /// <summary>Some pieces of a row, picked at random from a pool (repeats allowed, as a row may repeat a word).</summary>
     /// <param name="random">The seeded generator.</param>

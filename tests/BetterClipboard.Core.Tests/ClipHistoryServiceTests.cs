@@ -289,6 +289,98 @@ public sealed class ClipHistoryServiceTests : IAsyncLifetime
         Assert.Empty(await service.QueryAsync(new ClipQuery(), TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// The use of several entries is announced entry by entry, the one used longest ago first and with its new time, never as
+    /// a reset: an open panel updates its cards in place. An entry deleted meanwhile is not announced.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public async Task MarkUsed_OfSeveral_AnnouncesEveryEntry()
+    {
+        var stored = new List<ClipEntry>();
+        foreach (string text in (string[])["a", "b", "c", "d"])
+        {
+            stored.Add((await service.AddAsync(TestData.Text(text, TestData.Now.AddMinutes(stored.Count))))!);
+        }
+
+        await service.DeleteAsync(stored[1].Id);
+        lock (events)
+        {
+            events.Clear();
+        }
+
+        await service.MarkUsedAsync([stored[3].Id, stored[1].Id, stored[0].Id]);
+
+        lock (events)
+        {
+            Assert.Equal([(ClipChangeKind.Updated, "a"), (ClipChangeKind.Updated, "d")], events.Select(e => (e.Kind, e.Entry!.Preview)));
+            Assert.All(events, e => Assert.True(e.Entry!.LastUsedUtc > stored[3].LastUsedUtc));
+        }
+
+        Assert.Equal("dac", string.Concat((await service.QueryAsync(new ClipQuery(), TestContext.Current.CancellationToken)).Select(entry => entry.Preview)));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => service.MarkUsedAsync(null!));
+    }
+
+    /// <summary>
+    /// Several entries asked for at once come back in the order asked, without the deleted ones: how the panel finds out which of
+    /// its selected cards survived a change that names none.
+    /// </summary>
+    [Fact]
+    public async Task GetEntries_LeavesOutWhatIsGone()
+    {
+        var first = (await service.AddAsync(TestData.Text("BC-TEST first")))!;
+        var second = (await service.AddAsync(TestData.Text("BC-TEST second")))!;
+        var third = (await service.AddAsync(TestData.Text("BC-TEST third")))!;
+        await service.DeleteAsync(second.Id);
+        Assert.Equal([third.Id, first.Id], (await service.GetEntriesAsync([third.Id, second.Id, first.Id])).Select(entry => entry.Id));
+        Assert.Empty(await service.GetEntriesAsync([]));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => service.GetEntriesAsync(null!));
+    }
+
+    /// <summary>
+    /// Several entries deleted at once are each announced and each kept out of an import, as after deleting one; ids that are
+    /// gone or named twice change nothing.
+    /// </summary>
+    [Fact]
+    public async Task DeleteSeveral_IsLikeDeletingEach()
+    {
+        var first = (await service.AddAsync(TestData.Text("BC-TEST first")))!;
+        var kept = (await service.AddAsync(TestData.Text("BC-TEST kept")))!;
+        var third = (await service.AddAsync(TestData.Text("BC-TEST third")))!;
+        events.Clear();
+
+        Assert.Equal(2, await service.DeleteEachAsync([third.Id, first.Id, third.Id, 99_999]));
+        Assert.Equal([ClipChangeKind.Removed, ClipChangeKind.Removed], Kinds());
+        Assert.Equal([third.Id, first.Id], events.Select(e => e.EntryId!.Value));
+        Assert.Equal([kept.Id], (await service.QueryAsync(new ClipQuery(), TestContext.Current.CancellationToken)).Select(entry => entry.Id));
+
+        // Windows' own history still has them: the tombstones keep them from coming back.
+        Assert.Equal(0, await service.ImportAsync([TestData.Text("BC-TEST first", origin: ClipOrigin.WindowsHistory), TestData.Text("BC-TEST third", origin: ClipOrigin.WindowsHistory)]));
+        Assert.Equal(0, await service.DeleteEachAsync([]));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => service.DeleteEachAsync(null!));
+    }
+
+    /// <summary>
+    /// Several entries pinned at once are each announced as they are now, those that were pinned already keep the time of their
+    /// pin, and unpinning them all works the same way.
+    /// </summary>
+    [Fact]
+    public async Task PinSeveral_IsLikePinningEach()
+    {
+        var first = (await service.AddAsync(TestData.Text("BC-TEST first")))!;
+        var second = (await service.AddAsync(TestData.Text("BC-TEST second")))!;
+        await service.SetPinnedAsync(second.Id, true);
+        events.Clear();
+
+        Assert.Equal(2, await service.SetPinnedEachAsync([first.Id, second.Id, 99_999], true));
+        Assert.Equal([ClipChangeKind.Updated, ClipChangeKind.Updated], Kinds());
+        Assert.All(events, e => Assert.True(e.Entry!.IsPinned));
+
+        Assert.Equal(2, await service.SetPinnedEachAsync([first.Id, second.Id], false));
+        Assert.All(await service.GetEntriesAsync([first.Id, second.Id]), entry => Assert.False(entry.IsPinned));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => service.SetPinnedEachAsync(null!, true));
+    }
+
     /// <summary>Retention runs after every new entry.</summary>
     [Fact]
     public async Task Retention_AppliesOnCapture()

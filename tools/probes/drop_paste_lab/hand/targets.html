@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BC-TEST page</title>
+<style>
+  body { margin: 0; padding: 12px; font: 18px "Segoe UI", sans-serif; background: #fff; color: #222; }
+  textarea, input, #rich { display: block; box-sizing: border-box; width: 800px; margin: 0 0 14px; font: inherit; border: 1px solid #888; padding: 6px; }
+  #rich { min-height: 60px; }
+  #zone { height: 90px; border: 4px dashed #888; margin-top: 14px; padding: 6px; }
+</style>
+<textarea id="text" rows="3">alpha beta gamma</textarea>
+<input id="line" value="alpha beta gamma">
+<div id="rich" contenteditable="true">alpha beta gamma</div>
+<p id="para">alpha beta gamma, plain words of a page that nobody can type into</p>
+<p><a id="link" href="#followed">alpha beta gamma, a link</a></p>
+<button id="button">alpha beta gamma, a button</button>
+<div id="zone">an upload area that takes files only</div>
+<script>
+  // Tells in the window's title where each part stands on the screen and what it holds, so the hand reads both without a
+  // debugging port. The text cursor stands at the very start of each box, as in every other place of the lab.
+  const parts = ["text", "line", "rich", "para", "link", "button", "zone"], said = {};
+  const box = id => document.getElementById(id);
+  const scale = window.devicePixelRatio;
+  function place(id) {
+    const element = box(id);
+    let left = element.getBoundingClientRect().left + 40, top = element.getBoundingClientRect().top + 14;
+    if (id === "rich") {
+      const range = document.createRange();
+      range.setStart(element.firstChild, 6);
+      range.setEnd(element.firstChild, 7);
+      left = range.getBoundingClientRect().left + 1;
+      top = range.getBoundingClientRect().top + 10;
+    } else if (id === "text" || id === "line") {
+      // The width of "alpha " in the box's own font.
+      const pen = document.createElement("canvas").getContext("2d");
+      pen.font = getComputedStyle(element).font;
+      left = element.getBoundingClientRect().left + 7 + pen.measureText("alpha ").width + 1;
+      top = element.getBoundingClientRect().top + 18;
+    }
+    const edge = (window.outerWidth - window.innerWidth) / 2, bar = window.outerHeight - window.innerHeight - edge;
+    return Math.round((window.screenX + edge + left) * scale) + "," + Math.round((window.screenY + bar + top) * scale);
+  }
+  function tell() {
+    const holds = id => id === "text" || id === "line" ? box(id).value : id === "rich" ? box(id).innerText : said[id] ?? "";
+    document.title = "BC-TEST page " + parts.map(id => " " + id + "=" + place(id)).join("") + " " + parts.map(id => "\u00ab" + id + ":" + holds(id).replace(/\s+/g, " ") + "\u00bb").join("");
+  }
+  addEventListener("hashchange", () => { said.link = "FOLLOWED"; tell(); });
+  box("button").addEventListener("click", () => { said.button = "CLICKED"; tell(); });
+  for (const id of ["para", "link", "button"]) box(id).addEventListener("mousedown", () => { said[id] = (said[id] ?? "") + "pressed "; tell(); });
+  document.addEventListener("paste", e => { said.para = (said.para ?? "") + "PASTE EVENT "; setTimeout(tell, 0); });
+  document.addEventListener("input", tell);
+  box("zone").addEventListener("dragover", e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+  box("zone").addEventListener("drop", e => { e.preventDefault(); said.zone = "files " + e.dataTransfer.files.length; tell(); });
+  if (location.hash) history.replaceState(null, "", location.pathname);
+  box("text").focus();
+  box("text").setSelectionRange(0, 0);
+  tell();
+  setInterval(tell, 300);
+</script>

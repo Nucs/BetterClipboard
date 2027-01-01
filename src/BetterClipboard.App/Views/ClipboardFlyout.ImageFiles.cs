@@ -190,7 +190,7 @@ public sealed partial class ClipboardFlyout
     {
         if (IsOpen)
         {
-            ViewModel.StatusText = problem;
+            ShowInBar(problem);
         }
     }
 

@@ -91,6 +91,66 @@ public sealed partial class ClipboardFlyout
     {
         defaultTabOrder = Filters.Items.Select(TabName).ToArray();
         var settings = controller.Settings.Current;
+        TakeHiddenTabs(settings);
+
+        // Before the first load, so no list is ever loaded with the hidden rows in it.
+        ViewModel.SetHiddenRows(hiddenRowTabs);
+
+        ApplyTabOrder(TabArrangement.Arrange(defaultTabOrder, settings.TabOrder));
+        UpdateBuiltInTabs();
+
+        foreach (var tab in Filters.Items)
+        {
+            tab.RightTapped += Tab_RightTapped;
+        }
+
+        // Not handledEventsToo: a right-click on a tab is handled by the tab's own menu, and must not open this one too.
+        TabsScroller.RightTapped += TabsScroller_RightTapped;
+    }
+
+    /// <summary>
+    /// Follows the arrangement in the settings where it is not the one the row has: after a reset of all settings
+    /// (CLAUDE.md §2.97), or once settings could be read that a start had to do without (§2.88). Called at every changed setting;
+    /// nothing to do after the panel's own changes, which are in the row before they are saved.
+    /// </summary>
+    /// <remarks>
+    /// The row used to read the settings once, when the panel was built, and to write all of its own arrangement at every change:
+    /// the first tab moved after a reset would have brought every hidden tab and the old order back into the settings.
+    /// </remarks>
+    public void ApplyTabArrangement()
+    {
+        var settings = controller.Settings.Current;
+        var order = TabArrangement.Arrange(defaultTabOrder, settings.TabOrder);
+        ClipFilter[] shownBefore = [.. hiddenTabs], rowsBefore = [.. hiddenRowTabs];
+        TakeHiddenTabs(settings);
+        bool rowsChange = !hiddenRowTabs.SetEquals(rowsBefore);
+        if (!rowsChange && hiddenTabs.SetEquals(shownBefore) && order.SequenceEqual(tabOrder, StringComparer.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        AppLog.Info($"Tabs: arranged as the settings say now, {hiddenTabs.Count} hidden.");
+        if (rowsChange)
+        {
+            // Before the tabs change, as in HideTab: a shown tab that goes hands over to All, which loads its list.
+            ViewModel.SetHiddenRows(hiddenRowTabs);
+        }
+
+        ApplyTabOrder(order);
+        UpdateBuiltInTabs();
+        UpdateSourceTabs();
+        if (rowsChange)
+        {
+            _ = ViewModel.ReloadAsync();
+        }
+    }
+
+    /// <summary>Takes the hidden tabs, and those hidden with their rows, from the settings into this panel's sets.</summary>
+    /// <param name="settings">The settings.</param>
+    private void TakeHiddenTabs(AppSettings settings)
+    {
+        hiddenTabs.Clear();
+        hiddenRowTabs.Clear();
         foreach (var name in settings.HiddenTabs)
         {
             if (TabArrangement.CanHide(name) && AppSettings.TryParseTab(name, out var filter))
@@ -107,20 +167,6 @@ public sealed partial class ClipboardFlyout
                 hiddenRowTabs.Add(filter);
             }
         }
-
-        // Before the first load, so no list is ever loaded with the hidden rows in it.
-        ViewModel.SetHiddenRows(hiddenRowTabs);
-
-        ApplyTabOrder(TabArrangement.Arrange(defaultTabOrder, settings.TabOrder));
-        UpdateBuiltInTabs();
-
-        foreach (var tab in Filters.Items)
-        {
-            tab.RightTapped += Tab_RightTapped;
-        }
-
-        // Not handledEventsToo: a right-click on a tab is handled by the tab's own menu, and must not open this one too.
-        TabsScroller.RightTapped += TabsScroller_RightTapped;
     }
 
     /// <summary>Whether the user hid a tab (right-click › <i>Hide tab</i>, or with its rows). "All" never is.</summary>

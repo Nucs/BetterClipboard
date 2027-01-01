@@ -1,3 +1,4 @@
+using BetterClipboard.App.Controls;
 using BetterClipboard.App.ViewModels;
 using BetterClipboard.Core.Diagnostics;
 using BetterClipboard.Core.Localization;
@@ -12,8 +13,8 @@ namespace BetterClipboard.App.Views;
 
 /// <summary>
 /// Titles on cards (CLAUDE.md §2.73): the card menu's <i>Title…</i> (above <i>Edit</i>) and Ctrl+T open a dialog at the card
-/// with a live preview, a text box, where the title goes (the start of the first row, its end, or a line of its own) and
-/// whether it shows instead of the app the content came from.
+/// with a live preview, a text box, where the title goes (as Settings says, or a place of this card's own: the start of a line,
+/// its end, or a line for itself, above the content or below it) and whether it shows instead of the app the content came from.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -24,13 +25,18 @@ namespace BetterClipboard.App.Views;
 /// </para>
 /// <para>
 /// <b>What it starts with.</b> A card that has a title opens with its own text, place and choice; one without, with
-/// Settings › Panel › Card titles' defaults (<see cref="Core.Settings.AppSettings.CardTitlePlace"/>,
+/// Settings › Panel › Card titles' (<see cref="Core.Settings.AppSettings.CardTitlePlace"/>,
 /// <see cref="Core.Settings.AppSettings.CardTitleHidesSource"/>), which the dialog never changes.
 /// </para>
 /// <para>
-/// <b>Saving.</b> Enter or <i>Save</i>; a blank title takes the card's title away, as <i>Remove title</i> does. A card that is
-/// not stored (an archived prompt, a shell command, an Everything pick) is kept as a history entry first — as a pin or a group
-/// keeps it — and the entry gets the title. Saving through the history worker raises the card's update, which redraws it.
+/// <b>As in Settings</b> is ticked until the user picks a circle: the title then goes where titles go, also when Settings moves
+/// them later. A circle gives this card a place of its own and unticks the box; ticking it again lets go of the place.
+/// </para>
+/// <para>
+/// <b>Saving.</b> Enter anywhere but on another button, or <i>Save</i>; a blank title takes the card's title away, as <i>Remove
+/// title</i> does. A card that is not stored (an archived prompt, a shell command, an Everything pick) is kept as a history entry
+/// first — as a pin or a group keeps it — and the entry gets the title. Saving through the history worker raises the card's
+/// update, which redraws it.
 /// </para>
 /// <para>
 /// <b>Keys.</b> The dialog is a popup of the panel: keys typed into it pass the panel's key model by (<see cref="IsPopupKey"/>),
@@ -57,6 +63,9 @@ public sealed partial class ClipboardFlyout
     /// </remarks>
     private const double TitleDialogWidth = 452;
 
+    /// <summary>How the title dialog draws its circles while the title goes where Settings says: still to be read, and to be clicked.</summary>
+    private const double FollowingOpacity = 0.5;
+
     /// <summary>
     /// Adds <i>Title…</i> to a card's menu, right where <i>Edit</i> follows (the owner: "usually above where Edit is offered").
     /// Every card can have a title, a picture included; the item opens the dialog after the menu has closed.
@@ -76,7 +85,9 @@ public sealed partial class ClipboardFlyout
         FrameworkElement anchor = ItemsList.ContainerFromItem(item) as FrameworkElement ?? ItemsList;
         var settings = controller.Settings.Current;
         var current = item.Title;
-        var startPlace = current?.Place ?? settings.CardTitlePlaceValue;
+
+        // The place this card gets of its own, or null while it follows Settings.
+        var own = current?.Place;
         bool startHides = current?.HidesSource ?? settings.CardTitleHidesSource;
         var preview = new TitlePreviewViewModel(item, current);
 
@@ -92,14 +103,12 @@ public sealed partial class ClipboardFlyout
         };
         AutomationProperties.SetName(box, UiText.Translate("Title"));
 
-        // One below the other, in TitlePlace's order and with Settings' own words for them: three side by side would cut
-        // the longer translations, and the preview above already shows what each does.
-        var places = new RadioButtons { Header = UiText.Translate("Where it shows") };
-        AutomationProperties.SetName(places, UiText.Translate("Where it shows"));
-        places.Items.Add(UiText.Translate("At the start of the first row"));
-        places.Items.Add(UiText.Translate("At the end of the first row"));
-        places.Items.Add(UiText.Translate("On a second line"));
-        places.SelectedIndex = (int)startPlace;
+        // Settings' own table of the places, dimmed while the title goes where Settings says: a circle there shows where that is.
+        // The pick is bound at the end, once everything it changes is there.
+        Action<TitlePlace>? picked = null;
+        var follows = new CheckBox { Content = UiText.Translate("As in Settings"), IsChecked = own is null };
+        var places = SettingsViewModel.TitlePlaceTable(place => picked?.Invoke(place));
+        var table = new CircleTable { Source = places };
 
         var instead = new CheckBox { Content = UiText.Translate("Instead of the app it came from"), IsChecked = startHides };
         var remove = new Button
@@ -134,10 +143,10 @@ public sealed partial class ClipboardFlyout
         });
         if (!item.ShowsTitles)
         {
-            // The preview shows the title being typed all the same (ClipItemViewModel.CaptionFor); the card will not.
+            // The preview shows the title being typed all the same (ClipItemViewModel.WithTitle); the card will not.
             panel.Children.Add(new TextBlock
             {
-                Text = UiText.Translate("Cards show no titles now. To see them, tick Title in Settings › Panel › What cards show."),
+                Text = UiText.Translate("Cards show no titles now. To see them, pick a place for Title in Settings › Panel › What cards show."),
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
                 Style = OverlayStyle("OverlaySecondaryTextStyle"),
@@ -145,7 +154,10 @@ public sealed partial class ClipboardFlyout
         }
 
         panel.Children.Add(box);
-        panel.Children.Add(places);
+        panel.Children.Add(new StackPanel
+        {
+            Children = { new TextBlock { Text = UiText.Translate("Where it shows"), Margin = new Thickness(0, 0, 0, 2) }, follows, table },
+        });
         panel.Children.Add(instead);
         panel.Children.Add(buttons);
 
@@ -162,10 +174,23 @@ public sealed partial class ClipboardFlyout
             FlyoutPresenterStyle = (Style)Application.Current.Resources["TitleFlyoutPresenterStyle"],
         };
 
-        // What the inputs say now: the place picked (none picked counts as the default), the box's text normalized (blank: no title).
-        CardTitle? FromInputs() => CardTitles.Normalize(box.Text) is { } text
-            ? new CardTitle(text, places.SelectedIndex is >= 0 and <= 2 ? (TitlePlace)places.SelectedIndex : CardTitles.DefaultPlace, instead.IsChecked == true)
-            : null;
+        // What the inputs say now: the card's own place or Settings', the box's text normalized (blank: no title).
+        CardTitle? FromInputs() => CardTitles.Normalize(box.Text) is { } text ? new CardTitle(text, own, instead.IsChecked == true) : null;
+
+        // A circle: this card's own place from now on.
+        void PickPlace(TitlePlace place)
+        {
+            own = place;
+            follows.IsChecked = false;
+            ShowPlace();
+        }
+
+        void ShowPlace()
+        {
+            SettingsViewModel.ShowTitlePlace(places, own ?? settings.CardTitlePlaceValue);
+            table.Opacity = own is null ? FollowingOpacity : 1;
+            preview.Show(FromInputs());
+        }
 
         void Commit(CardTitle? title)
         {
@@ -179,13 +204,26 @@ public sealed partial class ClipboardFlyout
         }
 
         box.TextChanged += (_, _) => preview.Show(FromInputs());
-        places.SelectionChanged += (_, _) => preview.Show(FromInputs());
+        follows.Checked += (_, _) =>
+        {
+            own = null;
+            ShowPlace();
+        };
+        follows.Unchecked += (_, _) =>
+        {
+            // Unticked by hand, the title stays where it stands: that is its own place now.
+            own ??= settings.CardTitlePlaceValue;
+            ShowPlace();
+        };
         instead.Checked += (_, _) => preview.Show(FromInputs());
         instead.Unchecked += (_, _) => preview.Show(FromInputs());
         save.Click += (_, _) => Commit(FromInputs());
         remove.Click += (_, _) => Commit(null);
         cancel.Click += (_, _) => flyout.Hide();
-        box.KeyDown += (_, e) =>
+
+        // On the whole dialog, not the box alone: whoever just clicked a circle has the keyboard there, and means the same with
+        // Enter. A button takes the key itself, so Cancel stays Cancel.
+        panel.KeyDown += (_, e) =>
         {
             if (e.Key == VirtualKey.Enter)
             {
@@ -193,6 +231,9 @@ public sealed partial class ClipboardFlyout
                 Commit(FromInputs());
             }
         };
+
+        picked = PickPlace;
+        ShowPlace();
 
         // Counted from Opening, before its window can take the activation (CLAUDE.md §4: a flyout that leaves the panel's
         // window); Closed gives the count back.

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Team chat</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: #1b1c20; color: #e9eaee; font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", sans-serif; display: flex; flex-direction: column; padding: 18px 18px 16px; gap: 14px; overflow: hidden; }
+  .talk { flex: 1; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+  .who { color: #9a9ca6; font-size: 12px; margin-bottom: 3px; }
+  .bubble { background: #2a2b31; border-radius: 14px; border-start-start-radius: 4px; padding: 9px 14px; max-width: 78%; }
+  .box { background: #26272d; border: 1px solid #3a3b43; border-radius: 12px; padding: 12px 14px 12px; }
+  .box:focus-within { border-color: #5b8dff; }
+  .files { display: flex; gap: 10px; margin-bottom: 10px; }
+  .files:empty { display: none; }
+  .file { width: 148px; background: #1f2025; border: 1px solid #3a3b43; border-radius: 9px; overflow: hidden; }
+  .file img { width: 100%; height: 88px; object-fit: cover; display: block; }
+  .file div { padding: 5px 9px 6px; font-size: 11.5px; color: #b9bbc5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  textarea { width: 100%; height: 44px; resize: none; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; padding: 0; }
+  .foot { display: flex; align-items: center; justify-content: space-between; color: #9a9ca6; font-size: 12.5px; }
+  button { background: #3b74f2; color: #fff; border: 0; border-radius: 8px; font: 600 13px "Segoe UI", sans-serif; padding: 7px 18px; }
+</style>
+<body>
+  <div class="talk">
+    <div><div class="who">Dana</div><div class="bubble">Can you send me the screenshots for the article?</div></div>
+  </div>
+  <div class="box">
+    <div class="files" id="files"></div>
+    <textarea id="text" spellcheck="false">here are the four screens</textarea>
+    <div class="foot"><span id="count">No attachments</span><button>Send</button></div>
+  </div>
+<script>
+  // The page speaks the language behind the # of its address; photo.py knows the titles too.
+  const words = {
+    "en": ["Team chat", "Dana", "Can you send me the screenshots for the article?", "here are the four screens", "Send", "No attachments", "# attachments"],
+    "zh-Hans": ["团队聊天", "Dana", "能把文章要用的截图发给我吗？", "这是那四张截图", "发送", "没有附件", "# 个附件"],
+    "ru": ["Чат команды", "Дана", "Пришлёшь мне снимки экрана для статьи?", "вот все четыре снимка", "Отправить", "Нет вложений", "Вложений: #"],
+    "es": ["Chat del equipo", "Dana", "¿Me envías las capturas para el artículo?", "aquí van las cuatro capturas", "Enviar", "Sin archivos adjuntos", "# archivos adjuntos"],
+    "he": ["צ'אט הצוות", "דנה", "אפשר לשלוח לי את צילומי המסך לכתבה?", "הנה ארבעת הצילומים", "שליחה", "אין קבצים מצורפים", "# קבצים מצורפים"],
+  };
+  const language = location.hash.slice(1) in words ? location.hash.slice(1) : "en";
+  const [title, who, asked, typed, send, none, several] = words[language];
+  document.documentElement.lang = language;
+  document.documentElement.dir = language === "he" ? "rtl" : "ltr";
+  document.title = title;
+  document.querySelector(".who").textContent = who;
+  document.querySelector(".bubble").textContent = asked;
+  document.querySelector("button").textContent = send;
+
+  const files = document.getElementById("files"), text = document.getElementById("text"), count = document.getElementById("count");
+  text.value = typed;
+  count.textContent = none;
+  function take(list) {
+    for (const file of list) {
+      if (!file.type.startsWith("image/")) continue;
+      const one = document.createElement("div"); one.className = "file";
+      const picture = document.createElement("img"); picture.src = URL.createObjectURL(file);
+      // A file's name keeps its own direction, or a Hebrew page would cut off its beginning instead of its end.
+      const name = document.createElement("div"); name.dir = "auto"; name.textContent = file.name;
+      one.append(picture, name); files.append(one);
+    }
+    count.textContent = files.children.length ? several.replace("#", files.children.length) : none;
+  }
+  document.addEventListener("paste", e => { if (e.clipboardData.files.length) { e.preventDefault(); take(e.clipboardData.files); } });
+  document.addEventListener("dragover", e => e.preventDefault());
+  document.addEventListener("drop", e => { e.preventDefault(); take(e.dataTransfer.files); });
+  text.focus(); text.setSelectionRange(text.value.length, text.value.length);
+</script>
+</body>
+</html>
